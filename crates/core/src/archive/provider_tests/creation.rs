@@ -424,7 +424,8 @@ fn creation_checks_destination_identity_before_publishing() {
 #[test]
 fn separate_creation_checks_all_destinations_and_reports_verified_partial_output() {
     use crate::archive::{
-        CreateOptions, CreatePhase, InputLimits, create_archive_batch, plan_create_batch,
+        BatchOutput, CreateOptions, CreatePhase, InputLimits, create_archive_batch,
+        plan_create_batch,
     };
     let fixture = TempArchive::new(b"alpha");
     let a = fixture.directory.join("a.txt");
@@ -439,6 +440,7 @@ fn separate_creation_checks_all_destinations_and_reports_verified_partial_output
     let limits = StreamLimits::default();
     let inputs = plan_create_batch(
         &[a.clone(), b.clone()],
+        BatchOutput::Zip,
         &InputLimits::from(&limits),
         &cancel,
     )
@@ -493,7 +495,7 @@ fn separate_creation_checks_all_destinations_and_reports_verified_partial_output
 #[test]
 fn separate_creation_counts_physical_verification_reads_across_outputs() {
     use crate::archive::{
-        CreateOptions, InputLimits, create_archive_batch, plan_create_batch, provider,
+        BatchOutput, CreateOptions, InputLimits, create_archive_batch, plan_create_batch, provider,
     };
     let fixture = TempArchive::new(b"other");
     let a = fixture.directory.join("a.txt");
@@ -505,7 +507,13 @@ fn separate_creation_counts_physical_verification_reads_across_outputs() {
     let cancel = CancellationToken::new();
     let mut limits = StreamLimits::default();
     let options = CreateOptions::default();
-    let plan = plan_create_batch(&[a, b], &InputLimits::from(&limits), &cancel).unwrap();
+    let plan = plan_create_batch(
+        &[a, b],
+        BatchOutput::Zip,
+        &InputLimits::from(&limits),
+        &cancel,
+    )
+    .unwrap();
     let probe = provider::new_zip_destination(&fixture.directory.join("probe.zip")).unwrap();
     let (output, consumed) = provider::create_zip_at(
         &plan.archives()[0].inputs,
@@ -541,7 +549,9 @@ fn separate_creation_counts_physical_verification_reads_across_outputs() {
 /// archives: Separate Outputs reports it and goes on (#227).
 #[test]
 fn separate_creation_keeps_a_zip_whose_link_reply_was_lost() {
-    use crate::archive::{CreateOptions, InputLimits, create_archive_batch, plan_create_batch};
+    use crate::archive::{
+        BatchOutput, CreateOptions, InputLimits, create_archive_batch, plan_create_batch,
+    };
     let fixture = TempArchive::new(b"other");
     let a = fixture.directory.join("a.txt");
     let b = fixture.directory.join("b.txt");
@@ -551,7 +561,13 @@ fn separate_creation_keeps_a_zip_whose_link_reply_was_lost() {
     fs::write(&b, b"second").unwrap();
     let cancel = CancellationToken::new();
     let limits = StreamLimits::default();
-    let plan = plan_create_batch(&[a, b], &InputLimits::from(&limits), &cancel).unwrap();
+    let plan = plan_create_batch(
+        &[a, b],
+        BatchOutput::Zip,
+        &InputLimits::from(&limits),
+        &cancel,
+    )
+    .unwrap();
     provider::lose_next_link_reply();
     let created = create_archive_batch(
         &plan,
@@ -587,7 +603,8 @@ fn separate_creation_keeps_a_zip_whose_link_reply_was_lost() {
 #[test]
 fn separate_creation_reports_publication_time_paths_after_destination_moves() {
     use crate::archive::{
-        CreateOptions, CreatePhase, InputLimits, create_archive_batch, plan_create_batch,
+        BatchOutput, CreateOptions, CreatePhase, InputLimits, create_archive_batch,
+        plan_create_batch,
     };
     let fixture = TempArchive::new(b"other");
     let a = fixture.directory.join("a.txt");
@@ -599,7 +616,13 @@ fn separate_creation_reports_publication_time_paths_after_destination_moves() {
     fs::create_dir(&destination).unwrap();
     let cancel = CancellationToken::new();
     let limits = StreamLimits::default();
-    let plan = plan_create_batch(&[a, b], &InputLimits::from(&limits), &cancel).unwrap();
+    let plan = plan_create_batch(
+        &[a, b],
+        BatchOutput::Zip,
+        &InputLimits::from(&limits),
+        &cancel,
+    )
+    .unwrap();
     let mut changed = false;
     let stopped = create_archive_batch(
         &plan,

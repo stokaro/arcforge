@@ -2167,7 +2167,7 @@ fn grouped(count: u64) -> String {
 }
 
 /// A size as Info shows it: whole KiB, MiB or GiB where it divides evenly.
-fn size_text(bytes: u64) -> String {
+pub(in crate::archive) fn size_text(bytes: u64) -> String {
     const KIB: u64 = 1024;
     const MIB: u64 = KIB * 1024;
     const GIB: u64 = MIB * 1024;

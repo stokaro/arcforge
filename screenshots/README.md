@@ -6,6 +6,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | --- | --- |
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
 | [Compact macOS Inspector Preview action](macos-compact-preview-control/README.md) | AppKit button visibility, accessibility, separate Preview window, and focus return in light and dark appearances |
+| [CJK filename fallback](cjk-filename-fallback/README.md) | System glyph fallback in the archive Outline, Inspector title, and path |
+| [macOS Inspector typography](macos-inspector-typography/README.md) | Compact property text and fully visible byte counts in light and dark appearances |
 | [Compact empty Inspector](compact-empty-inspector/README.md) | Empty Inspector copy at default and high app zoom in both appearances |
 | [Compact startup workspace](compact-startup-workspace/README.md) | Drop hint and both archive actions at 2.4× app zoom on macOS, Windows 11, Plasma Wayland, and GNOME Wayland |
 | [Desktop workspace controls](desktop-workspace/README.md) | README workspace gallery on macOS, Windows, and Plasma Wayland, plus window controls, compact layout, and file drag evidence |
@@ -14,9 +16,11 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact Inspector properties](compact-inspector-properties/README.md) | Stacked property labels at 2.4× app zoom, scroll access, and restoration of the ordinary layout |
 | [Compact Inspector property labels](compact-inspector-property-labels/README.md) | Whole-word macOS captions and compact overview checks on Windows, GNOME, and Plasma |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
+| [Files search keyboard focus](files-search/README.md) | Search in Files opens a hidden pane, takes keyboard input, and keeps the archive query |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |
 | [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
+| [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Menu labels, Search, and Close Archive on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
@@ -39,6 +43,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Windows workspace contrast](windows-contrast-workspace/README.md) | Live system theme transition, selected row, preview and ordinary appearance restoration on Windows 11 ARM64 and Server 2025 x64 |
 | [Toolbar settings](toolbar-settings/README.md) | Windows 11 ARM64, Windows Server 2025 x64, Linux X11, Mutter Wayland, and Plasma Wayland customization, restart, and Restore defaults |
 | [Windows compact command strip](windows-compact-commands/README.md) | Nine toolbar controls and native View and Extract popups on Windows 11 ARM64 at 120 DPI |
+| [Windows compact File menus](windows-nested-file-menu/README.md) | Keyboard access to the oldest recent archive, nested CSV export, and native Save cancellation on Windows 11 ARM64 and Server 2025 x64 |
 | [Toolbar visibility](toolbar-visibility/README.md) | Command-strip visibility on Windows, Openbox X11, GNOME Shell, and Plasma, with restart and Search focus on Wayland. AppKit visibility on macOS |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64 and ARM64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
@@ -48,11 +53,13 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [KDE pane motion](kde-pane-motion/README.md) | Both pane toggles with an archive open on KWin X11 and at empty startup on Plasma Wayland, with live animation preference changes |
 | [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
+| [Scoped archive listings](scoped-listing/README.md) | Current View and Selection in TXT and CSV, cancellation and Unicode readback on Windows, GNOME Wayland, and Plasma Wayland with KDE FileChooser |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
+| [Open or add a dropped archive](archive-disk-drop/README.md) | Disk-file drop, native choice, and resulting archive or input review on macOS 26, Windows and Linux X11 |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
 | [Detached Preview on Windows](windows-detached-preview/README.md) | Win32 caption and focus, UI Automation mode controls, and Text and Hex clipboard on Windows 11 ARM64 and Server 2025 x64 |
 | [Windows workspace size restoration](windows-window-restore/README.md) | Native client and frame measurements across resize, relaunch, and restore from maximized on x64 and ARM64 |

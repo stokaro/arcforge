@@ -6,9 +6,13 @@ ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in r
 
 Run `cargo run --locked -p arcforge -- archive.zip`, choose a file through native **Open** (`Ctrl+O` / `Cmd+O`), or drop one archive into the workspace. The normal Open flow is a system file panel parented to the application window. **Open by Path** remains a deliberate advanced fallback. Native panel selections, startup paths and dropped paths retain OS path bytes independently of display text. Cancelling the picker leaves the current document, selection and preview intact; stale results after another open/close are discarded.
 
+Dropping one recognized archive while an editable archive is open asks whether to **Open Archive** in this window or **Add to Archive** as a file in the open folder. Open uses the usual save prompt for staged edits. Add uses the input review before staging anything. **Cancel** or Escape leaves the current document open. Dropping a folder, a regular file, or several items keeps the normal input review.
+
 Filesystem path labels use native separators: Windows shows `C:\Downloads\Projects` and preserves the two leading backslashes of UNC paths. Controls and bidirectional overrides stay escaped; invalid Unix bytes appear as `\xNN` and unpaired Windows UTF-16 units as `\u{NNNN}`. Unix literal backslashes remain escaped. Titles, recents, Favorites, extraction destinations/progress/results and save results share this display policy; archive member names keep their existing escaping. **Copy destination** copies a Unicode path verbatim, or an escaped label when the native path cannot be represented by a text clipboard. These labels never become filesystem-operation inputs. Existing core error payloads store paths as Unicode strings, so those diagnostics retain their current non-Unicode fidelity limit.
 
-On Linux, native Open, Save As, and extraction-parent panels use the desktop FileChooser portal. When its request fails, the bundled GTK helper presents the chooser and attaches it to ArcForge when the compositor supports the parent handle. If both routes fail, the workspace reports the error and retains the current document and selection. Development builds without the helper can still use the standard picker. Startup paths, file drops, and the headless CLI work independently of the chooser. [Linux runtime prerequisites](development.md#linux-native-file-panels-at-runtime)
+On Linux, native Open, Save As, and extraction-parent panels use the desktop FileChooser portal. When its request fails, the bundled GTK helper presents the chooser and attaches it to ArcForge when the compositor supports the parent handle. If both routes fail, the workspace reports the error and retains the current document and selection. Development builds without the helper can still use the standard picker. Startup paths and the headless CLI work independently of the chooser. [Linux runtime prerequisites](development.md#linux-native-file-panels-at-runtime)
+
+The current Linux window backend delivers disk drops on X11. Native Wayland file delivery is tracked separately. [ArcForge #55](https://github.com/stokaro/arcforge/issues/55) · [Window backend support](https://github.com/rust-windowing/winit/issues/1881)
 
 The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: the Files sidebar on the left, central archive contents, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
 
@@ -173,7 +177,8 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
 | An archive that does not start the file, such as a ZIP appended to an image, or more than one way to read it | “Cover.png” has an archive inside it. | Open as ZIP, Open as RAR (one button per interpretation), then Open in Default App for an image or other known content, or Show in Finder |
 | A file the archive needs beside it, such as its next volume, is missing or was refused | “set.part1.rar” needs its volume 2, which is missing. | Choose File… (Choose file… on Windows), Show in Finder |
-| A layout of several files that ArcForge recognizes and does not read: a file of a split ZIP (name.z01, name.z02, … name.zip, #491), a RAR recovery volume (.rev, #83), or one volume of a RAR set inside another file | “Notes.z01” is part of a split ZIP archive, which ArcForge cannot open yet. | Show in Finder |
+| A layout of several files that ArcForge recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set (inside another archive, or named otherwise than its set names it, #491), a RAR recovery volume (.rev, #83), or one volume of a RAR set inside another file | “Notes.bin” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder. | Show in Finder |
+| A split ZIP whose files are out of order, a copy of one another or cut short | “Notes.z01” is damaged. | Show in Finder |
 
 Choose File… opens the platform's open panel in the archive's folder, titled with the name the archive needs. The chosen file is allowed for that name only, and the archive opens again on a background thread with every file chosen so far for it. The chosen file is used for the name before any file beside the archive, so the right file chosen from elsewhere wins over a wrong one with the name. A chosen file that is not the part the archive needs, such as another volume or a part of the wrong length, is refused as a choice: the alert says so and offers Choose File… again, and the choice is forgotten. An open that fails for another reason than a missing or refused part, a password or a choice of reading forgets the chosen files too, so a wrong choice can be made again. Once the archive is open, a part read again is opened where it was found, the chosen file or the one beside the archive, and must still be that file unchanged; a file put under its name since does not take its place. Cancelling the panel leaves the window empty. A file that the resolver refused because choosing it would answer the question, such as a link, offers the same action; a name with a folder, an absolute path or a cycle does not. An archive whose headers are encrypted asks for its password again after a file is chosen. The CLI names a file the same way with `--sidecar NAME=PATH`, which may be repeated. The name is kept as the file system has it, from the error to the chosen file: on Linux a name that is not UTF-8 shows with a replacement character, and the file chosen for it, or given with `--sidecar` with the name's own bytes, is used for the name itself.
 
@@ -194,7 +199,7 @@ when a script sets one, and can be canceled. An archive further into the file is
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
 
-A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). Opening an entry of an open archive as an archive belongs to the nested document workflow (#54); the CLI's `--inner` reaches one now.
+A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). Opening an entry of an open archive as an archive belongs to the nested document workflow (#54); the CLI's `--inner` reaches one now, and the [nested archive decision](decisions/nested-archives.md) (#331) proposes the desktop's gestures and its first read-only slice.
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
@@ -595,7 +600,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 4 | Archive failure or digest mismatch |
 | 5 | The file is empty |
 | 6 | The file is not an archive |
-| 7 | A known archive format that this build does not read, or a layout it recognizes and does not read: a file of a split ZIP, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
+| 7 | A known archive format that this build does not read, or a layout it recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
@@ -702,6 +707,9 @@ Options… for the next page. Every type has Compression… for its method and
 level. A ZIP adds One ZIP per Input… (or Combine in One ZIP…) and ZIP Write
 Limits…; a RAR archive adds Password…, Volumes… and Recovery…. A 7z, TAR or
 stream has only its method and level, so Options… asks for them at once.
+One ZIP per Input… adds Format… first, which makes each output a ZIP or a
+single-file stream (#379); the folder panel has no type list, so the type
+is chosen there, two types to a page with Other Formats….
 Each setting returns to the review, which states every setting that will be
 written; Cancel in Options… returns to the review unchanged.
 
@@ -721,7 +729,10 @@ arcforge-cli create --output empty.zip
 `create --format gzip|zlib|bzip2|xz|zstd|brotli|lzip --output FILE -- FILE`
 compresses one file as a single-file stream instead of a ZIP; see
 [single-file streams](streams.md#writing). New Archive offers the same formats
-in the Save panel when exactly one file is selected.
+in the Save panel when exactly one file is selected. With `--separate-into
+DIR` instead of `--output`, each selected file becomes a stream of its own,
+and a selected folder is skipped; see
+[Separate Outputs](streams.md#separate-outputs).
 
 #### RAR archives
 
@@ -732,7 +743,8 @@ in the Save panel when exactly one file is selected.
 as `rar -s` does: similar files take less space, and opening or extracting
 one file decodes the files before it. New Archive offers the same choices
 after **RAR archive** is chosen in the Save panel, one dialog each for the
-format, the level and solid compression. One ZIP per Input writes ZIPs only.
+format, the level and solid compression. One ZIP per Input writes ZIPs, or
+with Format… single-file streams, not RAR, 7z or TAR archives.
 
 ```sh
 arcforge-cli create --output project.rar --format rar --solid -- notes.txt project
@@ -948,22 +960,54 @@ already rules one out. With `--json` the report lists the files `written` and
 `read`, and `create --volume-size --json` the set's `volumes`, each as
 `display_path` and `native_path` (`encoding` and `hex`), as the inventory's
 `source` is, so a script can pass back a name that is not UTF-8.
-Joining is not repair. A split ZIP (`name.z01` …
-`name.zip`, #491) stays unavailable: each of its files, and its files joined,
-is refused as a split ZIP (exit code 7, `unsupported_layout`), whether the
-first file's spanning signature without an end record, the end record or
-the ZIP64 locator naming another disk, or a `.zNN` name shows it. A name
-counts only with another file of the set beside it: another `.zNN` of the
-same name, or a `.zip` whose end record names another disk. A lone
-`game.z64` or `snapshot.z80`, or one beside a ZIP of one disk, is not an
-archive (exit code 6). A disk
-number names another disk when it is neither 0 nor the ZIP64 placeholder
-0xFFFF, and a ZIP64 locator when it counts more than one disk; a count of 0,
-which some writers store, is one file. A ZIP64 archive is read as one file.
-Two ZIPs end to end, damaged disk fields, entry counts on the disk that
-differ from the total, and a ZIP of one file that keeps the spanning
-signature before its first entry are refused as damaged (exit code 9), with
-Scan for Entries offered; none of them is taken for a split ZIP.
+Joining is not repair.
+
+<a id="split-zip"></a>
+A split ZIP (`name.z01`, `name.z02`, … `name.zip`, #491), as Info-ZIP's
+`zip -s` and zip4j write it, is one archive whose files are its disks. It
+opens from any of its files. The others are found by name in the opened
+file's folder, in other capitals too, or chosen with Choose File… in the
+alert or `--sidecar NAME=PATH`: a missing file is asked for as volume N or
+as the last volume (exit code 17), and a file chosen for it that does not
+fit the set is refused as the choice (exit code 18). The files are read
+where they are and never copied: ArcForge reads them as the one disk that
+would hold the same archive, every disk's bytes in order up to the central
+directory, with each (disk, offset) the set records turned into one
+checked offset, and then the directory rewritten in memory with those
+offsets. ZIP64 sets and a directory that runs from one file into the next
+open the same way. Before an entry is listed, the last file's end records
+must say how many files the set has and where the directory starts, the
+directory must end where they say, every local header must be where the
+directory places it, and every entry must end before the next one starts.
+A file out of order, a copy of another, of another set or cut short is
+named with the problem, and the set is reported as damaged (exit code 9,
+`broken_archive`) without Scan for Entries, which does not read one file of
+a set. Every file is held as the file that was opened: one replaced or
+changed during the open or a later read fails it as a changed file. Two
+files of one length that hold only the middle of one entry's data are not
+told apart when swapped: the entry's CRC-32 finds them when it is tested
+or extracted. Entries preview, test and extract; Info lists the files,
+their total size and the one the set was opened from. A split ZIP is read
+only: editing and Save As are turned off with that reason, and ArcForge
+does not write one.
+
+A file of a split ZIP is recognized by the first file's spanning signature
+without an end record, the end record or the ZIP64 locator naming another
+disk, or a `.zNN` name. A name counts only with another file of the set
+beside it: another `.zNN` of the same name, or a `.zip` whose end record
+names another disk. A lone `game.z64` or `snapshot.z80`, or one beside a
+ZIP of one disk, is not an archive (exit code 6). A split ZIP's file inside
+another archive, or one named otherwise than its set names it, so that its
+other files cannot be found, is refused as a split ZIP (exit code 7,
+`unsupported_layout`), and a set's files joined end to end ask for the
+set's files by the joined file's name. A disk number names another disk
+when it is neither 0 nor the ZIP64 placeholder 0xFFFF, and a ZIP64 locator
+when it counts more than one disk; a count of 0, which some writers store,
+is one file. A ZIP64 archive is read as one file. Two ZIPs end to end,
+damaged disk fields, entry counts on the disk that differ from the total,
+and a ZIP of one file that keeps the spanning signature before its first
+entry are refused as damaged (exit code 9), with Scan for Entries offered;
+none of them is taken for a split ZIP.
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as
@@ -990,15 +1034,17 @@ Choose a fresh output filename without a trailing separator or dot path
 component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
 and at least one selected input can be added.
 
-Per-input creation uses each input's basename plus `.zip`. Duplicate or
+Per-input creation uses each input's basename plus `.zip`, or with a stream
+`--format` the format's suffix, such as `.gz`. Duplicate or
 case-equivalent output names get numbered suffixes, such as `notes.txt (2).zip`.
 The plan displays names after any shortening needed for a portable filename.
 All target names are checked before writing. Each ZIP is verified and published
 without replacement. If cancellation or an error interrupts the batch, its
 verified ZIPs remain and the result lists the paths used when they were saved.
 The result indicates whether the destination folder could still be verified
-when the operation ended. Per-input creation shares the file count, input
-bytes, verification reads, and write deadline across the batch.
+when the operation ended. Per-input ZIP creation shares the file count, input
+bytes, verification reads, and write deadline across the batch; streams have
+none of these limits.
 
 The `--separate-into DIR --dry-run --json` result is a `create-batch-plan`
 with a per-input plan and any preflight blocker. A completed batch returns
@@ -1583,8 +1629,8 @@ replacement with a different payload by streaming SHA-256.
 Use **Add Files…** (Command-D on macOS, Ctrl+D on Windows and Linux) or
 **Add Folder…** to pick native paths. The selected archive folder is the
 destination. With no folder selected, the destination is the open folder.
-Dropping items into an editable archive targets the open folder. With an empty
-workspace, a single dropped archive still opens normally.
+Dropping items into an editable archive targets the open folder. For one
+recognized archive, choose **Add to Archive** to review it as a single file.
 
 **Update from Disk** provides the same modes as the CLI. Update adds new
 files and replaces older copies. Freshen updates only files already in the
@@ -1687,6 +1733,8 @@ With `--output`, select a **new directory under an existing parent**. The output
 Before creating output, validate the complete selected set. Require resolved filenames; an undeclared non-ASCII CP437 fallback remains provisional until the user chooses an encoding. The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject unsupported/encrypted entries, special files, links the archive does not identify, inconsistent file types, and directory records with data.
 
 Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, backslashes, empty or dot/dot-dot components, controls, alternate-stream syntax, reserved Windows characters/device names, trailing dots/spaces, and the names of ArcForge's extraction stages (`.arcforge-extract-`, `.arcforge-folder-` or `.arcforge-link-` and 32 lowercase hexadecimal digits, with `.part` for a Windows replacement), because a later run removes such a folder as one a crash left. Limit depth and lengths. Build collision keys using canonical decomposition and Unicode default case folding, then reject duplicates, case/canonical-normalization aliases, differing parent spellings, and file/directory-prefix conflicts. This deliberately conservative policy is the same on all OSes, including case-sensitive filesystems. It never silently renames or discards entries and does not normalize the spelling written to disk.
+
+One product decision (#494) concerns TARs made by macOS tar. Their AppleDouble members, `._name` beside `name` and `._.` for the folder the archive was made from, hold the macOS metadata of the item they describe. They are not outputs: on macOS ArcForge applies them as the extended attributes, Finder info and resource fork of the file or folder the extraction writes, elsewhere it leaves them out, and it never writes them as files ([TAR macOS metadata](tar.md#macos-metadata-appledouble)). The trailing dot of `._.` is therefore not refused; its folder part still passes this policy. This matches Finder's Archive Utility and keeps the rule above, because the review and the report name every member that is applied or left out. Any other name this policy refuses is still refused, and nothing is written under a changed name without the user's choice. The AppleDouble records are read with the same checks as [portable cleanup](#portable-cleanup).
 
 ### Existing folders and conflicts
 

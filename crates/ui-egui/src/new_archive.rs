@@ -17,9 +17,10 @@ use arcforge_core::archive::sevenz::{
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
-    ArchiveError, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
-    CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, MetadataPolicy,
-    NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput, ZipSizeMode, escape_display,
+    ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
+    CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputSkip,
+    MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput, ZipSizeMode,
+    escape_display,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -51,6 +52,9 @@ enum Step {
     /// The reviewed type's settings behind the review's Options…, a page
     /// from this offset (see [`level_page`]).
     Options(u32),
+    /// What each output of Separate Outputs is, a ZIP or a single-file
+    /// format, a page from this offset (#379).
+    SeparateFormat(u32),
     /// ZIP's Store or Deflate.
     Compression,
     /// Deflate's levels, a page from this offset (see [`level_page`]).
@@ -108,6 +112,45 @@ impl CreationPlan {
 
     fn separate(&self) -> bool {
         matches!(self, Self::Separate(_))
+    }
+
+    /// What a plan of Separate Outputs was made for.
+    fn batch_output(&self) -> Option<BatchOutput> {
+        match self {
+            Self::Combined(_) => None,
+            Self::Separate(batch) => Some(batch.output()),
+        }
+    }
+
+    /// Whether a selected folder is skipped because each output is a
+    /// single-file stream.
+    fn skips_folders(&self) -> bool {
+        let Self::Separate(batch) = self else {
+            return false;
+        };
+        batch.archives().iter().any(|planned| {
+            planned.inputs.preview().items.iter().any(|item| {
+                item.action
+                    == InputAction::Skip {
+                        reason: InputSkip::FolderInStream,
+                    }
+            })
+        })
+    }
+
+    /// The selected file the `index`th output (from 1) of Separate
+    /// Outputs is written from, where each output holds one file.
+    fn batch_file(&self, index: usize) -> Option<&Path> {
+        let Self::Separate(batch) = self else {
+            return None;
+        };
+        batch
+            .archives()
+            .iter()
+            .filter(|planned| planned.filename.is_some())
+            .nth(index.checked_sub(1)?)?
+            .inputs
+            .single_file()
     }
 
     fn rows(&self, summary: &PlanSummary) -> usize {
@@ -186,6 +229,8 @@ impl CreationPlan {
 }
 
 struct BatchResult {
+    /// The alert's title, which names what was written.
+    title: &'static str,
     paths: Vec<String>,
     message: String,
     warning: bool,
@@ -235,6 +280,35 @@ const STREAM_FORMATS: [StreamFormat; 7] = [
     StreamFormat::Brotli,
     StreamFormat::Zlib,
 ];
+
+/// What Separate Outputs writes for each selected item: a ZIP, which also
+/// holds a folder, then the single-file formats in the save panel's order.
+const SEPARATE_FORMATS: [BatchOutput; 8] = [
+    BatchOutput::Zip,
+    BatchOutput::Stream(STREAM_FORMATS[0]),
+    BatchOutput::Stream(STREAM_FORMATS[1]),
+    BatchOutput::Stream(STREAM_FORMATS[2]),
+    BatchOutput::Stream(STREAM_FORMATS[3]),
+    BatchOutput::Stream(STREAM_FORMATS[4]),
+    BatchOutput::Stream(STREAM_FORMATS[5]),
+    BatchOutput::Stream(STREAM_FORMATS[6]),
+];
+
+/// The button that chooses `output` for each item of Separate Outputs, and
+/// its access key, unique on its page of [`SEPARATE_FORMATS`].
+fn separate_format_action(output: BatchOutput) -> (&'static str, char) {
+    match output {
+        BatchOutput::Zip => ("ZIP Archives", 'Z'),
+        BatchOutput::Stream(StreamFormat::Gzip) => ("gzip Files", 'g'),
+        BatchOutput::Stream(StreamFormat::Xz) => ("XZ Files", 'X'),
+        BatchOutput::Stream(StreamFormat::Zstd) => ("Zstandard Files", 'Z'),
+        BatchOutput::Stream(StreamFormat::Bzip2) => ("bzip2 Files", 'b'),
+        BatchOutput::Stream(StreamFormat::Lzip) => ("lzip Files", 'l'),
+        BatchOutput::Stream(StreamFormat::Brotli) => ("Brotli Files", 'B'),
+        BatchOutput::Stream(StreamFormat::Zlib) => ("zlib Files", 'z'),
+        BatchOutput::Stream(_) => ("Compressed Files", 'C'),
+    }
+}
 
 /// The compression around a new TAR. `None` leaves it uncompressed; then
 /// the most widely read first.
@@ -435,12 +509,36 @@ impl NewArchive {
 
     /// The format uses its own limits and does not inherit ZIP write limits.
     fn unlimited(&self) -> bool {
-        !self.separate && self.options.format != CreateFormat::Zip
+        self.options.format != CreateFormat::Zip
     }
 
-    /// The plan was made for other limits than the chosen output has.
+    /// The plan was made for other limits than the chosen output has, or
+    /// for Separate Outputs of another type: the outputs' names, and which
+    /// inputs a single-file format skips, depend on it.
     fn needs_new_plan(&self) -> bool {
-        self.inputs.is_some() && self.planned_unlimited != self.unlimited()
+        self.inputs.as_ref().is_some_and(|plan| {
+            self.planned_unlimited != self.unlimited()
+                || plan.batch_output().is_some_and(|planned| {
+                    BatchOutput::of(&self.options.format).ok() != Some(planned)
+                })
+        })
+    }
+
+    /// What Separate Outputs writes for each item, or None for one output.
+    fn batch_output(&self) -> Option<BatchOutput> {
+        if !self.separate {
+            return None;
+        }
+        BatchOutput::of(&self.options.format).ok()
+    }
+
+    /// The title of the folder panel that chooses where Separate Outputs
+    /// saves its files.
+    pub(super) fn folder_panel_title(&self) -> String {
+        platform_case(match self.batch_output() {
+            Some(BatchOutput::Stream(_)) => "Choose Folder for New Compressed Files",
+            _ => "Choose Folder for New ZIP Archives",
+        })
     }
 
     /// The reviewed plan holds exactly one file, so it can become a stream.
@@ -516,7 +614,11 @@ impl NewArchive {
         match self.options.format {
             CreateFormat::Stream(stream) => (
                 format!("{} level {}", stream.format.name(), stream.level),
-                "One file, without a ZIP",
+                if self.separate {
+                    "Each file on its own, without a ZIP"
+                } else {
+                    "One file, without a ZIP"
+                },
             ),
             CreateFormat::Rar(rar) => (
                 rar.summary(),
@@ -576,8 +678,9 @@ impl NewArchive {
     }
 
     /// The settings of the reviewed type behind the review's Options…, in
-    /// order: its method and level, then a RAR archive's password, volumes
-    /// and recovery, or a ZIP's layout and write limits. Where the review's
+    /// order: for Separate Outputs the type of each output, then the
+    /// method and level, then a RAR archive's password, volumes and
+    /// recovery, or a ZIP's layout and write limits. Where the review's
     /// rows are `paged`, Next Page takes the place of Add More Inputs…,
     /// which comes first here instead. The review keeps three actions at
     /// most, and so does each page of these (#502).
@@ -591,6 +694,11 @@ impl NewArchive {
         if paged {
             items.push(("Add More Inputs…", 'A', Choice::More));
         }
+        // The folder panel of Separate Outputs has no type list, so the
+        // type of each output is chosen here (#379).
+        if plan.separate() {
+            items.push(("Format…", 'F', Choice::SeparateFormats(0)));
+        }
         if (can_choose_destination || !rar) && self.options_step().is_some() {
             items.push(("Compression…", 'C', Choice::Compression));
         }
@@ -600,16 +708,18 @@ impl NewArchive {
             items.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
             items.push(("Recovery…", 'R', Choice::RarRecovery));
         }
-        // A stream holds one file and One ZIP per Input writes ZIPs; the
-        // write limits apply to ZIPs only.
-        if self.options.format == CreateFormat::Zip {
-            if !self.sources.is_empty() {
-                items.push(if plan.separate() {
-                    ("Combine in One ZIP…", 'b', Choice::Layout)
-                } else {
-                    ("One ZIP per Input…", 'I', Choice::Layout)
-                });
-            }
+        // One ZIP per Input starts with ZIPs, and Format… then chooses
+        // another type; combining always writes one ZIP. The write limits
+        // apply to ZIPs only.
+        let zip = self.options.format == CreateFormat::Zip;
+        if !self.sources.is_empty() && (zip || plan.separate()) {
+            items.push(if plan.separate() {
+                ("Combine in One ZIP…", 'b', Choice::Layout)
+            } else {
+                ("One ZIP per Input…", 'I', Choice::Layout)
+            });
+        }
+        if zip {
             items.push((ZIP_WRITE_LIMITS, 'L', Choice::Limits));
         }
         items
@@ -844,8 +954,18 @@ impl NewArchive {
                         let _ = write!(detail, "\n\n{}", policy.summary);
                     }
                 }
-                if plan.separate() {
-                    detail.push_str("\n\nEach ZIP is verified and saved separately. If the operation stops, the ZIPs already saved stay in the destination folder.");
+                match (plan.separate(), stream) {
+                    (false, _) => {}
+                    (true, None) => detail.push_str("\n\nEach ZIP is verified and saved separately. If the operation stops, the ZIPs already saved stay in the destination folder."),
+                    (true, Some(stream)) => {
+                        let name = stream.format.name();
+                        let _ = write!(detail, "\n\nEach {name} file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder.");
+                        // The rows show each folder as skipped; say why
+                        // and how to keep it (#379).
+                        if plan.skips_folders() {
+                            let _ = write!(detail, "\n\nA selected folder is skipped: each {name} file holds one file. Choose ZIP Archives in Options…, Format… to include folders.");
+                        }
+                    }
                 }
                 if let Some(problem) = &self.problem {
                     let _ = write!(detail, "\n\n{problem}");
@@ -890,7 +1010,11 @@ impl NewArchive {
                     _ => actions.push(("Options…", 'O', Choice::OptionsPage(0))),
                 }
                 let title = if plan.separate() {
-                    "Review New ZIP Archives"
+                    if stream.is_some() {
+                        "Review New Compressed Files"
+                    } else {
+                        "Review New ZIP Archives"
+                    }
                 } else {
                     match self.options.format {
                         CreateFormat::Zip => "Review New ZIP Archive",
@@ -944,7 +1068,27 @@ impl NewArchive {
                     vec![(label, key, Choice::Page((self.page + 1) % pages))]
                 } else { Vec::new() };
                 dismiss = Dismiss::Ok;
-                ("New ZIP Archives", detail, actions)
+                (result.title, detail, actions)
+            }
+            // Two types to a page beside Other Formats…, as the levels are
+            // paged, so the alert keeps three buttons at most (#502).
+            Step::SeparateFormat(offset) => {
+                let (page, next) = level_page(SEPARATE_FORMATS.len() as u32, offset);
+                let mut actions: Vec<_> = page
+                    .map(|index| {
+                        let output = SEPARATE_FORMATS[index as usize];
+                        let (label, key) = separate_format_action(output);
+                        (label, key, Choice::SeparateFormat(output))
+                    })
+                    .collect();
+                if let Some(next) = next {
+                    actions.push(("Other Formats…", 'O', Choice::SeparateFormats(next)));
+                }
+                (
+                    "Output Format",
+                    "Each selected item becomes a file of its own. A ZIP archive holds a file or a folder. gzip, XZ, Zstandard, bzip2, lzip, Brotli and zlib compress one file each, so a selected folder is skipped.".into(),
+                    actions,
+                )
             }
             Step::Compression => (
                 "Compression Method",
@@ -1301,6 +1445,10 @@ enum Choice {
     RarRecoveryRecords(u32),
     /// The next page of recovery volume shares, from this offset.
     RarRecoveryVolumeShares(u32),
+    /// The page of Separate Outputs' types from this offset.
+    SeparateFormats(u32),
+    /// Write each item of Separate Outputs as this.
+    SeparateFormat(BatchOutput),
     Destination,
 }
 
@@ -1327,7 +1475,12 @@ impl ArchiveWorkspace {
 
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_plan_creation(&mut self, input: PathBuf, context: &egui::Context) {
-        self.creation_sources_picked(Some(vec![input]));
+        self.capture_plan_inputs(vec![input], context);
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_plan_inputs(&mut self, inputs: Vec<PathBuf>, context: &egui::Context) {
+        self.creation_sources_picked(Some(inputs));
         self.start_creation_plan(false, context);
     }
 
@@ -1385,6 +1538,30 @@ impl ArchiveWorkspace {
             return false;
         }
         self.capture_choose_type(PanelFormat::Stream(StreamFormat::Xz), destination, context)
+    }
+
+    /// Scene 94 (#379), before either review is presented: the planned ZIP
+    /// review chooses One ZIP per Input… behind its Options…; once that is
+    /// planned, Format…, gzip Files and Level 6. Each answer is the action
+    /// with that label in the step's own offer, so a step that no longer
+    /// offers it ends the wizard with an error. Returns whether the wizard
+    /// moved on.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_separate_streams(&mut self, context: &egui::Context) -> bool {
+        let Some(creation) = &self.new_archive else {
+            return false;
+        };
+        if creation.step != Step::Review || creation.alert_open() || self.current.is_some() {
+            return false;
+        }
+        match (creation.separate, creation.stream()) {
+            (false, _) => self.capture_walk(&["Options…", "One ZIP per Input…"], context),
+            (true, None) => {
+                self.capture_walk(&["Options…", "Format…", "gzip Files", "Level 6"], context)
+            }
+            (true, Some(_)) => return false,
+        }
+        true
     }
 
     /// Scene 72: the save panel chooses a RAR archive, then RAR 4 and
@@ -1713,7 +1890,7 @@ impl ArchiveWorkspace {
                     && let Some(result) = &creation.batch_result
                 {
                     eprintln!(
-                        "arcforge: could not show the ZIP result: {}",
+                        "arcforge: could not show the New Archive result: {}",
                         escape_display(&reason)
                     );
                     eprintln!("arcforge: {}", result.message);
@@ -1722,11 +1899,13 @@ impl ArchiveWorkspace {
                     }
                     let first = result.paths.first().map_or_else(String::new, |path| {
                         format!(
-                            " First saved ZIP: {}.",
+                            " First saved file: {}.",
                             native_path::bounded(Path::new(path))
                         )
                     });
-                    self.error = Some(format!("The ZIP result was written to the log.{first}"));
+                    self.error = Some(format!(
+                        "The New Archive result was written to the log.{first}"
+                    ));
                 }
                 self.new_archive = None;
                 return;
@@ -1748,6 +1927,7 @@ impl ArchiveWorkspace {
                     | Step::RarRecoveryRecord(_)
                     | Step::RarRecoveryVolumes(_)
                     | Step::Options(_)
+                    | Step::SeparateFormat(_)
             );
             if creation.step == Step::WriteLimits {
                 // Back to the first alert that offered the limits after
@@ -1804,6 +1984,26 @@ impl ArchiveWorkspace {
             Choice::More => creation.step = Step::Sources,
             Choice::Page(page) => creation.page = page,
             Choice::OptionsPage(offset) => creation.step = Step::Options(offset),
+            Choice::SeparateFormats(offset) => creation.step = Step::SeparateFormat(offset),
+            // The same type keeps its settings. Another asks for its
+            // method or level first, the default first, as a type chosen in
+            // the save panel does; the review that follows is planned for
+            // it.
+            Choice::SeparateFormat(output) => {
+                creation.problem = None;
+                let current = BatchOutput::of(&creation.options.format).ok();
+                let chosen = match output {
+                    BatchOutput::Zip => PanelFormat::Zip,
+                    BatchOutput::Stream(format) => PanelFormat::Stream(format),
+                };
+                creation.step = Step::Review;
+                if current != Some(output) {
+                    match first_step(chosen) {
+                        Some(step) => creation.step = step,
+                        None => creation.options.format = chosen.default_format(),
+                    }
+                }
+            }
             Choice::Compression => {
                 if let Some(step) = creation.options_step() {
                     creation.step = step;
@@ -1961,7 +2161,8 @@ impl ArchiveWorkspace {
                     CreateFormat::SevenZip(_) => "Checking 7z settings…",
                     CreateFormat::Rar(_) => "Checking RAR settings…",
                     CreateFormat::Tar(_) => "Checking TAR settings…",
-                    CreateFormat::Zip | CreateFormat::Stream(_) => "Checking ZIP settings…",
+                    CreateFormat::Stream(_) => "Checking compression settings…",
+                    CreateFormat::Zip => "Checking ZIP settings…",
                 };
                 self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
@@ -1996,8 +2197,11 @@ impl ArchiveWorkspace {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
-        creation.separate ^= toggle_layout;
-        if creation.separate {
+        // One ZIP per Input starts with ZIPs, and combining the outputs
+        // again writes one ZIP; Format… chooses another type for each
+        // output (#379).
+        if toggle_layout {
+            creation.separate = !creation.separate;
             creation.options.format = CreateFormat::Zip;
         }
         creation.step = Step::Planning;
@@ -2006,7 +2210,9 @@ impl ArchiveWorkspace {
         creation.planned_unlimited = creation.unlimited();
         let task = Task::PlanCreation {
             sources: creation.sources.clone(),
-            separate: creation.separate,
+            separate: creation
+                .batch_output()
+                .or(creation.separate.then_some(BatchOutput::Zip)),
             unlimited: creation.planned_unlimited,
         };
         let previous = self.current;
@@ -2036,7 +2242,9 @@ impl ArchiveWorkspace {
             creation.summary = summary;
             creation.problem = None;
             creation.page = 0;
+            // Separate Outputs writes a stream for each file instead.
             if let Some(stream) = creation.stream()
+                && !creation.separate
                 && creation.single_file().is_none()
             {
                 creation.options.format = CreateFormat::Zip;
@@ -2212,10 +2420,17 @@ impl ArchiveWorkspace {
         if let Some(creation) = &self.new_archive
             && let Some(stream) = creation.stream()
         {
+            // Separate Outputs names the file being compressed and counts
+            // the files.
+            let file = match (number, &creation.inputs) {
+                (Some((index, _)), Some(plan)) => plan.batch_file(index),
+                _ => creation.single_file(),
+            };
             self.status = stream_progress(
                 sample,
                 stream.format.name(),
-                creation.single_file().and_then(Path::file_name),
+                file.and_then(Path::file_name),
+                number,
             );
             return;
         }
@@ -2253,7 +2468,7 @@ impl ArchiveWorkspace {
     pub(super) fn creation_batch_finished(&mut self, batch: CreatedArchiveBatch) {
         let title = format!(
             "Created {}.",
-            super::counted(batch.archives.len() as u64, "ZIP archive", "ZIP archives")
+            batch_outputs(batch.output, batch.archives.len())
         );
         let mut message = title.clone();
         if batch.skipped != 0 {
@@ -2276,6 +2491,7 @@ impl ArchiveWorkspace {
         self.status = title;
         self.error = None;
         self.show_creation_batch_result(
+            batch.output,
             batch
                 .archives
                 .into_iter()
@@ -2292,9 +2508,14 @@ impl ArchiveWorkspace {
         destination_verified: bool,
         cause: &ArchiveError,
     ) {
+        let output = self
+            .new_archive
+            .as_ref()
+            .and_then(NewArchive::batch_output)
+            .unwrap_or_default();
         let status = format!(
             "Saved {} before stopping.",
-            super::counted(published.len() as u64, "ZIP archive", "ZIP archives")
+            batch_outputs(output, published.len())
         );
         let reason = match cause {
             ArchiveError::InputUnavailable { path, reason } => format!(
@@ -2317,6 +2538,7 @@ impl ArchiveWorkspace {
         self.status = status;
         self.error = Some(reason);
         self.show_creation_batch_result(
+            output,
             published
                 .into_iter()
                 .map(|report| report.destination)
@@ -2326,10 +2548,20 @@ impl ArchiveWorkspace {
         );
     }
 
-    fn show_creation_batch_result(&mut self, paths: Vec<String>, message: String, warning: bool) {
+    fn show_creation_batch_result(
+        &mut self,
+        output: BatchOutput,
+        paths: Vec<String>,
+        message: String,
+        warning: bool,
+    ) {
         self.new_archive = Some(NewArchive {
             step: Step::BatchResult,
             batch_result: Some(BatchResult {
+                title: match output {
+                    BatchOutput::Zip => "New ZIP Archives",
+                    BatchOutput::Stream(_) => "New Compressed Files",
+                },
                 paths,
                 message,
                 warning,
@@ -2402,19 +2634,41 @@ impl ArchiveWorkspace {
     }
 }
 
+/// `count` outputs of Separate Outputs, as in "2 ZIP archives" or "1 gzip
+/// file".
+fn batch_outputs(output: BatchOutput, count: usize) -> String {
+    match output {
+        BatchOutput::Zip => super::counted(count as u64, "ZIP archive", "ZIP archives"),
+        BatchOutput::Stream(format) => format!(
+            "{count} {} {}",
+            format.name(),
+            if count == 1 { "file" } else { "files" }
+        ),
+    }
+}
+
 /// The status line while one file is compressed: the phase, the share of
 /// the file done and the bytes, so a long compression shows it is moving.
-fn stream_progress(sample: CreateProgress, format: &str, file: Option<&std::ffi::OsStr>) -> String {
+/// Separate Outputs adds which file of how many it is.
+fn stream_progress(
+    sample: CreateProgress,
+    format: &str,
+    file: Option<&std::ffi::OsStr>,
+    number: Option<(usize, usize)>,
+) -> String {
     let file = file.map_or_else(
         || "the file".into(),
         |name| escape_display(&name.to_string_lossy()),
     );
+    let of = number.map_or_else(String::new, |(index, total)| {
+        format!(", {index} of {total}")
+    });
     let phase = match sample.phase {
-        CreatePhase::Writing => format!("Compressing {file} as {format}"),
+        CreatePhase::Writing => format!("Compressing {file} as {format}{of}"),
         CreatePhase::Verifying | CreatePhase::RecoveryVolumes => {
-            format!("Verifying the {format} file")
+            format!("Verifying the {format} file{of}")
         }
-        CreatePhase::Publishing => return format!("Saving the {format} file…"),
+        CreatePhase::Publishing => return format!("Saving the {format} file{of}…"),
     };
     let percent = if sample.bytes_total == 0 {
         100
@@ -2444,20 +2698,54 @@ mod tests {
         };
         let file = Some(std::ffi::OsStr::new("Agenda.txt"));
         assert_eq!(
-            stream_progress(sample(CreatePhase::Writing, 3 << 20, 8 << 20), "XZ", file),
+            stream_progress(
+                sample(CreatePhase::Writing, 3 << 20, 8 << 20),
+                "XZ",
+                file,
+                None
+            ),
             "Compressing Agenda.txt as XZ · 37% · 3.0 MiB of 8.0 MiB"
         );
         assert_eq!(
-            stream_progress(sample(CreatePhase::Verifying, 8 << 20, 8 << 20), "XZ", file),
+            stream_progress(
+                sample(CreatePhase::Verifying, 8 << 20, 8 << 20),
+                "XZ",
+                file,
+                None
+            ),
             "Verifying the XZ file · 100% · 8.0 MiB of 8.0 MiB"
         );
         assert_eq!(
-            stream_progress(sample(CreatePhase::Publishing, 0, 8 << 20), "gzip", file),
+            stream_progress(
+                sample(CreatePhase::Publishing, 0, 8 << 20),
+                "gzip",
+                file,
+                None
+            ),
             "Saving the gzip file…"
+        );
+        // Separate Outputs counts the files.
+        assert_eq!(
+            stream_progress(
+                sample(CreatePhase::Writing, 1 << 20, 4 << 20),
+                "gzip",
+                file,
+                Some((2, 5))
+            ),
+            "Compressing Agenda.txt as gzip, 2 of 5 · 25% · 1.0 MiB of 4.0 MiB"
+        );
+        assert_eq!(
+            stream_progress(
+                sample(CreatePhase::Publishing, 0, 0),
+                "gzip",
+                file,
+                Some((5, 5))
+            ),
+            "Saving the gzip file, 5 of 5…"
         );
         // An empty file is done as soon as it starts.
         assert_eq!(
-            stream_progress(sample(CreatePhase::Writing, 0, 0), "gzip", None),
+            stream_progress(sample(CreatePhase::Writing, 0, 0), "gzip", None, None),
             "Compressing the file as gzip · 100% · 0 B of 0 B"
         );
     }
@@ -2638,16 +2926,33 @@ mod tests {
 
     /// New Archive at its first alert of `format` with `sources`: the
     /// review for a ZIP, the type's first question for another type
-    /// chosen in the save panel.
+    /// chosen in the save panel. With `separate`, the review of Separate
+    /// Outputs of that type, which Format… chose at its default level.
     fn start_type(
         context: &egui::Context,
         sources: &[PathBuf],
         format: PanelFormat,
+        separate: bool,
         destination: &Path,
     ) -> ArchiveWorkspace {
         let mut workspace = ArchiveWorkspace::default();
         plan(&mut workspace, context, sources.to_vec());
-        if format != PanelFormat::Zip {
+        if separate {
+            choose_setting(&mut workspace, context, "One ZIP per Input…");
+            finish_job(&mut workspace);
+            if let PanelFormat::Stream(stream) = format {
+                choose_setting(&mut workspace, context, "Format…");
+                let (label, _) = separate_format_action(BatchOutput::Stream(stream));
+                choose_paged(&mut workspace, context, label);
+                if let Some(default) = stream
+                    .default_level()
+                    .filter(|_| first_step(format).is_some())
+                {
+                    choose_paged(&mut workspace, context, STREAM_LEVELS[default as usize]);
+                }
+                finish_job(&mut workspace);
+            }
+        } else if format != PanelFormat::Zip {
             panel_type(&mut workspace, context, destination.to_path_buf(), format);
         }
         workspace
@@ -2670,23 +2975,36 @@ mod tests {
             std::fs::write(many.join(format!("reading-{index}.csv")), b"time,depth\n").unwrap();
         }
         let context = egui::Context::default();
+        // Separate Outputs of gzip files from a file and a folder, which a
+        // gzip file cannot hold, so the review lists it as skipped (#379).
+        let mixed = vec![file.clone(), many.clone()];
         let starts = [
-            (vec![many.clone()], PanelFormat::Zip),
-            (vec![many.clone()], PanelFormat::Rar),
-            (vec![many.clone()], PanelFormat::SevenZip),
-            (vec![many.clone()], PanelFormat::Tar(None)),
-            (vec![many.clone()], PanelFormat::Tar(Some(StreamFormat::Xz))),
-            (vec![file.clone()], PanelFormat::Stream(StreamFormat::Xz)),
+            (vec![many.clone()], PanelFormat::Zip, false),
+            (vec![many.clone()], PanelFormat::Rar, false),
+            (vec![many.clone()], PanelFormat::SevenZip, false),
+            (vec![many.clone()], PanelFormat::Tar(None), false),
+            (
+                vec![many.clone()],
+                PanelFormat::Tar(Some(StreamFormat::Xz)),
+                false,
+            ),
+            (
+                vec![file.clone()],
+                PanelFormat::Stream(StreamFormat::Xz),
+                false,
+            ),
+            (mixed, PanelFormat::Stream(StreamFormat::Gzip), true),
         ];
         for scroll in [true, false] {
             let mut seen = std::collections::HashSet::new();
             let mut questions = std::collections::BTreeSet::new();
             let mut offered = std::collections::BTreeSet::new();
-            for (sources, format) in &starts {
+            for (sources, format, separate) in &starts {
                 let destination = folder.path().join("New Archive");
                 let mut paths = vec![Vec::<usize>::new()];
                 while let Some(path) = paths.pop() {
-                    let mut workspace = start_type(&context, sources, *format, &destination);
+                    let mut workspace =
+                        start_type(&context, sources, *format, *separate, &destination);
                     for &index in &path {
                         answer_action(&mut workspace, &context, scroll, index);
                     }
@@ -2707,11 +3025,18 @@ mod tests {
                         alert.question
                     );
                     // A RAR 5 volume set leads to the Recovery Volumes
-                    // question.
+                    // question, and the same level under Separate Outputs
+                    // to another review.
                     let rar = creation
                         .rar()
                         .map(|rar| (rar.version == RarVersion::Rar5, rar.volume_size.is_some()));
-                    if !seen.insert((alert.question.clone(), labels.clone(), rar)) {
+                    let key = (
+                        alert.question.clone(),
+                        labels.clone(),
+                        rar,
+                        creation.separate,
+                    );
+                    if !seen.insert(key) {
                         continue;
                     }
                     questions.insert(alert.question.clone());
@@ -2745,6 +3070,10 @@ mod tests {
                 "Review New TAR Archive",
                 "TAR Format",
                 "Review New Compressed File",
+                "Review New Compressed Files",
+                "Compression Options",
+                "Output Format",
+                "gzip Level",
             ] {
                 assert!(
                     questions.contains(&platform_case(question)),
@@ -2753,7 +3082,14 @@ mod tests {
             }
             // Without the scrolling review its rows are paged, and Add
             // More Inputs… moves into the options.
-            let mut actions = vec!["Options…", "More Options…", "Add More Inputs…"];
+            let mut actions = vec![
+                "Options…",
+                "More Options…",
+                "Add More Inputs…",
+                "Format…",
+                "Other Formats…",
+                "Use Eligible Items…",
+            ];
             if !scroll {
                 actions.extend(["Next Page", "First Page"]);
             }
@@ -4327,6 +4663,206 @@ mod tests {
         assert!(workspace.document.is_none());
         workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
         assert_eq!(workspace.status, "Created 2 ZIP archives.");
+    }
+
+    /// Separate Outputs writes one stream per selected file once Format…
+    /// chooses a single-file format; a selected folder is listed as
+    /// skipped and said why, and ZIP brings it back (#379).
+    #[test]
+    fn separate_outputs_compress_each_file_and_skip_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let notes = folder.path().join("notes.txt");
+        let data = folder.path().join("data.csv");
+        let photos = folder.path().join("Field Notes");
+        let output = folder.path().join("output");
+        std::fs::write(&notes, b"meeting notes, meeting notes").unwrap();
+        std::fs::write(&data, b"time,depth\n".repeat(100)).unwrap();
+        std::fs::create_dir(&photos).unwrap();
+        std::fs::write(photos.join("reading.csv"), b"time,depth\n").unwrap();
+        std::fs::create_dir(&output).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(
+            &mut workspace,
+            &context,
+            vec![notes.clone(), data.clone(), photos.clone()],
+        );
+        choose_setting(&mut workspace, &context, "One ZIP per Input…");
+        finish_job(&mut workspace);
+        assert_eq!(
+            settings(&workspace),
+            cased(&[
+                "Format…",
+                "Compression…",
+                "Combine in One ZIP…",
+                ZIP_WRITE_LIMITS
+            ])
+        );
+
+        // Format… pages the types two at a time; Cancel keeps the ZIPs.
+        let review = (shown(&workspace).detail, names(&workspace));
+        choose_setting(&mut workspace, &context, "Format…");
+        assert_eq!(shown(&workspace).question, platform_case("Output Format"));
+        assert_eq!(
+            names(&workspace),
+            cased(&["ZIP Archives", "gzip Files", "Other Formats…"])
+        );
+        choose(&mut workspace, &context, "Other Formats…");
+        assert_eq!(
+            names(&workspace),
+            cased(&["XZ Files", "Zstandard Files", "Other Formats…"])
+        );
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert_eq!((shown(&workspace).detail, names(&workspace)), review);
+
+        // XZ asks for its level, the default first, then plans again.
+        choose_setting(&mut workspace, &context, "Format…");
+        choose_paged(&mut workspace, &context, "XZ Files");
+        assert_eq!(shown(&workspace).question, platform_case("XZ Level"));
+        choose(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        let alert = shown(&workspace);
+        assert_eq!(alert.question, platform_case("Review New Compressed Files"));
+        assert_eq!(alert.kind, AlertKind::Warning);
+        assert!(
+            alert.detail.starts_with("2 entries · ")
+                && alert
+                    .detail
+                    .contains(" · XZ level 6 · Each file on its own, without a ZIP\n"),
+            "{}",
+            alert.detail
+        );
+        assert!(alert.detail.contains("1 item will be skipped."));
+        assert!(alert.detail.contains(STREAM_CREATE_POLICY.summary));
+        assert!(alert.detail.contains(
+            "Each XZ file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder."
+        ));
+        assert!(alert.detail.contains(
+            "A selected folder is skipped: each XZ file holds one file. Choose ZIP Archives in Options…, Format… to include folders."
+        ));
+        assert_eq!(
+            alert
+                .details
+                .as_deref()
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            [
+                "Skipped input",
+                "    Field Notes/ · Skip · is a folder, and a compressed file holds one file",
+                "data.csv.xz",
+                "    data.csv",
+                "notes.txt.xz",
+                "    notes.txt",
+            ]
+        );
+        assert_eq!(
+            names(&workspace),
+            cased(&["Use Eligible Items…", "Add More Inputs…", "Options…"])
+        );
+        assert_eq!(
+            settings(&workspace),
+            cased(&["Format…", "Compression…", "Combine in One ZIP…"])
+        );
+
+        // The folder panel is named for the files, and the progress line
+        // names each file and counts them.
+        choose(&mut workspace, &context, "Use Eligible Items…");
+        finish_job(&mut workspace);
+        assert_eq!(
+            workspace.native_picker_request.take(),
+            Some(NativePickerPurpose::CreateDestination { separate: true })
+        );
+        assert_eq!(
+            workspace.new_archive.as_ref().unwrap().folder_panel_title(),
+            platform_case("Choose Folder for New Compressed Files")
+        );
+        workspace.show_creation_progress(
+            CreateProgress {
+                phase: CreatePhase::Writing,
+                entries_done: 0,
+                entries_total: 1,
+                bytes_done: 0,
+                bytes_total: 28,
+            },
+            Some((2, 2)),
+        );
+        assert_eq!(
+            workspace.status,
+            "Compressing notes.txt as XZ, 2 of 2 · 0% · 0 B of 28 B"
+        );
+        save_as_reviewed(&mut workspace, output.clone(), &context);
+        finish_job(&mut workspace);
+        let result = shown(&workspace);
+        assert_eq!(result.question, platform_case("New Compressed Files"));
+        assert_eq!(result.detail, "Created 2 XZ files. Skipped 1 item.");
+        let mut written: Vec<_> = std::fs::read_dir(&output)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        written.sort();
+        assert_eq!(written, ["data.csv.xz", "notes.txt.xz"]);
+        for (name, input) in [("data.csv.xz", &data), ("notes.txt.xz", &notes)] {
+            let opened = arcforge_core::archive::open_archive(
+                &output.join(name),
+                &arcforge_core::archive::FilenamePolicy::default(),
+                &arcforge_core::archive::ArchiveLimits::default(),
+                &arcforge_core::archive::CancellationToken::new(),
+            )
+            .unwrap();
+            assert_eq!(opened.capabilities().format.id, "xz");
+            assert_eq!(
+                opened.entries[0].name.display,
+                input.file_name().unwrap().to_string_lossy()
+            );
+        }
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert_eq!(workspace.status, "Created 2 XZ files.");
+        assert_eq!(
+            std::fs::read(photos.join("reading.csv")).unwrap(),
+            b"time,depth\n"
+        );
+
+        // ZIP Archives in Format… includes the folder again, and Combine
+        // in One ZIP… writes one ZIP of everything.
+        plan(
+            &mut workspace,
+            &context,
+            vec![notes.clone(), data.clone(), photos.clone()],
+        );
+        choose_setting(&mut workspace, &context, "One ZIP per Input…");
+        finish_job(&mut workspace);
+        choose_setting(&mut workspace, &context, "Format…");
+        choose(&mut workspace, &context, "gzip Files");
+        choose(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        assert_eq!(workspace.new_archive.as_ref().unwrap().summary.skipped, 1);
+        choose_setting(&mut workspace, &context, "Format…");
+        choose(&mut workspace, &context, "ZIP Archives");
+        assert_eq!(
+            shown(&workspace).question,
+            platform_case("Compression Method")
+        );
+        choose(&mut workspace, &context, "Store");
+        choose(&mut workspace, &context, "Automatic");
+        finish_job(&mut workspace);
+        let alert = shown(&workspace);
+        assert_eq!(alert.question, platform_case("Review New ZIP Archives"));
+        assert!(alert.details.unwrap().contains("Field Notes.zip"));
+        choose_setting(&mut workspace, &context, "Format…");
+        choose(&mut workspace, &context, "gzip Files");
+        choose(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        choose_setting(&mut workspace, &context, "Combine in One ZIP…");
+        finish_job(&mut workspace);
+        assert_eq!(
+            shown(&workspace).question,
+            platform_case("Review New ZIP Archive")
+        );
+        assert_eq!(
+            workspace.new_archive.as_ref().unwrap().options.format,
+            CreateFormat::Zip
+        );
     }
 
     #[test]

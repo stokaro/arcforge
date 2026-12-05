@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
 
+#[cfg(any(windows, test))]
+use super::desktop_menu::DesktopMenuTarget;
 use super::new_archive::platform_case;
 use super::{
     ArchiveWorkspace, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
@@ -153,6 +155,8 @@ impl ContextMenu {
 #[derive(Clone, Debug)]
 pub(super) struct PendingMenu {
     pub menu: ContextMenu,
+    #[cfg(any(windows, test))]
+    desktop_target: Option<DesktopMenuTarget>,
     pub generation: u64,
     pub shown: bool,
     /// The drawn menu's highlighted item, moved by the pointer and the
@@ -292,6 +296,17 @@ impl ArchiveWorkspace {
         let mut pending = self.context_menu.take()?;
         let mut menu = None;
         if !pending.shown {
+            #[cfg(any(windows, test))]
+            if let Some(target) = pending.desktop_target {
+                // Windows can return focus before the picker's result arrives.
+                // Its completion wakes the UI so the menu can try again.
+                if self.native_picker_pending() {
+                    self.context_menu = Some(pending);
+                    return None;
+                }
+                pending.menu.entries = target.entries(self.desktop_menus());
+                pending.generation = self.generation;
+            }
             self.refresh_open_with(&mut pending.menu);
             if !self.open_with_looking(&pending.menu) || super::open_with::wait_over(pending.opened)
             {
@@ -378,8 +393,26 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(any(windows, test))]
-    pub(super) fn open_desktop_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2) {
-        self.open_menu(entries, anchor, true);
+    pub(super) fn open_desktop_menu(&mut self, target: DesktopMenuTarget, anchor: egui::Pos2) {
+        if self.native_context_menus {
+            self.open_menu(Vec::new(), anchor, true);
+            if let Some(pending) = &mut self.context_menu {
+                pending.desktop_target = Some(target);
+            }
+        } else {
+            self.open_menu(target.entries(self.desktop_menus()), anchor, true);
+        }
+    }
+
+    #[cfg(any(windows, test))]
+    pub(super) fn dismiss_pending_desktop_menu(&mut self) {
+        if self
+            .context_menu
+            .as_ref()
+            .is_some_and(|pending| !pending.shown && pending.desktop_target.is_some())
+        {
+            self.context_menu = None;
+        }
     }
 
     fn open_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2, show_shortcuts: bool) {
@@ -390,36 +423,26 @@ impl ArchiveWorkspace {
         };
         // Ask for an Open With list now, or fill it from what is known.
         self.refresh_open_with(&mut menu);
+        let pending = PendingMenu {
+            menu,
+            #[cfg(any(windows, test))]
+            desktop_target: None,
+            generation: self.generation,
+            shown: false,
+            focus: None,
+            return_focus: None,
+            press: None,
+            target: None,
+            submenu: None,
+            scroll_offsets: [0.0; 2],
+            reveal_focus: false,
+            pointer_focus: true,
+            opened: std::time::Instant::now(),
+        };
         if self.native_context_menus {
-            self.context_menu = Some(PendingMenu {
-                menu,
-                generation: self.generation,
-                shown: false,
-                focus: None,
-                return_focus: None,
-                press: None,
-                target: None,
-                submenu: None,
-                scroll_offsets: [0.0; 2],
-                reveal_focus: false,
-                pointer_focus: true,
-                opened: std::time::Instant::now(),
-            });
+            self.context_menu = Some(pending);
         } else {
-            self.drawn_menu = Some(PendingMenu {
-                menu,
-                generation: self.generation,
-                shown: false,
-                focus: None,
-                return_focus: None,
-                press: None,
-                target: None,
-                submenu: None,
-                scroll_offsets: [0.0; 2],
-                reveal_focus: false,
-                pointer_focus: true,
-                opened: std::time::Instant::now(),
-            });
+            self.drawn_menu = Some(pending);
         }
     }
 

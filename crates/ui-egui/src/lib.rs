@@ -7,6 +7,7 @@ mod changes;
 mod columns;
 mod comment;
 mod credentials;
+mod disk_drop;
 mod edits;
 mod entry_views;
 mod extract_into;
@@ -216,6 +217,7 @@ pub enum WorkspaceCommand {
     /// Select one of the native macOS Inspector segments.
     SelectInspectorTab(u8),
     FocusSearch,
+    FocusFilesSearch,
     ToggleSearch,
     SearchQuery(String),
     FilesSearchQuery(String),
@@ -288,6 +290,7 @@ pub struct ToolbarState {
     pub can_select_all: bool,
     pub can_cancel: bool,
     pub can_search: bool,
+    pub can_search_files: bool,
     pub search_visible: bool,
     pub can_change_view: bool,
     pub can_go_back: bool,
@@ -584,6 +587,7 @@ pub struct ArchiveWorkspace {
     navigation_index: usize,
     recent_archives: Vec<PathBuf>,
     favorites_query: String,
+    files_search_focus_pending: bool,
     favorite_places: Vec<FavoritePlace>,
     favorite_label_edit: Option<(usize, String)>,
     filesystem: Option<FilesystemBrowser>,
@@ -656,6 +660,8 @@ pub struct ArchiveWorkspace {
     inspector_tab: u8,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
+    drop_choice: Option<disk_drop::DropChoice>,
+    deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
     add_review: Option<add_inputs::AddReview>,
     cleanup_review: Option<portable_cleanup::CleanupReview>,
     new_archive: Option<new_archive::NewArchive>,
@@ -938,6 +944,7 @@ impl ArchiveWorkspace {
             navigation_index: 0,
             recent_archives: Vec::new(),
             favorites_query: String::new(),
+            files_search_focus_pending: false,
             favorite_places: Vec::new(),
             favorite_label_edit: None,
             filesystem: None,
@@ -1004,6 +1011,8 @@ impl ArchiveWorkspace {
             native_inspector_in_titlebar: true,
             inspector_tab: 0,
             native_alerts: None,
+            drop_choice: None,
+            deferred_disk_drop: None,
             add_review: None,
             cleanup_review: None,
             new_archive: None,
@@ -1264,6 +1273,7 @@ impl ArchiveWorkspace {
                         }
                     )),
             can_search: has_archive && !self.source_changed && idle,
+            can_search_files: idle && self.files_search_available(),
             search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
             can_go_back: idle && self.history_index(true).is_some(),
@@ -1992,6 +2002,20 @@ impl ArchiveWorkspace {
                 context
                     .memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
             }
+            WorkspaceCommand::FocusFilesSearch
+                if self.workspace_idle()
+                    && self.files_search_available()
+                    && !self.preview_window_focused(context) =>
+            {
+                self.show_sidebar = true;
+                self.files_search_focus_pending = true;
+                if !self.native_toolbar_attached {
+                    context.memory_mut(|memory| {
+                        memory.request_focus(egui::Id::unique("files_search"))
+                    });
+                }
+                context.request_repaint();
+            }
             WorkspaceCommand::ToggleSearch if !self.native_toolbar_attached => {
                 self.toggle_archive_search(context);
             }
@@ -2097,6 +2121,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.service_drop_choice(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
         self.repaint = Some(context.clone());
@@ -2197,7 +2222,10 @@ impl ArchiveWorkspace {
                     )
                 }
                 NativePickerPurpose::CreateDestination { separate: true } => {
-                    "Choose Folder for New ZIP Archives".into()
+                    self.new_archive.as_ref().map_or_else(
+                        || "Choose Folder for New ZIP Archives".into(),
+                        new_archive::NewArchive::folder_panel_title,
+                    )
                 }
                 NativePickerPurpose::Add(ref target) => match (target.mode, target.folder_picker) {
                     (UpdateMode::AddReplace, false) => "Add Files",
@@ -2427,7 +2455,7 @@ impl ArchiveWorkspace {
                 };
                 if let NativePickerPurpose::Add(target) = purpose {
                     if let Some(paths) = paths {
-                        self.plan_add_inputs(target, paths, context);
+                        self.plan_add_inputs(target, paths, false, context);
                     }
                     return;
                 }
@@ -2545,22 +2573,15 @@ impl ArchiveWorkspace {
         }
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
-            // The native window event supplies paths without the drop
-            // coordinates on several platforms. An editable document adds
-            // them to its open folder regardless of ordinary pointer state.
-            if self.can_add() {
-                self.add_dropped_inputs(
-                    dropped
-                        .iter()
-                        .map(|file| file.path().to_path_buf())
-                        .collect(),
-                    ui.ctx(),
-                );
-            } else if self.workspace_idle() && dropped.len() == 1 {
-                self.open(dropped[0].path().to_path_buf(), ui.ctx());
-            } else if self.workspace_idle() {
-                self.error = Some("Drop one archive at a time.".into());
-            }
+            self.handle_disk_drop(
+                dropped
+                    .iter()
+                    .map(|file| file.path().to_path_buf())
+                    .collect(),
+                ui.ctx(),
+            );
+        } else {
+            self.resume_disk_drop(ui.ctx());
         }
         if ui.input(|input| input.viewport().close_requested()) && self.hold_window_close() {
             ui.ctx()
@@ -2585,13 +2606,10 @@ impl ArchiveWorkspace {
             self.show_sidebar = !self.show_sidebar;
         }
         if !self.native_toolbar_attached
-            && self.document.is_some()
-            && !self.source_changed
-            && self.workspace_idle()
+            && !self.drawn_menu_open()
             && !egui::Popup::is_any_open(ui.ctx())
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
-            self.dispatch_command(WorkspaceCommand::FocusSearch, ui.ctx());
+            self.desktop_search_shortcut(ui);
         }
         if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
             self.navigate_with_pointer_history(true, ui.ctx());
@@ -2823,7 +2841,19 @@ impl ArchiveWorkspace {
             self.show_desktop_menu_bar(ui);
         }
         let workspace_width = ui.available_width();
-        let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
+        let files = side_pane::SidePane::Favorites;
+        if self.files_search_focus_pending {
+            self.files_search_focus_pending = self.show_sidebar
+                && self.workspace_idle()
+                && self.files_search_available()
+                && ui.input(|input| input.focused);
+            if self.files_search_focus_pending {
+                // A focus command accepts typing immediately. The ordinary
+                // pane toggles and divider keep their existing motion.
+                files.reveal_immediately(ui);
+            }
+        }
+        let sidebar = files.fraction(ui, self.show_sidebar);
         if !cfg!(target_os = "macos") {
             self.desktop_toolbar(ui);
         } else if !self.native_toolbar_attached {
@@ -3103,6 +3133,7 @@ impl ArchiveWorkspace {
             }) => self.creation_finished(report, &path, mode, view),
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
+            Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
             Ok(Completed::InputsPlanned {
                 plan,
                 summary,
@@ -4339,7 +4370,8 @@ impl ArchiveWorkspace {
             ui.vertical_centered(|ui| {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(&title).font(typography::semibold(METRICS.heading)),
+                        egui::RichText::new(&title)
+                            .font(typography::semibold(typography::INSPECTOR_HEADING)),
                     )
                     .truncate(),
                 )
@@ -4352,7 +4384,8 @@ impl ArchiveWorkspace {
                 ui.add_sized(
                     [name_width, 27.0],
                     egui::Label::new(
-                        egui::RichText::new(&title).font(typography::semibold(METRICS.heading)),
+                        egui::RichText::new(&title)
+                            .font(typography::semibold(typography::INSPECTOR_HEADING)),
                     )
                     .truncate(),
                 )
@@ -4571,6 +4604,7 @@ impl ArchiveWorkspace {
     /// Some compositors still route input to the workspace behind a native alert.
     fn modal_archive_alert_pending(&self) -> bool {
         self.alert_pending()
+            || self.drop_choice.is_some()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
             || self.recovery_alert_on_screen()
@@ -4788,6 +4822,7 @@ impl ArchiveWorkspace {
         let entries = self
             .selected_entries
             .iter()
+            .filter(|id| document.snapshot.apple_double(**id).is_none())
             .filter_map(|id| document.entry(*id))
             .map(|entry| entry.name.display.as_str());
         let folders = self.selected_folders.iter().map(String::as_str);
@@ -6328,6 +6363,20 @@ impl ArchiveWorkspace {
             )
     }
 
+    fn files_search_available(&self) -> bool {
+        !self.show_open_path
+            && !self.extraction.open
+            && !self.show_settings
+            && self.favorite_label_edit.is_none()
+    }
+
+    /// The native host calls this after laying out the Files controls.
+    pub fn try_focus_native_files_search(&mut self, focus: impl FnOnce() -> bool) {
+        if self.files_search_focus_pending && self.native_files_controls.is_some() && focus() {
+            self.files_search_focus_pending = false;
+        }
+    }
+
     /// Rectangle reserved by Files for the native search and refresh controls.
     pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
         if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
@@ -6429,6 +6478,7 @@ impl ArchiveWorkspace {
                                 .add_sized(
                                     [available, 0.0],
                                     egui::TextEdit::singleline(&mut self.favorites_query)
+                                        .id(egui::Id::unique("files_search"))
                                         .text_color_opt(appearance::editor_color(ui))
                                         .hint_text(if compact { "Search" } else { "Search Files" })
                                         .font(typography::regular(METRICS.body))
@@ -6439,6 +6489,12 @@ impl ArchiveWorkspace {
                                 node.set_label("Search Files");
                             });
                             appearance::editor_outline(ui, &edit);
+                            if self.files_search_focus_pending
+                                && ui.clip_rect().contains_rect(edit.rect)
+                            {
+                                edit.request_focus();
+                                self.files_search_focus_pending = false;
+                            }
                             if edit.changed() {
                                 self.rebuild_favorites_rows();
                             }
@@ -8189,6 +8245,16 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
+                if cfg!(target_os = "macos") {
+                    let styles = &mut ui.style_mut().text_styles;
+                    let body = typography::regular(typography::INSPECTOR_BODY);
+                    styles.insert(egui::TextStyle::Body, body.clone());
+                    styles.insert(egui::TextStyle::Button, body);
+                    styles.insert(
+                        egui::TextStyle::Heading,
+                        typography::semibold(typography::INSPECTOR_HEADING),
+                    );
+                }
                 let Some(document) = document else {
                     Self::empty_inspector(ui);
                     return;
@@ -8273,7 +8339,7 @@ impl ArchiveWorkspace {
                         } else if preview_exceeds_limit(&document.snapshot, entry) {
                             self.large_preview_controls(ui, entry);
                         } else {
-                            ui.label(egui::RichText::new("Preview").font(typography::semibold(METRICS.section)));
+                            ui.label(egui::RichText::new("Preview").font(typography::semibold(typography::INSPECTOR_SECTION)));
                             ui.add_space(8.0);
                             ui.weak("Select a small file to preview its text, image, or bytes.");
                             ui.small("Stored/Deflate, up to 25 MiB. The complete payload is checked against its CRC32.");
@@ -8377,7 +8443,8 @@ impl ArchiveWorkspace {
                 .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new("Hex").font(typography::semibold(METRICS.section)),
+                        egui::RichText::new("Hex")
+                            .font(typography::semibold(typography::INSPECTOR_SECTION)),
                     );
                     self.inspector_file_preview(ui, document, PreviewDisplay::Hex);
                 });
@@ -9795,6 +9862,9 @@ impl ArchiveWorkspace {
                     ui.label(format!("{} of {} planned entries completed", report.completed_entries.len(), report.entries_planned));
                     if let Some(counts) = extract_into::report_counts(report) {
                         ui.label(counts);
+                    }
+                    if let Some(line) = extract_into::report_apple_double(report) {
+                        ui.label(line);
                     }
                     if report.status == ExtractionStatus::Completed {
                         ui.small("The source archive is unchanged.");
@@ -11501,8 +11571,10 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
 fn centered_heading(ui: &mut egui::Ui, text: &str) {
     ui.vertical_centered(|ui| {
         ui.add(
-            egui::Label::new(egui::RichText::new(text).font(typography::semibold(METRICS.heading)))
-                .wrap(),
+            egui::Label::new(
+                egui::RichText::new(text).font(typography::semibold(typography::INSPECTOR_HEADING)),
+            )
+            .wrap(),
         );
     });
 }
@@ -11516,11 +11588,11 @@ fn inspector_section_heading(ui: &mut egui::Ui, text: &str) {
             .x
             <= width
     };
-    let heading = typography::semibold(METRICS.heading);
+    let heading = typography::semibold(typography::INSPECTOR_HEADING);
     let font = if fits(text, &heading) {
         heading
     } else {
-        typography::semibold(METRICS.section)
+        typography::semibold(typography::INSPECTOR_SECTION)
     };
     let words_fit = text.split_whitespace().all(|word| fits(word, &font));
     let label = egui::Label::new(egui::RichText::new(text).font(font));
@@ -11616,7 +11688,7 @@ struct InspectorCardLayout {
 impl InspectorCardLayout {
     fn measure<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)]) -> Self {
         let width = ui.available_width();
-        let body = typography::regular(METRICS.body);
+        let body = typography::regular(typography::INSPECTOR_BODY);
         let text_width = |text: &str, font: &egui::FontId| {
             ui.painter()
                 .layout_no_wrap(text.into(), font.clone(), egui::Color32::WHITE)
@@ -11626,7 +11698,7 @@ impl InspectorCardLayout {
         // Keep room for a typical size or file kind in the two-column card.
         // A very long path does not turn a wide card into a stacked one.
         let gap = ui.spacing().item_spacing.x;
-        let value_budget = 7.0 * METRICS.body;
+        let value_budget = 7.0 * typography::INSPECTOR_BODY;
         let stacked = rows.iter().any(|(name, value)| {
             text_width(name.as_ref(), &body) + gap + text_width(value, &body).min(value_budget)
                 > width - 2.0 * PROPERTY_CARD_INSET
@@ -11753,11 +11825,11 @@ impl InspectorCardLayout {
             if stacked {
                 row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
                 row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
-                row_ui.add(label(value, METRICS.body, strong).wrap());
+                row_ui.add(label(value, typography::INSPECTOR_BODY, strong).wrap());
             } else {
-                row_ui.add(label(name.as_ref(), METRICS.body, strong).truncate());
+                row_ui.add(label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate());
                 row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add(label(value, METRICS.body, quiet).truncate());
+                    ui.add(label(value, typography::INSPECTOR_BODY, quiet).truncate());
                 });
             }
             if index + 1 != rows.len() {

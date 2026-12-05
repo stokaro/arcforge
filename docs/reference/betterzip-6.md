@@ -101,6 +101,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Preview | Full-size preview of the selected file, including rendered PDFs, also for ordinary files in Favorites; wrap lines, preview font size, slideshow | Platform preview service on a bounded copy for broad formats; Favorites file preview kept as a low-priority idea | #52 |
 | Window and Help | Transcript (operation log), Drop Bar and queue, Welcome Screen; Help has release notes, contact, support and settings folders | An Activity window with copyable reports; Help with release notes, issue reporting and diagnostics without personal data | #147, #103, #148 |
 | Open failure | "An error occurred opening (null)" with Cancel Opening, Open Anyway, Test Archive for a non-archive the sidebar listed | Implemented: the native alert names the case found from the file's content (empty, not an archive with its kind, incomplete, unsupported format, damaged) and offers only Scan for Entries, Open in Default App and Show in Finder where they can work; no "Open Anyway", whose effect would be unclear. Scan for Entries is read-only and marks every entry as recovered, and its listing can be tested (#190). Captures: [why a file did not open](../../screenshots/zip-open-failure/README.md). A file with an archive inside other content, such as an image with a ZIP appended, opens only after the user chooses how to read it: [Open As captures](../../screenshots/open-as/README.md). The Favorites content filter waits for #67 | #150, #53 |
+| Nested archives | Double-click, Command-Return or View opens any entry, an archive included, from a temporary folder in the app macOS associates with its type; the documentation and version histories say nothing about browsing an archive inside another, and it was not exercised | Proposed: open the child in the same window as one more navigation level, with the chain in the path bar and title, Enclosing Folder and Back to return to the entry, and a read-only first slice. 7-Zip File Manager browses nested archives in place the same way; Ark and File Roller open a new window. [Decision and measurements](../decisions/nested-archives.md) | #331, #54 |
 | Test | Toolbar Test action next to Extract and Save; the BetterZip scripting reference shows test commands for one or several archives | Implemented for the whole archive: it runs in the background with a count in the status bar and Cancel Operation, says "all N entries are intact" in the status bar without interrupting, and reports damaged, unchecked or incomplete results in the platform's alert, ending with OK, with an action that selects the entries concerned and a per-entry result in the inspector. A report that found nothing wrong does not need an alert; a damaged archive does. Testing a selection and testing several archives at once are not offered in the window yet; the CLI tests a selection. Captures: [test an archive](../../screenshots/archive-test/README.md) | #45 |
 | About | Version with build number, author, acknowledgments of bundled engines | Version, build date and source commit with a copy action; acknowledgments open the bundled notices | #148 |
 
@@ -118,6 +119,8 @@ This comparison was made under the earlier recreation requirement. Its dimension
 | Inspector | Centered selected basename; path separately; gray right-aligned labels and readable values | Give ordinary file inspection visual priority. Put ZIP encoding/raw-byte diagnostics under disclosure. |
 | Preview | Image uses substantial inspector width and lower-pane space | Render supported real content with bounded background decoding and an aspect-preserving image view. Keep unsupported/oversized content explicit. |
 | Evidence | Owner is targeting macOS | Capture the same fixture/state on real macOS, Windows and Linux. Label client-only frames and native-chrome captures precisely; compare each dimension and leave differences open. |
+
+[System glyph fallback evidence](../../screenshots/cjk-filename-fallback/README.md) records Japanese filenames at ordinary and compact widths.
 
 Matching a few panel positions or recording a difference as an adaptation does not close it. Functional tests and successful native bundles are separate evidence from visual acceptance. Native material effects, system menus/pickers and incomplete capabilities must remain explicit gaps until implemented and exercised.
 
@@ -525,6 +528,17 @@ The current arrangement, first derived from the BetterZip main-window image, is 
 
 Use shared styling tokens and native scale factors. Evaluate real text, long paths, non-ASCII names, smaller windows, and light/dark appearances. Keep archive search distinct from Favorites filtering. Treat fake folder counts, disabled controls that look enabled, and progress without a running job as quality defects.
 
+### Open or add a dropped archive
+
+An archive dropped on the workspace can mean switching documents or adding a
+single file to the archive already open. One native question identifies both
+archives and offers **Open Archive**, **Add to Archive**, and **Cancel**. The
+open document's save prompt and the Add input review remain available through
+their respective choices. Use the existing AppKit, Win32, and Linux dialog
+presenters and their platform button placement. [Apple alert guidelines](https://developer.apple.com/design/human-interface-guidelines/alerts) · [Windows Task Dialog](https://learn.microsoft.com/en-us/windows/win32/controls/task-dialogs) · [GNOME dialog guidelines](https://developer.gnome.org/hig/patterns/feedback/dialogs.html)
+
+[Desktop drop replays and screenshots](../../screenshots/archive-disk-drop/README.md)
+
 ### Archive table and Files sidebar
 
 The archive table sorts by column and keeps each folder's children together
@@ -567,6 +581,9 @@ A caption access key consumes its press and the text it generates. A focused
 editor keeps its contents and receives subsequent ordinary typing.
 [Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
 record opening Go while Search is focused.
+[Compact File menu captures](../../screenshots/windows-nested-file-menu/README.md)
+record keyboard navigation through recent archives and CSV export, including
+focus after the native Save dialog closes.
 Windows 10 and windows without DWM frame extension use the standard Windows
 title bar and native menu bar. Open with uses the icon reported by each
 Shell association. For an indirect packaged logo reference, ArcForge asks
@@ -623,6 +640,11 @@ their sizing rules. The table scrolls horizontally whenever it still overflows.
 The selected archive row clips its fill to the table viewport. The compact
 macOS Outline keeps the highlight and filename visible while the Inspector
 continues showing the selected file. [AppKit resize captures](../../screenshots/macos-archive-table/README.md#selected-row-during-a-compact-resize)
+
+**macOS Inspector typography.** Use the 11-point small system font for
+labels and values, with 13-point semibold titles. The
+[Inspector typography captures](../../screenshots/macos-inspector-typography/README.md)
+show the complete byte count on the archive overview at 296 points.
 
 **Inspector properties.** The tabbed Inspector uses the same property card for
 files, folders inferred from archive paths, and items staged for Save. The
@@ -822,6 +844,14 @@ that the native menu is attached. Windows and Linux workspaces use the remaining
 outline width for the automatic Name column while preserving horizontal scroll
 for extra fields. The Files footer keeps its five controls in one row.
 
+#### Search in the Files pane
+
+**Edit > Search in Files** focuses the filesystem filter, even with no archive
+open. Use **Option+Command+F** on macOS and **Ctrl+Shift+F** on Windows and
+Linux. The command reveals a hidden Files pane immediately so users can type
+as soon as they invoke the shortcut. Opening Files search preserves the
+archive query and selected rows. Command+F and Ctrl+F focus archive search.
+
 #### Back and Forward keyboard shortcuts
 
 The Go menu uses the archive's navigation history and disables directions that
@@ -832,6 +862,12 @@ and [Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/comma
 Plain arrows still navigate archive rows. A focused editor, menu, settings window,
 or separate preview keeps its own input. macOS gets the history commands through
 AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
+
+Mouse Back and Forward use the same commands and take one history step on
+release. GNOME Wayland accepts both standard evdev button pairs through
+Mutter. The GNOME replay checks the visible folder before and after the
+release in light and dark appearance.
+[GNOME mouse history](../../screenshots/desktop-history/README.md#gnome-wayland-mouse-back-and-forward)
 
 #### Open and ascend archive folders
 
@@ -859,6 +895,11 @@ commands, View modes, Search, and Help. The native Windows menus use a trailing
 shortcut column. The Linux menu keeps the selected view's radio indicator and
 displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
 Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
+
+When a native Windows file dialog returns focus, the integrated caption menu
+waits for the picker response before reading the current command states.
+Alt+F can reopen File immediately after Escape cancels an export.
+[Windows Save cancellation replay](../../screenshots/windows-file-menu-after-picker/README.md)
 
 When a portable application menu or submenu exceeds the available height,
 it scrolls inside the window. Moving keyboard focus reveals the focused
@@ -913,6 +954,13 @@ desktop replays verified that canceling export returns focus without
 writing a file and that saving preserves archive entry order.
 [GNOME replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-gnome-wayland) ·
 [Plasma replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-kde-plasma-wayland)
+
+The scoped replays export the filtered rows in display order through
+Current view and the chosen record through Selection. Both formats
+preserved Unicode in the output on Windows, GNOME and Plasma. The KDE
+FileChooser replay verified both scopes in Breeze Light and Dark,
+including focus return on escape and a pointer retry.
+[Scoped listing replays](../../screenshots/scoped-listing/README.md)
 
 #### Linux archive row accessibility
 
@@ -1041,6 +1089,43 @@ lets the capture scenes check the same labels everywhere.
 Open gaps: the Windows and Linux observers do not read back the selected file
 type; the captured image shows it. Scenes 55 to 59, 66 to 68, 72, 73, 89, 90
 and the new 93 (RAR Options) need a CI recapture.
+
+### Separate Outputs as compressed files — 2026-12-05
+
+**ArcForge decision (#379):** One ZIP per Input… can make each selected file
+a single-file stream (gzip, XZ, Zstandard, bzip2, lzip, Brotli or zlib)
+instead of a ZIP. Finder's Compress and Windows' Send to compressed folder
+write ZIPs only; how BetterZip 6's save presets handle several items was not
+checked for this decision. Command-line users get the same result with
+`gzip file1 file2`, one `.gz` per file beside its input. ArcForge offers the
+formats it writes and verifies, one output per file, through the
+single-stream path, into a folder the user chooses.
+
+The type of each output is chosen with **Format…**, the first of the
+review's Options… once One ZIP per Input… is on. Its alert, Output Format,
+pages the eight types two at a time with Other Formats…, like the levels,
+so it keeps three buttons besides Cancel; a type with levels then asks for
+the level, the default first. Separate Outputs saves into a folder chosen
+in the platform's folder panel, which has no file type list, unlike the save
+panel that chooses the type of one archive (#502). Adding a type pop-up to
+the folder panel would take three different mechanisms: an accessory view
+in `NSOpenPanel`, a combo box from `IFileDialogCustomize` on a folder-picking
+`IFileOpenDialog`, and the portal's `choices` on Linux, which zenity, the
+fallback, does not have. That is left open; the Options… alert works the
+same on every platform today.
+
+A stream holds one file, so a selected folder cannot be one. Rather than
+refusing the whole batch, the review lists the folder as skipped with its
+reason, and a note says why and that ZIP Archives in Format… includes it.
+The skip is an input problem, so the review offers Use Eligible Items… in
+place of Choose Destination… and nothing is written until the user accepts
+it. The review is titled Review New Compressed Files, the folder panel
+Choose Folder for New Compressed Files, and the result New Compressed Files;
+the status line counts the files. A cancel or failure keeps the outputs
+already saved and names them.
+
+Open gaps: no type list in the folder panel (above). Scene 94 is new and
+needs a CI capture on all three platforms.
 
 ## State inventory
 

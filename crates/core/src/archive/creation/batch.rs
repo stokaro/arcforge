@@ -1,4 +1,5 @@
-//! Per-input ZIP creation over the same verified publication as a single ZIP.
+//! Separate Outputs: one ZIP, or one single-file stream, per selected item,
+//! each over the same verified publication as a single output.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -10,14 +11,58 @@ use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::inputs::plan_archive_roots;
 use crate::archive::provider::{check_zip_destination, create_zip_at};
+use crate::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, create_stream_at};
 use crate::archive::zip_metadata::policy::CREATE_POLICY;
 use crate::archive::{
-    ArchiveError, CancellationToken, CreateOptions, CreateProgress, CreateReport, InputLimits,
-    MetadataPolicy, NewArchiveInputs, PlanSummary, StreamLimits, check_creation_options,
+    ArchiveError, CancellationToken, CreateFormat, CreateOptions, CreateProgress, CreateReport,
+    InputLimits, MetadataPolicy, NewArchiveInputs, PlanSummary, StreamLimits,
+    check_creation_options,
 };
 
+/// What each output of Separate Outputs is.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "format")]
+pub enum BatchOutput {
+    /// A ZIP of each selected file or folder.
+    #[default]
+    Zip,
+    /// Each selected file compressed on its own as a single-file stream
+    /// (#379). A selected folder cannot be one: it is a skipped problem.
+    Stream(StreamFormat),
+}
+
+impl BatchOutput {
+    /// The output that `format` writes for each selected item. Only ZIPs
+    /// and single-file streams are written per item.
+    pub fn of(format: &CreateFormat) -> Result<Self, ArchiveError> {
+        match format {
+            CreateFormat::Zip => Ok(Self::Zip),
+            CreateFormat::Stream(stream) => Ok(Self::Stream(stream.format)),
+            other => Err(ArchiveError::Unsupported(format!(
+                "separate outputs are ZIPs or compressed files, not .{} archives",
+                other.extension()
+            ))),
+        }
+    }
+
+    /// The suffix each output gets, without the dot.
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Zip => "zip",
+            Self::Stream(format) => format.extension(),
+        }
+    }
+
+    pub const fn metadata_policy(self) -> MetadataPolicy {
+        match self {
+            Self::Zip => CREATE_POLICY,
+            Self::Stream(_) => STREAM_CREATE_POLICY,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
-pub struct PlannedZip {
+pub struct PlannedOutput {
     /// Generated relative filename. An entirely skipped input has no output.
     pub filename: Option<String>,
     pub inputs: NewArchiveInputs,
@@ -27,18 +72,25 @@ pub struct PlannedZip {
 #[derive(Debug, Serialize)]
 pub struct CreateBatchPlan {
     pub metadata_policy: MetadataPolicy,
-    archives: Vec<PlannedZip>,
+    output: BatchOutput,
+    archives: Vec<PlannedOutput>,
 }
 
 impl CreateBatchPlan {
-    pub fn archives(&self) -> &[PlannedZip] {
+    pub fn archives(&self) -> &[PlannedOutput] {
         &self.archives
+    }
+
+    /// What the plan was made for: its names, and for a stream, its
+    /// skipped folders, depend on it.
+    pub fn output(&self) -> BatchOutput {
+        self.output
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct CreateBatchProgress {
-    /// ZIP being processed, starting at 1.
+    /// Output being processed, starting at 1.
     pub archive: usize,
     pub total: usize,
     pub current: CreateProgress,
@@ -47,6 +99,7 @@ pub struct CreateBatchProgress {
 #[derive(Debug, Serialize)]
 pub struct CreatedArchiveBatch {
     pub metadata_policy: MetadataPolicy,
+    pub output: BatchOutput,
     pub archives: Vec<CreateReport>,
     pub skipped: usize,
     /// Whether the selected folder still resolved to the same directory
@@ -54,14 +107,19 @@ pub struct CreatedArchiveBatch {
     pub destination_verified: bool,
 }
 
-/// Plan one archive for each selected root. Preserve duplicate basenames
-/// with stable numbered outputs, keeping naturally available names first.
+/// Plan one `output` for each selected root, named after it with the
+/// output's suffix. Preserve duplicate basenames with stable numbered
+/// outputs, keeping naturally available names first. For a stream, a
+/// selected folder is listed as a skipped problem and is not read.
 pub fn plan_create_batch(
     sources: &[PathBuf],
+    output: BatchOutput,
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<CreateBatchPlan, ArchiveError> {
-    let plans = plan_archive_roots(sources, limits, cancel)?;
+    let files_only = matches!(output, BatchOutput::Stream(_));
+    let plans = plan_archive_roots(sources, files_only, limits, cancel)?;
+    let suffix = format!(".{}", output.extension());
     let mut archives = Vec::with_capacity(plans.len());
     let mut reserved = BTreeSet::new();
     for inputs in plans {
@@ -70,13 +128,13 @@ pub fn plan_create_batch(
         let filename = inputs.staged().next().map(|(name, _)| {
             let root = name.trim_end_matches('/');
             let name = format!(
-                "{}.zip",
-                &root[..root.floor_char_boundary(255 - ".zip".len())]
+                "{}{suffix}",
+                &root[..root.floor_char_boundary(255 - suffix.len())]
             );
             reserved.insert(portable_collision_key(&name));
             name
         });
-        archives.push(PlannedZip {
+        archives.push(PlannedOutput {
             filename,
             inputs,
             summary,
@@ -100,15 +158,15 @@ pub fn plan_create_batch(
             .inputs
             .staged()
             .next()
-            .expect("planned ZIP has a root");
+            .expect("a planned output has a root");
         let root = root.trim_end_matches('/');
-        let prefix = &root[..root.floor_char_boundary(255 - ".zip".len() - suffix_bytes)];
+        let prefix = &root[..root.floor_char_boundary(255 - suffix.len() - suffix_bytes)];
         let next = next_by_prefix
             .entry(portable_collision_key(prefix))
             .or_insert(2);
         loop {
             cancel.check()?;
-            let candidate = format!("{prefix} ({next}).zip");
+            let candidate = format!("{prefix} ({next}){suffix}");
             *next += 1;
             if reserved.insert(portable_collision_key(&candidate)) {
                 *name = candidate;
@@ -117,22 +175,30 @@ pub fn plan_create_batch(
         }
     }
     Ok(CreateBatchPlan {
-        metadata_policy: CREATE_POLICY,
+        metadata_policy: output.metadata_policy(),
+        output,
         archives,
     })
 }
 
-/// Check the aggregate input limits and each ZIP's independent settings.
+/// Check each output's own settings, and for ZIPs the aggregate input
+/// limits. A stream, like a single one, has no write limits. Without
+/// `skip_problems`, a skipped problem, such as a selected folder where
+/// each file becomes a stream, refuses the whole batch before anything is
+/// written.
 pub fn check_create_batch_options(
     plan: &CreateBatchPlan,
     options: &CreateOptions,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    if options.format != crate::archive::CreateFormat::Zip {
-        return Err(ArchiveError::Unsupported(
-            "separate outputs are ZIPs; compress one file at a time into a stream".into(),
-        ));
+    let output = BatchOutput::of(&options.format)?;
+    if output != plan.output {
+        return Err(ArchiveError::Unsupported(format!(
+            "the outputs were planned as .{} files; plan them again for .{}",
+            plan.output.extension(),
+            output.extension()
+        )));
     }
     let mut entries = 0_u64;
     let mut bytes = 0_u64;
@@ -146,11 +212,17 @@ pub fn check_create_batch_options(
     }
     cancel.check()?;
     if entries == 0 {
-        return Err(ArchiveError::Unsupported(
-            "choose at least one eligible file or folder".into(),
-        ));
+        return Err(ArchiveError::Unsupported(match output {
+            BatchOutput::Zip => "choose at least one eligible file or folder".into(),
+            BatchOutput::Stream(format) => format!(
+                "choose at least one file: a {} holds one file, and a folder cannot be one",
+                format.label()
+            ),
+        }));
     }
-    if entries > limits.max_entries || bytes > limits.max_total_bytes {
+    if output == BatchOutput::Zip
+        && (entries > limits.max_entries || bytes > limits.max_total_bytes)
+    {
         return Err(ArchiveError::LimitExceeded(
             "batch ZIP entries or total input size".into(),
         ));
@@ -176,20 +248,19 @@ fn check_batch_destination(
     cancel: &CancellationToken,
 ) -> Result<DestinationParent, ArchiveError> {
     check_create_batch_options(plan, options, limits, cancel)?;
+    let missing = match plan.output {
+        BatchOutput::Zip => "choose an existing folder for the ZIP outputs",
+        BatchOutput::Stream(_) => "choose an existing folder for the compressed files",
+    };
     if directory.as_os_str().is_empty() {
-        return Err(ArchiveError::InvalidDestination(
-            "choose an existing folder for the ZIP outputs".into(),
-        ));
+        return Err(ArchiveError::InvalidDestination(missing.into()));
     }
     let mut names = plan
         .archives()
         .iter()
         .filter_map(|archive| archive.filename.as_deref());
     let first = names.next().expect("checked that there are outputs");
-    let target = DestinationParent::open_file(
-        &directory.join(first),
-        "choose an existing folder for the ZIP outputs",
-    )?;
+    let target = DestinationParent::open_file(&directory.join(first), missing)?;
     check_zip_destination(&target)?;
     for name in names {
         cancel.check()?;
@@ -198,9 +269,11 @@ fn check_batch_destination(
     Ok(target)
 }
 
-/// Check every output before writing, then verify and publish each ZIP as
-/// its own exclusive transaction. An interruption returns the exact paths
-/// already saved. Read limits and the deadline are shared by the batch.
+/// Check every output before writing, then verify and publish each ZIP or
+/// stream as its own exclusive transaction. An interruption returns the
+/// exact paths already saved and leaves them and the inputs as they are.
+/// The ZIPs share the batch's read limits and deadline; a stream has none,
+/// as a single one has none.
 pub fn create_archive_batch(
     plan: &CreateBatchPlan,
     directory: &Path,
@@ -229,23 +302,35 @@ pub fn create_archive_batch(
         .filter_map(|planned| Some((planned.filename.as_deref()?, &planned.inputs)))
         .enumerate()
     {
-        let result = target.sibling(name).and_then(|output| {
-            create_zip_at(
-                inputs,
-                &output,
-                options,
-                &remaining,
-                started,
-                cancel,
-                &mut |current| {
-                    progress(CreateBatchProgress {
-                        archive: archive + 1,
-                        total,
-                        current,
-                    });
-                },
-            )
-        });
+        let mut report = |current| {
+            progress(CreateBatchProgress {
+                archive: archive + 1,
+                total,
+                current,
+            });
+        };
+        let result = target
+            .sibling(name)
+            .and_then(|output| match &options.format {
+                CreateFormat::Stream(stream) => create_stream_at(
+                    inputs,
+                    &output,
+                    stream,
+                    options.skip_problems,
+                    cancel,
+                    &mut report,
+                )
+                .map(|created| (created, 0)),
+                _ => create_zip_at(
+                    inputs,
+                    &output,
+                    options,
+                    &remaining,
+                    started,
+                    cancel,
+                    &mut report,
+                ),
+            });
         match result {
             Ok((created, bytes_read)) => {
                 remaining.max_read_bytes -= bytes_read;
@@ -262,7 +347,8 @@ pub fn create_archive_batch(
         }
     }
     Ok(CreatedArchiveBatch {
-        metadata_policy: CREATE_POLICY,
+        metadata_policy: plan.output.metadata_policy(),
+        output: plan.output,
         archives: reports,
         skipped,
         destination_verified: target.verify_parent().is_ok(),

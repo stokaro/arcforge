@@ -328,6 +328,28 @@ const COMMENT_EVIDENCE: Evidence = Evidence {
     revision: "2f967244b1e5a93b6338f4ee24fadc59ec48d991",
 };
 
+/// The split ZIP regressions (#491), run on the targets named.
+const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
+    fixtures: &["tests/fixtures/split-zip-sets.hex"],
+    tests: &[
+        "crates/core/src/archive/provider_tests/split_zip.rs::info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists",
+        "crates/core/src/archive/provider_tests/split_zip.rs::preview_test_and_extract_read_entries_across_the_files_of_a_set",
+        "crates/core/src/archive/provider_tests/split_zip.rs::the_open_charges_every_file_of_the_set_to_its_budget",
+        "crates/core/src/archive/provider_tests/split_zip.rs::a_missing_file_is_named_and_a_chosen_one_takes_its_place",
+        "crates/core/src/archive/provider_tests/split_zip.rs::a_wrong_file_chosen_for_a_part_is_refused_as_the_choice",
+        "crates/core/src/archive/provider_tests/split_zip.rs::swapped_repeated_and_cut_files_are_named",
+        "crates/core/src/archive/provider_tests/split_zip.rs::a_file_replaced_during_the_open_or_a_read_fails_with_source_changed",
+        "crates/core/src/archive/source/split_zip.rs::disks_near_two_to_the_64_bytes_map_or_are_refused",
+        "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files",
+        "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file",
+    ],
+    targets: &["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"],
+    revision: "7f56eccd623e365b6a643543d94ab18f391832df",
+};
+
+/// What the ZIP provider reads of a split ZIP (#491).
+const ZIP_VOLUMES: &str = "A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced during the open or a later read fails as a changed file. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).";
+
 /// What a save refuses in a kept or copied entry; see `check_streamable`.
 const SAVE_LIMITS: &str = "Save refuses an archive that keeps an encrypted entry, a method other than Stored or Deflate, a link or special entry, a folder with data, or general-purpose flags other than UTF-8 names and Deflate options.";
 
@@ -468,12 +490,13 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
         &[],
         "ZIP compresses every entry on its own.",
     ),
-    feature(
-        F::Volumes,
-        S::Planned,
-        &[491],
-        "Reading a split ZIP (name.z01, name.z02, … name.zip) is #491. Until a reader passes the layout tests, each of its files, and its files joined, is refused as a split ZIP with that reason (exit code 7), found by the first file's spanning signature without an end record, an end record or ZIP64 locator naming another disk, or a .zNN name with another .zNN of the set, or a .zip naming another disk, beside it (a lone game.z64 is not an archive); a ZIP64 archive, whose locator may count 0 or 1 disks, is read as one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).",
-    ),
+    FeatureRecord {
+        feature: F::Volumes,
+        status: S::Verified,
+        evidence: Some(&SPLIT_ZIP_EVIDENCE),
+        pending: &[],
+        note: ZIP_VOLUMES,
+    },
     FeatureRecord {
         feature: F::Comments,
         status: S::Verified,
@@ -576,7 +599,7 @@ macro_rules! stream {
                 note: STREAM_BUDGETS,
             }],
             pending: &[],
-            boundary: "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.",
+            boundary: "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).",
         }
     };
 }
@@ -677,7 +700,7 @@ macro_rules! tar {
                     O::RawExtract,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported.",
+                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar are never written as files: macOS applies them as the extended attributes, Finder info and resource fork of the item they describe, other systems leave them out, and the review and report name each one.",
                 ),
                 not_offered(
                     O::TransformedExport,
@@ -760,7 +783,7 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "zip",
         label: "ZIP",
         matrix_row: MATRIX_ROWS[0],
-        aliases: &[],
+        aliases: &["z01"],
         extensions: &["zip"],
         provider: Some("zip-rs"),
         operations: &[
@@ -1355,11 +1378,11 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     pending(
         "split-volumes",
-        "Split ZIP, split WIM and cabinet sets",
+        "Split WIM and cabinet sets",
         12,
-        &["z01"],
-        &[491, 87, 86],
-        "Native layouts of several files that ArcForge does not read yet: a split ZIP (name.z01, name.z02, … name.zip, #491), a split WIM (name.swm, name2.swm, …, #87) and a cabinet set (#86). Each file of a split ZIP, and its files joined, is refused as a split ZIP with that reason (exit code 7); ZIP64 and two ZIPs end to end are never taken for one. The other layouts of this row ship (#84): RAR volume sets are part of the RAR record, and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
+        &[],
+        &[87, 86],
+        "Native layouts of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87) and a cabinet set (#86). The other layouts of this row ship: a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
     pending(
         "pe",

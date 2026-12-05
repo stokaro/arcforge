@@ -1,0 +1,526 @@
+//! AppleDouble members: the `._name` files that macOS stores beside a file
+//! or folder to carry its Finder info, resource fork and extended
+//! attributes when the file system or archive cannot hold them. macOS tar
+//! writes one before each member that has such metadata, and `._.` for the
+//! folder the archive was made from.
+//!
+//! The record layout is [RFC 1740](https://www.rfc-editor.org/rfc/rfc1740).
+//! The extended attributes follow the 32 bytes of Finder info, under the
+//! `ATTR` header that Apple's copyfile writes. Every count, offset and
+//! length comes from the member, so each is checked before it is used.
+
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+
+use super::EntryId;
+
+/// The first bytes of an AppleDouble version 2 file: magic and version.
+pub(crate) const HEADER: [u8; 8] = [0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00];
+
+/// The largest member extraction reads into memory to apply. A resource
+/// fork holds at most 16 MiB; a member over this size is reported and
+/// skipped.
+pub(crate) const MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The magic and version, the 16-byte filler and the record count.
+const TABLE_START: usize = 26;
+const RECORD_BYTES: usize = 12;
+/// RFC 1740 defines 15 record IDs, each at most once.
+const MAX_RECORDS: usize = 32;
+const RESOURCE_FORK: u32 = 2;
+const FINDER_INFO: u32 = 9;
+const FINDER_INFO_BYTES: usize = 32;
+/// copyfile pads the Finder info by two bytes before its `ATTR` header.
+const ATTR_PAD: usize = 2;
+const ATTR_MAGIC: &[u8; 4] = b"ATTR";
+/// Magic, debug tag, total size, data start, data length, three reserved
+/// words, flags and the attribute count.
+const ATTR_HEADER_BYTES: usize = 36;
+/// Offset, length, flags and name length, before the name.
+const ATTR_ENTRY_BYTES: usize = 11;
+/// `XATTR_MAXNAMELEN` on macOS, without the terminating NUL.
+const MAX_NAME_BYTES: usize = 127;
+
+pub(crate) const FINDER_INFO_NAME: &str = "com.apple.FinderInfo";
+pub(crate) const RESOURCE_FORK_NAME: &str = "com.apple.ResourceFork";
+
+/// What an AppleDouble member describes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "entry_id")]
+pub enum AppleDoubleOf {
+    /// The file or folder beside the member, `name` for `._name`.
+    Entry(EntryId),
+    /// The folder the archive was made from, for `._.` at its top: the
+    /// folder extraction writes into.
+    Root,
+}
+
+/// What an extraction will do with one AppleDouble member.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct AppleDoubleItem {
+    pub entry_id: EntryId,
+    /// The member's path in the archive, such as `Notes/._a.txt`.
+    pub path: String,
+    /// The output it describes; empty for the folder extraction writes
+    /// into.
+    pub describes: String,
+    #[serde(flatten)]
+    pub action: AppleDoubleAction,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AppleDoubleAction {
+    /// Apply the member as the extended attributes, Finder info and
+    /// resource fork of the item it describes (macOS).
+    Apply,
+    /// Leave the member out. It is never written as a file.
+    Skip { reason: AppleDoubleSkip },
+}
+
+/// Why an AppleDouble member was not applied. It is never written as a
+/// file either way.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppleDoubleSkip {
+    /// This system does not store macOS metadata.
+    NotStored,
+    /// The item it describes is not part of this extraction: not selected,
+    /// left out by the layout, or itself a member that is not written.
+    NotExtracted,
+    /// The item it describes is a link or a special file, which takes no
+    /// metadata from the archive.
+    NotAFileOrFolder,
+    /// The item it describes was not written: it was skipped because of
+    /// what exists, or the extraction stopped first.
+    NotWritten,
+    /// The folder it describes existed before the extraction and keeps its
+    /// own metadata.
+    Existed,
+    /// The member is not valid AppleDouble data. A warning gives the reason.
+    Malformed,
+    /// The member is over the size extraction reads for macOS metadata, or
+    /// the metadata that waits for later items is.
+    TooLarge,
+}
+
+impl AppleDoubleSkip {
+    /// A clause for a report line.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NotStored => "this system does not store macOS metadata",
+            Self::NotExtracted => "the item it describes is not extracted",
+            Self::NotAFileOrFolder => "the item it describes is a link or special file",
+            Self::NotWritten => "the item it describes was not written",
+            Self::Existed => "the folder it describes existed before and keeps its own metadata",
+            Self::Malformed => "it is not valid AppleDouble data",
+            Self::TooLarge => "it is larger than ArcForge reads for macOS metadata",
+        }
+    }
+}
+
+/// What an extraction did with one AppleDouble member.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct AppleDoubleOutcome {
+    pub entry_id: EntryId,
+    /// The member's path in the archive.
+    pub path: String,
+    /// The output it describes, as written: a Keep Both copy's new name.
+    /// Empty for the folder extraction writes into.
+    pub describes: String,
+    #[serde(flatten)]
+    pub result: AppleDoubleResult,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum AppleDoubleResult {
+    /// The metadata in `applied` is on the item; `not_applied` names the
+    /// rest and why.
+    Applied {
+        applied: Vec<String>,
+        not_applied: Vec<NotAppliedMetadata>,
+    },
+    Skipped {
+        reason: AppleDoubleSkip,
+    },
+}
+
+/// One piece of an applied member's metadata that the item did not get.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct NotAppliedMetadata {
+    /// An extended attribute's name, or a record such as `comment`.
+    pub name: String,
+    pub reason: String,
+}
+
+/// The name of an AppleDouble record ID, as the portable cleanup review and
+/// the extraction report show it.
+pub(crate) fn record_label(id: u32) -> &'static str {
+    match id {
+        1 => "data fork",
+        2 => "resource fork",
+        3 => "original filename",
+        4 => "comment",
+        5 | 6 => "icon",
+        8 => "file dates",
+        9 => "Finder info and associated attributes",
+        10 => "Macintosh file info",
+        11 => "ProDOS file info",
+        12 => "MS-DOS file info",
+        13 => "AFP short name",
+        14 => "AFP file info",
+        15 => "AFP directory ID",
+        _ => "unknown field",
+    }
+}
+
+/// Whether `data` starts with the AppleDouble version 2 header.
+pub(crate) fn has_header(data: &[u8]) -> bool {
+    data.starts_with(&HEADER)
+}
+
+/// The metadata an AppleDouble member holds, borrowed from its bytes.
+#[derive(Debug, Default, Eq, PartialEq)]
+pub(crate) struct Metadata<'a> {
+    /// The 32 bytes of Finder info, when any is set.
+    pub finder_info: Option<&'a [u8]>,
+    /// The resource fork, when it is not empty.
+    pub resource_fork: Option<&'a [u8]>,
+    pub attributes: Vec<Attribute<'a>>,
+    /// Other records, such as a comment or file dates, by ID. macOS keeps
+    /// no extended attribute for them.
+    pub other_records: Vec<u32>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Attribute<'a> {
+    pub name: &'a str,
+    pub value: &'a [u8],
+}
+
+fn be16(data: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(
+        data.get(at..at.checked_add(2)?)?.try_into().ok()?,
+    ))
+}
+
+fn be32(data: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(
+        data.get(at..at.checked_add(4)?)?.try_into().ok()?,
+    ))
+}
+
+/// The byte range `offset..offset + length` when it lies within `limit`.
+fn range(offset: u32, length: u32, limit: usize) -> Option<(usize, usize)> {
+    let start = usize::try_from(offset).ok()?;
+    let end = start.checked_add(usize::try_from(length).ok()?)?;
+    (end <= limit).then_some((start, end))
+}
+
+/// Read an AppleDouble member. The error is a clause that says what is
+/// wrong, for a warning.
+pub(crate) fn parse(data: &[u8]) -> Result<Metadata<'_>, &'static str> {
+    if data.get(..4) != Some(&HEADER[..4]) {
+        return Err("the AppleDouble header is missing");
+    }
+    if data.get(4..8) != Some(&HEADER[4..]) {
+        return Err("only AppleDouble version 2 is read");
+    }
+    let count = usize::from(be16(data, 24).ok_or("the record table is missing")?);
+    if count > MAX_RECORDS {
+        return Err("the record table has too many records");
+    }
+    let table_end = TABLE_START + count * RECORD_BYTES;
+    let table = data
+        .get(TABLE_START..table_end)
+        .ok_or("the record table runs past the end")?;
+    let mut metadata = Metadata::default();
+    let mut ids = BTreeSet::new();
+    let mut finder = None;
+    for record in table.as_chunks::<RECORD_BYTES>().0 {
+        let id = be32(record, 0).ok_or("the record table is damaged")?;
+        let offset = be32(record, 4).ok_or("the record table is damaged")?;
+        let length = be32(record, 8).ok_or("the record table is damaged")?;
+        let (start, end) =
+            range(offset, length, data.len()).ok_or("a record lies outside the member")?;
+        if start < table_end {
+            return Err("a record overlaps the record table");
+        }
+        if id == 0 {
+            return Err("a record has the invalid ID 0");
+        }
+        if !ids.insert(id) {
+            return Err("a record appears twice");
+        }
+        match id {
+            FINDER_INFO => finder = Some((start, end)),
+            RESOURCE_FORK => metadata.resource_fork = (end > start).then(|| &data[start..end]),
+            _ => metadata.other_records.push(id),
+        }
+    }
+    if let Some((start, end)) = finder {
+        finder_info(data, start, end, &mut metadata)?;
+    }
+    Ok(metadata)
+}
+
+/// Read the Finder info record at `start..end` and the extended attributes
+/// that copyfile stores after it.
+fn finder_info<'a>(
+    data: &'a [u8],
+    start: usize,
+    end: usize,
+    metadata: &mut Metadata<'a>,
+) -> Result<(), &'static str> {
+    if end - start < FINDER_INFO_BYTES {
+        return Err("the Finder info is shorter than 32 bytes");
+    }
+    let info = &data[start..start + FINDER_INFO_BYTES];
+    metadata.finder_info = info.iter().any(|&byte| byte != 0).then_some(info);
+    let header = start + FINDER_INFO_BYTES + ATTR_PAD;
+    let rest = &data[start + FINDER_INFO_BYTES..end];
+    if data.get(header..header + ATTR_MAGIC.len()) != Some(&ATTR_MAGIC[..])
+        || header + ATTR_HEADER_BYTES > end
+    {
+        // Padding after the Finder info is allowed; anything else is not
+        // a layout this reader knows.
+        return if rest.iter().all(|&byte| byte == 0) {
+            Ok(())
+        } else {
+            Err("the Finder info record holds data that is not an attribute header")
+        };
+    }
+    let attributes = be16(data, header + ATTR_HEADER_BYTES - 2).ok_or("damaged")?;
+    let mut cursor = header + ATTR_HEADER_BYTES;
+    let mut names = BTreeSet::new();
+    for _ in 0..attributes {
+        let fixed = data
+            .get(cursor..cursor + ATTR_ENTRY_BYTES)
+            .filter(|_| cursor + ATTR_ENTRY_BYTES <= end)
+            .ok_or("an extended attribute entry runs past its header")?;
+        let offset = be32(fixed, 0).ok_or("damaged")?;
+        let length = be32(fixed, 4).ok_or("damaged")?;
+        let name_bytes = usize::from(fixed[10]);
+        let name_start = cursor + ATTR_ENTRY_BYTES;
+        let name_end = name_start + name_bytes;
+        if name_end > end {
+            return Err("an extended attribute name runs past its header");
+        }
+        let name = match &data[name_start..name_end] {
+            [name @ .., 0] if !name.is_empty() && !name.contains(&0) => name,
+            _ => return Err("an extended attribute name is empty or not terminated"),
+        };
+        if name.len() > MAX_NAME_BYTES {
+            return Err("an extended attribute name is longer than 127 bytes");
+        }
+        let name =
+            std::str::from_utf8(name).map_err(|_| "an extended attribute name is not UTF-8")?;
+        if name == FINDER_INFO_NAME || name == RESOURCE_FORK_NAME {
+            return Err("an extended attribute repeats the Finder info or resource fork");
+        }
+        if !names.insert(name) {
+            return Err("an extended attribute appears twice");
+        }
+        let (value_start, value_end) = range(offset, length, data.len())
+            .ok_or("an extended attribute value lies outside the member")?;
+        metadata.attributes.push(Attribute {
+            name,
+            value: &data[value_start..value_end],
+        });
+        // Entries are aligned to four bytes.
+        cursor = (name_end + 3) & !3;
+    }
+    Ok(())
+}
+
+/// The record IDs of a member that holds only metadata, for the portable
+/// cleanup: a valid table without the data fork or unknown IDs, whose
+/// unclaimed bytes are all padding. `None` keeps the member.
+pub(crate) fn metadata_only_records(data: &[u8]) -> Option<Vec<u32>> {
+    if data.get(..8)? != HEADER {
+        return None;
+    }
+    let count = usize::from(be16(data, 24)?);
+    if !(1..=13).contains(&count) {
+        return None;
+    }
+    let table_end = TABLE_START + count * RECORD_BYTES;
+    let mut ranges = Vec::with_capacity(count);
+    let mut ids = BTreeSet::new();
+    for record in data
+        .get(TABLE_START..table_end)?
+        .as_chunks::<RECORD_BYTES>()
+        .0
+    {
+        let id = be32(record, 0)?;
+        let offset = usize::try_from(be32(record, 4)?).ok()?;
+        let end = offset.checked_add(usize::try_from(be32(record, 8)?).ok()?)?;
+        // RFC 1740 reserves data-fork ID 1 for AppleSingle. An unknown ID
+        // can carry arbitrary application data, so keep the entire file.
+        if !matches!(id, 2..=6 | 8..=15)
+            || !ids.insert(id)
+            || offset < table_end
+            || end > data.len()
+        {
+            return None;
+        }
+        ranges.push((offset, end));
+    }
+    ranges.sort_unstable();
+    // Modern AppleDouble may have padding between entries. Unclaimed bytes
+    // must be padding, so a header cannot mask a user payload or appendage.
+    let mut end = table_end;
+    for (start, next_end) in ranges {
+        if data.get(end..start)?.iter().any(|&byte| byte != 0) {
+            return None;
+        }
+        end = next_end;
+    }
+    data[end..]
+        .iter()
+        .all(|&byte| byte == 0)
+        .then(|| ids.into_iter().collect())
+}
+
+/// Extended attributes an AppleDouble member may carry that extraction
+/// never applies, and why.
+const NOT_APPLIED: &[(&str, &str)] = &[
+    (
+        "com.apple.quarantine",
+        "the download mark comes only from the archive file",
+    ),
+    ("com.apple.acl.text", "ACLs are never applied"),
+    ("com.apple.provenance", "the system manages it"),
+    ("com.apple.rootless", "the system manages it"),
+    ("com.apple.macl", "the system manages it"),
+];
+
+/// Why extraction leaves out the extended attribute `name`, when it does.
+fn refused(name: &str) -> Option<&'static str> {
+    NOT_APPLIED
+        .iter()
+        .find(|(refused, _)| *refused == name)
+        .map(|(_, reason)| *reason)
+}
+
+/// Apply `metadata` to an item this extraction wrote, through `set`, which
+/// sets one extended attribute on it. Returns the names applied and the
+/// pieces left out, with why.
+pub(crate) fn apply(
+    metadata: &Metadata<'_>,
+    folder: bool,
+    mut set: impl FnMut(&str, &[u8]) -> std::io::Result<()>,
+) -> (Vec<String>, Vec<NotAppliedMetadata>) {
+    let mut applied = Vec::new();
+    let mut not_applied = Vec::new();
+    let mut put = |name: &str, value: &[u8]| match set(name, value) {
+        Ok(()) => applied.push(name.to_owned()),
+        Err(error) => not_applied.push(NotAppliedMetadata {
+            name: name.to_owned(),
+            reason: format!("could not be set: {error}"),
+        }),
+    };
+    let mut skipped = Vec::new();
+    for attribute in &metadata.attributes {
+        match refused(attribute.name) {
+            Some(reason) => skipped.push(NotAppliedMetadata {
+                name: attribute.name.to_owned(),
+                reason: reason.to_owned(),
+            }),
+            None => put(attribute.name, attribute.value),
+        }
+    }
+    if let Some(info) = metadata.finder_info {
+        put(FINDER_INFO_NAME, info);
+    }
+    if let Some(fork) = metadata.resource_fork {
+        if folder {
+            skipped.push(NotAppliedMetadata {
+                name: RESOURCE_FORK_NAME.to_owned(),
+                reason: "a folder has no resource fork".to_owned(),
+            });
+        } else {
+            put(RESOURCE_FORK_NAME, fork);
+        }
+    }
+    for &id in &metadata.other_records {
+        skipped.push(NotAppliedMetadata {
+            name: record_label(id).to_owned(),
+            reason: "macOS keeps no extended attribute for it".to_owned(),
+        });
+    }
+    not_applied.extend(skipped);
+    (applied, not_applied)
+}
+
+/// AppleDouble members laid out as copyfile writes them, for tests on
+/// every system.
+#[cfg(test)]
+pub(crate) fn build(
+    finder_info: [u8; 32],
+    attributes: &[(&str, &[u8])],
+    resource_fork: &[u8],
+) -> Vec<u8> {
+    let mut data = HEADER.to_vec();
+    data.extend_from_slice(b"Mac OS X        ");
+    data.extend_from_slice(&2_u16.to_be_bytes());
+    let finder_start = TABLE_START + 2 * RECORD_BYTES;
+    let entries: usize = attributes
+        .iter()
+        .map(|(name, _)| (ATTR_ENTRY_BYTES + name.len() + 1 + 3) & !3)
+        .sum();
+    let data_start = finder_start + FINDER_INFO_BYTES + ATTR_PAD + ATTR_HEADER_BYTES + entries;
+    let data_length: usize = attributes.iter().map(|(_, value)| value.len()).sum();
+    let attributes_end = data_start + data_length;
+    let finder_end = if attributes.is_empty() {
+        finder_start + FINDER_INFO_BYTES
+    } else {
+        attributes_end
+    };
+    for (id, start, end) in [
+        (FINDER_INFO, finder_start, finder_end),
+        (RESOURCE_FORK, finder_end, finder_end + resource_fork.len()),
+    ] {
+        data.extend_from_slice(&id.to_be_bytes());
+        data.extend_from_slice(&(start as u32).to_be_bytes());
+        data.extend_from_slice(&((end - start) as u32).to_be_bytes());
+    }
+    data.extend_from_slice(&finder_info);
+    if !attributes.is_empty() {
+        data.extend_from_slice(&[0; ATTR_PAD]);
+        data.extend_from_slice(ATTR_MAGIC);
+        data.extend_from_slice(&0_u32.to_be_bytes());
+        data.extend_from_slice(&(attributes_end as u32).to_be_bytes());
+        data.extend_from_slice(&(data_start as u32).to_be_bytes());
+        data.extend_from_slice(&(data_length as u32).to_be_bytes());
+        data.extend_from_slice(&[0; 12]);
+        data.extend_from_slice(&0_u16.to_be_bytes());
+        data.extend_from_slice(&(attributes.len() as u16).to_be_bytes());
+        let mut value_at = data_start;
+        for (name, value) in attributes {
+            let entry_start = data.len();
+            data.extend_from_slice(&(value_at as u32).to_be_bytes());
+            data.extend_from_slice(&(value.len() as u32).to_be_bytes());
+            data.extend_from_slice(&0_u16.to_be_bytes());
+            data.push((name.len() + 1) as u8);
+            data.extend_from_slice(name.as_bytes());
+            data.push(0);
+            while !(data.len() - entry_start).is_multiple_of(4) {
+                data.push(0);
+            }
+            value_at += value.len();
+        }
+        assert_eq!(data.len(), data_start);
+        for (_, value) in attributes {
+            data.extend_from_slice(value);
+        }
+    }
+    data.extend_from_slice(resource_fork);
+    data
+}
+
+#[cfg(test)]
+#[path = "apple_double_tests.rs"]
+mod tests;

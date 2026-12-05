@@ -1039,7 +1039,7 @@ fn os_string_from_bytes(bytes: &[u8]) -> OsString {
 
 /// A file the sidebar lists: its extension belongs to a format this build
 /// opens, such as ZIP, RAR or a compressed stream.
-fn archive_extension(path: &Path) -> bool {
+pub(super) fn archive_extension(path: &Path) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
         .is_some_and(arcforge_core::archive::support::opens_extension)

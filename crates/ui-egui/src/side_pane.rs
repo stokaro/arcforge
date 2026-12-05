@@ -209,6 +209,10 @@ impl SidePane {
         ui.scope_id().with((self.name(), "slide"))
     }
 
+    pub(super) fn reveal_immediately(self, ui: &Ui) {
+        pane_progress(ui, self.motion_id(ui), true, 0.0);
+    }
+
     pub(super) fn fraction(self, ui: &Ui, expanded: bool) -> f32 {
         let context = ui.ctx();
         let id = self.motion_id(ui);

@@ -237,6 +237,11 @@ pub(super) struct Member {
     /// name goes in the last, the only one GNU tar reads.
     pub pax_headers: u32,
     pub warnings: Vec<String>,
+    /// A regular file named `._name` whose data starts with the
+    /// AppleDouble header: macOS metadata, when a member `name` is beside
+    /// it. The listing reads these few bytes as it passes the data.
+    #[serde(default)]
+    pub apple_double: bool,
 }
 
 impl Member {
@@ -984,6 +989,7 @@ impl Walker {
             pax: true,
             pax_headers: 0,
             warnings: Vec::new(),
+            apple_double: false,
         }
     }
 
@@ -1361,6 +1367,7 @@ impl Walker {
                 pax: local.any,
                 pax_headers: local.headers,
                 warnings,
+                apple_double: false,
             })
         })();
         self.globals = globals;
@@ -1558,6 +1565,25 @@ pub(super) struct Listing {
     pub damage: Option<Damage>,
 }
 
+/// The bytes of an AppleDouble header the listing reads.
+const HEADER_PEEK: u64 = 8;
+
+/// Whether `member` is a plain regular file whose name's last component
+/// starts with `._`: a candidate for macOS metadata.
+fn apple_double_name(member: &Member) -> bool {
+    let leaf = member
+        .name
+        .rsplit(|&byte| byte == b'/')
+        .next()
+        .unwrap_or_default();
+    member.role == Role::Entry
+        && member.kind == MemberKind::File
+        && member.sparse.is_none()
+        && member.stored_size == member.size
+        && leaf.len() > 2
+        && leaf.starts_with(b"._")
+}
+
 /// How far a listing is: source bytes read and members found.
 pub(super) type ListProgress<'a> = &'a mut dyn FnMut(u64, u64);
 
@@ -1595,13 +1621,27 @@ pub(super) fn list(
             }
             Err(error) => return Err(error),
         };
+        let mut member = member;
         let end = member.end_offset();
-        let left = end - input.position();
-        let complete = match input.skip(left) {
-            Ok(skipped) if skipped == left => Ok(()),
-            Ok(_) => Err(truncated(member.header_offset)),
-            Err(error) => Err(error),
-        };
+        let mut left = end - input.position();
+        let complete = (|| {
+            if apple_double_name(&member)
+                && input.position() == member.data_offset
+                && left >= HEADER_PEEK
+            {
+                let mut peek = [0_u8; HEADER_PEEK as usize];
+                if input.read_full(&mut peek)? != peek.len() {
+                    return Err(truncated(member.header_offset));
+                }
+                member.apple_double = super::super::apple_double::has_header(&peek);
+                left -= HEADER_PEEK;
+            }
+            match input.skip(left) {
+                Ok(skipped) if skipped == left => Ok(()),
+                Ok(_) => Err(truncated(member.header_offset)),
+                Err(error) => Err(error),
+            }
+        })();
         match complete {
             Ok(()) => members.push(member)?,
             Err(ArchiveError::InvalidArchive(reason)) if !members.is_empty() => {

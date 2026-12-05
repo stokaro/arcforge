@@ -20,7 +20,9 @@
 //!
 //! Providers still read host files. A source reaches one as a
 //! [`ProviderSource`]: a file and, for a provider that reads windows, the
-//! window inside it; any other source is spooled first.
+//! window inside it. A split ZIP's files reach the ZIP provider as the set
+//! itself, read where they are ([`InPlaceSet`]); any other source is
+//! spooled first.
 
 mod budget;
 mod detect;
@@ -29,6 +31,7 @@ mod nested;
 mod parts;
 mod sidecar;
 pub(in crate::archive) mod split;
+pub(in crate::archive) mod split_zip;
 #[cfg(test)]
 mod tests;
 
@@ -108,6 +111,35 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// other source.
     fn joined_modified(&self) -> Option<std::time::SystemTime> {
         None
+    }
+
+    /// For a set of files a provider reads where they are, such as a
+    /// split ZIP's (#491): what it needs to know of them besides their
+    /// bytes. `None` for any other source.
+    fn in_place_set(&self) -> Option<&InPlaceSet> {
+        None
+    }
+}
+
+/// What a provider reading a set of files where they are needs to know of
+/// the set besides its bytes.
+#[derive(Debug)]
+pub struct InPlaceSet {
+    /// How many files the set has.
+    pub volumes: usize,
+    /// Their lengths added up.
+    pub total: u64,
+    /// Rows for Info: the files with their sizes, and which one was opened.
+    pub details: Vec<(&'static str, String)>,
+    /// The file the user selected, one of the set's.
+    pub(in crate::archive) selected: Arc<PartFile>,
+}
+
+impl InPlaceSet {
+    /// A handle of its own to the file the user selected, checked to be the
+    /// file that was opened.
+    pub(in crate::archive) fn selected_file(&self) -> Result<HostWindow, ArchiveError> {
+        self.selected.host_window()
     }
 }
 

@@ -29,6 +29,8 @@ zeroize.workspace = true
 open = { version = "=5.4.5", default-features = false, features = ["shellexecute-on-windows"] }
 
 [dev-dependencies]
+# Inflates the split ZIP fixture sets.
+flate2.workspace = true
 tempfile = "=3.27.0"
 
 [lints]

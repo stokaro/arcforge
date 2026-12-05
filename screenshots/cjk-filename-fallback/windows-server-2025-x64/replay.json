@@ -1,0 +1,34 @@
+{
+  "wide/light": {
+    "width_points": 1024,
+    "fallback_faces": [
+      "system:Yu Gothic UI:2:1"
+    ],
+    "fully_visible_names": 3,
+    "ascii_width_points": 61.875
+  },
+  "wide/dark": {
+    "width_points": 1024,
+    "fallback_faces": [
+      "system:Yu Gothic UI:2:1"
+    ],
+    "fully_visible_names": 3,
+    "ascii_width_points": 61.875
+  },
+  "compact/light": {
+    "width_points": 900,
+    "fallback_faces": [
+      "system:Yu Gothic UI:2:1"
+    ],
+    "fully_visible_names": 3,
+    "ascii_width_points": 61.875
+  },
+  "compact/dark": {
+    "width_points": 900,
+    "fallback_faces": [
+      "system:Yu Gothic UI:2:1"
+    ],
+    "fully_visible_names": 3,
+    "ascii_width_points": 61.875
+  }
+}

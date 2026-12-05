@@ -79,7 +79,7 @@ fn doctor_reports_supported_archive_operations() {
 }
 
 #[test]
-fn doctor_reports_single_disk_zip_and_zip64_operations() {
+fn doctor_reports_zip_and_zip64_operations() {
     let output = cli(&["doctor", "--json"]);
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
@@ -89,7 +89,8 @@ fn doctor_reports_single_disk_zip_and_zip64_operations() {
     assert_eq!(variants[0]["id"], "zip");
     assert_eq!(variants[1]["id"], "zip64");
     for variant in variants {
-        assert_eq!(variant["multi_disk"], false);
+        // Split ZIPs are read (#491).
+        assert_eq!(variant["multi_disk"], true);
         let policies = variant["metadata_policies"].as_array().unwrap();
         assert_eq!(
             policies

@@ -938,39 +938,147 @@ fn file_names(folder: &Path) -> Vec<String> {
     names
 }
 
-/// Each file of a split ZIP says it is one, as the CLI's exit code 7
-/// does, and offers only Show in Finder: no Scan for Entries, which would
-/// read one file as a damaged ZIP, and no Open in Default App (#84).
+/// The split ZIP sets that Info-ZIP and zip4j wrote
+/// (`tests/fixtures/split-zip-sets.hex`), in `folder`: each file is its
+/// name, then its bytes as raw DEFLATE in hexadecimal.
+fn split_zip_sets(folder: &Path) {
+    use std::io::Read as _;
+    let text = include_str!("../../../../tests/fixtures/split-zip-sets.hex");
+    let mut files: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        if line.contains('.') {
+            files.push((line.to_owned(), String::new()));
+        } else if let Some((_, hex)) = files.last_mut() {
+            hex.push_str(line.trim());
+        }
+    }
+    for (name, hex) in files {
+        let packed: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect();
+        let mut bytes = Vec::new();
+        flate2::read::DeflateDecoder::new(packed.as_slice())
+            .read_to_end(&mut bytes)
+            .unwrap();
+        fs::write(folder.join(name), bytes).unwrap();
+    }
+}
+
+/// A split ZIP opens from any of its files, read only, and a missing file
+/// is asked for: Choose File… opens the platform's open panel, and the
+/// file chosen there opens the set, as `--sidecar` does in the CLI (#491).
 #[test]
-fn a_split_zip_says_what_it_is_and_offers_only_show() {
+fn a_split_zip_opens_and_a_missing_file_is_chosen_in_the_open_panel() {
     let context = egui::Context::default();
     let fixture = Fixture::new(b"entry.txt");
     let folder = fixture.directory.join("split");
     fs::create_dir(&folder).unwrap();
+    split_zip_sets(&folder);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(folder.join("Field.z02"), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the set opened");
+    assert_eq!(document.snapshot.entries.len(), 28);
+    let state = workspace.toolbar_state();
+    assert!(state.can_extract_all);
+    assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
+
+    let elsewhere = fixture.directory.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let moved = elsewhere.join("second.bin");
+    fs::rename(folder.join("Field.z02"), &moved).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(folder.join("Field.zip"), &context);
+    finish_job(&mut workspace);
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“Field.zip” needs its volume 2, which is missing."
+    );
+    assert!(alert.detail.contains("“Field.z02”"), "{}", alert.detail);
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::Reveal.label()
+        ]
+    );
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Choose File… is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+    assert_eq!(
+        workspace.native_picker_request,
+        Some(crate::NativePickerPurpose::Sidecar)
+    );
+    let choice = workspace
+        .sidecar_choice
+        .clone()
+        .expect("what the panel is for");
+    assert_eq!(
+        choice.panel_title(),
+        "Choose “Field.z02”, volume 2 of “Field.zip”"
+    );
+    workspace.native_picker_request = None;
+    workspace.sidecar_chosen(Some(moved), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the set opened");
+    assert_eq!(document.snapshot.entries.len(), 28);
+}
+
+/// A split ZIP whose files are swapped is a damaged split ZIP, from any of
+/// its files, and Scan for Entries is not offered for one file of it. A
+/// ZIP whose end record names another disk, without the set's other files
+/// to read, says it is a split ZIP's file and offers only Show in Finder,
+/// as the CLI's exit codes 9 and 7 do (#491).
+#[test]
+fn a_damaged_or_lone_split_zip_file_says_what_it_is_and_offers_only_show() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("split");
+    fs::create_dir(&folder).unwrap();
+    split_zip_sets(&folder);
+    let (first, second) = (folder.join("Field.z01"), folder.join("Field.z02"));
+    let swapped = folder.join("swapped");
+    fs::rename(&first, &swapped).unwrap();
+    fs::rename(&second, &first).unwrap();
+    fs::rename(&swapped, &second).unwrap();
+    for name in ["Field.z01", "Field.z02", "Field.zip"] {
+        let (_, alert) = open_failing(&folder.join(name), &context);
+        assert_eq!(alert.question, format!("“{name}” is damaged."));
+        assert!(
+            alert
+                .detail
+                .starts_with("This split ZIP archive cannot be read: "),
+            "{}",
+            alert.detail
+        );
+        assert_eq!(labels(&alert), [FailureAction::Reveal.label()], "{name}");
+        assert!(!alert.loses_data);
+    }
+
     let mut bytes = stored_zip_entries(&[(b"a.txt", b"first"), (b"b.txt", b"second")]);
     let end = bytes
         .windows(4)
         .rposition(|window| window == b"PK\x05\x06")
         .unwrap();
-    bytes[end + 4..end + 8].copy_from_slice(&[1, 0, 1, 0]);
-    let cut = bytes.len() / 2;
-    fs::write(
-        folder.join("Notes.z01"),
-        [b"PK\x07\x08".as_slice(), &bytes[..cut]].concat(),
-    )
-    .unwrap();
-    fs::write(folder.join("Notes.zip"), &bytes[cut..]).unwrap();
-    for name in ["Notes.z01", "Notes.zip"] {
-        let (_, alert) = open_failing(&folder.join(name), &context);
-        assert_eq!(
-            alert.question,
-            format!("“{name}” is part of a split ZIP archive, which ArcForge cannot open yet.")
-        );
-        assert!(alert.detail.contains("(#491)"), "{}", alert.detail);
-        assert_eq!(labels(&alert), [FailureAction::Reveal.label()], "{name}");
-        assert!(!alert.loses_data);
-    }
-    assert_eq!(file_names(&folder), ["Notes.z01", "Notes.zip"]);
+    bytes[end + 6] = 3;
+    fs::write(folder.join("Disk.zip"), &bytes).unwrap();
+    let (_, alert) = open_failing(&folder.join("Disk.zip"), &context);
+    assert_eq!(
+        alert.question,
+        "“Disk.zip” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder."
+    );
+    assert!(
+        alert.detail.contains("open any of them there"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(labels(&alert), [FailureAction::Reveal.label()]);
+    assert!(!alert.loses_data);
 }
 
 /// The sets with recovery volumes that RAR 6.24 wrote, in `folder`.

@@ -1,0 +1,28 @@
+{
+  "archive_sha256": "6abfb70aaaa0a9421d74efe10661ec6d597d2c6954617b114d5478f9e175cee0",
+  "only_ignored_field": "listing.snapshot_id",
+  "listings": {
+    "all": {
+      "csv": [
+        "Guide 03 Přehled.txt",
+        "Guide 01 café, résumé.txt",
+        "Unrelated.txt",
+        "Guide 02 日本語.txt"
+      ],
+      "text": [
+        "Guide 03 Přehled.txt",
+        "Guide 01 café, résumé.txt",
+        "Unrelated.txt",
+        "Guide 02 日本語.txt"
+      ]
+    },
+    "one": {
+      "csv": [
+        "Guide 02 日本語.txt"
+      ],
+      "text": [
+        "Guide 02 日本語.txt"
+      ]
+    }
+  }
+}

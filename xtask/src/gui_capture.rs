@@ -99,6 +99,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("67-new-stream-level", None),
     ("68-new-stream-review", None),
     ("69-new-stream-created", None),
+    // Scene 94 plans Separate Outputs from scene 69's stream; its review
+    // is canceled, and scene 70 opens its RAR in place of the stream.
+    ("94-separate-streams-review", None),
     ("70-rar-entry-details", None),
     ("71-rar-archive-info", None),
     ("72-new-rar-solid", None),
@@ -154,6 +157,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "66-new-stream-default-level"
             | "67-new-stream-level"
             | "68-new-stream-review"
+            | "94-separate-streams-review"
             | "72-new-rar-solid"
             | "93-new-rar-options"
             | "73-new-rar-review"
@@ -235,6 +239,11 @@ const AGENDA_BYTES: &[u8] = b"Synthetic meeting agenda.\n";
 /// Scenes 66 to 69 choose XZ at level 0 for the same Agenda.txt.
 const CREATED_STREAM: &str = "Agenda.txt.xz";
 const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
+/// Scene 94 makes Agenda.txt and the Station Log folder separate gzip
+/// files at the default level (#379); the review is canceled, so this
+/// output is never written.
+const SEPARATE_STREAM: &str = "Agenda.txt.gz";
+const SEPARATE_STREAM_SETTINGS: &str = "gzip level 6 · Each file on its own, without a ZIP";
 const AGENDA_UTC_SECONDS: u64 = 1_000;
 #[cfg(unix)]
 const AGENDA_SOURCE_MODE: u32 = 0o1644;
@@ -1288,6 +1297,35 @@ fn capture(
                     return Err("the stream walkthrough changed its input or published outside the success scene".into());
                 }
                 recorded["input_unchanged_and_stream_published_only_on_success"] = json!(true);
+            }
+            // Scene 94 reviews from scene 69's stream and writes nothing;
+            // scene 70 checks that the canceled review wrote nothing either.
+            if matches!(
+                *scene,
+                "94-separate-streams-review" | "70-rar-entry-details"
+            ) {
+                if fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
+                    || !directory.join(CREATED_STREAM).try_exists()?
+                    || directory.join(SEPARATE_STREAM).try_exists()?
+                    || RAR_INPUT_FILES.iter().any(|(name, bytes)| {
+                        fs::read(directory.join(RAR_INPUT).join(name))
+                            .ok()
+                            .as_deref()
+                            != Some(*bytes)
+                    })
+                {
+                    return Err(format!(
+                        "{scene} changed an input or wrote a Separate Outputs file"
+                    )
+                    .into());
+                }
+                if *scene == "94-separate-streams-review" {
+                    let opened = read_json(&clients.join("69-new-stream-created.json"))?;
+                    if observed["snapshot_id"] != opened["snapshot_id"] {
+                        return Err(format!("{scene} no longer shows scene 69's stream").into());
+                    }
+                }
+                recorded["inputs_unchanged_and_no_separate_output_written"] = json!(true);
             }
             if matches!(
                 *scene,
@@ -2870,6 +2908,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene.contains("-new-stream-") {
         return validate_new_stream_state(value, scene);
     }
+    if scene == "94-separate-streams-review" {
+        return validate_separate_streams_state(value);
+    }
     if matches!(
         scene,
         "89-new-rar-recovery-record" | "90-new-rar-recovery-volumes"
@@ -3107,6 +3148,54 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     };
     if !valid {
         return Err(format!("{scene} did not present the expected New Archive state").into());
+    }
+    Ok(())
+}
+
+/// Scene 94 (#379): Separate Outputs of Agenda.txt and the Station Log
+/// folder as gzip files. The review names the one output, lists the
+/// folder as skipped and says why, and offers Use Eligible Items… in place
+/// of Choose Destination…; Format… comes first behind Options…. Scene
+/// 69's stream stays open and clean.
+fn validate_separate_streams_state(value: &Value) -> Result<()> {
+    let scene = "94-separate-streams-review";
+    if value["archive_open"] != true
+        || value["archive_name"] != CREATED_STREAM
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["document_dirty"] != false
+        || !value["staged_path"].is_null()
+        || !value["workspace_error"].is_null()
+    {
+        return Err(format!("{scene} has the wrong document, edits or error").into());
+    }
+    let review = &value["new_archive_review"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    let rows = review["details"].as_str().unwrap_or_default();
+    // The rows are in the detail or, where the platform scrolls them, in
+    // the details.
+    let row = |text: &str| detail.contains(text) || rows.contains(text);
+    let valid = review["question"] == case_of(value, "Review New Compressed Files")
+        && review["kind"] == "warning"
+        && review["actions"]
+            == cased(
+                value,
+                &["Use Eligible Items…", "Add More Inputs…", "Options…"],
+            )
+        && review["options"]
+            == cased(value, &["Format…", "Compression…", "Combine in One ZIP…"])
+        && detail.contains(SEPARATE_STREAM_SETTINGS)
+        && detail.contains("1 item will be skipped.")
+        && detail.contains(
+            "Each gzip file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder.",
+        )
+        && detail.contains("A selected folder is skipped: each gzip file holds one file.")
+        && row(SEPARATE_STREAM)
+        && row(&format!(
+            "{RAR_INPUT}/ · Skip · is a folder, and a compressed file holds one file"
+        ))
+        && !row("ZIP mode");
+    if !valid {
+        return Err(format!("{scene} did not present the Separate Outputs review").into());
     }
     Ok(())
 }
@@ -5624,6 +5713,81 @@ mod tests {
         scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
         scene["zip_write_limits"]["detail"] = json!("Active · No Limits");
         assert!(validate_write_limits_state(&scene).is_err());
+    }
+
+    #[test]
+    fn separate_streams_scene_needs_the_skipped_folder_and_the_gzip_output() {
+        let mut review = json!({
+            "archive_open": true,
+            "archive_name": CREATED_STREAM,
+            "snapshot_id": "stream",
+            "document_dirty": false,
+            "staged_path": null,
+            "workspace_error": null,
+            "new_archive_review": {
+                "question": "Review New Compressed Files",
+                "kind": "warning",
+                "detail": format!(
+                    "1 entry · 26 bytes · {SEPARATE_STREAM_SETTINGS}\n1 item will be skipped.\n\nEach gzip file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder.\n\nA selected folder is skipped: each gzip file holds one file. Choose ZIP Archives in Options…, Format… to include folders."
+                ),
+                "details": "Skipped input\n    Station Log/ · Skip · is a folder, and a compressed file holds one file\nAgenda.txt.gz\n    Agenda.txt",
+                "actions": ["Use Eligible Items…", "Add More Inputs…", "Options…"],
+                "options": ["Format…", "Compression…", "Combine in One ZIP…"],
+            },
+        });
+        assert!(alert_scene("94-separate-streams-review"));
+        assert!(validate_alert_state(&review, "94-separate-streams-review").is_ok());
+        for (pointer, invalid) in [
+            // The folder is listed as skipped and the review says why.
+            (
+                "/new_archive_review/details",
+                json!("Agenda.txt.gz\n    Agenda.txt"),
+            ),
+            (
+                "/new_archive_review/detail",
+                json!(format!(
+                    "1 entry · {SEPARATE_STREAM_SETTINGS}\n1 item will be skipped."
+                )),
+            ),
+            // One ZIP per output is another review.
+            (
+                "/new_archive_review/question",
+                json!("Review New ZIP Archives"),
+            ),
+            // Three actions at most besides Cancel (#502), and the type
+            // of each output first behind Options….
+            (
+                "/new_archive_review/actions",
+                json!([
+                    "Use Eligible Items…",
+                    "Choose Destination…",
+                    "Add More Inputs…",
+                    "Options…"
+                ]),
+            ),
+            (
+                "/new_archive_review/options",
+                json!(["Compression…", "Combine in One ZIP…"]),
+            ),
+            ("/archive_name", json!("Meeting Pack.zip")),
+            ("/document_dirty", json!(true)),
+        ] {
+            let mut changed = review.clone();
+            *changed.pointer_mut(pointer).unwrap() = invalid;
+            assert!(
+                validate_alert_state(&changed, "94-separate-streams-review").is_err(),
+                "{pointer}"
+            );
+        }
+        // Windows writes the title and buttons in sentence case.
+        review["os"] = json!("windows");
+        assert!(validate_alert_state(&review, "94-separate-streams-review").is_err());
+        review["new_archive_review"]["question"] = json!("Review new compressed files");
+        review["new_archive_review"]["actions"] =
+            json!(["Use eligible items…", "Add more inputs…", "Options…"]);
+        review["new_archive_review"]["options"] =
+            json!(["Format…", "Compression…", "Combine in one ZIP…"]);
+        assert!(validate_alert_state(&review, "94-separate-streams-review").is_ok());
     }
 
     #[test]

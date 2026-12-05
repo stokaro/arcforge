@@ -123,6 +123,153 @@ fn a_brotli_file_opens_by_its_suffix_and_a_zlib_dictionary_is_refused() {
     assert_eq!(failure["data"]["error"]["kind"], "unsupported", "{failure}");
 }
 
+/// `--separate-into DIR --format FORMAT` compresses each selected file on
+/// its own (#379). A selected folder refuses the batch before anything is
+/// written, unless `--skip-problems` lists it as skipped.
+#[test]
+fn separate_into_compresses_each_selected_file_into_a_stream_of_its_own() {
+    let fixture = Fixture::new();
+    let first = fixture.0.join("a.txt");
+    let second = fixture.0.join("b.txt");
+    fs::write(&first, "first file\n".repeat(200)).unwrap();
+    fs::write(&second, b"second file").unwrap();
+    let folder = fixture.0.join("Photos");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("beach.jpg"), b"jpeg").unwrap();
+    let outputs = fixture.0.join("outputs");
+    fs::create_dir(&outputs).unwrap();
+    let directory = outputs.to_str().unwrap();
+    let sources = [first.as_path(), second.as_path(), folder.as_path()];
+
+    let preview = success(create(
+        &sources,
+        &[
+            "--json",
+            "--dry-run",
+            "--format",
+            "xz",
+            "--separate-into",
+            directory,
+        ],
+    ));
+    assert_eq!(preview["kind"], "create-batch-plan");
+    let plan = &preview["data"]["plan"];
+    assert_eq!(plan["output"]["kind"], "stream");
+    assert_eq!(plan["output"]["format"], "xz");
+    let names: Vec<_> = plan["archives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|planned| planned["filename"].clone())
+        .collect();
+    assert_eq!(names, [Value::Null, "a.txt.xz".into(), "b.txt.xz".into()]);
+    let skipped = &plan["archives"][0]["inputs"]["items"][0];
+    assert_eq!(skipped["path"], "Photos/");
+    assert_eq!(skipped["action"], "skip");
+    assert_eq!(skipped["reason"]["kind"], "folder_in_stream");
+    // A stream stores no time or permissions, so no ZIP metadata is shown.
+    assert!(
+        plan["archives"][1]["inputs"]["items"][0]
+            .get("metadata")
+            .is_none()
+    );
+    assert_eq!(
+        preview["data"]["blocked"]["kind"], "input_unavailable",
+        "{preview}"
+    );
+    assert!(fs::read_dir(&outputs).unwrap().next().is_none());
+
+    // The folder refuses the batch, and nothing is written.
+    let refused = archive_failure(create(
+        &sources,
+        &["--json", "--format", "xz", "--separate-into", directory],
+    ));
+    let error = &refused["data"]["error"];
+    assert_eq!(error["kind"], "input_unavailable", "{refused}");
+    assert_eq!(
+        error["detail"]["reason"],
+        "is a folder, and a compressed file holds one file"
+    );
+    assert_eq!(
+        Path::new(error["detail"]["path"].as_str().unwrap()),
+        folder.as_path()
+    );
+    assert!(fs::read_dir(&outputs).unwrap().next().is_none());
+
+    let created = success(create(
+        &sources,
+        &[
+            "--json",
+            "--format",
+            "xz",
+            "--level",
+            "1",
+            "--skip-problems",
+            "--separate-into",
+            directory,
+        ],
+    ));
+    assert_eq!(created["kind"], "create-batch");
+    assert_eq!(created["data"]["output"]["format"], "xz");
+    assert_eq!(created["data"]["skipped"], 1);
+    let archives = created["data"]["archives"].as_array().unwrap();
+    assert_eq!(archives.len(), 2);
+    for (report, input, name) in [
+        (&archives[0], &first, "a.txt.xz"),
+        (&archives[1], &second, "b.txt.xz"),
+    ] {
+        assert_eq!(report["format"], "xz");
+        assert_eq!(
+            Path::new(report["destination"].as_str().unwrap()),
+            outputs.join(name)
+        );
+        let extracted = fixture.0.join(format!("extracted-{name}"));
+        success(extract(&outputs.join(name), &extracted, &[]));
+        assert_eq!(
+            fs::read(extracted.join(input.file_name().unwrap())).unwrap(),
+            fs::read(input).unwrap()
+        );
+    }
+    let mut written: Vec<_> = fs::read_dir(&outputs)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    written.sort();
+    assert_eq!(written, ["a.txt.xz", "b.txt.xz"]);
+
+    // The text report names each file; an existing name refuses the batch.
+    let again = create(
+        &sources,
+        &[
+            "--format",
+            "gzip",
+            "--skip-problems",
+            "--separate-into",
+            directory,
+        ],
+    );
+    assert!(again.status.success(), "{again:?}");
+    let text = String::from_utf8(again.stdout).unwrap();
+    assert!(text.contains("a.txt.gz ("), "{text}");
+    assert!(text.contains("Skipped 1 inputs."), "{text}");
+    let taken = create(
+        &sources,
+        &[
+            "--format",
+            "gzip",
+            "--skip-problems",
+            "--separate-into",
+            directory,
+        ],
+    );
+    assert_eq!(taken.status.code(), Some(4));
+    assert_eq!(
+        fs::read(&first).unwrap(),
+        "first file\n".repeat(200).as_bytes()
+    );
+    assert_eq!(fs::read(folder.join("beach.jpg")).unwrap(), b"jpeg");
+}
+
 #[test]
 fn create_writes_a_deterministic_stream_that_reopens_as_the_selected_file() {
     let fixture = Fixture::new();
@@ -216,16 +363,26 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    // A compressed TAR is not written per input.
     let separate = create(
         &[&input],
         &[
             "--format",
-            "gzip",
+            "tar.gz",
             "--separate-into",
             fixture.0.to_str().unwrap(),
         ],
     );
     assert_eq!(separate.status.code(), Some(2));
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&separate.stdout),
+        String::from_utf8_lossy(&separate.stderr)
+    );
+    assert!(
+        said.contains("with a stream --format a compressed file, for each input"),
+        "{said}"
+    );
     // Two inputs cannot share one stream.
     let two = create(
         &[&input, &other],
