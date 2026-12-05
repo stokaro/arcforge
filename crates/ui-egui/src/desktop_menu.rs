@@ -696,17 +696,25 @@ impl ArchiveWorkspace {
         menu_height: f32,
         opening: bool,
     ) -> MenuItemFocus {
+        use egui::scroll_area::{ScrollSource, State};
+
         let frame_height = egui::Frame::popup(ui.style()).total_margin().sum().y;
-        use egui::scroll_area::ScrollSource;
-        let mut scroll = egui::ScrollArea::vertical()
-            .max_height((menu_height - frame_height).max(0.0))
+        let scroll_height = (menu_height - frame_height).max(0.0);
+        // An egui popup starts with an estimated area size. Use the actual
+        // height below the heading so that first estimate cannot clip the rows.
+        ui.set_max_height(scroll_height);
+        let scroll_id = "application-menu-scroll";
+        if opening {
+            // Start the reopened popup without the previous scroll motion.
+            let id = ui.make_persistent_id(egui::IdSalt::new(scroll_id));
+            State::default().store(ui.ctx(), id);
+        }
+        egui::ScrollArea::vertical()
+            .id_salt(scroll_id)
+            .max_height(scroll_height)
             .min_scrolled_height(0.0)
             .scroll_source(ScrollSource::SCROLL_BAR | ScrollSource::MOUSE_WHEEL)
-            .animated(false);
-        if opening {
-            scroll = scroll.vertical_scroll_offset(0.0);
-        }
-        scroll
+            .animated(false)
             .show(ui, |ui| self.desktop_menu_rows(ui, entries, menu_height))
             .inner
     }

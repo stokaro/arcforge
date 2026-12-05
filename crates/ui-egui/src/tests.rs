@@ -6261,6 +6261,9 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
     let context = egui::Context::default();
     context.set_os(egui::os::OperatingSystem::Nix);
     configure_style(&context);
+    // The popup starts with a small area estimate even in a tall workspace.
+    // Its rows should fit the window, without inheriting that estimate.
+    context.global_style_mut(|style| style.spacing.default_area_size.y = 96.0);
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.show_desktop_toolbar = false;
     workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
