@@ -329,6 +329,11 @@ impl<'app> WgpuWinitApp<'app> {
                 let when = Instant::now() + info.delay;
                 let cumulative_pass_nr = info.current_cumulative_pass_nr;
 
+                #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+                super::run::pane_probe_event(format_args!(
+                    "enqueue-repaint pass={cumulative_pass_nr} delay={:.6}",
+                    info.delay.as_secs_f64()
+                ));
                 event_loop_proxy
                     .lock()
                     .send_event(UserEvent::RequestRepaint {
@@ -842,6 +847,7 @@ impl WgpuWinitRunning<'_> {
         let workspace_motion = if is_visible && viewport_id == ViewportId::ROOT {
             let moving = app.macos_workspace_layout_in_motion();
             let was_moving = core::mem::replace(&mut shared_mut.workspace_layout_in_motion, moving);
+            super::run::set_pane_probe_active(moving || was_moving);
             let window_resizing = shared_mut.resized_viewport == Some(ViewportId::ROOT);
             if moving || was_moving || window_resizing {
                 // set_window above may have recreated the surface. Reapply the
@@ -1004,6 +1010,14 @@ impl WgpuWinitRunning<'_> {
         sleep_if_invisible_or_minimized(window.map(|window| window.as_ref()));
         #[cfg(feature = "accesskit")]
         shared_mut.prune_accesskit_windows();
+
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        if viewport_id == ViewportId::ROOT {
+            super::run::pane_probe_event(format_args!(
+                "root-complete frame-time={:.6}",
+                integration.beginning.elapsed().as_secs_f64()
+            ));
+        }
 
         if integration.should_close() {
             Ok(EventResult::CloseRequested)

@@ -28,7 +28,8 @@ jobs:
             ':(exclude)scripts/set_hosted_macos_reduce_motion.swift' \
             ':(exclude)xtask/src/gui_capture.rs' \
             ':(exclude)apps/arcforge/src/capture.rs' \
-            ':(exclude)vendor/eframe/src/native/wgpu_integration.rs'
+            ':(exclude)vendor/eframe/src/native/wgpu_integration.rs' \
+            ':(exclude)vendor/eframe/src/native/run.rs'
           mkdir "$RUNNER_TEMP/pane-motion"
           git rev-parse "$PRODUCT_SOURCE" > "$RUNNER_TEMP/pane-motion/source.txt"
           swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"

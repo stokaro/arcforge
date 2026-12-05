@@ -18,6 +18,23 @@ use crate::{
     },
 };
 
+#[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+static PANE_PROBE_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+pub(super) fn set_pane_probe_active(active: bool) {
+    PANE_PROBE_ACTIVE.store(active, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+pub(super) fn pane_probe_event(event: core::fmt::Arguments<'_>) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    if PANE_PROBE_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        let t = START.get_or_init(Instant::now).elapsed().as_secs_f64();
+        eprintln!("arcforge pane loop t={t:.6} {event}");
+    }
+}
+
 /// Minimum interval between repaints for invisible windows.
 ///
 /// On Windows, invisible windows don't receive `RedrawRequested` events,
@@ -229,6 +246,8 @@ impl<T: WinitApp> WinitAppWrapper<T> {
                         // compositor sends a frame callback. Polling in the meantime
                         // busy-loops a whole CPU core.
                         // See https://github.com/emilk/egui/issues/8326.
+                        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+                        pane_probe_event(format_args!("request-redraw id={window_id:?}"));
                         window.request_redraw();
                         self.windows_redraw_deadlines
                             .entry(*window_id)
@@ -363,6 +382,11 @@ impl<T: WinitApp> ApplicationHandler<UserEvent> for WinitAppWrapper<T> {
                         .winit_app
                         .egui_ctx()
                         .map_or(0, |ctx| ctx.cumulative_pass_nr_for(viewport_id));
+                    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+                    pane_probe_event(format_args!(
+                        "receive-repaint pass={cumulative_pass_nr} current={current_pass_nr} delay={:.6}",
+                        Instant::now().saturating_duration_since(when).as_secs_f64()
+                    ));
                     if current_pass_nr == cumulative_pass_nr
                         || current_pass_nr == cumulative_pass_nr + 1
                     {
@@ -418,6 +442,8 @@ impl<T: WinitApp> ApplicationHandler<UserEvent> for WinitAppWrapper<T> {
         event_loop_context::with_event_loop_context(event_loop, move || {
             let event_result = match event {
                 winit::event::WindowEvent::RedrawRequested => {
+                    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+                    pane_probe_event(format_args!("receive-redraw id={window_id:?}"));
                     self.windows_redraw_deadlines.remove(&window_id);
                     self.winit_app
                         .run_ui_and_paint(event_loop, window_id, PassMode::Full)
