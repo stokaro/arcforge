@@ -16,6 +16,10 @@ jobs:
   macos:
     runs-on: macos-26
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        appearance: [light, dark]
     env:
       TARGET: aarch64-apple-darwin
       PACKAGE_RUN: 47484076859
@@ -38,6 +42,7 @@ jobs:
       - name: Replay Archive info and Select All in the owned AppKit window
         env:
           ARCFORGE_PROBE_SOURCE: ${{ env.PACKAGE_SOURCE }}
+          ARCFORGE_PROBE_APPEARANCE: ${{ matrix.appearance }}
         run: |
           out="$RUNNER_TEMP/inspector-overview"
           dist="$RUNNER_TEMP/arcforge-package"
@@ -59,14 +64,11 @@ jobs:
           fixture="$RUNNER_TEMP/inspector-overview.zip"
           python3 scripts/generate_inspector_probe_fixture.py "$fixture"
           printf '%s  %s\n' "$FIXTURE_SHA256" "$fixture" | shasum -a 256 -c
-          for appearance in light dark; do
-            mkdir -p "$out/$appearance"
-            ARCFORGE_PROBE_APPEARANCE="$appearance" "$RUNNER_TEMP/arcforge-inspector-probe" "$binary" "$fixture" "$out/$appearance"
-          done
+          "$RUNNER_TEMP/arcforge-inspector-probe" "$binary" "$fixture" "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: macos-inspector-overview
+          name: macos-inspector-overview-${{ matrix.appearance }}
           path: |
             ${{ runner.temp }}/inspector-overview/**/*.png
             ${{ runner.temp }}/inspector-overview/*.json
