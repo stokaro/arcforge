@@ -1888,7 +1888,7 @@ impl ArchiveWorkspace {
                 });
             }
             WorkspaceCommand::SelectAll if !self.native_picker_pending() => {
-                self.select_all_visible()
+                self.select_all_visible(context)
             }
             WorkspaceCommand::CancelOperation if self.filename_review.open => {
                 self.cancel_filename_review()
@@ -5028,8 +5028,12 @@ impl ArchiveWorkspace {
         Some((entry.name.display.as_str(), entry))
     }
 
-    fn select_all_visible(&mut self) {
+    fn select_all_visible(&mut self, context: &egui::Context) {
         if self.blocks_selection || !self.workspace_idle() {
+            return;
+        }
+        if self.rows.len() == 1 {
+            self.select_row_for_browsing(0, egui::Modifiers::NONE, context);
             return;
         }
         let Some(document) = self.document.clone() else {
@@ -7792,7 +7796,7 @@ impl ArchiveWorkspace {
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
-                            centered_heading(ui, "Archive metadata");
+                            inspector_section_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
                             let mut rows: Vec<(&str, String)> =
                                 Vec::from([
@@ -7973,7 +7977,7 @@ impl ArchiveWorkspace {
             return;
         }
 
-        centered_heading(ui, "Archive info");
+        inspector_section_heading(ui, "Archive info");
         ui.add_space(18.0);
         let rows = [
             ("Entries", document.properties.archive.records.to_string()),
@@ -8318,7 +8322,7 @@ impl ArchiveWorkspace {
                 );
             }
         } else {
-            centered_heading(ui, "Archive info");
+            inspector_section_heading(ui, "Archive info");
             ui.add_space(22.0);
             inspector_property(
                 ui,
@@ -10884,6 +10888,32 @@ fn centered_heading(ui: &mut egui::Ui, text: &str) {
             egui::Label::new(egui::RichText::new(text).font(typography::semibold(METRICS.heading)))
                 .wrap(),
         );
+    });
+}
+
+fn inspector_section_heading(ui: &mut egui::Ui, text: &str) {
+    let width = ui.available_width();
+    let fits = |text: &str, font: &egui::FontId| {
+        ui.painter()
+            .layout_no_wrap(text.into(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+            <= width
+    };
+    let heading = typography::semibold(METRICS.heading);
+    let font = if fits(text, &heading) {
+        heading
+    } else {
+        typography::semibold(METRICS.section)
+    };
+    let words_fit = text.split_whitespace().all(|word| fits(word, &font));
+    let label = egui::Label::new(egui::RichText::new(text).font(font));
+    ui.vertical_centered(|ui| {
+        ui.add(if words_fit {
+            label.wrap()
+        } else {
+            label.truncate()
+        });
     });
 }
 
