@@ -12,36 +12,47 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
-  macos:
-    runs-on: macos-26
+  linux:
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
+    env:
+      TARGET: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
       - run: git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
+      - name: Install X11 runtime and native dialog dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 openbox xvfb xauth xdotool x11-utils imagemagick \
+            tesseract-ocr tesseract-ocr-eng python3-gi gir1.2-gtk-3.0 libgtk-4-dev libadwaita-1-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: native-archive-drop
           cache-on-failure: true
-      - run: cargo build --locked --target aarch64-apple-darwin -p arcforge
-      - name: Drop a Finder-style file URL over three native workspace regions
+      - run: cargo build --locked --target "$TARGET" -p arcforge -p arcforge-alert-gtk
+      - name: Send a GTK file drag to the X11 ArcForge window
+        env:
+          GDK_BACKEND: x11
+          XDG_SESSION_TYPE: x11
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           out="$RUNNER_TEMP/archive-drop"
           mkdir -p "$out"
-          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/window-helper"
-          "$RUNNER_TEMP/window-helper" --fit-desktop > "$out/display.json"
-          swiftc scripts/probe_archive_drop_macos_source.swift -o "$RUNNER_TEMP/drag-source"
-          swiftc scripts/probe_archive_drop_macos.swift -o "$RUNNER_TEMP/drop-replay"
           python3 scripts/probe_archive_drop_fixtures.py "$RUNNER_TEMP"
-          "$RUNNER_TEMP/drop-replay" "$PWD/target/aarch64-apple-darwin/debug/arcforge" \
-            "$RUNNER_TEMP/Original.zip" "$RUNNER_TEMP/Incoming.zip" "$RUNNER_TEMP/drag-source" "$out"
+          xvfb-run -a -s '-screen 0 1450x900x24 -dpi 96 -nolisten tcp' dbus-run-session -- \
+            bash scripts/probe_archive_drop_x11.sh "$PWD/target/$TARGET/debug/arcforge" \
+            "$RUNNER_TEMP/Original.zip" "$RUNNER_TEMP/Incoming.zip" "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: macos-native-drop
+          name: linux-x11-native-drop
           path: |
             ${{ runner.temp }}/archive-drop/*.png
             ${{ runner.temp }}/archive-drop/*.json
+            ${{ runner.temp }}/archive-drop/*.log
           retention-days: 7
