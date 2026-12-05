@@ -21,8 +21,31 @@ reopening File or switching File → Edit → File returns to the first row.
 The ZIP bytes stayed unchanged. The overlay scrollbar can cover part of
 the shortcut label while hovered. The nested compositor did not deliver
 the synthetic wheel event in a separate run. Native wheel input and the
-Plasma and Windows portable-menu fallback remain unverified here.
+Windows portable-menu fallback remain unverified here.
 [Replay results](replay.json) · [Earlier wheel attempt](https://github.com/stokaro/arcforge/actions/runs/47470772066)
+
+## KDE Plasma Wayland at 200% system scale
+
+The unmodified debug binary from source `4f1d309d9a4a9a1dfb6867d8559e6e1498b8d288`
+ran on Debian 13.8 ARM64 with Plasma and KWin 6.3.6 inside Weston 14.0.2.
+KScreen reported 2880 × 1800 at 2× and the application received a Wayland
+preferred scale of 240. The original 3200 × 2200 PNGs include the
+Breeze-decorated window and outer desktop.
+
+| Scene | Capture |
+| --- | --- |
+| Scroll track exposes Settings with the fixture open | [Breeze Light](plasma-wayland/light/archive/02-pointer-revealed-settings.png) |
+| Arrow navigation exposes Hide toolbar at startup | [Breeze Dark](plasma-wayland/dark/empty/05-view-toolbar-command.png) |
+
+Use the same 900 × 660 client, fixture, and app zoom as below. In each
+appearance, run both the empty and selected-PNG scenarios. After returning
+from Settings, open View with Alt+V and press Up to reveal Hide toolbar.
+Click it, then use Alt+V, Up, and Enter to restore the command strip.
+All four scenes passed, retained workspace focus, and preserved the
+original ZIP. The baseline `0afbfb12` showed Settings offscreen and
+no File scrollbar in the same four scenes. The successful replay on
+`4f1d309d` precedes the additional wheel-input isolation change.
+[Exact executable](https://github.com/stokaro/arcforge/actions/runs/47473844812/artifacts/15913350804) · [Replay results](plasma-wayland/replay.json)
 
 ## Reproduce
 

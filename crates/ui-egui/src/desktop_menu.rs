@@ -704,16 +704,33 @@ impl ArchiveWorkspace {
         // height below the heading so that first estimate cannot clip the rows.
         ui.set_max_height(scroll_height);
         let scroll_id = "application-menu-scroll";
+        let id = ui.make_persistent_id(egui::IdSalt::new(scroll_id));
         if opening {
             // Start the reopened popup without the previous scroll motion.
-            let id = ui.make_persistent_id(egui::IdSalt::new(scroll_id));
             State::default().store(ui.ctx(), id);
         }
+        let wheel_id = id.with("wheel-input");
+        let new_wheel_input = ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(event, egui::Event::MouseWheel { delta, source, .. }
+                    if *delta != egui::Vec2::ZERO && *source != egui::MouseWheelSource::Momentum)
+            })
+        });
+        // The input layer can still hold wheel motion from the previous popup.
+        // Accept it only after this popup receives a live wheel input.
+        let wheel_enabled = ui.data_mut(|data| {
+            let enabled = new_wheel_input || (!opening && data.get_temp(wheel_id).unwrap_or(false));
+            data.insert_temp(wheel_id, enabled);
+            enabled
+        });
         egui::ScrollArea::vertical()
             .id_salt(scroll_id)
             .max_height(scroll_height)
             .min_scrolled_height(0.0)
-            .scroll_source(ScrollSource::SCROLL_BAR | ScrollSource::MOUSE_WHEEL)
+            .scroll_source(ScrollSource {
+                mouse_wheel: wheel_enabled,
+                ..ScrollSource::SCROLL_BAR
+            })
             .animated(false)
             .show(ui, |ui| self.desktop_menu_rows(ui, entries, menu_height))
             .inner

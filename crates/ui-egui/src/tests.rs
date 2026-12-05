@@ -5668,6 +5668,8 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
 
 #[test]
 fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
+    use std::cell::Cell;
+
     use egui::{Event, Key, Modifiers, PointerButton};
 
     let context = egui::Context::default();
@@ -5676,14 +5678,21 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     let mut workspace = ArchiveWorkspace::new(None);
     // A 900 × 660 desktop window leaves this many logical points at 2.4× app zoom.
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 275.0));
+    let remaining_wheel_delta = Cell::new(0.0);
     let render = |workspace: &mut ArchiveWorkspace, events| {
+        let remaining_wheel_delta = remaining_wheel_delta.take();
         let mut output = context.run_ui(
             egui::RawInput {
                 screen_rect: Some(screen),
                 events,
                 ..Default::default()
             },
-            |ui| workspace.show_desktop_menu_bar(ui),
+            |ui| {
+                if remaining_wheel_delta != 0.0 {
+                    ui.input_mut(|input| input.smooth_scroll_delta.y = remaining_wheel_delta);
+                }
+                workspace.show_desktop_menu_bar(ui);
+            },
         );
         output.textures_delta.clear();
         output
@@ -5753,6 +5762,9 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
             })
             .collect()
     };
+    // The input layer can deliver a little of the preceding wheel motion
+    // while reopening File under the stationary pointer.
+    remaining_wheel_delta.set(-4.0);
     render(&mut workspace, tap(Key::F10));
     let reopened = render(&mut workspace, vec![]);
     assert!(visible(&reopened, "New archive…").is_some());
