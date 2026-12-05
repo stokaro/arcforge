@@ -1,0 +1,55 @@
+name: Replay the pinned folder status on macOS
+
+on:
+  push:
+    branches: [probe/macos-files-row-status-555]
+    paths:
+      - .github/workflows/macos-pinned-status-probe.yml
+      - scripts/probe_macos_pinned_status.swift
+
+permissions:
+  contents: read
+
+env:
+  TARGET: aarch64-apple-darwin
+  SOURCE: 9d9447a92d28a51d8da782acfbda4c131a339d29
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: macos-26-aarch64-apple-darwin
+          save-if: false
+      - name: Confirm product source and build the workspace
+        run: |
+          git diff --exit-code "$SOURCE" HEAD -- apps crates vendor Cargo.toml Cargo.lock rust-toolchain.toml
+          cargo xtask package --target "$TARGET"
+      - name: Observe pinned location status in the AppKit window
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/pinned-status"
+          mkdir -p "$output"
+          build="$RUNNER_TEMP/arcforge-probe-bundle"
+          mkdir -p "$build"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          ditto -x -k "dist/$bundle.zip" "$build"
+          fixture="$output/FilesDemo.zip"
+          python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1], "x"); z.writestr("Guide.txt", "ArcForge pinned folder status.\n"); z.close()' "$fixture"
+          swiftc scripts/probe_macos_pinned_status.swift -o "$RUNNER_TEMP/arcforge-status-probe"
+          "$RUNNER_TEMP/arcforge-status-probe" "$build/$bundle/ArcForge.app/Contents/MacOS/arcforge" "$fixture" "$output"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-pinned-status
+          path: |
+            ${{ runner.temp }}/pinned-status/*.png
+            ${{ runner.temp }}/pinned-status/replay.json
+          retention-days: 7
