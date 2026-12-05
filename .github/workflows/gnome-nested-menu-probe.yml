@@ -1,96 +1,68 @@
-name: GNOME compact nested File menus
+name: Replay scoped archive listing on GNOME Wayland
 
 on:
   push:
-    branches: [probe/gnome-compact-nested-file-menu]
+    branches: [probe/linux-scoped-listing]
 
 permissions:
-  actions: read
   contents: read
 
 env:
-  SOURCE: 9a723e80b87aa3bb1855ca0480f29af518c8944e
-  PACKAGE_RUN: 47510893690
+  SOURCE: 4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
   TARGET: aarch64-unknown-linux-gnu
 
 jobs:
   gnome-shell:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install an isolated GNOME Wayland desktop
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Install an isolated GNOME Wayland desktop and build libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
             gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
             python3-gi python3-pyatspi at-spi2-core fonts-cantarell libadwaita-1-0 \
-            xdg-desktop-portal xdg-desktop-portal-gtk zenity
-      - name: Wait for the matching Linux package
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          run="repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN"
-          for attempt in {1..20}; do
-            names=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[].name')
-            if grep -Fxq "arcforge-$TARGET" <<< "$names"; then exit 0; fi
-            if [[ $(gh api "$run" --jq .status) == completed ]]; then break; fi
-            sleep 20
-          done
-          exit 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+            xdg-desktop-portal xdg-desktop-portal-gtk zenity pkg-config libxkbcommon-dev \
+            libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libgtk-4-dev libadwaita-1-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          run-id: ${{ env.PACKAGE_RUN }}
-          name: arcforge-${{ env.TARGET }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/arcforge-package
-      - name: Verify the exact clean binary and replay the menus
+          key: ${{ env.TARGET }}
+          workspaces: product -> ../target
+          save-if: false
+      - name: Build the clean pinned product tree
+        working-directory: product
         run: |
           set -euo pipefail
-          dist="$RUNNER_TEMP/arcforge-package"
-          bundle="arcforge-0.1.0-dev-$TARGET"
-          output="$RUNNER_TEMP/gnome-nested-menu"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          cargo build --locked --target "$TARGET" -p arcforge -p arcforge-alert-gtk
+      - name: Exercise Current View and Selection through the actual GTK Save dialog
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/gnome-scoped-listing"
           mkdir -p "$output"
-          evidence="$dist/$bundle.evidence.json"
-          jq -e --arg source "$SOURCE" --arg target "$TARGET" \
-            '.build.source_commit == $source and .build.target == $target and (.build.source_dirty | not)' "$evidence"
-          printf '%s  %s\n' "$(jq -r '.archive_sha256' "$evidence")" "$dist/$bundle.tar.gz" | sha256sum -c
-          tar -xf "$dist/$bundle.tar.gz" -C "$dist"
-          cp "$evidence" "$output/packaging.json"
-          # The product worker captures helper stderr when the chooser fails.
-          # Log it at the helper boundary without rebuilding either binary.
-          helper="$dist/$bundle/arcforge-alert-gtk"
-          mv "$helper" "$helper-original"
-          cat > "$helper" <<'SH'
-          #!/bin/sh
-          if [ "$1" = "--open-path" ]; then
-              echo 'open-path request' >> "$ARCFORGE_PROBE_HELPER_LOG"
-              unset WAYLAND_DEBUG
-              "$0-original" "$@" 2>> "$ARCFORGE_PROBE_HELPER_LOG"
-              status=$?
-              printf 'open-path exit=%s\n' "$status" >> "$ARCFORGE_PROBE_HELPER_LOG"
-              exit "$status"
-          fi
-          exec "$0-original" "$@"
-          SH
-          chmod +x "$helper"
-          export ARCFORGE_PROBE_HELPER_LOG="$output/path-helper.log"
-          export ARCFORGE_PROBE_OPEN_PATH_CYCLES=4
-          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
-          bash scripts/probe_gnome_nested_menu.sh "$dist/$bundle/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
+          python3 scripts/scoped_listing_fixture.py create "$RUNNER_TEMP/scoped-fixture.zip"
+          bash scripts/probe_gnome_nested_menu.sh "$CARGO_TARGET_DIR/$TARGET/debug/arcforge" \
+            "$RUNNER_TEMP/scoped-fixture.zip" "$output" "$SOURCE"
       - name: Upload the native menus and measured results
-        if: always()
+        if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: gnome-compact-nested-menus
+          name: gnome-scoped-listing
           path: |
-            ${{ runner.temp }}/gnome-nested-menu/**/*.png
-            ${{ runner.temp }}/gnome-nested-menu/**/replay.json
-            ${{ runner.temp }}/gnome-nested-menu/**/*.log
-            ${{ runner.temp }}/gnome-nested-menu/packaging.json
-            ${{ runner.temp }}/gnome-nested-menu/versions.txt
-            ${{ runner.temp }}/gnome-nested-menu/wayland-info.txt
+            ${{ runner.temp }}/gnome-scoped-listing/**/*.png
+            ${{ runner.temp }}/gnome-scoped-listing/**/replay.json
+            ${{ runner.temp }}/gnome-scoped-listing/**/*.log
+            ${{ runner.temp }}/gnome-scoped-listing/versions.txt
+            ${{ runner.temp }}/gnome-scoped-listing/wayland-info.txt
           retention-days: 7

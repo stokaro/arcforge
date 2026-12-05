@@ -1,6 +1,5 @@
-"""Replay recent archives and a three-level File menu on GNOME Wayland."""
+"""Replay current-view and selection listing exports on native Wayland desktops."""
 
-import csv
 import json
 import os
 from pathlib import Path
@@ -8,7 +7,6 @@ import shutil
 import subprocess
 import sys
 import time
-from zipfile import ZipFile
 
 from gi.repository import GLib
 import pyatspi
@@ -16,6 +14,7 @@ import pyatspi
 from check_wayland_archive_close import click
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
+from scoped_listing_fixture import DISTRACTOR, NAMES, QUERY, SELECTED, verify
 
 
 WIDTH, HEIGHT = 900, 660
@@ -51,9 +50,9 @@ def focused(root, label):
     return any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in nodes_matching(root, label))
 
 
-def click_row(rect):
+def click_row(rect, origin):
     x, y, width, height = rect
-    click((ORIGIN[0] + x + width // 2, ORIGIN[1] + y + height // 2))
+    click((origin[0] + x + width // 2, origin[1] + y + height // 2))
 
 def reach(root, label, action="Down", tries=28):
     for _ in range(tries):
@@ -71,117 +70,63 @@ def run(app, fixture, output, source, appearance):
     (portable / "settings.json").write_text(json.dumps({
         "appearance": appearance,
         "window": {"width": WIDTH, "height": HEIGHT},
-        "pane_sizes": {"favorites": 220, "inspector": 360},
+        "pane_sizes": {"favorites": 220, "inspector": 290},
     }) + "\n")
-    report = {"source": source, "appearance": appearance, "client_points": [WIDTH, HEIGHT],
-              "requested_app_zoom": 2.4, "results": {}}
-    archives = [output / f"Recent-{index:02}.zip" for index in range(1, 13)]
-    for archive in archives:
-        shutil.copyfile(fixture, archive)
+    report = {"status": "failed", "source": source, "appearance": appearance,
+              "client_points": [WIDTH, HEIGHT], "steps": {}}
+    archive = output / "Scoped.zip"
+    shutil.copyfile(fixture, archive)
     original = fixture.read_bytes()
-
     environment = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
-    environment.pop("DISPLAY")
+    environment.pop("DISPLAY", None)
     trace = output / "wayland-client.log"
     desktop = pyatspi.Registry.getDesktop(0)
     with trace.open("wb") as log:
-        process = subprocess.Popen([app, archives[0]], env=environment,
+        process = subprocess.Popen([app, archive], env=environment,
                                    stdout=log, stderr=subprocess.STDOUT)
         try:
-            def active(archive):
-                title = f"{archive.name} — ArcForge"
-                data = window_state(trace).get(title)
+            def active():
+                data = window_state(trace).get("Scoped.zip — ArcForge")
                 return data if data and data["keyboard_focus"] else None
 
-            root = wait("ArcForge accessible File heading", lambda: next(
+            report["stage"] = "load the synthetic ZIP"
+            root = wait("ArcForge accessible File and outline rows", lambda: next(
                 (node for node in desktop
-                 if node.get_process_id() == process.pid and visible(node, "File")), None))
-            if not active(archives[0]):
-                click((720, 130))
-            wait("first archive focused", lambda: active(archives[0]))
+                 if node.get_process_id() == process.pid and visible(node, DISTRACTOR)), None))
+            if not active():
+                click((720, 140))
+            window = wait("archive receives keyboard focus", active)
+            client_origin = ORIGIN
+            if os.environ.get("XDG_CURRENT_DESKTOP") == "KDE":
+                from window_origin import origin
 
-            def editor(value, focus=False):
-                for app_node in desktop:
-                    owned = app_node.get_process_id() == process.pid
-                    for node in walk(app_node):
-                        try:
-                            if node.getRoleName() not in ("text", "entry"):
-                                continue
-                            state = node.getState()
-                            if not state.contains(pyatspi.STATE_EDITABLE):
-                                continue
-                            if focus and not state.contains(pyatspi.STATE_FOCUSED):
-                                continue
-                            text = node.queryText()
-                            if text.getText(0, text.characterCount) == str(value):
-                                return ("portable" if owned else "native", node)
-                        except (GLib.Error, LookupError, RuntimeError, NotImplementedError):
-                            continue
-                return None
+                client_origin = origin(trace, window["surface"])
+            report["client_origin"] = client_origin
+            report["decoration_mode"] = window["decoration_mode"]
 
-            report["native_path_fallbacks"] = []
-            cycles = int(os.environ.get("ARCFORGE_PROBE_OPEN_PATH_CYCLES", "1"))
-            history = archives * cycles
-            report["path_requests"] = len(history) - 1
-            for previous, following in zip(history, history[1:]):
+            def open_scopes():
                 key("alt+f")
-                field = wait("the Open by path command", lambda: visible(root, "Open by path…"))
-                click_row(field)
-                route, node = wait("the current path in its editor", lambda: editor(previous))
-                if route == "portable":
-                    report["native_path_fallbacks"].append(previous.name)
-                if not editor(previous, focus=True):
-                    if route == "native":
-                        click((700, 451))
-                    else:
-                        click_row(bounds(node))
-                wait("focus in the path editor", lambda: editor(previous, focus=True))
-                key("ctrl+a")
-                subprocess.run(["xdotool", "type", "--clearmodifiers", str(following)],
-                               check=True, timeout=8)
-                wait("replacement path in its focused editor", lambda: editor(following, focus=True))
-                key("Return")
-                wait(f"{following.name} focused", lambda: active(following))
-            report["recent_seeded"] = len(archives)
-
-            subprocess.run(["xdotool", "key", "--clearmodifiers", "--repeat", "14",
-                            "--delay", "115", "ctrl+equal"], check=True, timeout=12)
-            wait("compact command overflow", lambda: visible(root, "More commands"))
-
-            try:
-                key("alt+f")
-                reach(root, "Open recent")
+                reach(root, "Export listing")
                 key("Right")
-                wait("first recent archive", lambda: visible(root, archives[-1].name))
-                assert not visible(root, archives[0].name), "Recent fits without scroll"
-                capture(output, "01-recent-before-scroll")
-                target = reach(root, archives[0].name, action="Up", tries=3)
-                report["recent_last_row"] = target
-                capture(output, "02-recent-last-row")
-                key("Return")
-                wait("oldest archive focused", lambda: active(archives[0]))
-                report["results"]["recent"] = "passed"
-            except Exception as error:
-                report["results"]["recent"] = str(error)
-                capture(output, "00-recent-failure")
-                key("Escape")
+                wait("Current view and Selection options",
+                     lambda: visible(root, "Current view") and visible(root, "Selection"))
 
-            try:
-                def csv_menu():
-                    key("alt+f")
-                    locations = {"export_listing": reach(root, "Export listing")}
-                    key("Right")
-                    locations["full_archive"] = reach(root, "Full archive", tries=5)
-                    key("Right")
-                    locations["csv"] = reach(root, "CSV…", tries=5)
-                    assert visible(root, "Text…"), "The other format is clipped"
-                    return locations
+            def open_format(scope, format_name):
+                open_scopes()
+                reach(root, scope, tries=5)
+                key("Right")
+                wait("both formats in the submenu",
+                     lambda: visible(root, "Text…") and visible(root, "CSV…"))
+                return reach(root, format_name + "…", tries=5)
 
-                name = "Recent-01 full archive listing.csv"
-
-                def chooser():
-                    try:
-                        for node in walk(desktop):
+            def chooser(expected):
+                if active():
+                    return None
+                for other in desktop:
+                    if other.get_process_id() == process.pid:
+                        continue
+                    for node in walk(other):
+                        try:
                             if node.getRoleName() not in ("text", "entry"):
                                 continue
                             state = node.getState()
@@ -189,62 +134,82 @@ def run(app, fixture, output, source, appearance):
                                     pyatspi.STATE_FOCUSED, pyatspi.STATE_SHOWING, pyatspi.STATE_EDITABLE)):
                                 continue
                             edit = node.queryText()
-                            if edit.getText(0, edit.characterCount) == name and not active(archives[0]):
-                                return name
-                    except (GLib.Error, LookupError, RuntimeError, NotImplementedError):
-                        return None
-                    return None
+                            if edit.getText(0, edit.characterCount) == expected:
+                                return other.name or node.name
+                        except (GLib.Error, LookupError, RuntimeError, NotImplementedError):
+                            continue
+                return None
 
-                result = csv_menu()
-                capture(output, "03-export-menu")
+            def export_case(scope, format_name, scene=None):
+                report["stage"] = f"{scope} {format_name}"
+                extension = {"Text": "txt", "CSV": "csv"}[format_name]
+                filename = f"Scoped {scope.lower()} listing.{extension}"
+                destination = output / filename
+                rect = open_format(scope, format_name)
+                if scene:
+                    capture(output, f"{scene}-menu")
                 key("Return")
-                result["save_dialog"] = wait("focused GTK CSV filename", chooser)
-                capture(output, "04-export-save")
-                key("Escape")
-                wait("archive focus restored after Cancel", lambda: active(archives[0]))
-                wait("listing cancellation", lambda: visible(root, "Listing export cancelled."))
-                assert not list(output.glob("*.csv"))
-                result["cancel_preserved_archive"] = True
-
-                locations = csv_menu()
-                click_row(locations["csv"])
-                wait("pointer opened the same Save dialog", chooser)
+                route = wait("focused system Save filename", lambda: chooser(filename))
+                if scene:
+                    capture(output, f"{scene}-picker")
+                    key("Escape")
+                    wait("archive focus restored on cancellation", active)
+                    assert not destination.exists()
+                    wait("cancellation returns workspace to the ready state",
+                         lambda: any(node.name == "Listing export cancelled." for node in walk(root)))
+                    rect = open_format(scope, format_name)
+                    click_row(rect, client_origin)
+                    assert wait("pointer opened the same Save dialog", lambda: chooser(filename)) == route
                 key("Return")
-                destination = output / name
-                wait("finished CSV export", lambda: destination.is_file() and active(archives[0]))
-                with destination.open(newline="") as stream:
-                    rows = list(csv.reader(stream))
-                with ZipFile(fixture) as archive:
-                    names = archive.namelist()
-                assert rows[1][0] == "listing" and rows[1][5] == "archive", rows[1]
-                exported = [row[10].rstrip("/") for row in rows[2:] if row[0] == "entry"]
-                assert exported == [item.rstrip("/") for item in names], (exported, names)
-                result["exported_entries"] = len(exported)
-                result["source_order_matches"] = True
-                capture(output, "05-export-completed")
-                report["results"]["export"] = result
-            except Exception as error:
-                report["results"]["export"] = str(error)
-                capture(output, "00-export-failure")
-                key("Escape")
+                wait("published listing and archive focus", lambda: destination.is_file() and active())
+                report["steps"][f"{scope} {format_name}"] = {
+                    "chooser_application": route, "file": filename, "canceled_first": bool(scene),
+                }
 
+            report["stage"] = "filter to the three Guide files"
+            key("ctrl+f")
+            subprocess.run(["xdotool", "type", "--clearmodifiers", QUERY], check=True, timeout=5)
+            wait("three Guide rows and no distractor",
+                 lambda: all(visible(root, name) for name in NAMES if name != DISTRACTOR)
+                 and not visible(root, DISTRACTOR))
+            report["stage"] = "Selection disabled without selection"
+            open_scopes()
+            choices = list(nodes_matching(root, "Selection"))
+            assert choices and not any(node.getState().contains(pyatspi.STATE_ENABLED) for node in choices)
+            key("Escape")
+            if visible(root, "Open recent"):
+                key("Escape")
+            report["steps"]["selection_disabled_without_selection"] = True
+
+            export_case("Current view", "Text", "01-current-view")
+            export_case("Current view", "CSV")
+
+            report["stage"] = "select the Japanese filename"
+            click_row(wait("visible Japanese file row", lambda: visible(root, SELECTED)), client_origin)
+            wait("one selected archive row", lambda: any(
+                node.name and node.name.startswith("1 selected") for node in walk(root)))
+            export_case("Selection", "CSV", "02-selection")
+            export_case("Selection", "Text")
+            capture(output, "03-selection-complete")
+
+            report["original_archive_unchanged"] = archive.read_bytes() == original
+            assert report["original_archive_unchanged"]
+            report["status"] = "passed"
         except Exception as error:
-            report["setup_error"] = str(error)
-            capture(output, "00-setup-failure")
+            report["error"] = str(error)
+            capture(output, "00-failure")
+            raise
         finally:
-            report["source_archives_unchanged"] = all(archive.read_bytes() == original for archive in archives)
             report["visible_names"] = sorted({node.name for node in walk(desktop) if node.name
                                               and node.getState().contains(pyatspi.STATE_SHOWING)})
-            (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+            (output / "replay.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=8)
-    assert report["source_archives_unchanged"], report
-    assert report["results"].get("recent") == "passed", report
-    assert isinstance(report["results"].get("export"), dict), report
+    verify(fixture, output)
 
 
 if __name__ == "__main__":
-    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-    assert os.environ.get("WAYLAND_DISPLAY") == "arcforge-test"
-    run(*map(Path, sys.argv[1:4]), *sys.argv[4:])
+    assert os.environ.get("WAYLAND_DISPLAY") in ("arcforge-test", "arcforge-plasma")
+    app, fixture, output, source, appearance = sys.argv[1:]
+    run(Path(app), Path(fixture), Path(output), source, appearance)
