@@ -1,6 +1,6 @@
-# Development release contract
+# Release bundle contract
 
-ArcForge ships unsigned development archives for six primary native targets. This contract covers build inputs, delivered files, and evidence. Signed installers, notarization, installation/upgrade behavior, and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
+ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds are unsigned. Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence; installers, installation/upgrade behavior and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
 ## One target manifest
 
@@ -84,6 +84,79 @@ exercise the materialized offsets and exact entry counts. See the [ZIP64 verific
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 
+## macOS Developer ID signing
+
+The tag workflow calls CI with `sign_macos: true` and passes these organization
+secrets explicitly: `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`,
+and `APPLE_API_ISSUER_ID`. The certificate is a password-protected PKCS#12
+identity encoded in Base64; the API key is the raw `.p8` text of an App Store
+Connect team key. The expected V-Media team is `G663WAP3L2`. Neither secret
+values nor a persistent credential keychain belong in the repository.
+
+`cargo xtask package --target aarch64-apple-darwin --sign-macos` finishes the
+normal bundle layout, then runs `scripts/macos_sign.py`. The helper creates a
+private temporary directory and keychain, imports the identity, and signs the
+embedded CLI before the outer application bundle, with hardened runtime and a
+secure timestamp. The standalone CLI is copied from the signed embedded CLI,
+so both copies remain byte-identical. The current bundle has no additional
+dynamic libraries or nested frameworks; adding executable components must
+update this explicit signing and inventory contract.
+
+The helper submits a temporary `ditto` ZIP containing both the application and
+the standalone CLI. It records the submission ID before waiting, requires
+`Accepted` within 30 minutes, retrieves the Apple diagnostic log, staples the
+application and validates its ticket. A standalone executable cannot be
+stapled and uses Apple's online ticket lookup. A failure, rejection or timeout
+fails packaging; it never falls back to unsigned release output. The private
+keychain and credential files are removed on success, exceptions and handled
+termination. GitHub-hosted runners are ephemeral; no credential directory is
+uploaded as an artifact.
+
+The signed bundle adds exactly three files to the unsigned layout:
+
+- `MACOS-SIGNING.json`, with the source build metadata, Apple submission ID,
+  `Accepted` status, team ID and hashes of the signed binaries and ticket files.
+- `ArcForge.app/Contents/_CodeSignature/CodeResources`, the resource seal.
+- `ArcForge.app/Contents/CodeResources`, the stapled ticket.
+
+The final stored ZIP preserves these regular files. Its checksum and native
+command evidence are generated only after signing and stapling. Native
+`verify-package` checks the hashes, runs `codesign --verify --deep --strict`,
+validates each executable's Developer ID, team, hardened runtime and timestamp,
+then runs `stapler validate` and Gatekeeper assessment on the extracted app.
+It also runs the existing twenty command checks from the extracted bundle.
+This verifies the actual shipped ZIP, including preservation of its ticket.
+
+`verify-release --sign-macos` requires this signed evidence for both macOS
+targets. Its portable metadata checks bind the report to the delivered bytes
+and source revision; Apple's cryptographic validation runs on the native Mac
+before the evidence is uploaded. The report is trusted CI evidence, not an
+independent signature. The release asset count remains 18 because the signing
+report is inside each macOS ZIP. Apple submission responses and logs are
+separate workflow artifacts named `notarization-{target}`.
+
+### Test without creating a release
+
+Run the existing **CI** workflow manually on the intended branch:
+
+- `macos_signing_smoke: true` runs only a small native probe application and CLI
+  through the production signing helper, Apple's service, stapling and a ZIP
+  extraction/verification round trip. It verifies credentials and packaging
+  mechanics; it does not build or prove ArcForge's application behavior.
+- `sign_macos: true`, leaving `macos_signing_smoke: false`, runs the complete
+  six-target product build and verification with signed macOS bundles. It
+  uploads normal workflow artifacts and does not create a GitHub release.
+
+Only trusted same-repository manual runs and the version-tag caller use these
+secrets. Ordinary PR builds keep `sign_macos: false` and require no Apple
+credentials. An unfinished Apple submission remains a failed run: its ID is
+retained for diagnosis, and no success is claimed for `In Progress`.
+
+References: [Apple distribution signing](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/),
+[custom notarization workflows and stapling limitations](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/),
+[GitHub macOS certificate installation](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications).
+
 ## Debian 13 KDE companion
 
 The separate [Debian 13 companion workflow](https://github.com/stokaro/arcforge/actions/workflows/kde-companion.yml)
@@ -113,12 +186,13 @@ CI selects a Rust host toolchain matching each native target, runs the per-targe
 
 ## Draft release workflow
 
-The tag workflow requires `v{workspace-version}`, waits for native CI and complete-set validation, downloads the artifacts, and verifies them against the checked-out tag commit again. It creates a **draft** release with the exact asset set. It then downloads every uploaded asset into a new directory, reruns `verify-release`, and compares every downloaded file byte-for-byte with its prepared counterpart. A failed comparison leaves the workflow failed and the release a draft for investigation; it does not publish a partial release or replace existing assets silently.
+The tag workflow requires `v{workspace-version}`, waits for native CI and complete-set validation (including signed and notarized macOS bundles), downloads the artifacts, and verifies them against the checked-out tag commit again with `verify-release --sign-macos`. It creates a **draft** release with the exact asset set. It then downloads every uploaded asset into a new directory, repeats that required-signing verification, and compares every downloaded file byte-for-byte with its prepared counterpart. A failed comparison leaves the workflow failed and the release a draft for investigation; it does not publish a partial release or replace existing assets silently.
 
 ```mermaid
 flowchart TD
     M["Target manifest"] --> B["Six native builds"]
-    B --> V["Unpack and run commands"]
+    B --> S["Sign and notarize macOS"]
+    S --> V["Unpack and run commands"]
     V --> C["Verify all 18 assets"]
     C --> D["Upload draft release"]
     D --> R["Download and compare bytes"]

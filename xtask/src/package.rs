@@ -1,4 +1,4 @@
-//! Deterministic archive layout for unsigned development bundles.
+//! Deterministic archive layout for development bundles, with optional macOS signing.
 
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
@@ -22,6 +22,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         None => host_target(root)?,
     };
     let delivery = manifest.target(&target)?;
+    if options.sign_macos && !target.ends_with("-apple-darwin") {
+        return Err("--sign-macos packaging requires a macOS target".into());
+    }
     crate::release::remove_if_present(&root.join("dist").join(delivery.evidence_filename()))?;
     let mut build = crate::cargo(root);
     build.args([
@@ -135,6 +138,10 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             copy_file(&staging.join(filename), &resources.join(filename))?;
         }
         copy_directory(&staging.join("licenses"), &resources.join("licenses"))?;
+    }
+
+    if options.sign_macos {
+        crate::release::macos_signing::sign(root, &staging)?;
     }
 
     let dist = root.join("dist");
