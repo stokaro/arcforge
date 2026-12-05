@@ -227,10 +227,12 @@ do {
     }
     let visible = try labels(in: focusedFrame)
     report["labels"] = visible.map(\.text)
-    // The WinitView owns its accessibility children through AccessKit.
-    // OCR on the actual lower-left footer proves where keyboard input landed.
+    // The focus query can see the AppKit editor even though walking the
+    // renderer's accessibility children cannot enumerate the search field.
+    try require(report["AXDescription"] as? String == "Search Files"
+        && report["AXValue"] as? String == "needle", "Files did not take keyboard focus")
     try require(visible.contains {
-        $0.normalized == "needle" && $0.box.midX < 0.30 && $0.box.midY < 0.25
+        $0.normalized.hasSuffix("needle") && $0.box.midX < 0.30 && $0.box.midY < 0.25
     }, "Typed query was absent from the Files footer")
     _ = try waitForElement(ax, named: "Guide.txt")
     try require(elements(ax, named: "Notes.txt") == nil, "Archive filter changed")
