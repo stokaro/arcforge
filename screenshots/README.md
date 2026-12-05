@@ -78,6 +78,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |
+| [Update from Disk](native-update-from-disk/README.md) | Native menu and reviews for Update, Freshen and scoped Synchronize, with Cancel, Undo/Redo and a byte-checked saved copy |
 | [Add and Replace](zip-add-and-replace/README.md) | The macOS 26 workspace with the AppKit review, the Windows TaskDialog and outline, and the Linux libadwaita review, Cancel, and Stage Changes |
 | [New Archive](zip-creation/README.md) | Native review, compression and compatibility settings, occupied destination, and verified output after retry |
 | [Compress one file without a ZIP](stream-creation/README.md) | Single-File Format, XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
