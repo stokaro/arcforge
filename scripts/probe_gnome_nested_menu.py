@@ -1,5 +1,6 @@
 """Replay recent archives and a three-level File menu on GNOME Wayland."""
 
+import csv
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import time
+from zipfile import ZipFile
 
+from gi.repository import GLib
 import pyatspi
 
 from check_wayland_archive_close import click
@@ -29,20 +32,17 @@ def nodes_matching(root, label):
             continue
 
 
-def bounds(node, fully_visible=True):
+def bounds(node):
     try:
         if not node.getState().contains(pyatspi.STATE_SHOWING):
             return None
         rect = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-        if fully_visible and not (
-            0 <= rect.x < rect.x + rect.width <= WIDTH
-            and 0 <= rect.y < rect.y + rect.height <= HEIGHT
-        ):
+        if not (0 <= rect.x < rect.x + rect.width <= WIDTH
+                and 0 <= rect.y < rect.y + rect.height <= HEIGHT):
             return None
         return [rect.x, rect.y, rect.width, rect.height]
     except (NotImplementedError, LookupError, RuntimeError):
         return None
-
 
 def visible(root, label):
     return next((rect for node in nodes_matching(root, label) if (rect := bounds(node))), None)
@@ -52,14 +52,9 @@ def focused(root, label):
     return any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in nodes_matching(root, label))
 
 
-def move_to(rect, click_row=False):
+def click_row(rect):
     x, y, width, height = rect
-    point = (ORIGIN[0] + x + width // 2, ORIGIN[1] + y + height // 2)
-    if click_row:
-        click(point)
-    else:
-        subprocess.run(["xdotool", "mousemove", *map(str, point)], check=True, timeout=5)
-
+    click((ORIGIN[0] + x + width // 2, ORIGIN[1] + y + height // 2))
 
 def reach(root, label, action="Down", tries=28):
     for _ in range(tries):
@@ -109,7 +104,7 @@ def run(app, fixture, output, source, appearance):
             for previous, following in zip(archives, archives[1:]):
                 key("alt+f")
                 field = wait("the Open by path command", lambda: visible(root, "Open by path…"))
-                move_to(field, click_row=True)
+                click_row(field)
                 wait_for_path(process, "arcforge-alert-gtk", previous)
                 key("ctrl+a")
                 subprocess.run(["xdotool", "type", "--clearmodifiers", str(following)],
@@ -142,27 +137,61 @@ def run(app, fixture, output, source, appearance):
                 key("Escape")
 
             try:
-                key("alt+f")
-                result = {"export_listing": reach(root, "Export listing")}
-                key("Right")
-                result["full_archive"] = reach(root, "Full archive", tries=5)
-                key("Right")
-                result["csv"] = reach(root, "CSV…", tries=5)
-                assert visible(root, "Text…"), "The other format is clipped"
-                capture(output, "03-export-menu")
-                key("Return")
+                def csv_menu():
+                    key("alt+f")
+                    locations = {"export_listing": reach(root, "Export listing")}
+                    key("Right")
+                    locations["full_archive"] = reach(root, "Full archive", tries=5)
+                    key("Right")
+                    locations["csv"] = reach(root, "CSV…", tries=5)
+                    assert visible(root, "Text…"), "The other format is clipped"
+                    return locations
+
+                name = "Recent-01 full archive listing.csv"
 
                 def chooser():
-                    return next((node.name for node in walk(desktop) if node.name
-                                 and node.getRoleName() in ("dialog", "frame")
-                                 and node.name.startswith("Export Recent-")
-                                 and "full archive (CSV)" in node.name), None)
+                    try:
+                        for node in walk(desktop):
+                            if node.getRoleName() not in ("text", "entry"):
+                                continue
+                            state = node.getState()
+                            if not all(state.contains(flag) for flag in (
+                                    pyatspi.STATE_FOCUSED, pyatspi.STATE_SHOWING, pyatspi.STATE_EDITABLE)):
+                                continue
+                            edit = node.queryText()
+                            if edit.getText(0, edit.characterCount) == name and not active(archives[0]):
+                                return name
+                    except (GLib.Error, LookupError, RuntimeError, NotImplementedError):
+                        return None
+                    return None
 
-                result["save_dialog"] = wait("native CSV Save dialog", chooser)
+                result = csv_menu()
+                capture(output, "03-export-menu")
+                key("Return")
+                result["save_dialog"] = wait("focused GTK CSV filename", chooser)
                 capture(output, "04-export-save")
                 key("Escape")
-                wait("archive focus restored after Cancel", lambda: (
-                    not chooser() and (active(archives[0]) or active(archives[-1]))))
+                wait("archive focus restored after Cancel", lambda: active(archives[0]))
+                wait("listing cancellation", lambda: visible(root, "Listing export cancelled."))
+                assert not list(output.glob("*.csv"))
+                result["cancel_preserved_archive"] = True
+
+                locations = csv_menu()
+                click_row(locations["csv"])
+                wait("pointer opened the same Save dialog", chooser)
+                key("Return")
+                destination = output / name
+                wait("finished CSV export", lambda: destination.is_file() and active(archives[0]))
+                with destination.open(newline="") as stream:
+                    rows = list(csv.reader(stream))
+                with ZipFile(fixture) as archive:
+                    names = archive.namelist()
+                assert rows[1][0] == "listing" and rows[1][5] == "archive", rows[1]
+                exported = [row[10].rstrip("/") for row in rows[2:] if row[0] == "entry"]
+                assert exported == [item.rstrip("/") for item in names], (exported, names)
+                result["exported_entries"] = len(exported)
+                result["source_order_matches"] = True
+                capture(output, "05-export-completed")
                 report["results"]["export"] = result
             except Exception as error:
                 report["results"]["export"] = str(error)
@@ -174,14 +203,15 @@ def run(app, fixture, output, source, appearance):
             capture(output, "00-setup-failure")
         finally:
             report["source_archives_unchanged"] = all(archive.read_bytes() == original for archive in archives)
-            report["no_export_written"] = not list(output.glob("*.csv"))
             report["visible_names"] = sorted({node.name for node in walk(desktop) if node.name
                                               and node.getState().contains(pyatspi.STATE_SHOWING)})
             (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=8)
-    assert report["results"].get("recent") == "passed" and isinstance(report["results"].get("export"), dict), report
+    assert report["source_archives_unchanged"], report
+    assert report["results"].get("recent") == "passed", report
+    assert isinstance(report["results"].get("export"), dict), report
 
 
 if __name__ == "__main__":
