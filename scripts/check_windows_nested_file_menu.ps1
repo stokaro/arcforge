@@ -1,7 +1,8 @@
 # Observe nested File menus on an isolated Win32 desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [Parameter(Mandatory)][ValidatePattern('^ArcForgeCapture-[a-f0-9]{32}$')][string]$ExpectedDesktop
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,6 +10,7 @@ Set-StrictMode -Version Latest
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use an isolated interactive GitHub-hosted desktop.'
 }
+[ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
 $null = New-Item -ItemType Directory -Path $Output
 Add-Type -AssemblyName System.Drawing.Common
 Add-Type -AssemblyName UIAutomationClient
@@ -39,6 +41,12 @@ public static class ArchiveMenuDesktop
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)]
+    struct NativePoint
+    {
+        public int X, Y;
+        public NativePoint(int x, int y) { X = x; Y = y; }
+    }
+    [StructLayout(LayoutKind.Sequential)]
     struct MenuBarInfo
     {
         public uint Size;
@@ -60,9 +68,11 @@ public static class ArchiveMenuDesktop
     [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr hwnd, IntPtr menu, uint position, out NativeRect bounds);
     [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint position, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(NativePoint point);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -90,6 +100,22 @@ public static class ArchiveMenuDesktop
             return false;
         }, IntPtr.Zero);
         return found;
+    }
+
+    public static string DescribeWindows(int processId)
+    {
+        var result = new StringBuilder();
+        EnumWindows((hwnd, state) => {
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid != processId || !IsWindowVisible(hwnd)) return true;
+            var title = new StringBuilder(240);
+            var name = new StringBuilder(128);
+            GetWindowText(hwnd, title, title.Capacity);
+            GetClassName(hwnd, name, name.Capacity);
+            result.AppendLine($"{name} | {title} | foreground={hwnd == GetForegroundWindow()}");
+            return true;
+        }, IntPtr.Zero);
+        return result.ToString();
     }
 
     static void ForPopups(int processId, Func<IntPtr, IntPtr, bool> visitor)
@@ -219,14 +245,23 @@ public static class ArchiveMenuDesktop
         Thread.Sleep(60);
     }
 
-    public static void Click(IntPtr owner, int x, int y) => Click(owner, x, y, false);
-
-    public static void Click(IntPtr owner, int x, int y, bool secondary)
+    public static void ClickHighlightedPopupItem(IntPtr owner, int pid, string label)
     {
+        var candidate = PopupItem(pid, label, true);
+        if (candidate == null) throw new InvalidOperationException("The selected popup row has disappeared.");
+        var item = candidate.Value;
+        int x = item.Left + item.Width / 2, y = item.Top + item.Height / 2;
         Move(owner, x, y);
-        mouse_event(secondary ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero);
+        var current = PopupItem(pid, label, true);
+        var hit = WindowFromPoint(new NativePoint(x, y));
+        var className = new StringBuilder(128);
+        GetClassName(hit, className, className.Capacity);
+        GetWindowThreadProcessId(hit, out uint hitPid);
+        if (GetForegroundWindow() != owner || current != item || hitPid != pid || className.ToString() != "#32768")
+            throw new InvalidOperationException("The selected native popup row was no longer under the pointer.");
+        mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
         try { Thread.Sleep(45); }
-        finally { mouse_event(secondary ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero); }
+        finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
     }
 
     public static void Capture(IntPtr hwnd, string file)
@@ -330,8 +365,12 @@ function Wait-Archive([string]$Archive) {
     $name = [IO.Path]::GetFileName($Archive)
     Wait-For "$name loaded and focused" {
         $handle = [ArchiveMenuDesktop]::Find($process.Id, $name)
-        if ($handle -ne [IntPtr]::Zero -and [ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-            (Find-Control $handle 'README.txt')) { $handle }
+        if ($handle -eq [IntPtr]::Zero) { return }
+        if ($report.stage -eq 'launch' -and [ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) {
+            $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle)
+        }
+        if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
+            ((Find-Control $handle 'README.txt') -or (Find-Control $handle '5 visible rows · 14 archive entries'))) { $handle }
     }
 }
 
@@ -407,16 +446,25 @@ try {
 
     $report.stage = 'seed recent archives'
     foreach ($archive in $archives[1..11]) { Open-ArchiveThroughPicker $archive }
-    $report.steps.archives_seeded_through_owned_pickers = $archives.Count
+    $report.steps.archives_opened_at_launch = 1
+    $report.steps.archives_opened_through_owned_pickers = $archives.Count - 1
 
     $report.stage = 'compact toolbar'
-    $initial = (Find-Control $workspace 'README.txt').Current.BoundingRectangle.Height
+    $initial = (Wait-For 'the accessible Name header before zoom' { Find-Control $workspace 'Name' }).Current.BoundingRectangle.Height
+    if ($initial -le 0) { throw 'The original Name header was outside the capture area.' }
     for ($step = 0; $step -lt 14; $step++) {
         [ArchiveMenuDesktop]::Key($workspace, 0xbb, 0x11)
     }
-    $null = Wait-For 'compact command overflow' { Find-Control $workspace 'More commands' }
+    $enlarged = Wait-For 'compact command overflow and an enlarged Name header' {
+        $header = Find-Control $workspace 'Name'
+        if ($header -and (Find-Control $workspace 'More commands')) {
+            $height = $header.Current.BoundingRectangle.Height
+            if ($height -ge $initial * 1.8) { $height }
+        }
+    }
     $report.steps.zoom_input_count = 14
-    $report.steps.initial_row_height = $initial
+    $report.steps.initial_name_header_height = $initial
+    $report.steps.enlarged_name_header_height = $enlarged
 
     $report.stage = 'open oldest recent archive'
     Open-FileMenu
@@ -446,8 +494,8 @@ try {
     $report.steps.cancel_restored_focus_with_no_output = $true
 
     $report.stage = 'save CSV using pointer activation'
-    $csv = Find-CsvMenu
-    [ArchiveMenuDesktop]::Click($workspace, $csv.Left + [int]($csv.Width / 2), $csv.Top + [int]($csv.Height / 2))
+    $null = Find-CsvMenu
+    [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, 'CSV')
     $saveDialog = Wait-Dialog 'full archive (CSV)' 'Save'
     if ((Read-Filename $saveDialog) -cne $exportName) { throw 'Pointer activation proposed a different file name.' }
     [ArchiveMenuDesktop]::Key($saveDialog, 0x0d, 0)
@@ -464,7 +512,19 @@ try {
     $report.status = 'passed'
 } catch {
     $report.error = $_.Exception.Message
-    if ($process) { $report.popup_labels_at_failure = [ArchiveMenuDesktop]::PopupLabels($process.Id) }
+    if ($process) {
+        $report.windows_at_failure = [ArchiveMenuDesktop]::DescribeWindows($process.Id).Trim()
+        $report.popup_labels_at_failure = [ArchiveMenuDesktop]::PopupLabels($process.Id)
+        if ($workspace -eq [IntPtr]::Zero) { $workspace = [ArchiveMenuDesktop]::Find($process.Id, '') }
+        if ($workspace -ne [IntPtr]::Zero) {
+            try {
+                $root = [System.Windows.Automation.AutomationElement]::FromHandle($workspace)
+                $report.accessible_names_at_failure = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                    [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } |
+                    Where-Object { $_ } | Select-Object -First 100)
+            } catch { }
+        }
+    }
     if ($workspace -ne [IntPtr]::Zero) {
         $active = [ArchiveMenuDesktop]::GetForegroundWindow()
         if ($active -eq $workspace -or [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace)) {

@@ -192,9 +192,10 @@ public static class ArcForgeCaptureDesktop
 
 if ($ChildDesktop) {
     try {
+        if ($ChildDesktop -cnotmatch '^ArcForgeCapture-[a-f0-9]{32}$') { throw 'Expected a private capture desktop name.' }
         [ArcForgeCaptureDesktop]::Verify($ChildDesktop)
         Add-Content -LiteralPath $diagnostic -Value "Capture process is on the active test desktop $ChildDesktop."
-        & (Join-Path $PSScriptRoot 'check_windows_nested_file_menu.ps1') -Application $Application -Output (Join-Path $Output 'capture') *> (Join-Path $Output 'isolated-capture-command.log')
+        & (Join-Path $PSScriptRoot 'check_windows_nested_file_menu.ps1') -Application $Application -Output (Join-Path $Output 'capture') -ExpectedDesktop $ChildDesktop *> (Join-Path $Output 'isolated-capture-command.log')
         exit 0
     } catch {
         Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
