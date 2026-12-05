@@ -994,6 +994,42 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
     assert_eq!(stages(), 0);
 
+    // Scene 100: File > macOS Metadata in TAR… in front of the same TAR
+    // (#494). The system's default is active, stated and the default
+    // button; the observer cancels, so the choice and the TAR stay.
+    let asked_before = asked.lock().unwrap().len();
+    let ReadyScene::TarMetadata(choice) = ready(&mut workspace, Scene::TarMetadata) else {
+        panic!("scene 100 must report the alert");
+    };
+    let default = arcforge_core::archive::AppleDoubleChoice::default();
+    let name = crate::preferences::tar_metadata_name(default);
+    assert_eq!(choice.question, platform_case("macOS Metadata in TAR"));
+    assert_eq!(choice.default_button, name);
+    assert_eq!(choice.actions[0], name);
+    assert_eq!(
+        choice.actions,
+        if cfg!(target_os = "macos") {
+            cased(&["Apply to Files", "Keep as ._ Files", "Leave Out"])
+        } else {
+            cased(&["Leave Out", "Keep as ._ Files"])
+        }
+    );
+    assert!(
+        choice.detail.contains(&format!("Active · {name} · ")),
+        "{}",
+        choice.detail
+    );
+    assert_eq!(choice.kind, "question");
+    assert_eq!(
+        asked.lock().unwrap()[asked_before..],
+        [platform_case("macOS Metadata in TAR")]
+    );
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    between(&mut workspace, Scene::TarMetadata);
+    assert!(workspace.tar_metadata_dialog.is_none());
+    assert_eq!(workspace.tar_apple_double, default);
+    assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
+
     // Scenes 89 and 90: New Archive for the Station Log folder walks to
     // RAR 5 in 100 MB volumes and Recovery…, from the TAR of scene 88.
     let asked_before = asked.lock().unwrap().len();

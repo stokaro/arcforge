@@ -917,6 +917,9 @@ impl Session {
                     | Scene::NewRarRecoveryRecord
                     | Scene::NewRarRecoveryVolumes
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
+                    // Apply to Files, Cancel, Keep as ._ Files, Leave Out:
+                    // Cancel keeps the choice.
+                    Scene::TarMetadata => AlertAnswer::Button(1),
                     // A report: OK comes first and is the default.
                     Scene::RepairResult => AlertAnswer::Button(0),
                     _ => AlertAnswer::Button(1),
@@ -1485,6 +1488,17 @@ fn scene_metadata(
                     "default_button": alert.default_button,
                 });
             }
+        }
+        ReadyScene::TarMetadata(alert) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!("Field Notes.tar.gz");
+            value["tar_metadata"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
+                "details": alert.details,
+                "actions": alert.actions,
+                "default_button": alert.default_button,
+            });
         }
         ReadyScene::WriteLimits(alert) => {
             value["archive_open"] = json!(true);
