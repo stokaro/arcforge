@@ -224,17 +224,16 @@ class X11Capture:
         if self.kind == "message-box":
             if pid is None or pid <= 0:
                 raise CaptureError("native alert has no process identity")
-            try:
+            if closing and self.backend is not None and pid == self.backend["pid"]:
+                # The verified helper can lose its arguments before it unmaps
+                # or its /proc entry disappears. Check the process identity
+                # while it exists. Only the X11 event establishes closure.
+                try:
+                    backend = process_identity(pid)
+                except (FileNotFoundError, ProcessLookupError):
+                    backend = self.backend
+            else:
                 backend = alert_identity(pid, self.app)
-            except (FileNotFoundError, ProcessLookupError):
-                # A closing alert can lose /proc before X11 reports unmap or
-                # destruction. Only its previously verified PID may use the
-                # retained identity, and only while awaiting that window event.
-                # The app, caption, window PID/type and parent are still checked.
-                if (not closing or self.backend is None
-                        or pid != self.backend["pid"]):
-                    raise
-                backend = self.backend
             if self.backend is not None and backend != self.backend:
                 raise CaptureError("alert process identity changed during capture")
             if parent is None and is_helper(backend):

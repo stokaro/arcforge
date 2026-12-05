@@ -45,6 +45,7 @@ mod file_icons;
 mod filename_review;
 mod open_path;
 mod password;
+mod quick_look;
 mod settings;
 mod sidebar_surface;
 pub use alert::show_alert;
@@ -743,6 +744,20 @@ define_class!(
             let Some(action) = Action::from_tag(sender.tag()) else {
                 return;
             };
+            if let Some(panel) = quick_look::key_panel() {
+                if matches!(action, Action::Close) {
+                    panel.orderOut(None);
+                    (self.ivars().wake)();
+                    return;
+                }
+                if let Some(selector) = action.edit_selector() {
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    // SAFETY: These are the standard one-sender edit selectors.
+                    // Quick Look must never dispatch them into the archive.
+                    unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
+                    return;
+                }
+            }
             if matches!(action, Action::Close)
                 && self.ivars().filename_review.get().is_some_and(filename_review::FilenameReviewSheet::close_if_key)
             {
@@ -1860,6 +1875,7 @@ type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
+    quick_look: RefCell<Option<quick_look::QuickLook>>,
     swipe_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
     toolbar: Retained<NSToolbar>,
@@ -2099,8 +2115,9 @@ impl NativeShell {
             inspector_preview.setTarget(Some(&*target));
             inspector_preview.setAction(Some(sel!(openInspectorPreview:)));
             let _: () = msg_send![&*inspector_preview, setAccessibilityLabel: &*preview_label];
+            let identifier = NSString::from_str("ArcForge.InspectorPreview");
+            let _: () = msg_send![&*inspector_preview, setAccessibilityIdentifier: &*identifier];
         }
-        render_view.addSubview(&inspector_preview);
         let startup_buttons = [
             target.startup_button("Open Archive…", "ArcForge.StartupOpenArchive", Action::Open),
             target.startup_button(
@@ -2111,7 +2128,7 @@ impl NativeShell {
         ];
         // AccessKit owns the WinitView's accessibility children. Siblings
         // expose the native controls to the window's AppKit accessibility tree.
-        for button in &startup_buttons {
+        for button in std::iter::once(&inspector_preview).chain(&startup_buttons) {
             frame_view.addSubview_positioned_relativeTo(
                 button,
                 NSWindowOrderingMode::Above,
@@ -2210,6 +2227,7 @@ impl NativeShell {
         app.setHelpMenu(Some(&help_menu));
         let swipe_monitor = monitor_history_swipes(&window, &target);
         let shell = Self {
+            quick_look: RefCell::new(None),
             swipe_monitor,
             window,
             toolbar,
@@ -2426,6 +2444,48 @@ impl NativeShell {
         ));
         self.files_refresh.setEnabled(refresh_enabled);
         self.files_refresh.setHidden(!show_refresh);
+    }
+
+    /// Present the system preview for a caller-owned raster file.
+    pub fn show_quick_look(
+        &self,
+        path: &std::path::Path,
+        title: &str,
+        anchor: Option<[f64; 4]>,
+    ) -> bool {
+        self.close_quick_look();
+        let target = Weak::new(&*self.target);
+        let preview = quick_look::QuickLook::open(
+            &self.window,
+            &self.render_view,
+            path,
+            title,
+            anchor,
+            move || {
+                if let Some(target) = target.load() {
+                    (target.ivars().wake)();
+                }
+            },
+        );
+        let visible = preview.is_some();
+        *self.quick_look.borrow_mut() = preview;
+        visible
+    }
+
+    /// Keep the transition aligned with the current row through scrolling.
+    pub fn update_quick_look(&self, anchor: Option<[f64; 4]>, focus: bool) -> bool {
+        self.quick_look.borrow().as_ref().is_some_and(|preview| {
+            preview.set_anchor(anchor);
+            if focus {
+                preview.focus();
+            }
+            preview.visible()
+        })
+    }
+
+    pub fn close_quick_look(&self) {
+        let preview = self.quick_look.borrow_mut().take();
+        drop(preview);
     }
 
     pub fn update_preview_window_title(&self, title: Option<String>) {
@@ -3411,6 +3471,7 @@ fn monitor_history_swipes(window: &NSWindow, target: &ShellTarget) -> Option<Ret
 
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        self.close_quick_look();
         if let Some(monitor) = self.swipe_monitor.take() {
             // SAFETY: This is the token returned by the matching registration.
             unsafe { NSEvent::removeMonitor(&monitor) };
