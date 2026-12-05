@@ -1020,10 +1020,22 @@ impl WgpuWinitRunning<'_> {
         }
 
         if integration.should_close() {
-            Ok(EventResult::CloseRequested)
-        } else {
-            Ok(EventResult::Wait)
+            return Ok(EventResult::CloseRequested);
         }
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        if is_visible
+            && viewport_id == ViewportId::ROOT
+            && shared_mut.workspace_layout_in_motion
+            && viewport_output
+                .get(&ViewportId::ROOT)
+                .is_some_and(|output| output.repaint_delay.is_zero())
+        {
+            // Enqueue the next requested frame from the native redraw handler.
+            // AppKit can delay the equivalent egui proxy event during a slide.
+            super::run::pane_probe_event(format_args!("schedule-next-root-redraw"));
+            return Ok(EventResult::RepaintNext(window_id));
+        }
+        Ok(EventResult::Wait)
     }
 
     fn on_window_event(

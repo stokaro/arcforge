@@ -15,7 +15,7 @@ jobs:
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
       ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
-      PRODUCT_SOURCE: 943f22e96304baf1037a0aabff5dbbb5698661d8
+      PRODUCT_SOURCE: b9163ac9b7ae0ce3c4f83a078c04189c04e0bfdb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,34 +41,36 @@ jobs:
         with:
           key: native-pane-toggle-release-macos-26
           save-if: false
-      - name: Replay the AppKit toolbar and View menu with animation enabled
+      - name: Replay the AppKit toolbar and View menu with each motion setting
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/pane-motion"
           control="$RUNNER_TEMP/reduce-motion"
           original=$("$control" read)
           printf 'initial=%s\n' "$original" > "$evidence/preferences.txt"
-          restore() {
+          trap '
             "$control" "$original" >/dev/null
             test "$("$control" read)" = "$original"
-            printf 'restored=%s\n' "$original" >> "$evidence/preferences.txt"
-          }
-          trap restore EXIT
+            printf "restored=%s\n" "$original" >> "$evidence/preferences.txt"
+          ' EXIT
 
-          "$control" false
-          test "$("$control" read)" = false
-          printf 'effective=false\n' >> "$evidence/preferences.txt"
-          capture="$evidence/reduce-motion-false"
-          if cargo xtask gui-capture --target "$TARGET" --directory "$capture"; then
-            :
-          else
-            status=$?
-            if [[ -f "$capture/app.stderr.log" ]]; then
-              tail -200 "$capture/app.stderr.log"
+          result=0
+          for reduced in false true; do
+            "$control" "$reduced"
+            test "$("$control" read)" = "$reduced"
+            printf 'effective=%s\n' "$reduced" >> "$evidence/preferences.txt"
+            capture="$evidence/reduce-motion-$reduced"
+            if cargo xtask gui-capture --target "$TARGET" --directory "$capture"; then
+              jq -e --argjson reduced "$reduced" '.pane_motion.reduce_motion == $reduced' \
+                "$capture/client/63-pane-motion.json" || result=1
+            else
+              result=$?
+              if [[ -f "$capture/app.stderr.log" ]]; then
+                tail -200 "$capture/app.stderr.log"
+              fi
             fi
-            exit "$status"
-          fi
-          jq -e '.pane_motion.reduce_motion == false' "$capture/client/63-pane-motion.json"
+          done
+          exit "$result"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
