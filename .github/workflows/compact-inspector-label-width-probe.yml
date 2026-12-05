@@ -1,20 +1,48 @@
-name: Compact Inspector on packaged main
+name: Whole property labels on packaged desktops
 
 on:
   push:
-    branches: [probe/main-compact-inspector]
+    branches: [probe/compact-inspector-label-width]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: 97d99b0b151c46abb32781ee804873717e344b9c
+  SOURCE: 9dd088a83740c80d5940cfeba7685245a8110a30
+  PACKAGE_RUN: 47505094940
   FIXTURE_SHA256: 38c77a5c71c197182c75acdd03c6dbfef78084bab1aa48c8687fc33ff75becfd
 
 jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Wait for packages from the candidate CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN"
+          for attempt in $(seq 1 36); do
+            names=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[].name')
+            if grep -qx arcforge-aarch64-apple-darwin <<<"$names" &&
+               grep -qx arcforge-aarch64-pc-windows-msvc <<<"$names" &&
+               grep -qx arcforge-aarch64-unknown-linux-gnu <<<"$names"; then
+              exit 0
+            fi
+            if [[ $(gh api "$run" --jq .status) == completed ]]; then
+              echo "::error::Candidate CI completed before producing all three packages."
+              exit 1
+            fi
+            echo "Waiting for candidate packages (attempt $attempt of 36)"
+            sleep 25
+          done
+          echo "::error::Timed out waiting for candidate packages."
+          exit 1
+
   gnome-shell:
-    if: github.sha == '580d0d199a6fbc4ac14a298ad98689916002a6ba'
+    needs: packages
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 34
     steps:
@@ -25,7 +53,7 @@ jobs:
         with:
           name: arcforge-aarch64-unknown-linux-gnu
           github-token: ${{ github.token }}
-          run-id: 47497824456
+          run-id: ${{ env.PACKAGE_RUN }}
           path: ${{ runner.temp }}/arcforge-package
       - name: Install a disposable GNOME desktop
         run: |
@@ -74,6 +102,7 @@ jobs:
           retention-days: 7
 
   windows:
+    needs: packages
     runs-on: windows-11-arm
     timeout-minutes: 30
     defaults:
@@ -90,7 +119,7 @@ jobs:
         with:
           name: arcforge-aarch64-pc-windows-msvc
           github-token: ${{ github.token }}
-          run-id: 47497824456
+          run-id: ${{ env.PACKAGE_RUN }}
           path: ${{ runner.temp }}/arcforge-package
       - name: Verify and stage the Windows package
         run: |
@@ -157,7 +186,7 @@ jobs:
           retention-days: 7
 
   macos:
-    if: github.sha == '8d327b6b82b206309585a708f5451e9aa2cb4439'
+    needs: packages
     runs-on: macos-26
     timeout-minutes: 10
     strategy:
@@ -175,7 +204,7 @@ jobs:
         with:
           name: arcforge-aarch64-apple-darwin
           github-token: ${{ github.token }}
-          run-id: 47497824456
+          run-id: ${{ env.PACKAGE_RUN }}
           path: ${{ runner.temp }}/arcforge-package
       - name: Measure the first enlarged native frame
         run: |

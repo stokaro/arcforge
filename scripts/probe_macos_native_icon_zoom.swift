@@ -271,6 +271,11 @@ do {
         .sorted { $0.box.midY > $1.box.midY }
         .map(\.text).joined(separator: " ").lowercased()
     try require(headingText.contains("archive info"), "The compact heading is not readable: \(headingText)")
+    let compressedLabel = compactLabels.first {
+        $0.box.minX > 0.80 && $0.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare("Compressed") == .orderedSame
+    }
+    try require(compressedLabel != nil, "The compact property card does not show Compressed as a whole word")
     let compactIcons = try measureIcons(compactImage, rows: compact)
     press(29, flags: .maskCommand, interval: 0.075)
     let restoredImage = output.appendingPathComponent("03-restored.png")
@@ -288,6 +293,7 @@ do {
         "restored_label_width_ratio": restored[0].box.width / normal[0].box.width,
         "normal_icons": try reportIcons(normalIcons),
         "compact_heading_ocr": headingText,
+        "compact_compressed_label_ocr": compressedLabel?.text ?? "",
         "compact_icons": try reportIcons(compactIcons),
         "restored_icons": try reportIcons(restoredIcons),
         "archive_unchanged": unchanged,
