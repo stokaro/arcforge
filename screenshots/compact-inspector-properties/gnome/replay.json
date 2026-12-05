@@ -1,0 +1,192 @@
+{
+  "build": {
+    "binary_sha256": "7281c886ab5f37287f5990a7b10aa282119488db0c404ea42dbf7a4903f42fd0",
+    "profile": "debug",
+    "source_commit": "5af03c6ac043fc578eee73fded2178da3a908b38",
+    "source_dirty": false
+  },
+  "runs": {
+    "dark": {
+      "app_zoom": 2.4,
+      "appearance": "dark",
+      "archive_unchanged": true,
+      "client_points": [
+        900,
+        660
+      ],
+      "compact_overview_bounds": [
+        729,
+        405,
+        154,
+        117
+      ],
+      "fixture_sha256": "38c77a5c71c197182c75acdd03c6dbfef78084bab1aa48c8687fc33ff75becfd",
+      "normal_entries_row": {
+        "label": [
+          568,
+          193,
+          47,
+          20
+        ],
+        "value": [
+          863,
+          193,
+          8,
+          20
+        ]
+      },
+      "normal_overview_bounds": [
+        668,
+        137,
+        103,
+        25
+      ],
+      "passed": true,
+      "restored_entries_row": {
+        "label": [
+          568,
+          193,
+          47,
+          20
+        ],
+        "value": [
+          863,
+          193,
+          8,
+          20
+        ]
+      },
+      "revealed_properties": {
+        "Compressed": [
+          740,
+          399,
+          120,
+          78
+        ],
+        "Entries": [
+          740,
+          460,
+          92,
+          39
+        ]
+      },
+      "source": "5af03c6ac043fc578eee73fded2178da3a908b38",
+      "stacked_entries_row": {
+        "label": [
+          740,
+          592,
+          92,
+          39
+        ],
+        "value": [
+          740,
+          636,
+          20,
+          48
+        ]
+      },
+      "table_header": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "wayland_focus_before": {
+        "decoration_mode": null,
+        "keyboard_focus": true,
+        "surface": "23"
+      }
+    },
+    "light": {
+      "app_zoom": 2.4,
+      "appearance": "light",
+      "archive_unchanged": true,
+      "client_points": [
+        900,
+        660
+      ],
+      "compact_overview_bounds": [
+        729,
+        405,
+        154,
+        117
+      ],
+      "fixture_sha256": "38c77a5c71c197182c75acdd03c6dbfef78084bab1aa48c8687fc33ff75becfd",
+      "normal_entries_row": {
+        "label": [
+          568,
+          193,
+          47,
+          20
+        ],
+        "value": [
+          863,
+          193,
+          8,
+          20
+        ]
+      },
+      "normal_overview_bounds": [
+        668,
+        137,
+        103,
+        25
+      ],
+      "passed": true,
+      "restored_entries_row": {
+        "label": [
+          568,
+          193,
+          47,
+          20
+        ],
+        "value": [
+          863,
+          193,
+          8,
+          20
+        ]
+      },
+      "revealed_properties": {
+        "Compressed": [
+          740,
+          399,
+          120,
+          78
+        ],
+        "Entries": [
+          740,
+          460,
+          92,
+          39
+        ]
+      },
+      "source": "5af03c6ac043fc578eee73fded2178da3a908b38",
+      "stacked_entries_row": {
+        "label": [
+          740,
+          592,
+          92,
+          39
+        ],
+        "value": [
+          740,
+          636,
+          20,
+          48
+        ]
+      },
+      "table_header": [
+        126,
+        270,
+        424,
+        64
+      ],
+      "wayland_focus_before": {
+        "decoration_mode": null,
+        "keyboard_focus": true,
+        "surface": "23"
+      }
+    }
+  }
+}

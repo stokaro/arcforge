@@ -5451,6 +5451,75 @@ pub(super) fn painted_text_rect(
         .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
 }
 
+#[test]
+fn inspector_property_card_keeps_labels_and_values_visible_at_high_zoom() {
+    fn find_text<'a>(shape: &'a egui::Shape, label: &str) -> Option<&'a egui::epaint::TextShape> {
+        match shape {
+            egui::Shape::Text(text) if text.galley.job.text == label => Some(text),
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find_text(shape, label)),
+            _ => None,
+        }
+    }
+
+    let rows = [
+        ("Entries", "3".into()),
+        ("Compressed", "267 bytes".into()),
+        ("Path", "Documents/Привет/Guide.txt".into()),
+    ];
+    for width in [60.0, 100.0, 360.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 420.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                macos_inspector_card(ui, &rows);
+            },
+        );
+        output.textures_delta.clear();
+        let painted = |label| {
+            let (text, clip) = output
+                .shapes
+                .iter()
+                .find_map(|shape| {
+                    find_text(&shape.shape, label).map(|text| (text, shape.clip_rect))
+                })
+                .unwrap_or_else(|| panic!("{label:?} is missing at {width} points"));
+            assert!(!text.galley.elided, "{label:?} is elided at {width} points");
+            let rect = text.galley.rect.translate(text.pos.to_vec2());
+            assert!(
+                clip.expand(1.0).contains_rect(rect),
+                "{label:?} is clipped at {width} points: {rect:?}, {clip:?}"
+            );
+            rect
+        };
+        let mut previous_value = None::<egui::Rect>;
+        for (name, value) in &rows {
+            let label = painted(name);
+            let value = painted(value);
+            if width < 360.0 {
+                assert!(
+                    label.bottom() <= value.top(),
+                    "{name}: {label:?}, {value:?}"
+                );
+                assert!((label.left() - value.left()).abs() < 1.0, "{name}");
+            } else {
+                assert!((label.center().y - value.center().y).abs() < 1.0, "{name}");
+                assert!(label.right() < value.left(), "{name}: {label:?}, {value:?}");
+            }
+            if let Some(previous_value) = previous_value {
+                assert!(previous_value.bottom() < label.top(), "{name}");
+            }
+            previous_value = Some(value);
+        }
+    }
+}
+
 #[cfg(any(windows, target_os = "linux", target_os = "freebsd"))]
 #[test]
 fn tabbed_inspector_aligns_folder_and_staged_file_property_labels() {

@@ -8235,8 +8235,9 @@ impl ArchiveWorkspace {
             .id_salt(("inspector_tab", self.inspector_tab))
             .auto_shrink([false, false])
             .show_contrasted(ui, |ui| {
+                let margin = (ui.available_width() * 0.08).clamp(0.0, 12.0).round() as i8;
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(12, 16))
+                    .inner_margin(egui::Margin::symmetric(margin, 16))
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
@@ -8576,12 +8577,15 @@ impl ArchiveWorkspace {
                 rows.push(("Test", testing::verdict_text(verdict)));
             }
             let tabbed_overview = self.uses_inspector_tabs();
+            let card = tabbed_overview.then(|| InspectorCardLayout::measure(ui, &rows));
             let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
             // The space, preview height and floor of a prepared File tab
             // preview.
             #[cfg(feature = "native-capture")]
             let mut capture_file_tab = None;
-            if tabbed_overview && self.selected_preview_entry(document).is_some() {
+            if let Some(card) = &card
+                && self.selected_preview_entry(document).is_some()
+            {
                 ui.add_space(12.0);
                 let prepared = self
                     .preview
@@ -8599,13 +8603,7 @@ impl ArchiveWorkspace {
                         + ui.spacing().interact_size.y;
                     let floor = file_preview_floor(ui);
                     let available = ui.available_height();
-                    let split = split_file_tab(
-                        available,
-                        reserve,
-                        rows.len(),
-                        COMPACT_PROPERTY_ROW_HEIGHT,
-                        floor,
-                    );
+                    let split = card.split_preview(available, reserve, rows.len(), floor);
                     property_height = split.row;
                     let height = split.preview;
                     #[cfg(feature = "native-capture")]
@@ -8625,7 +8623,11 @@ impl ArchiveWorkspace {
                 }
             }
             ui.add_space(22.0);
-            self.inspector_properties(ui, &rows, property_height);
+            if let Some(card) = card {
+                card.show(ui, &rows, property_height);
+            } else {
+                self.inspector_properties(ui, &rows, property_height);
+            }
             ui.add_space(10.0);
             let issue = matches!(
                 entry.name.state,
@@ -11470,73 +11472,177 @@ fn macos_inspector_card_with_height<S: AsRef<str>>(
     rows: &[(S, String)],
     row_height: f32,
 ) -> egui::Rect {
-    if rows.is_empty() {
-        return egui::Rect::NOTHING;
-    }
-    const HORIZONTAL_INSET: f32 = 16.0;
-    let width = ui.available_width();
-    let height = row_height * rows.len() as f32;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-    let fill = if ui.visuals().dark_mode {
-        egui::Color32::from_rgba_unmultiplied(92, 92, 96, 142)
-    } else {
-        egui::Color32::from_rgba_unmultiplied(218, 216, 214, 118)
-    };
-    ui.painter().rect_filled(rect, 12.0, fill);
+    InspectorCardLayout::measure(ui, rows).show(ui, rows, row_height)
+}
 
-    let divider = if ui.visuals().dark_mode {
-        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)
-    } else {
-        egui::Color32::from_rgba_unmultiplied(60, 60, 67, 24)
-    };
-    for (index, (name, value)) in rows.iter().enumerate() {
-        let row = egui::Rect::from_min_size(
-            egui::pos2(rect.left(), rect.top() + row_height * index as f32),
-            egui::vec2(rect.width(), row_height),
-        );
-        // Use real labels instead of painter-only glyphs. Besides preserving
-        // text selection and accessibility, this lets VoiceOver expose the
-        // same name/value pairs that are visibly arranged as a Preview card.
-        let content = row.shrink2(egui::vec2(HORIZONTAL_INSET, 0.0));
-        let mut row_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(content)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        row_ui.shrink_clip_rect(content);
-        row_ui.add(
-            egui::Label::new(
-                egui::RichText::new(name.as_ref())
-                    .font(typography::regular(METRICS.body))
-                    .color(appearance::strong_color(ui)),
-            )
-            .truncate(),
-        );
-        row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(value)
-                        .font(typography::regular(METRICS.body))
-                        .color(quiet_color(ui)),
-                )
-                .truncate(),
-            );
+const PROPERTY_CARD_INSET: f32 = 16.0;
+const STACKED_PROPERTY_PADDING: f32 = 6.0;
+const STACKED_PROPERTY_GAP: f32 = 2.0;
+
+struct InspectorCardLayout {
+    width: f32,
+    inset: f32,
+    stacked_rows: Option<Vec<f32>>,
+}
+
+impl InspectorCardLayout {
+    fn measure<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)]) -> Self {
+        let width = ui.available_width();
+        let body = typography::regular(METRICS.body);
+        let text_width = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(text.into(), body.clone(), egui::Color32::WHITE)
+                .size()
+                .x
+        };
+        // Keep room for a typical size or file kind in the two-column card.
+        // A very long path does not turn a wide card into a stacked one.
+        let gap = ui.spacing().item_spacing.x;
+        let value_budget = 7.0 * METRICS.body;
+        let stacked = rows.iter().any(|(name, value)| {
+            text_width(name.as_ref()) + gap + text_width(value).min(value_budget)
+                > width - 2.0 * PROPERTY_CARD_INSET
         });
-        if index + 1 != rows.len() {
-            let y = row.bottom();
-            ui.painter().line_segment(
-                [
-                    egui::pos2(row.left() + HORIZONTAL_INSET, y),
-                    egui::pos2(row.right() - HORIZONTAL_INSET, y),
-                ],
-                egui::Stroke::new(
-                    side_pane::hairline_width(ui.ctx().pixels_per_point()),
-                    divider,
-                ),
-            );
+        if !stacked {
+            return Self {
+                width,
+                inset: PROPERTY_CARD_INSET,
+                stacked_rows: None,
+            };
+        }
+
+        let inset = (width * 0.08).clamp(0.0, 8.0);
+        let content_width = (width - 2.0 * inset).max(1.0);
+        let caption = typography::regular(METRICS.small);
+        let text_height = |text: &str, font: &egui::FontId| {
+            ui.painter()
+                .layout(
+                    text.into(),
+                    font.clone(),
+                    egui::Color32::WHITE,
+                    content_width,
+                )
+                .size()
+                .y
+        };
+        let heights = rows
+            .iter()
+            .map(|(name, value)| {
+                2.0 * STACKED_PROPERTY_PADDING
+                    + text_height(name.as_ref(), &caption)
+                    + STACKED_PROPERTY_GAP
+                    + text_height(value, &body)
+            })
+            .collect();
+        Self {
+            width,
+            inset,
+            stacked_rows: Some(heights),
         }
     }
-    rect
+
+    fn split_preview(&self, available: f32, reserve: f32, rows: usize, floor: f32) -> FileTabSplit {
+        if let Some(heights) = &self.stacked_rows {
+            let card_height: f32 = heights.iter().sum();
+            FileTabSplit {
+                preview: (available * 0.5)
+                    .min(available - reserve - card_height)
+                    .max(floor),
+                row: card_height / rows.max(1) as f32,
+            }
+        } else {
+            split_file_tab(available, reserve, rows, COMPACT_PROPERTY_ROW_HEIGHT, floor)
+        }
+    }
+
+    fn show<S: AsRef<str>>(
+        &self,
+        ui: &mut egui::Ui,
+        rows: &[(S, String)],
+        row_height: f32,
+    ) -> egui::Rect {
+        if rows.is_empty() {
+            return egui::Rect::NOTHING;
+        }
+        let stacked = self.stacked_rows.is_some();
+        let row_heights = self.stacked_rows.as_deref();
+        let height = row_heights.map_or(row_height * rows.len() as f32, |heights| {
+            heights.iter().sum()
+        });
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(self.width, height), egui::Sense::hover());
+        let fill = if ui.visuals().dark_mode {
+            egui::Color32::from_rgba_unmultiplied(92, 92, 96, 142)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(218, 216, 214, 118)
+        };
+        ui.painter().rect_filled(rect, 12.0, fill);
+
+        let divider = if ui.visuals().dark_mode {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(60, 60, 67, 24)
+        };
+        let mut top = rect.top();
+        let strong = appearance::strong_color(ui);
+        let quiet = quiet_color(ui);
+        let label = |text: &str, size, color| {
+            egui::Label::new(
+                egui::RichText::new(text)
+                    .font(typography::regular(size))
+                    .color(color),
+            )
+        };
+        for (index, (name, value)) in rows.iter().enumerate() {
+            let height = row_heights.map_or(row_height, |heights| heights[index]);
+            let row = egui::Rect::from_min_size(
+                egui::pos2(rect.left(), top),
+                egui::vec2(rect.width(), height),
+            );
+            // Use real labels instead of painter-only glyphs. Besides preserving
+            // text selection and accessibility, this lets VoiceOver expose the
+            // same name/value pairs that are visibly arranged as a Preview card.
+            let padding = if stacked {
+                STACKED_PROPERTY_PADDING
+            } else {
+                0.0
+            };
+            let content = row.shrink2(egui::vec2(self.inset, padding));
+            let direction = if stacked {
+                egui::Layout::top_down(egui::Align::Min)
+            } else {
+                egui::Layout::left_to_right(egui::Align::Center)
+            };
+            let mut row_ui =
+                ui.new_child(egui::UiBuilder::new().max_rect(content).layout(direction));
+            row_ui.shrink_clip_rect(content);
+            if stacked {
+                row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
+                row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
+                row_ui.add(label(value, METRICS.body, strong).wrap());
+            } else {
+                row_ui.add(label(name.as_ref(), METRICS.body, strong).truncate());
+                row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add(label(value, METRICS.body, quiet).truncate());
+                });
+            }
+            if index + 1 != rows.len() {
+                let y = row.bottom();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(row.left() + self.inset, y),
+                        egui::pos2(row.right() - self.inset, y),
+                    ],
+                    egui::Stroke::new(
+                        side_pane::hairline_width(ui.ctx().pixels_per_point()),
+                        divider,
+                    ),
+                );
+            }
+            top = row.bottom();
+        }
+        rect
+    }
 }
 
 fn inspector_property(ui: &mut egui::Ui, name: &str, value: &str) {

@@ -1,0 +1,113 @@
+{
+  "backing_scale": 1,
+  "capture": "Composed desktop region including macOS window chrome",
+  "failures": [],
+  "light": {
+    "archive_unchanged": true,
+    "compact_icons": [
+      {
+        "bounds_px": [
+          175,
+          226,
+          42,
+          45
+        ],
+        "changed_pixels": 732,
+        "row": "Guide.txt"
+      },
+      {
+        "bounds_px": [
+          179,
+          275,
+          39,
+          41
+        ],
+        "changed_pixels": 557,
+        "row": "Notes.txt"
+      },
+      {
+        "bounds_px": [
+          176,
+          322,
+          41,
+          45
+        ],
+        "changed_pixels": 732,
+        "row": "Readme.txt"
+      }
+    ],
+    "label_width_ratio": 2.34183243819334,
+    "normal_icons": [
+      {
+        "bounds_px": [
+          245,
+          124,
+          17,
+          19
+        ],
+        "changed_pixels": 170,
+        "row": "Guide.txt"
+      },
+      {
+        "bounds_px": [
+          247,
+          145,
+          16,
+          17
+        ],
+        "changed_pixels": 127,
+        "row": "Notes.txt"
+      },
+      {
+        "bounds_px": [
+          247,
+          165,
+          16,
+          17
+        ],
+        "changed_pixels": 170,
+        "row": "Readme.txt"
+      }
+    ],
+    "points": [
+      900,
+      660
+    ],
+    "restored_icons": [
+      {
+        "bounds_px": [
+          245,
+          124,
+          17,
+          19
+        ],
+        "changed_pixels": 170,
+        "row": "Guide.txt"
+      },
+      {
+        "bounds_px": [
+          247,
+          145,
+          16,
+          17
+        ],
+        "changed_pixels": 127,
+        "row": "Notes.txt"
+      },
+      {
+        "bounds_px": [
+          247,
+          165,
+          16,
+          17
+        ],
+        "changed_pixels": 170,
+        "row": "Readme.txt"
+      }
+    ],
+    "restored_label_width_ratio": 1
+  },
+  "platform": "Version 26.7.2 (Build 25G332)",
+  "product_commit": "6c0f75fbd1c7798e41a91129f6323686275f45e3",
+  "zoom_in_commands": 14
+}

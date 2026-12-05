@@ -11,6 +11,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Desktop workspace controls](desktop-workspace/README.md) | README workspace gallery on macOS, Windows, and Plasma Wayland, plus window controls, compact layout, and file drag evidence |
 | [Compact archive overview](compact-inspector-overview/README.md) | Whole-word heading wrapping and the single-file preview after Select All on macOS, Windows, and GNOME Wayland |
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
+| [Compact Inspector properties](compact-inspector-properties/README.md) | Stacked property labels at 2.4× app zoom, scroll access, and restoration of the ordinary layout |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |
 | [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
@@ -68,6 +69,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
+| [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |
