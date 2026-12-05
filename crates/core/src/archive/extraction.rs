@@ -2327,6 +2327,13 @@ impl<'p> Output<'_, 'p> {
         );
     }
 
+    /// TAR checks the member headers and reads all declared bytes when it
+    /// copies a member or writes the source used by a hard link. TAR has no
+    /// member CRC. Keep this decision separate from the checksum report.
+    fn can_restore_streamed_metadata(&self, crc32_verified: bool) -> bool {
+        crc32_verified || self.snapshot.capabilities().provider == super::tar::TAR_PROVIDER
+    }
+
     /// Place a folder entry and read its record. Returns the folder this
     /// extraction created for it when its metadata is restored later.
     fn write_directory(
@@ -2357,7 +2364,9 @@ impl<'p> Output<'_, 'p> {
             self.crc32_verified &= verified;
             if let Some((id, directory)) = self.placer.new_explicit_directory.take() {
                 debug_assert_eq!(id, entry.entry_id);
-                if verified && let Some(metadata) = restore {
+                if let Some(metadata) = restore
+                    && self.can_restore_streamed_metadata(verified)
+                {
                     pending = Some((actual, directory, metadata));
                 }
             }
@@ -2521,7 +2530,9 @@ impl<'p> Output<'_, 'p> {
             // Before the mode is restored, which may make the file read-only,
             // and before a replacement is renamed into place.
             applied_apple_double = self.apple.apply_to_file(&entry.path, &file);
-            if verified && let Some(metadata) = restore {
+            if let Some(metadata) = restore
+                && self.can_restore_streamed_metadata(verified)
+            {
                 applied_metadata = Some(metadata.restore_file(&file, &output_path));
             }
             // A replacement is flushed before it is renamed over the
