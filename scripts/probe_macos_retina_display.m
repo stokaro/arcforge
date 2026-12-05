@@ -18,6 +18,42 @@ static int fail(NSString *reason) {
     return 1;
 }
 
+static NSArray<NSDictionary *> *screenReport(void) {
+    NSMutableArray *screens = [NSMutableArray array];
+    for (NSScreen *screen in NSScreen.screens) {
+        [screens addObject:@{
+            @"display_id": screen.deviceDescription[@"NSScreenNumber"] ?: @0,
+            @"backing_scale": @(screen.backingScaleFactor),
+            @"frame": NSStringFromRect(screen.frame),
+        }];
+    }
+    return screens;
+}
+
+static NSArray<NSDictionary *> *coreGraphicsReport(void) {
+    NSMutableArray *displays = [NSMutableArray array];
+    CGDirectDisplayID ids[16];
+    uint32_t count = 0;
+    if (CGGetOnlineDisplayList(16, ids, &count) != kCGErrorSuccess) {
+        return displays;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        CGDirectDisplayID id = ids[i];
+        CGDisplayModeRef mode = CGDisplayCopyDisplayMode(id);
+        CGRect bounds = CGDisplayBounds(id);
+        [displays addObject:@{
+            @"display_id": @(id),
+            @"active": @(CGDisplayIsActive(id)),
+            @"mirror_set": @(CGDisplayIsInMirrorSet(id)),
+            @"bounds": NSStringFromRect(bounds),
+            @"mode_points": mode ? @[@(CGDisplayModeGetWidth(mode)), @(CGDisplayModeGetHeight(mode))] : @[],
+            @"mode_pixels": mode ? @[@(CGDisplayModeGetPixelWidth(mode)), @(CGDisplayModeGetPixelHeight(mode))] : @[],
+        }];
+        if (mode) CGDisplayModeRelease(mode);
+    }
+    return displays;
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         NSProcessInfo *process = NSProcessInfo.processInfo;
@@ -69,11 +105,33 @@ int main(int argc, const char *argv[]) {
         }
 
         CGDirectDisplayID displayID = [display displayID];
+        // Inspect all modes on our virtual display before assuming which one
+        // WindowServer selected. Apply a matching 2× mode only to this display.
+        NSDictionary *options = @{(__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES};
+        CFArrayRef modes = CGDisplayCopyAllDisplayModes(displayID, (__bridge CFDictionaryRef)options);
+        NSMutableArray *advertisedModes = [NSMutableArray array];
+        NSNumber *modeSetResult = nil;
+        if (modes) {
+            for (CFIndex i = 0; i < CFArrayGetCount(modes); ++i) {
+                CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
+                size_t pointsWide = CGDisplayModeGetWidth(mode), pointsHigh = CGDisplayModeGetHeight(mode);
+                size_t pixelsWide = CGDisplayModeGetPixelWidth(mode), pixelsHigh = CGDisplayModeGetPixelHeight(mode);
+                [advertisedModes addObject:@{
+                    @"points": @[@(pointsWide), @(pointsHigh)], @"pixels": @[@(pixelsWide), @(pixelsHigh)],
+                }];
+                if (!modeSetResult && pointsWide == width && pointsHigh == height &&
+                    pixelsWide == width * 2 && pixelsHigh == height * 2) {
+                    modeSetResult = @(CGDisplaySetDisplayMode(displayID, mode, NULL));
+                }
+            }
+            CFRelease(modes);
+        }
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:8];
         while (deadline.timeIntervalSinceNow > 0) {
             for (NSScreen *screen in NSScreen.screens) {
                 NSNumber *screenID = screen.deviceDescription[@"NSScreenNumber"];
-                if (screenID.unsignedIntValue != displayID || screen.backingScaleFactor != 2) {
+                if (screenID.unsignedIntValue != displayID || screen.backingScaleFactor != 2 ||
+                    CGDisplayIsInMirrorSet(displayID)) {
                     continue;
                 }
                 CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
@@ -106,6 +164,16 @@ int main(int argc, const char *argv[]) {
             }
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
         }
-        return fail(@"NSScreen did not expose a matching 2× display");
+        NSDictionary *diagnostic = @{
+            @"requested_display_id": @(displayID),
+            @"advertised_modes": advertisedModes,
+            @"set_mode_result": modeSetResult ?: NSNull.null,
+            @"appkit": screenReport(),
+            @"core_graphics": coreGraphicsReport(),
+        };
+        NSString *directory = [@(argv[1]) stringByDeletingLastPathComponent];
+        NSData *diagnosticJSON = [NSJSONSerialization dataWithJSONObject:diagnostic options:NSJSONWritingPrettyPrinted error:nil];
+        [diagnosticJSON writeToFile:[directory stringByAppendingPathComponent:@"display-diagnostic.json"] atomically:YES];
+        return fail(@"NSScreen did not expose an independent 2× display");
     }
 }

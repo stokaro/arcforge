@@ -242,7 +242,8 @@ func runScene(_ executable: URL, fixture: URL?, output: URL, appearance: String,
 }
 
 let environment = ProcessInfo.processInfo.environment
-try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "The display must be isolated")
+try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted" && environment["GITHUB_ACTIONS"] == "true",
+            "The display must be isolated")
 try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
             "Native desktop permissions unavailable")
 try require(CommandLine.arguments.count == 4, "Pass the packaged executable, fixture, and output")
