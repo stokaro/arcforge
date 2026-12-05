@@ -58,9 +58,9 @@ def main():
         try:
             report["window"] = wait("focused empty ArcForge", lambda: next((state for name, state
                 in window_state(trace).items() if name == "ArcForge" and state["keyboard_focus"]), None))
+            xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
             root = wait("ArcForge accessible controls", lambda: next(
                 (node for node in desktop if visible(node, "File") and visible(node, "More commands")), None))
-            xdotool("key", "--clearmodifiers", "--repeat", "14", "--delay", "110", "ctrl+equal")
             wait("the expanded app zoom", lambda: (rect := visible(root, "More commands")) and rect[3] > 60)
             report.update(wait("both startup actions between toolbar and footer", lambda: startup_bounds(root)))
             action_nodes = {
