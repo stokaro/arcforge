@@ -7,6 +7,8 @@ import time
 
 import pyatspi
 
+from check_wayland_window_captions import window_state
+
 application, fixture, output, source = sys.argv[1:]
 out = Path(output)
 out.mkdir()
@@ -18,7 +20,7 @@ settings.mkdir()
     "inspector_visible": True,
     "window": {"width": 1180, "height": 690},
 }))
-env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings)}
+env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "WAYLAND_DEBUG": "client"}
 env.pop("DISPLAY", None)
 desktop = pyatspi.Registry.getDesktop(0)
 original = Path(fixture).read_bytes()
@@ -57,7 +59,8 @@ def capture(name):
     subprocess.run(["import", "-window", "root", str(out / name)], check=True, timeout=8)
 
 
-with (out / "app.log").open("w") as log:
+trace = out / "app.log"
+with trace.open("w") as log:
     app = subprocess.Popen([application, fixture], env=env, stdout=log, stderr=log)
     try:
         root = wait("Guide.txt in the ArcForge archive table", lambda: next(
@@ -67,7 +70,15 @@ with (out / "app.log").open("w") as log:
         assert search(root, "Notes.txt")
         wait("the visible Files panel", lambda: search(root, "Search Files"))
         subprocess.run(["xdotool", "mousemove", "600", "380", "click", "1"], check=True)
-        time.sleep(0.25)
+        wait("Wayland keyboard enters the archive surface", lambda: any(
+            state["keyboard_focus"] for title, state in window_state(trace).items()
+            if "FilesDemo.zip" in title))
+        capture("00-foreground.png")
+        # Verify the compositor passes window keyboard input before testing F6.
+        keys("alt+v")
+        wait("View > Focus Next Pane", lambda: any(
+            (node.name or "").startswith("Focus Next Pane") for node in walk(root)))
+        keys("Escape")
         capture("00-foreground.png")
         keys("F6")
         wait("Inspector focus", lambda: next((node for node in walk(root)
