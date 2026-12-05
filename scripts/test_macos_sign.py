@@ -45,6 +45,9 @@ class SigningTests(unittest.TestCase):
         self.failure = None
         self.commands = []
         self.submitted_hashes = None
+        self.original_keychains = ["/Users/runner/Library/Keychains/login.keychain-db", "/Users/runner/Library/Keychains/path with spaces.keychain-db"]
+        self.keychains = self.original_keychains.copy()
+        self.cleanup_failure = None
 
     def run_apple_tool(self, args, **kwargs):
         self.commands.append(args)
@@ -55,9 +58,21 @@ class SigningTests(unittest.TestCase):
         if operation == self.failure:
             return subprocess.CompletedProcess(args, 1, "", "deliberate tool failure")
         output = ""
-        if args[:2] == ["security", "find-identity"]:
+        if args[:2] == ["security", "list-keychains"]:
+            if "-s" in args:
+                requested = args[args.index("-s") + 1:]
+                if requested == self.original_keychains and self.cleanup_failure == "restore":
+                    return subprocess.CompletedProcess(args, 1, "", "deliberate restore failure")
+                self.keychains = requested
+            else:
+                output = "\n".join(json.dumps(path) for path in self.keychains)
+        elif args[:2] == ["security", "delete-keychain"] and self.cleanup_failure == "delete":
+            return subprocess.CompletedProcess(args, 1, "", "deliberate delete failure")
+        elif args[:2] == ["security", "find-identity"]:
             output = f'1) {"a" * 40} "{self.values["APPLE_SIGNING_IDENTITY"]}"\n1 valid identities found'
         elif args[0] == "codesign" and "--sign" in args:
+            if args[args.index("--keychain") + 1] not in self.keychains:
+                return subprocess.CompletedProcess(args, 1, "", "error: The specified item could not be found in the keychain.")
             path = Path(args[-1])
             if path.name == macos_sign.APP:
                 (path / "Contents/MacOS/arcforge").write_bytes(b"signed main")
@@ -82,6 +97,9 @@ class SigningTests(unittest.TestCase):
     def assert_credentials_removed(self):
         self.assertEqual(list(self.root.glob("arcforge-signing-*")), [])
         self.assertTrue(any(args[:2] == ["security", "delete-keychain"] for args in self.commands))
+        self.assertIn(["security", "list-keychains", "-d", "user", "-s", *self.original_keychains], self.commands)
+        if self.cleanup_failure != "restore":
+            self.assertEqual(self.keychains, self.original_keychains)
 
     def test_accepted_submission_binds_exact_final_payloads_and_cleans_credentials(self):
         with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
@@ -117,6 +135,18 @@ class SigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "APPLE_CERTIFICATE_BASE64"):
                 macos_sign.sign(self.staging, self.diagnostics)
         run.assert_not_called()
+
+    def test_keychain_cleanup_attempts_all_steps_even_when_restore_or_delete_fails(self):
+        for cleanup_failure in ("restore", "delete"):
+            with self.subTest(cleanup_failure=cleanup_failure):
+                self.cleanup_failure = cleanup_failure
+                self.failure = "import"
+                self.commands = []
+                self.keychains = self.original_keychains.copy()
+                with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+                    with self.assertRaises(RuntimeError):
+                        macos_sign.sign(self.staging, self.diagnostics)
+                self.assert_credentials_removed()
 
     def test_tampering_is_rejected_before_native_verification(self):
         with patch.object(subprocess, "run", side_effect=self.run_apple_tool):

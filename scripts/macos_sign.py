@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -158,7 +159,12 @@ def sign(staging, diagnostics):
     keychain = work / "signing.keychain-db"
     keychain_password = uuid.uuid4().hex + uuid.uuid4().hex
     created = False
+    original_keychains = None
     try:
+        # Capture before create-keychain, which can itself change the search
+        # list. Explicit registration is required for codesign's key lookup;
+        # --keychain alone is insufficient on hosted runners.
+        original_keychains = shlex.split(command("security", "list-keychains", "-d", "user").stdout)
         certificate = work / "certificate.p12"
         certificate.write_bytes(base64.b64decode("".join(values["APPLE_CERTIFICATE_BASE64"].split()), validate=True))
         private_key = work / "AuthKey.p8"
@@ -167,6 +173,7 @@ def sign(staging, diagnostics):
         private_key.chmod(0o600)
         command("security", "create-keychain", "-p", keychain_password, keychain)
         created = True
+        command("security", "list-keychains", "-d", "user", "-s", keychain, *original_keychains)
         command("security", "set-keychain-settings", "-lut", "21600", keychain)
         command("security", "unlock-keychain", "-p", keychain_password, keychain)
         command("security", "import", certificate, "-P", values["APPLE_CERTIFICATE_PASSWORD"], "-k", keychain, "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
@@ -226,10 +233,14 @@ def sign(staging, diagnostics):
         raise
     finally:
         try:
-            if created:
-                command("security", "delete-keychain", keychain)
+            if original_keychains is not None:
+                command("security", "list-keychains", "-d", "user", "-s", *original_keychains)
         finally:
-            shutil.rmtree(work)
+            try:
+                if created:
+                    command("security", "delete-keychain", keychain)
+            finally:
+                shutil.rmtree(work)
 
 
 def smoke(directory, diagnostics):
