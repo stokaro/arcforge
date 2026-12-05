@@ -81,6 +81,15 @@ capture. The successful replay positioned the window inside the display after
 the keyboard steps. [Original run](https://github.com/stokaro/arcforge/actions/runs/47551049836) ·
 [Successful replay](https://github.com/stokaro/arcforge/actions/runs/47551524338/job/145772092329)
 
+On the Windows 11 ARM64 image (build 26200), both ArcForge windows were
+enabled in the runner's desktop session. Another process retained the
+foreground even after the replay used fresh private temporary directories
+and tried activation from the ArcForge caption. The driver stopped before
+sending keys. Windows 11 startup-menu access remains unverified for this
+source. [Empty startup](windows-startup-arm64/empty-startup/replay.json) ·
+[Archive open](windows-startup-arm64/archive-open/replay.json) ·
+[Windows 11 ARM64 diagnostic](https://github.com/stokaro/arcforge/actions/runs/47552221564/job/145774272179)
+
 ## Linux X11 x64
 
 Light appearance on Debian 12.15 with Openbox 3.6.1 and Xvfb at 96 DPI.
