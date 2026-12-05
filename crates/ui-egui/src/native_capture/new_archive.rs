@@ -46,6 +46,16 @@ impl ArchiveWorkspace {
         {
             return true;
         }
+        // Once scene 89 or 90 is recorded, the review its cancel returns to
+        // waits for the next scene's walk.
+        if matches!(
+            scene,
+            Scene::NewRarRecoveryRecord | Scene::NewRarRecoveryVolumes
+        ) && !preparing
+            && self.capture_holds_rar_review()
+        {
+            return false;
+        }
         if !matches!(
             scene,
             Scene::NewArchiveDestination

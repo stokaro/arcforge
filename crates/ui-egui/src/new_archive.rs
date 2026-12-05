@@ -1095,6 +1095,17 @@ impl ArchiveWorkspace {
         true
     }
 
+    /// Whether the review the observer returned to by canceling scene 89's
+    /// or 90's step waits for the next scene's walk. The observer can
+    /// answer before that scene starts; presented in between, the review
+    /// would be a real alert that the walk does not answer.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_holds_rar_review(&self) -> bool {
+        self.new_archive.as_ref().is_some_and(|creation| {
+            creation.step == Step::Review && !creation.alert_open() && creation.rar().is_some()
+        })
+    }
+
     /// Answer each step with the action labeled `labels[n]` in the step's
     /// own offer, through the ordinary choice handler, so a step that no
     /// longer offers the label ends the wizard with an error instead of
