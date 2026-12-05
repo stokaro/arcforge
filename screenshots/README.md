@@ -6,6 +6,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | --- | --- |
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
 | [Compact macOS Inspector Preview action](macos-compact-preview-control/README.md) | AppKit button visibility, accessibility, separate Preview window, and focus return in light and dark appearances |
+| [CJK filename fallback](cjk-filename-fallback/README.md) | System glyph fallback in the archive Outline, Inspector title, and path |
 | [Compact empty Inspector](compact-empty-inspector/README.md) | Empty Inspector copy at default and high app zoom in both appearances |
 | [Compact startup workspace](compact-startup-workspace/README.md) | Drop hint and both archive actions at 2.4× app zoom on macOS, Windows 11, Plasma Wayland, and GNOME Wayland |
 | [Desktop workspace controls](desktop-workspace/README.md) | README workspace gallery on macOS, Windows, and Plasma Wayland, plus window controls, compact layout, and file drag evidence |
