@@ -10,6 +10,16 @@ using System.Runtime.InteropServices;
 using System.Threading;
 public static class ProbeKeys {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    public static string DescribeFocus(IntPtr expected) {
+        IntPtr actual = GetForegroundWindow();
+        if (actual == IntPtr.Zero) return "no foreground window";
+        if (actual == expected) return "expected window";
+        GetWindowThreadProcessId(expected, out uint expectedOwner);
+        GetWindowThreadProcessId(actual, out uint actualOwner);
+        return actualOwner == expectedOwner ? "different ArcForge window" : "another process owns foreground";
+    }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
@@ -87,14 +97,21 @@ function Replay([string]$state) {
     $settings = Join-Path $scene 'settings'
     New-Item -ItemType Directory -Force $settings | Out-Null
     Set-Content (Join-Path $settings 'settings.json') '{"appearance":"light","favorites_visible":true,"inspector_visible":true,"window":{"width":880,"height":600}}'
-    $env:ARCFORGE_PORTABLE_HOME = $settings
+    $privateTemp = Join-Path $env:RUNNER_TEMP "arcforge-caption-$PID-$state"
+    New-Item -ItemType Directory -Force $privateTemp | Out-Null
+    $launch = [Diagnostics.ProcessStartInfo]::new($Application)
+    $launch.UseShellExecute = $false
+    $launch.WorkingDirectory = $scene
+    $launch.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+    $launch.Environment['TMP'] = $privateTemp
+    $launch.Environment['TEMP'] = $privateTemp
     $title = 'ArcForge'
     if ($state -eq 'archive-open') {
-        $app = Start-Process $Application -ArgumentList ('"' + $Fixture + '"') -PassThru
+        $launch.ArgumentList.Add($Fixture)
         $title = [IO.Path]::GetFileName($Fixture) + ' - ArcForge'
-    } else {
-        $app = Start-Process $Application -PassThru
     }
+    $app = [Diagnostics.Process]::Start($launch)
+    $window = [IntPtr]::Zero
     $result = [ordered]@{
         source = $env:SOURCE
         workspace = $state
@@ -152,6 +169,11 @@ function Replay([string]$state) {
         $result.status = 'passed'
     } catch {
         $result.reason = $_.Exception.Message
+        if ($window -ne [IntPtr]::Zero) {
+            $result.window_enabled = [ProbeKeys]::IsWindowEnabled($window)
+            $result.foreground_owner = [ProbeKeys]::DescribeFocus($window)
+            $result.same_session = $app.SessionId -eq (Get-Process -Id $PID).SessionId
+        }
         Write-Host "$state failed with $($result.reason)"
     } finally {
         if (-not $app.HasExited) { Stop-Process -Id $app.Id }
