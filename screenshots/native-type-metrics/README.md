@@ -94,6 +94,45 @@ ArcForge captured its client area and the AppKit helper rendered the
 13-point system font and 24-point rows. The command completed for light and
 dark with the recorded cap, stem, edge, and complete-word tolerances.
 
+### Hosted macOS 26 at 1× and 2×
+
+The [hosted replay](https://github.com/stokaro/arcforge/actions/runs/47468403424)
+ran the unchanged `cargo xtask type-capture` comparison on macOS 26.7.2
+ARM64 (25G332). The application and reference sources match main at
+`0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4`. The driver at
+[`04501bee`](https://github.com/stokaro/arcforge/blob/04501bee414a55f00fa3fd7e6d2029e6518b7031/.github/workflows/macos-retina-type-186.yml)
+adds an isolated virtual Retina screen to the 2× job. It uses Quartz to
+set the primary display for the life of the display process. A separate
+AppKit process confirms the selected display and its backing scale before
+and after the capture. The 1× job uses the runner's default display.
+[Quartz display arrangement](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/QuartzDisplayServicesConceptual/Articles/Overview.html)
+
+ArcForge opens the generated `type-demo.zip` fixture and measures its
+`Documents` row. The AppKit `NSTableView` reference repeats that label.
+Both use the 13-point system face, 16-point icons, and 24-point rows.
+ArcForge uses its Glow client capture, which leaves the Inspector material
+transparent and omits the native toolbar. AppKit uses the OS window
+capture. The comparison images are magnified crops produced by
+`type-capture`, with ArcForge on the left.
+
+| Scale and appearance | Cap height (px) | Stem edge (px) | Stem strength | Word width (px) | Comparison |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1× light | 8.17 / 8.90 | 0 / 0 | 0.83 / 0.91 | 68 / 67 | [Passed](comparison/macos-26-hosted/scale-1/compare-light.png) |
+| 1× dark | 9.14 / 9.57 | 0 / 0 | 0.97 / 1.00 | 68 / 67 | [Passed](comparison/macos-26-hosted/scale-1/compare-dark.png) |
+| 2× light | 18.31 / 18.62 | 1 / 1 | 1.00 / 1.00 | 136 / 135 | [Passed](comparison/macos-26-hosted/scale-2/compare-light.png) |
+| 2× dark | 18.53 / 18.92 | 1 / 0 | 1.00 / 1.00 | 136 / 135 | [Passed](comparison/macos-26-hosted/scale-2/compare-dark.png) |
+
+Measurements list ArcForge first, then AppKit. The 2× ArcForge client
+frames are 2560 × 1600 pixels. The native reference frames are 720 × 344
+pixels including the window caption. The 1× client and reference frames
+are 1024 × 674 and 360 × 172 pixels. These scenes measure the list label
+and keep the main-window behavior, other scripts and glyphs, and Windows
+192 DPI as separate verification scopes.
+[1× measurements and originals](comparison/macos-26-hosted/scale-1/) ·
+[2× measurements and originals](comparison/macos-26-hosted/scale-2/) ·
+[1× artifact](https://github.com/stokaro/arcforge/actions/runs/47468403424/artifacts/15910847092) ·
+[2× artifact](https://github.com/stokaro/arcforge/actions/runs/47468403424/artifacts/15909983912)
+
 ### Windows at a measured 125% scale
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/47312796226)

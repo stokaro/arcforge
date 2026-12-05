@@ -84,9 +84,13 @@ class ZenityCancellationTests(unittest.TestCase):
         self.session.managed_windows = Mock(return_value=[self.parent])
         self.session.number = lambda window, *_: 42 if window.id == 100 else 41
 
+    def identity_after_backend_exit(self, pid):
+        if pid == self.session.app["pid"]:
+            return self.session.app
+        raise FileNotFoundError("zenity exited")
+
     def cancel_after_exit(self):
-        with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "alert_identity", side_effect=FileNotFoundError("zenity exited")), \
+        with patch.object(capture, "process_identity", side_effect=self.identity_after_backend_exit), \
                 patch.object(capture.time, "sleep"), \
                 patch.object(capture.time, "monotonic", side_effect=[0, 1, 2]):
             return self.session.cancel(self.window, {})
@@ -101,6 +105,21 @@ class ZenityCancellationTests(unittest.TestCase):
     def test_process_exit_before_destroy_still_observes_bad_window(self):
         self.window.get_attributes.side_effect = [SimpleNamespace(map_state=2), self.session.error.BadWindow()]
         self.assertEqual(self.cancel_after_exit()["closure_observation"], "destroyed")
+
+    def test_closing_gtk_review_waits_for_unmap_after_its_command_line_disappears(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        self.window.get_wm_transient_for.return_value = self.parent
+        self.window.get_attributes.side_effect = [
+            SimpleNamespace(map_state=2),
+            SimpleNamespace(map_state=0),
+        ]
+        identities = {41: self.session.app, 42: self.session.backend}
+        with patch.object(capture, "process_identity", side_effect=identities.__getitem__), \
+                patch.object(Path, "open", return_value=io.BytesIO(b"")), \
+                patch.object(capture.time, "sleep"):
+            result = self.session.wait_for_close(self.window, 5, "WM_DELETE_WINDOW")
+        self.assertEqual(result["closure_observation"], "unmapped")
+        self.assertEqual(self.window.get_attributes.call_count, 2)
 
     def test_native_open_enters_the_fixture_and_waits_for_the_same_window(self):
         fixture = Path("/capture/Agenda.txt")
@@ -181,8 +200,7 @@ class ZenityCancellationTests(unittest.TestCase):
 
     def test_process_disappearance_alone_is_not_window_closure(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=2)
-        with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "alert_identity", side_effect=FileNotFoundError("zenity exited")), \
+        with patch.object(capture, "process_identity", side_effect=self.identity_after_backend_exit), \
                 patch.object(capture.time, "sleep"), \
                 patch.object(capture.time, "monotonic", side_effect=[0, 1, 6]):
             with self.assertRaisesRegex(capture.CaptureError, "did not close"):
@@ -190,8 +208,8 @@ class ZenityCancellationTests(unittest.TestCase):
 
     def test_reused_process_identity_is_still_rejected(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=2)
-        with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "alert_identity", return_value={**self.session.backend, "start_ticks": "12"}):
+        identities = {41: self.session.app, 42: {**self.session.backend, "start_ticks": "12"}}
+        with patch.object(capture, "process_identity", side_effect=identities.__getitem__):
             with self.assertRaisesRegex(capture.CaptureError, "identity changed"):
                 self.session.cancel(self.window, {})
 
@@ -235,8 +253,8 @@ class ZenityCancellationTests(unittest.TestCase):
             SimpleNamespace(map_state=2),
             SimpleNamespace(map_state=0),
         ]
-        with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "alert_identity", return_value=self.session.backend), \
+        identities = {41: self.session.app, 42: self.session.backend}
+        with patch.object(capture, "process_identity", side_effect=identities.__getitem__), \
                 patch.object(capture.time, "sleep"):
             result = self.session.wait_for_close(self.window, 5, "GTK Store")
         self.assertEqual(result["closure_observation"], "unmapped")
