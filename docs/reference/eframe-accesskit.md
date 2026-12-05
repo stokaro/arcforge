@@ -28,7 +28,7 @@ sidebar's native material and the content in the fixed-size window update
 together. The renderer releases that transaction after the final changed
 frame. While the visible root workspace is moving, an immediate egui repaint
 request also goes through the current native frame handler. This keeps the
-next frame scheduled when AppKit delays the posted repaint event. Ordinary
+next frame scheduled when the posted repaint event arrives late. Ordinary
 native window resize events retain eframe's resize lifecycle. The web
 integration retains the upstream implementation.
 The [native drag and auxiliary-window replay](../../screenshots/macos-transactional-workspace/README.md)

@@ -996,7 +996,7 @@ impl WgpuWinitRunning<'_> {
                 .is_some_and(|output| output.repaint_delay.is_zero())
         {
             // Enqueue the next requested frame from the native redraw handler.
-            // AppKit can delay the equivalent egui proxy event during a slide.
+            // The equivalent egui proxy event can arrive late during a slide.
             return Ok(EventResult::RepaintNext(window_id));
         }
         Ok(EventResult::Wait)
