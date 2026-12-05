@@ -825,7 +825,19 @@ impl ArchiveWorkspace {
                     }
                     let response = ui.add_enabled(*enabled, button);
                     response.widget_info(|| {
-                        super::row_menu::menu_item_info(title, *enabled, *checked, *radio)
+                        // The AT-SPI adapter does not expose keyboard_shortcut yet.
+                        let accessible_name = match &shortcut {
+                            Some(key) if ui.ctx().os() == egui::os::OperatingSystem::Nix => {
+                                format!("{title} {key}")
+                            }
+                            _ => title.clone(),
+                        };
+                        super::row_menu::menu_item_info(
+                            &accessible_name,
+                            *enabled,
+                            *checked,
+                            *radio,
+                        )
                     });
                     if let Some(shortcut) = shortcut {
                         ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -1225,9 +1237,12 @@ mod tests {
     fn view_menu_announces_on_and_off_toggles_and_a_radio_choice() {
         let context = egui::Context::default();
         context.enable_accesskit();
-        let mut workspace = ArchiveWorkspace::default();
-        workspace.show_sidebar = true;
-        workspace.show_inspector = false;
+        context.set_os(egui::os::OperatingSystem::Nix);
+        let mut workspace = ArchiveWorkspace {
+            show_sidebar: true,
+            show_inspector: false,
+            ..Default::default()
+        };
         let entries = view(&workspace.toolbar_state(), false);
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
             workspace.desktop_menu_rows(ui, &entries, 400.0);
@@ -1252,5 +1267,10 @@ mod tests {
         );
         assert_eq!(state("Outline"), (Role::MenuItemRadio, Some(Toggled::True)));
         assert_eq!(state("Open Preview Window"), (Role::MenuItem, None));
+        let shortcut = context.format_shortcut(&shortcut(&Command::ViewOutline).unwrap());
+        assert!(update.nodes.iter().any(|(_, node)| {
+            node.label() == Some(format!("Outline {shortcut}").as_str())
+                && node.keyboard_shortcut() == Some(shortcut.as_str())
+        }));
     }
 }
