@@ -13,10 +13,12 @@ mod passwords;
 mod rar;
 mod rar_edit;
 mod recovery;
+mod storage;
 mod temporary;
 
 pub use passwords::ReadyPassword;
 pub use recovery::ReadyRecovery;
+pub use storage::{ReadyAppleDoubleReport, ReadySplitZip};
 pub use temporary::{CopyEdit, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
@@ -119,6 +121,8 @@ pub enum Scene {
     /// not beside it asks the native alert that names the missing volume
     /// and offers Choose File… (#84).
     MissingVolumeAlert,
+    SplitZipMissing,
+    SplitZipDamaged,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -233,6 +237,9 @@ pub enum Scene {
     /// result alert says what was repaired and offers Open Repaired
     /// Archive and the file manager's Show action. The observer chooses OK.
     RepairResult,
+    SplitZipInfo,
+    AppleDoubleReview,
+    AppleDoubleReport,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -289,6 +296,8 @@ impl Scene {
         Self::Empty,
         Self::OpenAsAlert,
         Self::MissingVolumeAlert,
+        Self::SplitZipMissing,
+        Self::SplitZipDamaged,
         Self::OpenFailure,
         Self::ScannedInfo,
         Self::TestFailure,
@@ -339,6 +348,9 @@ impl Scene {
         Self::NewRarRecoveryVolumes,
         Self::RebuildVolumesCheck,
         Self::RepairResult,
+        Self::SplitZipInfo,
+        Self::AppleDoubleReview,
+        Self::AppleDoubleReport,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -396,6 +408,11 @@ impl Scene {
             Self::Empty => "03-empty-window",
             Self::OpenAsAlert => "82-open-as-alert",
             Self::MissingVolumeAlert => "86-missing-volume-alert",
+            Self::SplitZipInfo => "95-split-zip-info",
+            Self::SplitZipMissing => "96-split-zip-missing",
+            Self::SplitZipDamaged => "97-split-zip-damaged",
+            Self::AppleDoubleReview => "98-appledouble-review",
+            Self::AppleDoubleReport => "99-appledouble-report",
             Self::OpenFailure => "45-open-failure-alert",
             Self::ScannedInfo => "65-scanned-archive-info",
             Self::TestFailure => "46-test-damaged-alert",
@@ -477,6 +494,9 @@ impl Scene {
                 | Self::DarkDiscardPrompt
                 | Self::OpenAsAlert
                 | Self::MissingVolumeAlert
+                | Self::SplitZipMissing
+                | Self::SplitZipDamaged
+                | Self::AppleDoubleReview
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
@@ -563,6 +583,9 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
+    SplitZip(ReadySplitZip),
+    AppleDoubleReview(ReadyInputAlert),
+    AppleDoubleReport(ReadyAppleDoubleReport),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     ScannedInfo(ReadyScannedInfo),
@@ -1173,6 +1196,7 @@ impl ArchiveWorkspace {
     pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
         self.transition_alert()
             .or_else(|| self.open_failure_alert())
+            .or_else(|| self.capture_extraction_metadata_alert())
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_add_alert())
             .or_else(|| self.capture_save_review_alert())
@@ -1698,6 +1722,24 @@ impl ArchiveWorkspace {
                         .with_file_name(VOLUME_FOLDER)
                         .join(MISSING_VOLUME_FIXTURE),
                 );
+            }
+            Scene::SplitZipMissing | Scene::SplitZipDamaged => {
+                let folder = if scene == Scene::SplitZipMissing {
+                    storage::SPLIT_MISSING
+                } else {
+                    storage::SPLIT_DAMAGED
+                };
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy
+                        .with_file_name(storage::STORAGE_FOLDER)
+                        .join(folder)
+                        .join(storage::SPLIT_FIRST),
+                );
+            }
+            Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
+            Scene::AppleDoubleReview | Scene::AppleDoubleReport => {
+                return self.prepare_apple_double_capture(scene, context, saved_copy);
             }
             Scene::ScannedInfo => {
                 return self.prepare_scanned_info_capture(
@@ -3547,17 +3589,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        // Wait until the sheet has faded in; a frame during the fade shows
-        // the table through it.
-        let sheet = egui::Id::unique("extraction_sheet");
-        let visible_since =
-            egui::AreaState::load(context, sheet).and_then(|area| area.last_became_visible_at);
-        let now = context.input(|input| input.time);
-        if !context.memory(|memory| memory.area_rect(sheet).is_some())
-            || visible_since
-                .is_none_or(|time| now - time < f64::from(context.global_style().animation_time))
-        {
-            context.request_repaint();
+        if !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
         let (state, conflicts, chosen) = match &self.extraction.state {
@@ -3598,6 +3630,20 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             error: self.error.clone(),
         })))
+    }
+
+    fn extraction_sheet_settled(&self, context: &egui::Context) -> bool {
+        let sheet = egui::Id::unique("extraction_sheet");
+        let visible_since =
+            egui::AreaState::load(context, sheet).and_then(|area| area.last_became_visible_at);
+        let now = context.input(|input| input.time);
+        let settled = context.memory(|memory| memory.area_rect(sheet).is_some())
+            && visible_since
+                .is_some_and(|time| now - time >= f64::from(context.global_style().animation_time));
+        if !settled {
+            context.request_repaint();
+        }
+        settled
     }
 
     /// Select `name` in the Outline rows. `false` means its folders were

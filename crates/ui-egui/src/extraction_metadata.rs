@@ -314,6 +314,18 @@ impl ArchiveWorkspace {
         }
     }
 
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_extraction_metadata_alert(&self) -> Option<NativeAlert> {
+        let review = self.extraction.metadata_review.as_ref()?;
+        review.alert.as_ref()?;
+        let request = self.extraction.request.as_ref()?;
+        Some(review.native_alert(
+            &request.destination,
+            self.appearance,
+            self.native_input_review.is_some(),
+        ))
+    }
+
     pub(super) fn service_extraction_metadata<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
         &mut self,
         parent: &W,

@@ -16,6 +16,7 @@ mod native_menu;
 mod native_workspace;
 #[cfg(target_os = "macos")]
 mod outline_scroll;
+mod storage;
 pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
@@ -74,6 +75,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // the next.
     ("82-open-as-alert", None),
     ("86-missing-volume-alert", None),
+    ("96-split-zip-missing", None),
+    ("97-split-zip-damaged", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
     ("46-test-damaged-alert", None),
@@ -129,6 +132,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("90-new-rar-recovery-volumes", None),
     ("91-rebuild-volumes-check", None),
     ("92-repair-result", None),
+    ("95-split-zip-info", None),
+    ("98-appledouble-review", None),
+    ("99-appledouble-report", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -147,6 +153,9 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "64-write-limits"
             | "82-open-as-alert"
             | "86-missing-volume-alert"
+            | "96-split-zip-missing"
+            | "97-split-zip-damaged"
+            | "98-appledouble-review"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
@@ -689,6 +698,10 @@ fn capture(
         "archive_sha256": RAR_FIXTURE_SHA256,
         "sha256": sfx_hash,
     });
+    let storage_directory = directory.join(storage::STORAGE_FOLDER);
+    fs::create_dir(&storage_directory)?;
+    let storage_fixtures = storage::Fixtures::write(&storage_directory)?;
+    evidence["split_zip_and_appledouble_fixtures"] = storage_fixtures.evidence();
     let volume_hashes = write_volume_fixtures(root, directory)?;
     evidence["volume_set_fixture"] = json!({
         "folder": VOLUME_FOLDER,
@@ -858,6 +871,9 @@ fn capture(
                     return Err("the Save review did not have a private stage while open".into());
                 }
                 recorded["private_staging_observed"] = json!(true);
+            }
+            if *scene == "98-appledouble-review" {
+                storage_fixtures.verify_unwritten(&storage_directory)?;
             }
             if temporary_scene(scene) {
                 recorded["temporary_copies"] =
@@ -1548,6 +1564,9 @@ fn capture(
         return Err(format!("the capture changed {TAR_FIXTURE}").into());
     }
     evidence["tar_fixture"]["unchanged_after_capture"] = json!(true);
+    storage_fixtures.verify_after_capture(&storage_directory)?;
+    evidence["split_zip_and_appledouble_fixtures"]["inputs_preserved"] = json!(true);
+    evidence["split_zip_and_appledouble_fixtures"]["extracted_files_verified"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
@@ -2288,6 +2307,10 @@ fn validate_scene(
         validate_sfx_info_state(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
+    } else if scene == "95-split-zip-info" {
+        storage::validate_split_zip_info(value)?;
+    } else if scene == "99-appledouble-report" {
+        storage::validate_apple_double_report(value)?;
     } else if matches!(scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
         validate_tar_state(value, scene)?;
     } else if scene != "03-empty-window"
@@ -2871,7 +2894,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review" => "button 1",
         // The repair's report puts OK first, as its default button.
-        "92-repair-result" => "button 0",
+        "92-repair-result" | "98-appledouble-review" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -2891,6 +2914,12 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "86-missing-volume-alert" {
         return validate_missing_volume_state(value);
+    }
+    if matches!(scene, "96-split-zip-missing" | "97-split-zip-damaged") {
+        return storage::validate_split_zip_failure(value, scene);
+    }
+    if scene == "98-appledouble-review" {
+        return storage::validate_apple_double_review(value);
     }
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
@@ -5195,7 +5224,11 @@ fn new_archive_sheet_scene(scene: &str) -> bool {
 fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
     if matches!(
         scene,
-        "48-add-review" | "50-save-review" | "64-write-limits" | "76-rar-save-review"
+        "48-add-review"
+            | "50-save-review"
+            | "64-write-limits"
+            | "76-rar-save-review"
+            | "98-appledouble-review"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -5207,6 +5240,8 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "45-open-failure-alert"
             | "82-open-as-alert"
             | "86-missing-volume-alert"
+            | "96-split-zip-missing"
+            | "97-split-zip-damaged"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"

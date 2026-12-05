@@ -56,6 +56,7 @@ fn capture_checked(
         _ => None,
     }
     .map(|(action, label)| (action, super::os_case(std::env::consts::OS, label)));
+    let extract_metadata = scene == "98-appledouble-review";
     let buttons = alert_buttons(observed);
     let role = if password {
         "password-prompt"
@@ -141,6 +142,12 @@ fn capture_checked(
                 "--creation-action"
             })
             .arg(action);
+    } else if extract_metadata {
+        command.arg(if cfg!(windows) {
+            "-ExtractWithMetadata"
+        } else {
+            "--extract-with-metadata"
+        });
     } else if cfg!(windows) && scene == "64-write-limits" {
         // The Windows helper checks the sentence-case buttons (#502).
         command.arg("-WriteLimits");
@@ -189,6 +196,16 @@ fn capture_checked(
             return Err(
                 "the observer did not invoke the expected native New Archive control".into(),
             );
+        }
+    }
+    if extract_metadata {
+        let expected = if cfg!(windows) {
+            "TaskDialog Extract with Metadata"
+        } else {
+            "GTK Extract with Metadata"
+        };
+        if report["cancellation"]["method"] != expected {
+            return Err("the observer did not confirm the extraction metadata review".into());
         }
     }
     report["png"] = json!(format!("{stem}.png"));
@@ -295,6 +312,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["new_archive_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
+    if let Some(actions) = observed["appledouble_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["add_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -335,6 +355,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
                 || value["new_archive_review"]["question"] == title
+                || value["appledouble_review"]["question"] == title
                 || value["temporary_alert"]["question"] == title
                 || value["recovery_alert"]["question"] == title))
 }

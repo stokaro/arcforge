@@ -35,7 +35,8 @@ param(
     [switch]$PasswordPrompt,
     [ValidateSet('ChooseDestination', 'Store', 'StreamOtherLevels', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
     [string]$CreationAction,
-    [switch]$WriteLimits
+    [switch]$WriteLimits,
+    [switch]$ExtractWithMetadata
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,6 +100,14 @@ try {
         if ($Buttons -cne $ExpectedButtons) {
             throw 'The native New Archive action requires the exact review buttons.'
         }
+    }
+    if ($ExtractWithMetadata) {
+        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
+            $Buttons -cnotin @('Extract with Metadata|Cancel', 'Extract with Metadata|Next Page|Cancel') -or
+            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction -or $WriteLimits) {
+            throw 'Extract with Metadata requires the owned ArcForge metadata review.'
+        }
+        $ActionLabel = 'Extract with Metadata'
     }
     if ($WriteLimits) {
         # ZIP Write Limits is in Windows sentence case too, whether New
