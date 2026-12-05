@@ -844,8 +844,12 @@ and CRC32, in a RAR 3 or 4 set the CRC32 its end block records), and only
 then given its name; a failure or Cancel leaves nothing.
 
 Repairing and rebuilding change no file they read. They read and write a
-stripe at a time, so neither holds an archive or a volume whole, and
-neither has a size or time limit: they show their progress, stop when
+stripe at a time, so neither holds an archive or a volume whole, with two
+exceptions in the repair: an archive that does not open, repaired from the
+RAR 5 record found in its bytes, and a RAR 5 archive that ends at its
+recovery record (its end-of-archive header lost). rars reads those whole
+and holds the repaired copy too, so they need about twice the archive's
+size in memory. Neither operation has a size or time limit: they show their progress, stop when
 cancelled, and stop while the destination's volume still has its
 free-space reserve. With `--json`, `check-volumes` gives the `check` with
 each volume's `condition` (`intact`, `missing` or `damaged`) and each

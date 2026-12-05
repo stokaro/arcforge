@@ -3,8 +3,12 @@
 //! recovery volumes, and an archive repaired from its recovery record.
 //!
 //! All three use rars, which reads and writes recovery data a stripe of
-//! bytes at a time, so none of them holds a volume or an archive whole and
-//! none has a size or time limit. Each reports progress and stops when the
+//! bytes at a time, so none of them holds a volume or an archive whole, with
+//! two exceptions in the repair: an archive that does not open, repaired
+//! from the RAR 5 record found in its bytes, and a RAR 5 archive that ends
+//! at its recovery record, whose end-of-archive header is framed from the
+//! repaired bytes. rars reads those whole and holds the repaired copy too.
+//! None has a size or time limit. Each reports progress and stops when the
 //! user cancels, and stops while the output's volume still has its
 //! free-space reserve.
 //!
