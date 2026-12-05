@@ -1108,7 +1108,6 @@ impl ArchiveWorkspace {
     }
 
     /// Identify the current text selection without selecting or loading it.
-    #[cfg(target_os = "macos")]
     pub fn capture_verified_text_selection(&self) -> Option<(&str, u64)> {
         let document = self.document.as_ref()?;
         let entry = self.selected?;

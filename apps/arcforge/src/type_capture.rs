@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 const DEADLINE: Duration = Duration::from_secs(60);
 /// The folder row whose name is measured.
 /// Folder rows end in a slash.
-const LABEL_ROW: &str = "Documents/";
-const LABEL: &str = "Documents";
+const LABEL_ROW: &str = "Guide 02 日本語.txt";
+const LABEL: &str = LABEL_ROW;
 /// Frames drawn in the final state before the screenshot, so fonts and the
 /// window's appearance have settled.
 const SETTLE_FRAMES: u32 = 3;
@@ -38,9 +38,16 @@ pub(crate) fn run(options: Options) -> ExitCode {
         return ExitCode::FAILURE;
     }
     arcforge_ui_egui::typography::prepare();
+    let mut native = super::platform::native_options(None);
+    let width = if std::env::var_os("ARCFORGE_CJK_COMPACT").is_some() {
+        900.0
+    } else {
+        1280.0
+    };
+    native.viewport = native.viewport.with_inner_size([width, 660.0]);
     let result = eframe::run_native(
         "ArcForge",
-        super::platform::native_options(None),
+        native,
         Box::new(move |context| {
             let mut workspace = super::desktop_workspace(Some(options.archive));
             super::platform::install_file_icons(&mut workspace, &context.egui_ctx);
@@ -91,6 +98,7 @@ pub(crate) struct Session {
     phase: Phase,
     shot: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
     started: Instant,
+    selected: bool,
     /// What the last frame still waited for, reported on a timeout.
     waiting: String,
 }
@@ -106,6 +114,7 @@ impl Session {
             },
             shot: Arc::default(),
             started: Instant::now(),
+            selected: false,
             waiting: "the first frame".into(),
         }
     }
@@ -118,6 +127,7 @@ impl Session {
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &egui::Context,
+        layer: egui::LayerId,
     ) {
         if self.finished() {
             return;
@@ -146,16 +156,12 @@ impl Session {
                 let appearance = *appearance;
                 let dark = appearance == Appearance::Dark;
                 let label = workspace.capture_name_rect(LABEL_ROW);
-                let scale = context.pixels_per_point();
-                let file_icons = [
-                    ("text", "README.txt"),
-                    ("image", "Image.png"),
-                    ("folder", LABEL_ROW),
-                    ("empty_folder", "Empty/"),
-                    ("files_only_folder", "Data/"),
-                    ("unknown", "Unknown.arcforge-unknown-type-test"),
-                ]
-                .map(|(kind, name)| (kind, workspace.capture_file_type_icon(name)));
+                if label.is_some() && !self.selected {
+                    self.selected = workspace.capture_select_row_path(LABEL_ROW);
+                    if self.selected {
+                        workspace.dispatch_command(WorkspaceCommand::PreviewSelected, context);
+                    }
+                }
                 let waiting = [
                     (!workspace.capture_idle(), "the workspace to be idle"),
                     (
@@ -163,10 +169,10 @@ impl Session {
                             || context.global_style().visuals.dark_mode != dark,
                         "the appearance",
                     ),
-                    (label.is_none(), "the Documents row"),
+                    (label.is_none(), "the CJK filename row"),
                     (
-                        file_icons.iter().any(|(_, icon)| icon.is_none()),
-                        "the file-type icons",
+                        workspace.capture_verified_text_selection().is_none(),
+                        "the selected text preview",
                     ),
                 ]
                 .into_iter()
@@ -182,28 +188,39 @@ impl Session {
                     return;
                 }
                 let mut metadata = metadata(appearance, label.expect("checked above"), context);
-                let pixel_rect = |rect: egui::Rect| {
-                    [rect.left(), rect.top(), rect.right(), rect.bottom()].map(|v| v * scale)
-                };
-                metadata["file_type_icons"] = Value::Object(
-                    file_icons
-                        .into_iter()
-                        .map(|(kind, icon)| {
-                            let (rect, native) = icon.expect("checked above");
-                            (
-                                kind.into(),
-                                json!({"native": native, "bounds_px": pixel_rect(rect)}),
-                            )
-                        })
-                        .collect(),
-                );
-                if let Some((value, text, clip)) = workspace.capture_readme_modified() {
-                    metadata["readme_modified"] = json!({
-                        "text": value,
-                        "text_bounds_px": pixel_rect(text),
-                        "clip_bounds_px": pixel_rect(clip),
+                metadata["requested_width_points"] =
+                    json!(if std::env::var_os("ARCFORGE_CJK_COMPACT").is_some() {
+                        900
+                    } else {
+                        1280
                     });
-                }
+                metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
+                metadata["painted_names"] = painted_names(context, layer);
+                metadata["glyph_coverage"] = context.fonts_mut(|fonts| {
+                    let ascii_width = fonts
+                        .layout_no_wrap(
+                            "Archive 123".into(),
+                            arcforge_ui_egui::typography::regular(
+                                arcforge_ui_egui::typography::METRICS.body,
+                            ),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x;
+                    let regular =
+                        fonts.has_glyphs(&arcforge_ui_egui::typography::regular(13.0), "日本語");
+                    let semibold =
+                        fonts.has_glyphs(&arcforge_ui_egui::typography::semibold(15.0), "日本語");
+                    let faces = fonts
+                        .discovered_fonts()
+                        .iter()
+                        .map(|font| &font.name)
+                        .collect::<Vec<_>>();
+                    json!({
+                        "regular": regular, "semibold": semibold,
+                        "discovered_faces": faces, "ascii_width_points": ascii_width,
+                    })
+                });
                 let shot = self.shot.clone();
                 let repaint = context.clone();
                 context.request_screenshot(move |image| {
@@ -251,6 +268,36 @@ impl Session {
         self.phase = Phase::Finished;
         context.send_viewport_cmd(egui::ViewportCommand::Close);
     }
+}
+
+fn painted_names(context: &egui::Context, layer: egui::LayerId) -> Value {
+    fn collect(shape: &egui::Shape, clip: egui::Rect, names: &mut Vec<Value>) {
+        match shape {
+            egui::Shape::Text(text) if text.galley.job.text == LABEL => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                names.push(json!({
+                    "bounds_points": [rect.left(), rect.top(), rect.right(), rect.bottom()],
+                    "fully_visible": !text.galley.elided && clip.expand(0.5).contains_rect(rect),
+                }));
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, clip, names);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut names = Vec::new();
+    context.graphics(|graphics| {
+        if let Some(paint) = graphics.get(layer) {
+            for item in paint.all_entries() {
+                collect(&item.shape, item.clip_rect, &mut names);
+            }
+        }
+    });
+    json!(names)
 }
 
 fn key(appearance: Appearance) -> &'static str {

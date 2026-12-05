@@ -1,0 +1,108 @@
+name: Replay CJK filename fallback on native desktops
+
+on:
+  push:
+    branches: [probe/cjk-font-capture]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      BASELINE: 4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install GNOME and the Japanese Fontconfig fallback
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool \
+            fonts-cantarell fonts-noto-cjk fontconfig pkg-config libxkbcommon-dev \
+            libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ env.TARGET }}
+          save-if: false
+      - name: Build the instrumented baseline and create the public fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add "$TARGET"
+          git restore --source "$BASELINE" -- Cargo.toml Cargo.lock
+          cargo build --locked --target "$TARGET" -p arcforge --features native-capture
+          mkdir -p "$RUNNER_TEMP/cjk"
+          python scripts/scoped_listing_fixture.py create "$RUNNER_TEMP/cjk/Scoped.zip"
+      - name: Prepare the CI-only Windows OpenGL library
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Render baseline and candidate in a GNOME Shell session
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$CARGO_TARGET_DIR/$TARGET/debug/arcforge"
+          fixture="$RUNNER_TEMP/cjk/Scoped.zip"
+          bash scripts/run_cjk_wayland.sh "$app" "$fixture" "$RUNNER_TEMP/cjk/baseline"
+          git restore --source HEAD -- Cargo.toml Cargo.lock
+          cargo build --locked --target "$TARGET" -p arcforge --features native-capture
+          bash scripts/run_cjk_wayland.sh "$app" "$fixture" "$RUNNER_TEMP/cjk/fixed"
+      - name: Render baseline and candidate on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug/arcforge.exe"
+          $out = Join-Path $env:RUNNER_TEMP "cjk"
+          $fixture = Join-Path $out "Scoped.zip"
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' |
+            Select-Object -ExpandProperty PSObject |
+            Select-Object -ExpandProperty Properties |
+            Where-Object Name -Match 'Gothic|Meiryo|Noto|Japanese' |
+            Select-Object Name, Value |
+            ConvertTo-Json | Out-File (Join-Path $out 'installed-fonts.json') -Encoding utf8
+          python ./scripts/replay_cjk_fonts.py capture $app $fixture (Join-Path $out 'baseline')
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline render failed.' }
+          git restore --source HEAD -- Cargo.toml Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Could not restore the candidate manifests.' }
+          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed.' }
+          python ./scripts/replay_cjk_fonts.py capture $app $fixture (Join-Path $out 'fixed')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate render failed.' }
+      - name: Compare glyphs, Latin metrics, archive bytes, and on-screen names
+        shell: bash
+        run: python scripts/replay_cjk_fonts.py compare "$RUNNER_TEMP/cjk/baseline" "$RUNNER_TEMP/cjk/fixed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: cjk-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/cjk/**/*.png
+            ${{ runner.temp }}/cjk/**/*.json
+            ${{ runner.temp }}/cjk/**/*.log
+            ${{ runner.temp }}/cjk/**/versions.txt
+            ${{ runner.temp }}/cjk/**/wayland-info.txt
+          retention-days: 7
+      - name: Remove the Windows capture library
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
