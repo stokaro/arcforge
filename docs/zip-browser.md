@@ -1410,8 +1410,11 @@ rars writes everything behind the headers again under that password: the
 headers, the files it packs again, the comment and the quick-open record,
 which it writes anew when the source has one, as RAR does with `-hp -qo+`.
 The files a non-solid archive keeps keep their packed data and their keys.
-A file packed again gets a key of its own, and its checksums become MACs
-under it; the save compares them with the source's checksums under that key.
+A file packed again gets a key of its own, and its checksums stay plain, as
+RAR writes them behind encrypted headers
+([#505](https://github.com/stokaro/arcforge/issues/505)); the save compares
+them with the source's. Where the source's checksums are MACs, as rars wrote
+them before, the save checks the decoded data against them instead.
 In a solid archive, a file the source checks by a BLAKE2sp MAC alone turns
 editing off, because ArcForge cannot check it once it is packed again.
 Behind encrypted headers UnRAR 7.23 takes headers from the quick-open record

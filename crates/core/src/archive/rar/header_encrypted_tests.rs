@@ -308,9 +308,34 @@ fn source_view(path: &Path) -> Option<SourceView> {
 
 type SourceView = ((Vec<String>, String, String), bool);
 
+/// Each encrypted file of the archive at `path`, by name: whether its
+/// checksums are MACs keyed by the password, and its CRC32 and hash as
+/// written.
+type ChecksumForm = (bool, Option<u32>, Option<Vec<u8>>);
+
+fn checksum_forms(path: &Path) -> BTreeMap<String, ChecksumForm> {
+    let bytes = fs::read(path).unwrap();
+    parsed(&bytes)
+        .files()
+        .filter(|file| !file.is_directory())
+        .filter_map(|file| {
+            let keyed = file.encryption.as_ref()?.flags & 0x0002 != 0;
+            Some((
+                String::from_utf8_lossy(&file.name).into_owned(),
+                (
+                    keyed,
+                    file.data_crc32,
+                    file.hash.as_ref().map(|hash| hash.data.clone()),
+                ),
+            ))
+        })
+        .collect()
+}
+
 /// What a saved archive must keep of its source: encrypted headers, the
 /// quick-open record repeating every header, the recovery record, solid
-/// mode, the comment as planned and encrypted, and each kept file's data.
+/// mode, the comment as planned and encrypted, each kept file's data, and
+/// the form of its checksums.
 fn assert_keeps_everything(
     source: &ArchiveSnapshot,
     source_view: Option<&SourceView>,
@@ -356,6 +381,26 @@ fn assert_keeps_everything(
         .filter_map(|(old, new)| before.get(old).map(|data| (new.clone(), data.clone())))
         .collect();
     assert_eq!(after, expected);
+    // RAR writes the checksums of encrypted files plain behind encrypted
+    // headers, and a save keeps them so, for the files of a solid archive it
+    // packs again too (#505).
+    let source_forms = checksum_forms(source.path());
+    let saved_forms = checksum_forms(path);
+    assert!(!source_forms.is_empty());
+    for (old, new) in names {
+        if let Some(form) = source_forms.get(old) {
+            assert!(
+                !form.0,
+                "{old}: RAR keys no checksum behind encrypted headers"
+            );
+            assert_eq!(
+                saved_forms.get(new),
+                Some(form),
+                "{new} in {}",
+                path.display()
+            );
+        }
+    }
     let report = test_archive(
         &saved,
         &BTreeSet::new(),

@@ -1697,11 +1697,11 @@ fn verify(
         if source.headers_encrypted && kind == MemberKind::File && !member.meta.is_encrypted {
             return Err(mismatch(format!("does not encrypt {name}")));
         }
-        // A file packed again under a key of its own has MACs of its own.
-        // Where the source's checksums are MACs, the decoded data is compared
-        // with them below. Where they are not, they must equal the written
-        // MACs once MACed under the written file's key: RAR 7 writes `-hp`
-        // archives without MACs, and rars writes MACs.
+        // A file packed again gets a key of its own. Where the source's
+        // checksums are MACs, the decoded data is compared with them below.
+        // Where they are not, they must equal the written checksums, MACed
+        // first when those are MACs: behind encrypted headers rars writes
+        // them plain, as RAR 7 does (#505), and MACs them elsewhere.
         let own_macs = planned.mac.is_some();
         let written_key = match (&password, checksum_mac_key(*written)) {
             (Some(password), Some(key)) if planned.copied.is_none() && !own_macs => {
