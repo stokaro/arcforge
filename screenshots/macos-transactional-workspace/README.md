@@ -1,5 +1,8 @@
 # macOS workspace pane presentation
 
+The [persistent Metal replay](persistent-metal/README.md) records the
+later root-surface fix on macOS 15 and 26.
+
 The [native replay](https://github.com/stokaro/arcforge/actions/runs/47414752010)
 ran the release-profile binary from source `14527d99fe2c55632cb3a35dddd829df1dff3761`.
 The two independent sessions ran on ARM64 macOS 26.7.2 (25G332) with the
