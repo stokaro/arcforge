@@ -34,7 +34,13 @@ for name, folder in folders.items():
 private_temp = out / "private-temp"
 private_temp.mkdir()
 config = Path(os.environ["XDG_CONFIG_HOME"])
-(config / "user-dirs.dirs").write_text(f'XDG_DOCUMENTS_DIR="{library}"\n')
+# The workspace expands Downloads on startup, or its first root when
+# Downloads is missing. Keep Documents collapsed for the first click.
+downloads = out / "Downloads"
+downloads.mkdir()
+(config / "user-dirs.dirs").write_text(
+    f'XDG_DOCUMENTS_DIR="{library}"\nXDG_DOWNLOAD_DIR="{downloads}"\n'
+)
 original = Path(fixture).read_bytes()
 env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "TMPDIR": str(private_temp),
        "WAYLAND_DEBUG": "client", "RUST_BACKTRACE": "1"}
@@ -106,7 +112,8 @@ def launch(index):
 
 def tree(trace):
     root = wait("Files and Guide.txt", lambda: next(
-        (program for program in desktop if nodes(program, "Guide.txt") and nodes(program, "Documents")), None
+        (program for program in desktop if nodes(program, "Guide.txt") and nodes(program, "Documents")
+         and nodes(program, "Downloads")), None
     ))
     click((750, 360))
     wait("foreground Wayland keyboard", lambda: any(
