@@ -43,14 +43,30 @@ jobs:
         with:
           key: native-pane-toggle-release-macos-26
           save-if: false
-      - name: Replay pane animation with the independent native wakeup
+      - name: Compare event-loop deadlines with independent runner timing
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/pane-motion"
           control="$RUNNER_TEMP/reduce-motion"
           original=$("$control" read)
           printf 'initial=%s\n' "$original" > "$evidence/preferences.txt"
+          python3 -u - > "$evidence/runner-timing.log" <<'PY' &
+          import time
+
+          previous_wall = time.time()
+          previous_tick = time.monotonic()
+          print(f"heartbeat-start wall={previous_wall:.6f}")
+          while True:
+              time.sleep(0.010)
+              wall, tick = time.time(), time.monotonic()
+              if tick - previous_tick >= 0.030:
+                  print(f"heartbeat-gap from_wall={previous_wall:.6f} to_wall={wall:.6f} elapsed_ms={(tick - previous_tick) * 1000:.3f}")
+              previous_wall, previous_tick = wall, tick
+          PY
+          heartbeat=$!
           trap '
+            kill "$heartbeat" 2>/dev/null || true
+            wait "$heartbeat" 2>/dev/null || true
             "$control" "$original" >/dev/null
             test "$("$control" read)" = "$original"
             printf "restored=%s\n" "$original" >> "$evidence/preferences.txt"
@@ -78,6 +94,7 @@ jobs:
           name: macos-transactional-pane-toggle-traces
           path: |
             ${{ runner.temp }}/pane-motion/*.txt
+            ${{ runner.temp }}/pane-motion/runner-timing.log
             ${{ runner.temp }}/pane-motion/**/capture-run.json
             ${{ runner.temp }}/pane-motion/**/app.stderr.log
             ${{ runner.temp }}/pane-motion/**/app.stdout.log

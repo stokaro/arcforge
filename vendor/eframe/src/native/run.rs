@@ -456,11 +456,47 @@ impl<T: WinitApp> ApplicationHandler<UserEvent> for WinitAppWrapper<T> {
     }
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        if self.workspace_redraw_deadline.is_some() {
+            let wall = std::time::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_secs_f64();
+            pane_probe_event(format_args!(
+                "event-loop-resumed wall={wall:.6} cause={cause:?}"
+            ));
+        }
         if let winit::event::StartCause::ResumeTimeReached { .. } = cause {
             log::trace!("Woke up to check next_repaint_time");
         }
 
         self.check_redraw_requests(event_loop);
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        if self.workspace_redraw_deadline.is_some() {
+            let wall = std::time::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_secs_f64();
+            let flow = event_loop.control_flow();
+            let wait = match flow {
+                ControlFlow::WaitUntil(deadline) => {
+                    deadline
+                        .saturating_duration_since(Instant::now())
+                        .as_secs_f64()
+                        * 1000.0
+                }
+                ControlFlow::Poll => 0.0,
+                ControlFlow::Wait => f64::INFINITY,
+            };
+            pane_probe_event(format_args!(
+                "event-loop-about-to-wait wall={wall:.6} armed_ms={wait:.3}"
+            ));
+        }
+        #[cfg(not(all(target_os = "macos", feature = "macos-transactional-present")))]
+        let _ = event_loop;
     }
 
     fn window_event(
