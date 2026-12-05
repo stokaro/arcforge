@@ -852,6 +852,25 @@ Linux. The command reveals a hidden Files pane immediately so users can type
 as soon as they invoke the shortcut. Opening Files search preserves the
 archive query and selected rows. Command+F and Ctrl+F focus archive search.
 
+#### Move focus between workspace panes
+
+**View > Focus Next Pane** and **Focus Previous Pane** cycle through Files,
+archive contents, and the Inspector in visual order. A hidden pane is
+skipped. A menu command starts from the pane active before the menu opened.
+Files focuses its search field. Archive contents keeps the selected rows
+and accepts the archive's navigation keys. In the Inspector, Tab moves
+into its controls.
+
+On macOS, use **Option+Command+Right Arrow** and **Option+Command+Left
+Arrow**, which follow the BetterZip shortcuts recorded in [#146](https://github.com/stokaro/arcforge/issues/146).
+On Windows and Linux, use **F6** and **Shift+F6**. Windows File Explorer
+uses the same key pair for major regions. ArcForge uses that pair across
+its portable frontends to keep pane navigation consistent and keep plain
+arrow keys available to the focused view. [Apple keyboard guidance](https://developer.apple.com/design/human-interface-guidelines/keyboards/) ·
+[File Explorer keyboard navigation](https://support.microsoft.com/en-us/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-file-explorer-in-windows)
+
+[Workspace pane focus replays and screenshots](../../screenshots/workspace-pane-focus/README.md)
+
 #### Back and Forward keyboard shortcuts
 
 The Go menu uses the archive's navigation history and disables directions that
@@ -892,9 +911,19 @@ of their keys. Unmodified arrows keep their existing row and outline behavior.
 
 The Windows and Linux menus show keyboard shortcuts for common File and Edit
 commands, View modes, Search, and Help. The native Windows menus use a trailing
-shortcut column. The Linux menu keeps the selected view's radio indicator and
-displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
-Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
+shortcut column. The Linux menu keeps shortcuts visible beside their
+commands. Windows shows Ctrl+Y for Redo and Linux shows Ctrl+Shift+Z. Both
+aliases remain available.
+
+In the portable menu, the leading column shows a check mark when a setting
+is on and a dot for the chosen view. Hover and keyboard focus use the row
+background independently. Assistive technology can distinguish settings,
+view choices, and commands. The Linux accessibility label includes the
+shortcut because the current AT-SPI adapter does not publish the separate
+shortcut field. The system menus on macOS and Windows draw their own marks.
+[GNOME menu guidelines](https://developer.gnome.org/hig/patterns/controls/menus.html) ·
+[KDE interaction guidelines](https://develop.kde.org/hig/getting_input/) ·
+[View menu state-mark replays](../../screenshots/desktop-menu-marks/README.md)
 
 When a native Windows file dialog returns focus, the integrated caption menu
 waits for the picker response before reading the current command states.
@@ -915,6 +944,10 @@ Command+W action on macOS.
 [Windows keyboard accelerators](https://learn.microsoft.com/en-us/windows/apps/develop/input/keyboard-accelerators) ·
 [GNOME standard keyboard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html) ·
 [Desktop archive shortcut captures](../../screenshots/desktop-menu-shortcuts/README.md)
+
+On Windows Server 2025 x64, Alt+V and Alt+F open the native View and
+File popups from empty startup and with an archive open before entry selection.
+Escape returns to the workspace. [Windows startup keyboard replay](../../screenshots/desktop-menu-shortcuts/README.md#windows-caption-access-keys-at-startup)
 
 #### Linux Wayland window captions
 

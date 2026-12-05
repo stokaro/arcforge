@@ -42,6 +42,7 @@ mod preview_syntax;
 mod quick_look;
 #[cfg(target_os = "macos")]
 pub use quick_look::QuickLookImage;
+mod pane_focus;
 mod recovery;
 mod relocation;
 mod rename;
@@ -218,6 +219,8 @@ pub enum WorkspaceCommand {
     SelectInspectorTab(u8),
     FocusSearch,
     FocusFilesSearch,
+    FocusPreviousPane,
+    FocusNextPane,
     ToggleSearch,
     SearchQuery(String),
     FilesSearchQuery(String),
@@ -291,6 +294,7 @@ pub struct ToolbarState {
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
+    pub can_cycle_panes: bool,
     pub search_visible: bool,
     pub can_change_view: bool,
     pub can_go_back: bool,
@@ -588,6 +592,9 @@ pub struct ArchiveWorkspace {
     recent_archives: Vec<PathBuf>,
     favorites_query: String,
     files_search_focus_pending: bool,
+    pane_focus_requested: Option<pane_focus::Pane>,
+    last_workspace_pane: Option<pane_focus::Pane>,
+    native_files_search_focused: bool,
     favorite_places: Vec<FavoritePlace>,
     favorite_label_edit: Option<(usize, String)>,
     filesystem: Option<FilesystemBrowser>,
@@ -945,6 +952,9 @@ impl ArchiveWorkspace {
             recent_archives: Vec::new(),
             favorites_query: String::new(),
             files_search_focus_pending: false,
+            pane_focus_requested: None,
+            last_workspace_pane: None,
+            native_files_search_focused: false,
             favorite_places: Vec::new(),
             favorite_label_edit: None,
             filesystem: None,
@@ -1274,6 +1284,7 @@ impl ArchiveWorkspace {
                     )),
             can_search: has_archive && !self.source_changed && idle,
             can_search_files: idle && self.files_search_available(),
+            can_cycle_panes: self.can_cycle_panes(),
             search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
             can_go_back: idle && self.history_index(true).is_some(),
@@ -1727,6 +1738,10 @@ impl ArchiveWorkspace {
         self.native_text_editing = editing;
     }
 
+    pub fn set_native_files_search_focused(&mut self, focused: bool) {
+        self.native_files_search_focused = focused;
+    }
+
     pub fn set_native_workspace_colors(&mut self, colors: Option<NativeWorkspaceColors>) {
         self.native_workspace_colors = colors;
     }
@@ -1762,6 +1777,13 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.modal_archive_alert_pending()
         {
+            return;
+        }
+        if matches!(
+            command,
+            WorkspaceCommand::FocusPreviousPane | WorkspaceCommand::FocusNextPane
+        ) {
+            self.cycle_pane_focus(command == WorkspaceCommand::FocusNextPane, context);
             return;
         }
         if matches!(
@@ -2611,6 +2633,16 @@ impl ArchiveWorkspace {
         {
             self.desktop_search_shortcut(ui);
         }
+        if !self.drawn_menu_open() && !egui::Popup::is_any_open(ui.ctx()) {
+            self.note_workspace_pointer_focus(ui.ctx());
+        }
+        if !self.native_toolbar_attached
+            && !self.drawn_menu_open()
+            && !egui::Popup::is_any_open(ui.ctx())
+        {
+            self.desktop_pane_focus_shortcut(ui);
+        }
+        let archive_receives_navigation = self.archive_receives_navigation(ui.ctx());
         if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
             self.navigate_with_pointer_history(true, ui.ctx());
         } else if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra2)) {
@@ -2624,10 +2656,12 @@ impl ArchiveWorkspace {
             && !self.extraction.open
             && !self.drawn_menu_open()
         {
-            if !self.settings_block_workspace(ui.ctx())
+            if archive_receives_navigation
+                && !self.settings_block_workspace(ui.ctx())
                 && !self.native_text_editing
                 && !egui::Popup::is_any_open(ui.ctx())
-                && !ui.ctx().egui_wants_keyboard_input()
+                && (!ui.ctx().egui_wants_keyboard_input()
+                    || self.focus_archive_pane_anchor(ui.ctx()))
                 && self.can_open_preview_window()
                 && take_preview_space(ui)
             {
@@ -2642,7 +2676,8 @@ impl ArchiveWorkspace {
             } else {
                 egui::Key::F2
             };
-            if !egui::Popup::is_any_open(ui.ctx())
+            if archive_receives_navigation
+                && !egui::Popup::is_any_open(ui.ctx())
                 && !self.drawn_menu_open()
                 && self.toolbar_state().can_rename
                 && !checksum_control_focused(ui.ctx())
@@ -2653,7 +2688,8 @@ impl ArchiveWorkspace {
             if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
                 self.dispatch_command(WorkspaceCommand::SelectAll, ui.ctx());
             }
-            if !egui::Popup::is_any_open(ui.ctx())
+            if archive_receives_navigation
+                && !egui::Popup::is_any_open(ui.ctx())
                 && ui.input_mut(|input| {
                     input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
                         || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
@@ -2725,7 +2761,9 @@ impl ArchiveWorkspace {
                 && !self.blocks_selection
             {
                 self.desktop_go_shortcut(ui);
-                self.archive_arrow_keys(ui);
+                if archive_receives_navigation {
+                    self.archive_arrow_keys(ui);
+                }
             }
             for (mode, _, key, _) in entry_views::VIEWS {
                 if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key)) {
@@ -2902,6 +2940,7 @@ impl ArchiveWorkspace {
             self.show_drawn_menu(ui.ctx());
             self.drag_badge(ui.ctx());
         }
+        self.finish_workspace_pane_focus(ui);
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
         self.settings_window(ui.ctx());
@@ -6371,9 +6410,21 @@ impl ArchiveWorkspace {
     }
 
     /// The native host calls this after laying out the Files controls.
-    pub fn try_focus_native_files_search(&mut self, focus: impl FnOnce() -> bool) {
+    pub fn try_focus_native_files_search(
+        &mut self,
+        context: &egui::Context,
+        focus: impl FnOnce() -> bool,
+    ) {
         if self.files_search_focus_pending && self.native_files_controls.is_some() && focus() {
             self.files_search_focus_pending = false;
+            self.native_files_search_focused = true;
+            self.native_text_editing = true;
+            context.memory_mut(|memory| {
+                if let Some(previous) = memory.focused() {
+                    memory.surrender_focus(previous);
+                }
+            });
+            context.request_repaint();
         }
     }
 
@@ -6423,6 +6474,7 @@ impl ArchiveWorkspace {
                 .fill(sidebar_color(ui))
                 .inner_margin(sidebar_margin),
             |ui| {
+                self.register_workspace_pane(ui, pane_focus::Pane::Files);
                 let compact = ui.available_width() < 5.0 * ICON_BUTTON_WIDTH;
                 let footer = egui::Panel::bottom(if compact {
                     "compact_favorites_filter"
@@ -7415,6 +7467,7 @@ impl ArchiveWorkspace {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6))
             .show(ui, |ui| {
+                self.register_workspace_pane(ui, pane_focus::Pane::Archive);
                 let Some(document) = document else {
                     self.marquee = None;
                     self.empty_workspace(ui);
@@ -8245,6 +8298,7 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
+                self.register_workspace_pane(ui, pane_focus::Pane::Inspector);
                 if cfg!(target_os = "macos") {
                     let styles = &mut ui.style_mut().text_styles;
                     let body = typography::regular(typography::INSPECTOR_BODY);
@@ -9108,7 +9162,7 @@ impl ArchiveWorkspace {
                     .map(|choice| MenuEntry::Item {
                         title: choice.label().into(),
                         enabled: choice == ChecksumAlgorithm::Crc32 || hash_entry.is_some(),
-                        checked: choice == algorithm,
+                        checked: Some(choice == algorithm),
                         radio: true,
                         shortcut: None,
                         command: MenuCommand::ShowChecksum(choice),

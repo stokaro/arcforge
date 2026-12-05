@@ -791,6 +791,7 @@ impl NativeShell {
             if let Some(shell) = &self.inner {
                 let zoom = context.zoom_factor().max(0.01);
                 workspace.set_native_text_editing(shell.is_editing_text());
+                workspace.set_native_files_search_focused(shell.files_search_focused());
                 workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
                 workspace.set_native_workspace_colors(shell.workspace_colors().map(|colors| {
                     use eframe::egui::Color32;
@@ -857,6 +858,11 @@ impl NativeShell {
                             }
                         }
                     }
+                }
+                if workspace.native_pane_focus_needs_render_view() {
+                    shell.focus_workspace_view();
+                    workspace.set_native_text_editing(shell.is_editing_text());
+                    workspace.set_native_files_search_focused(shell.files_search_focused());
                 }
                 if workspace.take_settings_request() {
                     let (generation, option, recovery) = settings_filename_option(workspace);
@@ -1025,7 +1031,7 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
-                workspace.try_focus_native_files_search(|| shell.focus_files_search());
+                workspace.try_focus_native_files_search(context, || shell.focus_files_search());
                 let overlay_bounds = |rect: eframe::egui::Rect| {
                     [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom))
@@ -1416,7 +1422,7 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
             } => MenuItem::Item {
                 title: title.clone(),
                 enabled: *enabled,
-                checked: *checked,
+                checked: checked.unwrap_or(false),
                 application_icon: match command {
                     MenuCommand::OpenWith { application, .. } => {
                         Some(application.id.clone().into())
@@ -1461,7 +1467,7 @@ fn windows_menu(
                 shortcut: shortcut
                     .and_then(|key| shortcuts.map(|context| context.format_shortcut(&key))),
                 enabled: *enabled,
-                checked: *checked,
+                checked: checked.unwrap_or(false),
                 radio: *radio,
                 icon: match command {
                     MenuCommand::OpenWith { application, .. } => application.windows_icon.clone(),
@@ -1723,6 +1729,8 @@ fn workspace_command(
         Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
         Native::FocusFilesSearch => Workspace::FocusFilesSearch,
+        Native::FocusPreviousPane => Workspace::FocusPreviousPane,
+        Native::FocusNextPane => Workspace::FocusNextPane,
         Native::SearchQuery(query) => Workspace::SearchQuery(query),
         Native::FilesSearchQuery(query) => Workspace::FilesSearchQuery(query),
         Native::RefreshSelectedPlace => Workspace::RefreshSelectedPlace,
@@ -1848,6 +1856,7 @@ fn native_state(
         can_cancel: state.can_cancel,
         can_search: state.can_search,
         can_search_files: state.can_search_files,
+        can_cycle_panes: state.can_cycle_panes,
         can_change_view: state.can_change_view,
         can_go_back: state.can_go_back,
         can_go_forward: state.can_go_forward,

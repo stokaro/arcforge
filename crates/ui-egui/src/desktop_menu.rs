@@ -22,6 +22,28 @@ const SEARCH_FILES: KeyboardShortcut = KeyboardShortcut::new(
     Key::F,
 );
 
+fn pane_shortcut(macos: bool, forward: bool) -> KeyboardShortcut {
+    if macos {
+        KeyboardShortcut::new(
+            Modifiers::COMMAND | Modifiers::ALT,
+            if forward {
+                Key::ArrowRight
+            } else {
+                Key::ArrowLeft
+            },
+        )
+    } else {
+        KeyboardShortcut::new(
+            if forward {
+                Modifiers::NONE
+            } else {
+                Modifiers::SHIFT
+            },
+            Key::F6,
+        )
+    }
+}
+
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug)]
 pub(super) enum DesktopMenuTarget {
@@ -78,7 +100,7 @@ fn marked(title: &str, enabled: bool, checked: bool, radio: bool, command: Comma
     MenuEntry::Item {
         title: platform_case(title),
         enabled,
-        checked,
+        checked: Some(checked),
         radio,
         shortcut: shortcut(&command),
         command: MenuCommand::Workspace(command),
@@ -108,6 +130,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::SelectAll => (ctrl, Key::A),
         Command::FocusSearch => return Some(SEARCH_ARCHIVE),
         Command::FocusFilesSearch => return Some(SEARCH_FILES),
+        Command::FocusPreviousPane => return Some(pane_shortcut(cfg!(target_os = "macos"), false)),
+        Command::FocusNextPane => return Some(pane_shortcut(cfg!(target_os = "macos"), true)),
         Command::OpenPreviewWindow => (Modifiers::NONE, Key::Space),
         Command::ToggleFavorites => (ctrl, Key::B),
         Command::ToggleHiddenFiles if !cfg!(any(windows, target_os = "macos")) => (ctrl, Key::H),
@@ -269,6 +293,28 @@ enum MenuItemFocus {
     None,
     Action,
     Submenu,
+}
+
+fn menu_item_content(
+    title: &str,
+    mark_column: bool,
+    checked: Option<bool>,
+    radio: bool,
+) -> egui::Atoms<'_> {
+    if !mark_column {
+        return egui::Atoms::new(title);
+    }
+    let mark = egui::Atom::paint(egui::vec2(12.0, 10.0), move |ui, args| {
+        if checked == Some(true) {
+            super::row_menu::paint_menu_mark(
+                ui.painter(),
+                args.rect.center(),
+                radio,
+                args.fallback_text_color,
+            );
+        }
+    });
+    egui::Atoms::new((mark, title))
 }
 
 impl ArchiveWorkspace {
@@ -441,6 +487,19 @@ impl ArchiveWorkspace {
     pub fn desktop_menus(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
         let mut view = view(&state, self.can_open_preview_window());
+        view.extend([
+            MenuEntry::Separator,
+            action(
+                "Focus Previous Pane",
+                state.can_cycle_panes,
+                Command::FocusPreviousPane,
+            ),
+            action(
+                "Focus Next Pane",
+                state.can_cycle_panes,
+                Command::FocusNextPane,
+            ),
+        ]);
         view.push(action(
             if self.show_desktop_toolbar {
                 "Hide toolbar"
@@ -490,7 +549,8 @@ impl ArchiveWorkspace {
             can_browse && self.selected_folder_to_open().is_some(),
             can_browse && self.folder.is_some(),
         ];
-        let another_control_has_focus = ui.ctx().egui_wants_keyboard_input();
+        let another_control_has_focus = !self.archive_receives_navigation(ui.ctx())
+            || (ui.ctx().egui_wants_keyboard_input() && !self.focus_archive_pane_anchor(ui.ctx()));
         let command = ui.input_mut(|input| {
             let mut action = None;
             input.events.retain(|event| {
@@ -777,6 +837,18 @@ impl ArchiveWorkspace {
         menu_height: f32,
     ) -> MenuItemFocus {
         let mut focus = MenuItemFocus::None;
+        // AT-SPI does not expose keyboard_shortcut yet. Read the OS here
+        // because widget_info can call its closure with the context locked.
+        let shortcut_in_accessible_name = ui.ctx().os() == egui::os::OperatingSystem::Nix;
+        let mark_column = entries.iter().any(|entry| {
+            matches!(
+                entry,
+                MenuEntry::Item {
+                    checked: Some(_),
+                    ..
+                }
+            )
+        });
         for entry in entries {
             let (response, item) = match entry {
                 MenuEntry::Item {
@@ -787,24 +859,30 @@ impl ArchiveWorkspace {
                     shortcut,
                     command,
                 } => {
-                    let response = if *radio {
-                        let label = if let Some(shortcut) = shortcut {
-                            egui::Atoms::new((
-                                title.as_str(),
-                                egui::Atom::grow(),
-                                egui::RichText::new(ui.ctx().format_shortcut(shortcut)).weak(),
-                            ))
-                        } else {
-                            egui::Atoms::new(title.as_str())
+                    let mut button =
+                        egui::Button::new(menu_item_content(title, mark_column, *checked, *radio));
+                    let shortcut = shortcut.map(|key| ui.ctx().format_shortcut(&key));
+                    if let Some(text) = &shortcut {
+                        button = button.shortcut_text(text.as_str());
+                    }
+                    let response = ui.add_enabled(*enabled, button);
+                    response.widget_info(|| {
+                        let accessible_name = match &shortcut {
+                            Some(key) if shortcut_in_accessible_name => format!("{title} {key}"),
+                            _ => title.clone(),
                         };
-                        ui.add_enabled(*enabled, egui::RadioButton::new(*checked, label))
-                    } else {
-                        let mut button = egui::Button::new(title).selected(*checked);
-                        if let Some(shortcut) = shortcut {
-                            button = button.shortcut_text(ui.ctx().format_shortcut(shortcut));
-                        }
-                        ui.add_enabled(*enabled, button)
-                    };
+                        super::row_menu::menu_item_info(
+                            &accessible_name,
+                            *enabled,
+                            *checked,
+                            *radio,
+                        )
+                    });
+                    if let Some(shortcut) = shortcut {
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_keyboard_shortcut(shortcut);
+                        });
+                    }
                     if response.clicked() {
                         restore_menu_keyboard_focus(ui.ctx());
                         self.run_menu_command(command.clone(), ui.ctx());
@@ -825,7 +903,8 @@ impl ArchiveWorkspace {
                         ui.visuals_mut().widgets.inactive = ui.visuals().widgets.open;
                     }
                     let button =
-                        egui::Button::new(title).right_text(SubMenuButton::arrow_atom(None));
+                        egui::Button::new(menu_item_content(title, mark_column, None, false))
+                            .right_text(SubMenuButton::arrow_atom(None));
                     let response = ui.add_enabled(*enabled, button);
                     ui.visuals_mut().widgets.inactive = inactive;
                     if response.interact_rect.is_positive() {
@@ -1024,6 +1103,18 @@ impl ArchiveWorkspace {
         }
     }
 
+    pub(super) fn desktop_pane_focus_shortcut(&mut self, ui: &egui::Ui) {
+        let macos = ui.ctx().os().is_mac();
+        for (command, forward) in [
+            (Command::FocusPreviousPane, false),
+            (Command::FocusNextPane, true),
+        ] {
+            if consume_single_press(ui, pane_shortcut(macos, forward)) {
+                self.dispatch_command(command, ui.ctx());
+            }
+        }
+    }
+
     fn desktop_edit_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {
         vec![
             action("Undo", state.can_undo, Command::Undo),
@@ -1188,4 +1279,51 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
         ));
     }
     entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::accesskit::{Role, Toggled};
+
+    #[test]
+    fn view_menu_announces_on_and_off_toggles_and_a_radio_choice() {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        context.set_os(egui::os::OperatingSystem::Nix);
+        let mut workspace = ArchiveWorkspace {
+            show_sidebar: true,
+            show_inspector: false,
+            ..Default::default()
+        };
+        let entries = view(&workspace.toolbar_state(), false);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            workspace.desktop_menu_rows(ui, &entries, 400.0);
+        });
+        output.textures_delta.clear();
+        let update = output.platform_output.accesskit_update.unwrap();
+        let state = |title: &str| {
+            let (_, node) = update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label().is_some_and(|label| label.starts_with(title)))
+                .unwrap_or_else(|| panic!("missing View item {title}"));
+            (node.role(), node.toggled())
+        };
+        assert_eq!(
+            state("Files pane"),
+            (Role::MenuItemCheckBox, Some(Toggled::True))
+        );
+        assert_eq!(
+            state("Info and preview"),
+            (Role::MenuItemCheckBox, Some(Toggled::False))
+        );
+        assert_eq!(state("Outline"), (Role::MenuItemRadio, Some(Toggled::True)));
+        assert_eq!(state("Open Preview Window"), (Role::MenuItem, None));
+        let shortcut = context.format_shortcut(&shortcut(&Command::ViewOutline).unwrap());
+        assert!(update.nodes.iter().any(|(_, node)| {
+            node.label() == Some(format!("Outline {shortcut}").as_str())
+                && node.keyboard_shortcut() == Some(shortcut.as_str())
+        }));
+    }
 }

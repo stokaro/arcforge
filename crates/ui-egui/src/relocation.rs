@@ -126,7 +126,7 @@ impl ArchiveWorkspace {
         let item = |title: &str, enabled: bool, target: MoveTarget| MenuEntry::Item {
             title: title.to_owned(),
             enabled,
-            checked: false,
+            checked: None,
             radio: false,
             shortcut: None,
             command: MenuCommand::Workspace(WorkspaceCommand::MoveArchive(target)),

@@ -1,0 +1,203 @@
+//! Keyboard navigation between the three areas of the main workspace.
+
+use egui::{Context, Id, Rect, Sense, Ui};
+
+use super::{ArchiveWorkspace, WorkspaceCommand, workspace_selection_color};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pane {
+    Files,
+    Archive,
+    Inspector,
+}
+
+impl Pane {
+    const ORDER: [Self; 3] = [Self::Files, Self::Archive, Self::Inspector];
+
+    fn id(self) -> Id {
+        Id::unique(("workspace pane", self as u8))
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Files => "Files",
+            Self::Archive => "Archive contents",
+            Self::Inspector => "Inspector",
+        }
+    }
+
+    fn bounds(self, context: &Context) -> Option<Rect> {
+        context.read_response(self.id()).map(|r| r.interact_rect)
+    }
+
+    fn at(context: &Context, position: egui::Pos2) -> Option<Self> {
+        Self::ORDER.into_iter().find(|pane| {
+            pane.bounds(context)
+                .is_some_and(|rect| rect.contains(position))
+        })
+    }
+}
+
+impl ArchiveWorkspace {
+    pub(super) fn can_cycle_panes(&self) -> bool {
+        (self.show_sidebar || self.show_inspector)
+            && self.workspace_idle()
+            && self.files_search_available()
+            && self.inline_rename.is_none()
+            && !self.inline_filename_review()
+    }
+
+    fn pane_visible(&self, pane: Pane) -> bool {
+        match pane {
+            Pane::Files => self.show_sidebar,
+            Pane::Archive => true,
+            Pane::Inspector => self.show_inspector,
+        }
+    }
+
+    pub(super) fn note_workspace_pointer_focus(&mut self, context: &Context) {
+        if let Some(position) = context.input(|input| {
+            input.events.iter().rev().find_map(|event| match event {
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } => Some(*pos),
+                _ => None,
+            })
+        }) && let Some(pane) = Pane::at(context, position)
+        {
+            self.last_workspace_pane = Some(pane);
+        }
+    }
+
+    fn focused_workspace_widget(&self, context: &Context) -> Option<Pane> {
+        if self.native_text_editing {
+            return Some(if self.native_files_search_focused && self.show_sidebar {
+                Pane::Files
+            } else {
+                Pane::Archive
+            });
+        }
+        let id = context.memory(|memory| memory.focused())?;
+        if id == Id::unique("archive_search") {
+            return Some(Pane::Archive);
+        }
+        let response = context.read_response(id)?;
+        // A View menu may take focus while overlapping a pane. Relative
+        // commands start from the last workspace destination in that case.
+        (response.layer_id.order < egui::Order::Foreground)
+            .then(|| Pane::at(context, response.interact_rect.center()))
+            .flatten()
+    }
+
+    fn focused_pane(&self, context: &Context) -> Pane {
+        self.pane_focus_requested
+            .or_else(|| self.focused_workspace_widget(context))
+            .or(self.last_workspace_pane)
+            .filter(|pane| self.pane_visible(*pane))
+            .unwrap_or(Pane::Archive)
+    }
+
+    pub(super) fn archive_receives_navigation(&self, context: &Context) -> bool {
+        self.focused_pane(context) == Pane::Archive
+    }
+
+    pub(super) fn focus_archive_pane_anchor(&self, context: &Context) -> bool {
+        context.memory(|memory| memory.has_focus(Pane::Archive.id()))
+    }
+
+    pub(super) fn cycle_pane_focus(&mut self, forward: bool, context: &Context) {
+        if !self.can_cycle_panes()
+            || self.settings_block_workspace(context)
+            || self.preview_window_focused(context)
+        {
+            return;
+        }
+        let current = self.focused_pane(context) as usize;
+        let step = if forward { 1 } else { Pane::ORDER.len() - 1 };
+        let next = (1..Pane::ORDER.len())
+            .map(|distance| Pane::ORDER[(current + step * distance) % Pane::ORDER.len()])
+            .find(|pane| self.pane_visible(*pane));
+        if let Some(next) = next {
+            self.pane_focus_requested = Some(next);
+            self.last_workspace_pane = Some(next);
+            self.files_search_focus_pending = false;
+            if next == Pane::Files {
+                self.dispatch_command(WorkspaceCommand::FocusFilesSearch, context);
+            }
+            context.request_repaint();
+        }
+    }
+
+    /// AppKit must return first responder to the renderer when leaving one
+    /// of its text fields for an egui pane.
+    pub fn native_pane_focus_needs_render_view(&self) -> bool {
+        matches!(
+            self.pane_focus_requested,
+            Some(Pane::Archive | Pane::Inspector)
+        )
+    }
+
+    pub(super) fn register_workspace_pane(&self, ui: &mut Ui, pane: Pane) {
+        let rect = ui.max_rect().intersect(ui.clip_rect());
+        let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
+        let focusable = request || ui.memory(|memory| memory.has_focus(pane.id()));
+        let sense = if focusable {
+            Sense::focusable_noninteractive()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, pane.id(), sense);
+        if focusable {
+            response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Pane, true, pane.label()));
+        }
+        if request {
+            response.request_focus();
+        }
+        if response.has_focus() && pane == Pane::Archive {
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    pane.id(),
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                );
+            });
+        }
+    }
+
+    pub(super) fn finish_workspace_pane_focus(&mut self, ui: &Ui) {
+        if self.pane_focus_requested.is_some_and(|pane| {
+            pane == Pane::Files
+                || !self.pane_visible(pane)
+                || ui.memory(|memory| memory.has_focus(pane.id()))
+        }) {
+            self.pane_focus_requested = None;
+        }
+        if !self.files_search_focus_pending
+            && self.pane_focus_requested.is_none()
+            && let Some(pane) = self.focused_workspace_widget(ui.ctx())
+        {
+            self.last_workspace_pane = Some(pane);
+        }
+        for pane in [Pane::Archive, Pane::Inspector] {
+            if !self.files_search_focus_pending
+                && self.pane_visible(pane)
+                && ui.memory(|memory| memory.has_focus(pane.id()))
+                && let Some(rect) = pane.bounds(ui.ctx())
+            {
+                ui.painter().rect_stroke(
+                    rect.shrink(2.0),
+                    4.0,
+                    egui::Stroke::new(1.5, workspace_selection_color(ui)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+}

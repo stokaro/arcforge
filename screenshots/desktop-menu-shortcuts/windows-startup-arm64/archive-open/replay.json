@@ -1,0 +1,12 @@
+{
+  "source": "b7488217a3e742cd8fcbc23a133320d7dabf1c09",
+  "workspace": "archive-open",
+  "platform": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "input": "Win32 virtual-key down/up to the foreground window",
+  "status": "failed",
+  "reason": "Timed out waiting for ArcForge activation from its own caption",
+  "window_enabled": true,
+  "foreground_owner": "another process owns foreground",
+  "same_session": true
+}
