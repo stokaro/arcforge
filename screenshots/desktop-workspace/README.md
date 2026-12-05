@@ -72,6 +72,10 @@ the guide text on both platforms.
 
 ## macOS 26.7.2 ARM64
 
+The [packaged Retina replay](macos-retina-main/README.md) records the light and
+dark workspace at 900, 960, and 1280 points, including a selected PNG and
+compact horizontal scrolling.
+
 The hosted AppKit session ran at one pixel per point. Both images include native chrome and measure 1280 × 800 pixels in the light appearance. The capture completed all 60 scenes. Review of the selected images shows the document title, native toolbar and sidebar controls, hairline dividers, and the preview above its properties.
 
 | Image | Scene and visible state | PNG SHA-256 |
