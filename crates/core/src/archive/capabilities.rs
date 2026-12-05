@@ -32,6 +32,10 @@ pub enum ArchiveCapability {
     SaveCopy,
     /// Publish verified edits over the opened source or a confirmed existing file.
     ReplaceArchive,
+    /// Write a repaired copy of a damaged archive, or rebuild missing
+    /// volumes, from its recovery data into new files; the source is not
+    /// changed.
+    Repair,
 }
 
 impl ArchiveCapability {
@@ -71,6 +75,7 @@ impl ArchiveCapability {
             Self::ConvertFilenames => "convert_filenames",
             Self::SaveCopy => "save_copy",
             Self::ReplaceArchive => "replace_archive",
+            Self::Repair => "repair",
         }
     }
 }

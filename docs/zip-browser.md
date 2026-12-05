@@ -427,6 +427,10 @@ arcforge-cli update archive.zip ~/Sites/site --to site --mode sync --in-place
 arcforge-cli comment archive.zip --text "Release 2.1" --output commented.zip --json
 arcforge-cli comment archive.zip --text-file notes.txt --in-place
 arcforge-cli comment archive.zip --clear --output plain.zip
+arcforge-cli create Photos --output Photos.rar --format rar --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+arcforge-cli check-volumes Photos.part01.rar --json
+arcforge-cli rebuild-volumes Photos.part01.rar --output rebuilt
+arcforge-cli repair damaged.rar --output repaired.rar --json
 arcforge-cli list legacy.zip --filename-encoding cp866
 arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
 arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
@@ -727,8 +731,9 @@ Each entry keeps its modification time and Unix permission bits, and the
 archive records Unix as the system that made it. RAR 5 keeps the time to the
 nanosecond; RAR 4 keeps local time in 2-second steps from 1980 to 2107 and
 leaves out a time outside that range. Ownership, other times and extended
-attributes are not stored. Recovery records are not offered. A password is
-offered for RAR only; see
+attributes are not stored. A recovery record and recovery volumes are
+offered for RAR only; see [RAR recovery data](#rar-recovery-data). A
+password is offered for RAR only; see
 [encrypted RAR archives](#encrypted-rar-archives).
 
 <a id="rar-volume-sets"></a>
@@ -753,9 +758,10 @@ short. The volume that fails is named. Files split across
 volumes, encrypted and solid sets preview, test and extract. Info lists the
 volumes with their sizes, the size of all of them and the volume that was
 opened; a file's Info says which volume or volumes hold it. A set inside
-another archive is not opened, and recovery volumes (`.rev`) are not used to
-rebuild a missing volume. A recovery volume opened on its own is refused as
-one (exit code 7): a RAR 5 one by its signature, a RAR 3 one by its trailer
+another archive is not opened. A missing or damaged volume can be rebuilt
+from the set's recovery volumes (`.rev`); see
+[RAR recovery data](#rar-recovery-data). A recovery volume opened on its own
+is refused as one (exit code 7): a RAR 5 one by its signature, a RAR 3 one by its trailer
 or old-style name `name_V_R_F.rev` when a volume of its set is beside it.
 Many other files are named `.rev`, so a RAR 3 recovery volume alone, like
 them, is not an archive (exit code 6). At most 32 volumes are held open at once; the
@@ -782,6 +788,71 @@ sets are not written encrypted, since rars writes no such set: the review
 says so as soon as RAR 4, volumes and a password are all chosen, the check
 before the destination panel refuses them, and the CLI refuses
 `--format rar4 --volume-size` with a password before asking for it.
+
+<a id="rar-recovery-data"></a>
+#### RAR recovery data: recovery records, repair and recovery volumes
+
+A recovery record is extra data inside a RAR archive from which damage of up
+to about its size is repaired; recovery volumes are files beside a volume
+set, `name.part01.rev` and on (RAR 3 and 4: `name01.rev`, or
+`name_V_R_F.rev` from RAR 3.0), each of which rebuilds one missing or
+damaged volume. ArcForge writes both, repairs from a record and rebuilds
+from recovery volumes, as RAR's `-rr`, `-rv`, `r` and `rc` do.
+
+**Recovery…** in the New Archive review of a RAR archive, or
+`create --recovery-record PERCENT`, adds a recovery record of 1% to 100% of
+the archive (the review offers 3%, RAR's default, 5% and 10%). Each volume of
+a RAR 5 set gets its own record; a RAR 4 set gets none, as rars writes no
+record into one, and the review and the CLI say so. For a RAR 5 volume set
+the review then asks for recovery volumes, and `--recovery-volumes COUNT`
+or `--recovery-volumes PERCENT%` gives them: a percent counts the data
+volumes, rounded up, as RAR counts it, so 10% of 20 volumes is 2. They are
+written from the staged set after it is checked, read back, and published
+with it under the same rules: no file is replaced, and a failure or Cancel
+leaves no volume and no recovery volume. Changing to one file or to RAR 4
+after choosing recovery volumes drops them, and the review says why.
+ArcForge writes the header flags RAR writes, so RAR 7.23 repairs ArcForge's
+archives from their records byte for byte and rebuilds their volumes from
+ArcForge's recovery volumes, and ArcForge does the same with RAR's.
+
+**Repair Archive…** in the File menu, **Repair…** in the alert for a damaged
+RAR archive, or `arcforge-cli repair RAR --output FILE`, writes a repaired
+copy of a RAR 2.0 to 7 archive or volume into a new file the user chooses,
+and checks it: repaired again, its record must find nothing left to repair.
+An archive whose headers are damaged so that it does not open is repaired
+from the RAR 5 record found in its bytes. Damage the record does not cover,
+such as the main header of a RAR 2.0 to 4 archive, which RAR cannot repair
+either, is refused with the reason, as is an archive without a record. A
+password reads an archive whose headers are encrypted (`--ask-password`,
+`--password-stdin`).
+
+**Rebuild Volumes…** in the File menu, in the alert for a set with a missing
+volume when recovery volumes of the set are beside it, and in the alert for
+a recovery volume, first checks the set and shows which volumes are missing
+or damaged and how many recovery volumes can be used. `arcforge-cli
+check-volumes VOLUME` prints the same check and exits 10 when a volume is
+missing or damaged; `arcforge-cli rebuild-volumes VOLUME [--output DIR]`
+rebuilds them. A set can be named by any of its volumes or recovery
+volumes. Each recovery volume rebuilds one volume, so more missing or
+damaged volumes than usable recovery volumes cannot be rebuilt, and the
+check says so. Missing volumes are rebuilt into the set's folder under their
+names. A damaged volume is still there and no file is replaced, so it is
+rebuilt into another folder (`--output DIR`); move it over the damaged one
+yourself. Every rebuilt volume is written into a private stage, checked
+against what the recovery volumes record of it (in a RAR 5 set its length
+and CRC32, in a RAR 3 or 4 set the CRC32 its end block records), and only
+then given its name; a failure or Cancel leaves nothing.
+
+Repairing and rebuilding change no file they read. They read and write a
+stripe at a time, so neither holds an archive or a volume whole, and
+neither has a size or time limit: they show their progress, stop when
+cancelled, and stop while the destination's volume still has its
+free-space reserve. With `--json`, `check-volumes` gives the `check` with
+each volume's `condition` (`intact`, `missing` or `damaged`) and each
+recovery volume's `usable` and `problem`, `rebuild-volumes` the volumes
+`written`, and `repair` what it repaired (`data_repaired`,
+`recovery_record_rebuilt`, `end_record_rebuilt`), with paths as
+`display_path` and `native_path`.
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
 splitters and 7-Zip's volumes write it, opens from any part as the archive

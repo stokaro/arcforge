@@ -5,6 +5,7 @@ mod midnight_commander;
 mod open_progress;
 mod password;
 mod portable_cleanup;
+mod recovery;
 mod rewrite_review;
 mod split_join;
 mod work_progress;
@@ -69,10 +70,23 @@ Usage: arcforge-cli <command> [arguments]
          [--level N]         Create a TAR (PAX by default), raw or compressed
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
          [--volume-size SIZE] [--ask-password | --password-stdin] [--encrypt-names]
+         [--recovery-record PERCENT] [--recovery-volumes COUNT|PERCENT%]
                              Create a RAR 5 or RAR 4 archive, encrypted with a password
                              (AES-256 in RAR 5, AES-128 in RAR 4) when one is given, or
                              a volume set (RAR 5: NAME.part01.rar on; RAR 4: NAME.rar,
-                             NAME.r00 on)
+                             NAME.r00 on). A recovery record (1% to 100%, RAR's -rr)
+                             repairs damage of about that size; recovery volumes
+                             (RAR's -rv, RAR 5 sets only) rebuild as many missing or
+                             damaged volumes
+  check-volumes VOLUME       Check the RAR volume set VOLUME belongs to against its
+                             recovery volumes (.rev files), as RAR's rc does
+  rebuild-volumes VOLUME [--output DIR]
+                             Rebuild the set's missing and damaged volumes from its
+                             recovery volumes, into the set's folder by default; a
+                             damaged volume needs another folder, as no file is replaced
+  repair RAR --output FILE [--ask-password | --password-stdin]
+                             Repair a RAR archive or volume from its recovery record
+                             into a new FILE, as RAR's r does, and check the copy
   split FILE --part-size SIZE [--output BASE]
                              Split a file into BASE.001, BASE.002 and on (BASE is FILE
                              by default), checking every part's length and the SHA-256
@@ -275,6 +289,7 @@ read in more than one way; choose one with --open-as, or with --inner ID=. 17: a
 the archive needs beside it, such as its next volume, is missing; name it with
 --sidecar NAME=PATH. 18: a file the archive refers to was refused: outside its folder,
 a device, a link or a cycle.
+check-volumes exits with 10 when a volume is missing or damaged.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
@@ -407,6 +422,9 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     };
     if matches!(name, "split" | "join") {
         return split_join::run(name, &args[1..]);
+    }
+    if matches!(name, "check-volumes" | "rebuild-volumes" | "repair") {
+        return recovery::run(name, &args[1..], stdout);
     }
     let command = match Command::parse(name) {
         Ok(command) => command,
@@ -3445,6 +3463,30 @@ fn interpretation_hint(
     text
 }
 
+/// What RAR's recovery data can do for an archive that did not open (#83):
+/// rebuild a set's volumes from its recovery volumes, or repair a damaged
+/// archive from its recovery record. The desktop offers the same actions.
+fn recovery_hint(path: &Path, failure: &arcforge_core::archive::OpenFailure) -> &'static str {
+    use arcforge_core::archive::{OpenFailure, UnsupportedLayout};
+    match failure {
+        OpenFailure::UnsupportedLayout {
+            layout: UnsupportedLayout::RarRecoveryVolume,
+        } => {
+            "Check the set with check-volumes, and rebuild its missing or damaged volumes with rebuild-volumes.\n"
+        }
+        OpenFailure::MissingSidecar { kind, .. }
+            if kind.starts_with("volume")
+                && arcforge_core::archive::rar::recovery_volumes_beside(path) =>
+        {
+            "Recovery volumes of the set are beside it: rebuild the missing volume with rebuild-volumes.\n"
+        }
+        OpenFailure::BrokenArchive { format: "RAR", .. } => {
+            "If the archive has a recovery record, repair writes a repaired copy: repair FILE --output NEW.\n"
+        }
+        _ => "",
+    }
+}
+
 /// Say why the archive did not open, from its content, with an exit code
 /// for each case (#150).
 fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
@@ -3509,6 +3551,7 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     {
         text.push_str(&interpretation_hint("--open-as ", interpretations));
     }
+    text.push_str(recovery_hint(path, &diagnosis.failure));
     text.push_str(&format!(
         "Technical detail: {}\n",
         escape_display(&diagnosis.technical)

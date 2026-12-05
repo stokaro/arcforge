@@ -36,7 +36,7 @@ fn copy_fixtures(folder: &Path, files: &[&str]) -> Vec<PathBuf> {
 }
 
 /// Deterministic bytes that do not compress.
-fn noise(length: usize, seed: u32) -> Vec<u8> {
+pub(super) fn noise(length: usize, seed: u32) -> Vec<u8> {
     let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
     (0..length)
         .map(|_| {
@@ -1281,6 +1281,8 @@ fn create_set(
             level: 3,
             solid: false,
             volume_size: Some(volume),
+            recovery_record: None,
+            recovery_volumes: None,
         }),
         ..CreateOptions::default()
     };
@@ -1529,6 +1531,8 @@ fn an_encrypted_rar4_set_is_refused_before_a_destination_is_chosen() {
                 level: 3,
                 solid: false,
                 volume_size,
+                recovery_record: None,
+                recovery_volumes: None,
             }),
             ..CreateOptions::default()
         };
@@ -1786,7 +1790,11 @@ fn a_recovery_volume_is_refused_with_its_reason_and_the_set_still_opens() {
             failure.summary(&name(file)),
             format!("“{}” is a RAR recovery volume, not an archive.", name(file))
         );
-        assert!(failure.explanation().contains("(#83)"));
+        assert!(
+            failure
+                .explanation()
+                .contains("rebuild its missing or damaged volumes")
+        );
     }
     for first in ["rev3.part1.rar", "rev5.part1.rar"] {
         let snapshot = open(&scratch.0.join(first)).unwrap();
@@ -1852,8 +1860,8 @@ fn a_rar3_recovery_volume_is_recognized_only_beside_a_volume_of_its_set() {
 }
 
 /// A set missing a volume still names that volume with recovery volumes
-/// beside it: ArcForge does not rebuild it from them (#83), and a recovery
-/// volume renamed to the missing volume's name is not read as it.
+/// beside it: opening rebuilds nothing, Rebuild Volumes does on request, and
+/// a recovery volume renamed to the missing volume's name is not read as it.
 #[test]
 fn a_missing_volume_is_named_although_recovery_volumes_sit_beside_it() {
     for set in ["rev3", "rev5"] {

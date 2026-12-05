@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
-    RarVersion, RarWriteOptions,
+    RarRecoveryVolumes, RarVersion, RarWriteOptions,
 };
 use arcforge_core::archive::sevenz::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
@@ -102,7 +102,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
 /// entries written with their bytes, then those read back and checked.
 fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
     let phase = match sample.phase {
-        CreatePhase::Writing => WorkPhase::Writing,
+        CreatePhase::Writing | CreatePhase::RecoveryVolumes => WorkPhase::Writing,
         CreatePhase::Verifying => WorkPhase::CheckingWritten,
         CreatePhase::Publishing => return,
     };
@@ -287,6 +287,12 @@ fn combined(request: &Request, output: &Path) -> Output {
                     let _ = writeln!(text, "  {}", escape_display(&volume.to_string_lossy()));
                 }
             }
+            if !report.recovery_volumes.is_empty() {
+                let _ = writeln!(text, "Recovery volumes:");
+                for volume in &report.recovery_volumes {
+                    let _ = writeln!(text, "  {}", escape_display(&volume.to_string_lossy()));
+                }
+            }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
@@ -409,6 +415,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut solid = false;
     let mut tar_format = None;
     let mut volume_size = None;
+    let mut recovery_record = None;
+    let mut recovery_volumes = None;
     let mut json = false;
     let mut dry_run = false;
     let mut password = PasswordSource::None;
@@ -468,6 +476,12 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 });
             }
             "--volume-size" => volume_size = Some(parse_volume_size(value()?.to_str())?),
+            "--recovery-record" => {
+                recovery_record = Some(parse_recovery_record(value()?.to_str())?);
+            }
+            "--recovery-volumes" => {
+                recovery_volumes = Some(parse_recovery_volumes(value()?.to_str())?);
+            }
             "--compression" => {
                 stored = Some(match value()?.to_str() {
                     Some("stored") => true,
@@ -514,6 +528,16 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     }
     if volume_size.is_some() && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--volume-size writes RAR volume sets only (--format rar or rar4)".into());
+    }
+    if recovery_record.is_some() && !matches!(format, Some(Requested::Rar(_))) {
+        return Err("--recovery-record applies to RAR only (--format rar or rar4)".into());
+    }
+    if recovery_volumes.is_some()
+        && !(matches!(format, Some(Requested::Rar(RarVersion::Rar5))) && volume_size.is_some())
+    {
+        return Err(
+            "--recovery-volumes needs a RAR 5 volume set (--format rar with --volume-size)".into(),
+        );
     }
     if smallest && !matches!(format, Some(Requested::Rar(RarVersion::Rar5))) {
         return Err(format!(
@@ -601,8 +625,13 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 level,
                 solid,
                 volume_size,
+                recovery_record,
+                recovery_volumes,
             };
             if let Some(problem) = rar.encryption_problem(password != PasswordSource::None) {
+                return Err(problem.trim_end_matches('.').to_owned());
+            }
+            if let Some(problem) = rar.recovery_problem() {
                 return Err(problem.trim_end_matches('.').to_owned());
             }
             options.format = CreateFormat::Rar(rar);
@@ -770,6 +799,39 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
+    }
+}
+
+/// `--recovery-record`: a percent of the archive, 1 to 100, with or
+/// without `%`, as `rar -rr3%` and `-rr3` give it.
+fn parse_recovery_record(text: Option<&str>) -> Result<u8, String> {
+    text.map(|text| text.strip_suffix('%').unwrap_or(text))
+        .and_then(|text| text.parse::<u8>().ok())
+        .filter(|percent| (1..=100).contains(percent))
+        .ok_or_else(|| "--recovery-record must be a percent from 1 to 100, such as 3%".into())
+}
+
+/// `--recovery-volumes`: a count, or a percent of the volumes with `%`, as
+/// `rar -rv2` and `-rv10%` give it.
+fn parse_recovery_volumes(text: Option<&str>) -> Result<RarRecoveryVolumes, String> {
+    let problem = || {
+        "--recovery-volumes must be a count such as 2, or a percent of the volumes from 1% to 100%"
+            .to_owned()
+    };
+    let text = text.ok_or_else(problem)?;
+    match text.strip_suffix('%') {
+        Some(percent) => percent
+            .parse::<u8>()
+            .ok()
+            .filter(|percent| (1..=100).contains(percent))
+            .map(RarRecoveryVolumes::Percent)
+            .ok_or_else(problem),
+        None => text
+            .parse::<u16>()
+            .ok()
+            .filter(|count| *count >= 1)
+            .map(RarRecoveryVolumes::Count)
+            .ok_or_else(problem),
     }
 }
 

@@ -47,7 +47,7 @@ fn limits(
 
 /// Write the report to stdout and return the exit code, with `notes` for
 /// stderr.
-fn emit(stdout: &mut dyn Write, report: &str, code: u8, notes: String) -> Output {
+pub(crate) fn emit(stdout: &mut dyn Write, report: &str, code: u8, notes: String) -> Output {
     match stdout.write_all(report.as_bytes()) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}

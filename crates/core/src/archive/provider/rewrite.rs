@@ -2192,6 +2192,19 @@ impl<'a> StagingZip<'a> {
         Ok(())
     }
 
+    /// Take a file another writer put into the stage under `name` as one
+    /// of the stage's own, so dropping the stage removes it: rars writes a
+    /// repaired archive to a path and renames it there itself.
+    pub(in crate::archive) fn adopt_named(&self, name: &Path) -> Result<(), ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        let mut named = self.named_files();
+        if !named.iter().any(|held| held == name) {
+            named.push(name.to_owned());
+        }
+        Ok(())
+    }
+
     /// The path of a staged file, for opening it with its siblings.
     pub(in crate::archive) fn named_path(&self, name: &Path) -> PathBuf {
         self.cleanup

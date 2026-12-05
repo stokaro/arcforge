@@ -100,6 +100,8 @@ fn rar(volume_size: Option<u64>) -> CreateFormat {
         level: 1,
         solid: false,
         volume_size,
+        recovery_record: None,
+        recovery_volumes: None,
     })
 }
 

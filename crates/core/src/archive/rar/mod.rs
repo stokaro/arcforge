@@ -26,6 +26,9 @@ mod create;
 mod header_encrypted_tests;
 #[cfg(test)]
 mod password_tests;
+mod recovery;
+#[cfg(test)]
+mod recovery_tests;
 mod rewrite;
 #[cfg(test)]
 mod rewrite_tests;
@@ -44,9 +47,15 @@ mod volumes;
 
 pub(in crate::archive) use create::new_rar_destination;
 pub use create::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
-    RAR_VOLUME_SIZES, RAR4_ENCRYPTED_VOLUMES, RarVersion, RarWriteOptions, SOLID_RAR4_WARNING,
-    check_rar_creation, create_rar, volume_size_label,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
+    RAR_RECOVERY_VOLUMES_NEED_SET, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES,
+    RAR4_ENCRYPTED_VOLUMES, RAR4_RECOVERY_RECORD_VOLUMES, RarRecoveryVolumes, RarVersion,
+    RarWriteOptions, SOLID_RAR4_WARNING, check_rar_creation, create_rar, volume_size_label,
+};
+pub use recovery::{
+    CheckedRecoveryVolume, CheckedVolume, RebuildReport, RepairReport, VolumeCondition,
+    VolumeSetCheck, check_rar_volume_set, rebuild_rar_volume_set, recovery_volumes_beside,
+    repair_rar,
 };
 
 use std::fmt::Write as _;
@@ -112,6 +121,7 @@ const OPERATIONS: &[ArchiveCapability] = &[
     ArchiveCapability::EditComment,
     ArchiveCapability::SaveCopy,
     ArchiveCapability::ReplaceArchive,
+    ArchiveCapability::Repair,
 ];
 
 const RAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
@@ -1579,6 +1589,11 @@ pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveE
             ArchiveError::Unsupported(message)
         }
         ErrorKind::Io => ArchiveError::Io(message),
+        // rars's own checksum error already says so, after the offset of
+        // the header when it gives one.
+        ErrorKind::ChecksumMismatch if message.contains("checksum mismatch") => {
+            ArchiveError::InvalidArchive(message)
+        }
         ErrorKind::ChecksumMismatch => {
             ArchiveError::InvalidArchive(format!("checksum mismatch: {message}"))
         }

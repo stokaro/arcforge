@@ -753,6 +753,7 @@ pub fn create_stream(
             bytes_written,
             post_commit_warnings: warning.into_iter().collect(),
             volumes: Vec::new(),
+            recovery_volumes: Vec::new(),
         },
         metadata_policy: STREAM_CREATE_POLICY,
         snapshot,

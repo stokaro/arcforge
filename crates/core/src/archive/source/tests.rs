@@ -2628,6 +2628,8 @@ fn measure_solid_rar_nested_open() {
                         level: 1,
                         solid: true,
                         volume_size: None,
+                        recovery_record: None,
+                        recovery_volumes: None,
                     }),
                     ..CreateOptions::default()
                 },
@@ -2674,6 +2676,8 @@ fn solid_rar(folder: &Folder, prefix: usize) -> PathBuf {
                 level: 1,
                 solid: true,
                 volume_size: None,
+                recovery_record: None,
+                recovery_volumes: None,
             }),
             ..CreateOptions::default()
         },

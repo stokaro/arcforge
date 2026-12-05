@@ -917,6 +917,8 @@ pub(super) fn rar_options(version: RarVersion, level: u8, solid: bool) -> Create
             level,
             solid,
             volume_size: None,
+            recovery_record: None,
+            recovery_volumes: None,
         }),
         ..CreateOptions::default()
     }
@@ -1213,6 +1215,8 @@ fn a_new_rar_and_a_rar_volume_set_keep_the_free_space_reserve() {
                     level: 3,
                     solid: false,
                     volume_size,
+                    recovery_record: None,
+                    recovery_volumes: None,
                 }),
                 ..CreateOptions::default()
             };
@@ -1317,6 +1321,8 @@ fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
             level,
             solid,
             volume_size: None,
+            recovery_record: None,
+            recovery_volumes: None,
         }
         .warning()
     };

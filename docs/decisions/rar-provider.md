@@ -184,17 +184,23 @@ whose end block's CRC32 does not match, and checks every volume it rebuilds
 (#442), so a RAR 6.24 set is rebuilt byte for byte as RAR's `rc` does. RAR
 3.0 recovery volumes and RAR 3.00 volumes, which record no CRC32, carry less
 to check, and a set with encrypted headers is refused, since none of its
-volumes can be checked without the password. rars writes no recovery volumes. ArcForge
-opens no volume sets yet (#84). When it does, it can rebuild from RAR 5 and
-RAR 3 recovery volumes under the repair rules (new files, a test of the
-result before it is published).
+volumes can be checked without the password. ArcForge's build also writes
+RAR 5 recovery volumes for a new set, a stripe at a time, which RAR 7.23
+rebuilds from byte for byte, and its RAR 5 writer gives the main, end, Quick
+Open and recovery record headers the skip-if-unknown flag RAR gives them, so
+RAR's repair of an ArcForge archive returns it byte for byte (#83). ArcForge
+offers repair, rebuilding and writing recovery data under the repair rules:
+new files only, each checked before it is published, the files read never
+changed, and no size or time limit on work the user started. Writing
+recovery volumes for RAR 4 sets, and a recovery record into a RAR 4 set, are
+not offered, as rars writes neither.
 
 ### External `rar`: optional, versioned fallback
 
 When the user has official RAR installed, ArcForge may offer it for what
 rars refuses: editing archives with encrypted headers and quick-open data,
 editing volume sets, creating RAR 7 archives with dictionaries over 4 GiB,
-and writing recovery volumes. It is never used silently. The capability
+and recovery data for RAR 4 sets. It is never used silently. The capability
 report names the program's path and version, and the evaluation records the
 version it covers (RAR 7.23).
 ArcForge does not bundle RAR.

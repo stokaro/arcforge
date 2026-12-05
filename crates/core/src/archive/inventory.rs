@@ -60,6 +60,18 @@ pub(super) fn native_name<S: Serializer>(
     NativePath::new(Path::new(name)).serialize(serializer)
 }
 
+/// Serialize a path as a `{display_path, native_path}` record.
+pub(super) fn native_path<S: Serializer>(
+    path: &std::path::Path,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    PathRecord {
+        display_path: escape_display(&path.to_string_lossy()),
+        native_path: NativePath::new(path),
+    }
+    .serialize(serializer)
+}
+
 /// Serialize paths as `{display_path, native_path}` records.
 pub(super) fn native_paths<S: Serializer>(
     paths: &[std::path::PathBuf],

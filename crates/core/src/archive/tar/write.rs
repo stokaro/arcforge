@@ -805,6 +805,7 @@ fn write_tar(
             skipped: inputs.preview().summary().skipped,
             bytes_written,
             volumes: Vec::new(),
+            recovery_volumes: Vec::new(),
             post_commit_warnings: warning.into_iter().collect(),
         },
         metadata_policy: options.variant.create_policy(),
