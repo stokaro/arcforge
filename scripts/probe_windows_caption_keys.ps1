@@ -10,6 +10,27 @@ using System.Runtime.InteropServices;
 using System.Threading;
 public static class ProbeKeys {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    public static bool FocusCaption(IntPtr window) {
+        if (GetForegroundWindow() == window) return true;
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() == window) return true;
+        if (!GetWindowRect(window, out var bounds)) return false;
+        var point = new Point { X = (bounds.Left + bounds.Right) / 2, Y = bounds.Top + 22 };
+        const uint Root = 2;
+        if (GetAncestor(WindowFromPoint(point), Root) != window || !SetCursorPos(point.X, point.Y))
+            return false;
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        return GetForegroundWindow() == window;
+    }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter,
         int x, int y, int width, int height, uint flags);
@@ -88,8 +109,10 @@ function Replay([string]$state) {
             if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq $title) { $app.MainWindowHandle }
         }
         $shell = New-Object -ComObject WScript.Shell
-        if (-not $shell.AppActivate($app.Id)) { throw 'Could not activate ArcForge.' }
-        $null = Wait-For 'real foreground window' { [ProbeKeys]::GetForegroundWindow() -eq $window }
+        $null = $shell.AppActivate($app.Id)
+        $null = Wait-For 'ArcForge activation from its own caption' {
+            [ProbeKeys]::FocusCaption($window)
+        }
         $root = [Windows.Automation.AutomationElement]::FromHandle($window)
         $null = Wait-For 'visible View heading' { Query-Name $root 'View' }
         $null = Wait-For 'Files search' { Query-Name $root 'Search Files' }
@@ -99,6 +122,7 @@ function Replay([string]$state) {
             }
         }
         $result.dpi = [ProbeKeys]::GetDpiForWindow($window)
+        $result.activation = 'foreground window verified before the first chord; owned-caption click available'
         # Exercise the first open directly from the startup workspace.
         [ProbeKeys]::Alt(0x56)
         $view = Save-Popup $app $scene '01-alt-v-view'
