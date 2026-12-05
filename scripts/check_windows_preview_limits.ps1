@@ -335,7 +335,7 @@ try {
     $null = Wait-For 'visible selection of detached Text before copying' {
         # The same system-blue marker must occupy much of the rendered Text
         # viewport. A small selected Preview tab cannot satisfy this width.
-        [PreviewDesktop]::CapturePage($preview, $selectionFrame, 0, 94, 204, 500)
+        [PreviewDesktop]::CapturePage($preview, $selectionFrame, 24, 112, 232, 500)
     }
     $sequence = [PreviewDesktop]::GetClipboardSequenceNumber()
     [PreviewDesktop]::Key($preview, 0x43, 0x11)
