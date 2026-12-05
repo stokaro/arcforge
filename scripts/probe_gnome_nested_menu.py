@@ -13,7 +13,7 @@ from zipfile import ZipFile
 from gi.repository import GLib
 import pyatspi
 
-from check_wayland_archive_close import click
+from check_wayland_archive_close import active_helper, click
 from check_wayland_archive_go import walk
 from check_wayland_open_path import wait_for_path
 from check_wayland_window_captions import capture, key, wait, window_state
@@ -105,6 +105,13 @@ def run(app, fixture, output, source, appearance):
                 key("alt+f")
                 field = wait("the Open by path command", lambda: visible(root, "Open by path…"))
                 click_row(field)
+                wait("the GTK path helper", lambda: active_helper(process, "arcforge-alert-gtk"))
+                wait("the path field to be shown", lambda: any(
+                    node.name == "Archive path:" and node.getState().contains(pyatspi.STATE_SHOWING)
+                    for node in walk(desktop)))
+                # Explicitly focus the field while preparing the recent archives.
+                # This precondition does not measure focus on opening the prompt.
+                click((420, 224))
                 wait_for_path(process, "arcforge-alert-gtk", previous)
                 key("ctrl+a")
                 subprocess.run(["xdotool", "type", "--clearmodifiers", str(following)],
