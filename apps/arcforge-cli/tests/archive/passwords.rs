@@ -39,7 +39,11 @@ fn with_stdin(args: &[&std::ffi::OsStr], input: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("run the CLI");
-    child.stdin.take().unwrap().write_all(input).unwrap();
+    // A command that refuses its options ends without reading its input,
+    // so the write can find the pipe closed.
+    if let Err(error) = child.stdin.take().unwrap().write_all(input) {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+    }
     child.wait_with_output().unwrap()
 }
 
