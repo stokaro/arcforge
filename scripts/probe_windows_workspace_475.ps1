@@ -120,6 +120,26 @@ public static class WorkspaceReplay
         }
     }
 
+    public static void Drag(IntPtr window, int x, int y, int delta)
+    {
+        Move(x, y);
+        Thread.Sleep(150);
+        Send(window, new Input { Type = 0, Data = new InputData {
+            Mouse = new MouseInput { Flags = 2 },
+        }});
+        try {
+            for (int step = 1; step <= 4; step++) {
+                Thread.Sleep(90);
+                Move(x + delta * step / 4, y);
+            }
+            Thread.Sleep(110);
+        } finally {
+            Send(window, new Input { Type = 0, Data = new InputData {
+                Mouse = new MouseInput { Flags = 4 },
+            }});
+        }
+    }
+
     public static Rectangle Display()
     {
         return new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77),
@@ -269,6 +289,52 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         $null = Wait-For 'file selection retained' { Find-Control $window '1 selected' }
         $Case.method_enabled = $true
         $Case.selection_retained = $true
+        $Case.stage = 'drag the Name divider at 120 DPI'
+        [WorkspaceReplay]::Press($window, 0x30, 0x11)
+        $normal = Wait-For 'Name at the original app zoom' {
+            $candidate = Find-Control $window 'Name'
+            if ($candidate -and [Math]::Abs($candidate.Current.BoundingRectangle.Height - $initialHeight) -le 2) { $candidate }
+        }
+        $normalRect = $normal.Current.BoundingRectangle
+        $scale = $Case.dpi / 96.0
+        $divider = @([int]($normalRect.Right + 4 * $scale), [int]($normalRect.Top + $normalRect.Height / 2))
+        $Case.name_divider = $divider
+        $Case.name_width_before = $normalRect.Width
+        $delta = [int](48 * $scale)
+        [WorkspaceReplay]::Drag($window, $divider[0], $divider[1], $delta)
+        $null = Wait-For 'saved manual Name width' {
+            $preferences = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json -AsHashtable
+            if ($preferences.ContainsKey('archive_column_widths') -and $preferences.auto_size_columns -eq $false) {
+                $Case.saved_name_width_points = $preferences.archive_column_widths[0]
+                $Case.saved_name_width_points -gt 0
+            }
+        }
+        $manual = Wait-For 'visible Name width changed by the drag' {
+            $candidate = Find-Control $window 'Name'
+            if ($candidate -and [Math]::Abs($candidate.Current.BoundingRectangle.Width - $normalRect.Width - $delta) -le 5) { $candidate }
+        }
+        $Case.name_width_after = $manual.Current.BoundingRectangle.Width
+        $null = Wait-For 'file selection retained after resizing' { Find-Control $window '1 selected' }
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '05-manual-width.png'))
+
+        $Case.stage = 'relaunch with the saved width'
+        if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000)) { throw 'ArcForge did not close normally.' }
+        $process.Dispose()
+        $window = [IntPtr]::Zero
+        $process = [Diagnostics.Process]::Start($start)
+        $window = Wait-For 'reopened foreground ArcForge' {
+            $process.Refresh()
+            $handle = $process.MainWindowHandle
+            if ($handle -ne [IntPtr]::Zero -and $handle -eq [WorkspaceReplay]::GetForegroundWindow()) { $handle }
+        }
+        if ([WorkspaceReplay]::GetDpiForWindow($window) -ne $Case.dpi) { throw 'ArcForge changed DPI during relaunch.' }
+        [WorkspaceReplay]::Resize($window, 900, 660)
+        $restored = Wait-For 'rendered Name width restored' {
+            $candidate = Find-Control $window 'Name'
+            if ($candidate -and [Math]::Abs($candidate.Current.BoundingRectangle.Width - $Case.name_width_after) -le 2) { $candidate }
+        }
+        $Case.name_width_restored = $restored.Current.BoundingRectangle.Width
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '06-restored-width.png'))
         $Case.archive_unchanged = $before -eq (Get-FileHash -LiteralPath $env:ARCFORGE_COLUMN_FIXTURE).Hash
         if (-not $Case.archive_unchanged) { throw 'The ZIP fixture changed.' }
     } catch {
