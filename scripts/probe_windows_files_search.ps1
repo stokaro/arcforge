@@ -71,7 +71,11 @@ try {
         throw 'Files changed the archive table.'
     }
     Save-Workspace '02-files.png'
+    if (-not $shell.AppActivate($app.Id)) { throw 'Could not reactivate ArcForge after capture' }
     Desktop-Keys '+{F6}'
+    $null = Wait-For 'focused Inspector after leaving Files' {
+        ([Windows.Automation.AutomationElement]::FocusedElement).Current.Name -eq 'Inspector'
+    }
     Desktop-Keys '+{F6}'
     $null = Wait-For 'focused archive contents' {
         $focused = [Windows.Automation.AutomationElement]::FocusedElement
@@ -79,6 +83,7 @@ try {
     }
     Desktop-Keys '{DOWN}'
     Save-Workspace '03-archive.png'
+    if (-not $shell.AppActivate($app.Id)) { throw 'Could not reactivate ArcForge before View' }
     Desktop-Keys '%v'
     $menu = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $app.Id -Output (Join-Path $Output '04-view-menu.png')
     if ($LASTEXITCODE -ne 0) { throw 'Could not capture the native View popup' }
