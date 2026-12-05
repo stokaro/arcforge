@@ -133,10 +133,15 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
     var lastFrame: CGRect?
     var resized = false
     for _ in 0..<4 {
-        if accessibilityFrame(window).map({ display.contains($0) }) != true {
-            var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
+        if let current = accessibilityFrame(window),
+           !display.contains(current) || !display.contains(CGRect(origin: current.origin, size: size)) {
+            // AppKit clamps a resize to the current screen edge. Make room for the larger
+            // rectangle before asking it to resize, even when the current frame already fits.
+            var origin = CGPoint(x: display.midX - max(size.width, current.width) / 2,
+                                 y: display.midY - max(size.height, current.height) / 2)
             let status = AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!)
             try require(status == .success, "Could not move ArcForge onto the Retina display")
+            pause(0.1)
         }
         if accessibilityFrame(window).map({ matches($0.size, size) }) != true {
             var dimensions = size
