@@ -1,0 +1,11 @@
+{
+  "architecture": "X64",
+  "platform": "Microsoft Windows NT 10.0.26100.0",
+  "product_commit": "2fcf2778871573a009bb92037d380d1912909788",
+  "actions": [
+    "escape-keeps-original",
+    "add-opens-review",
+    "return-opens-incoming"
+  ],
+  "status": "passed"
+}

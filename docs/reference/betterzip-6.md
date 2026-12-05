@@ -120,6 +120,8 @@ This comparison was made under the earlier recreation requirement. Its dimension
 | Preview | Image uses substantial inspector width and lower-pane space | Render supported real content with bounded background decoding and an aspect-preserving image view. Keep unsupported/oversized content explicit. |
 | Evidence | Owner is targeting macOS | Capture the same fixture/state on real macOS, Windows and Linux. Label client-only frames and native-chrome captures precisely; compare each dimension and leave differences open. |
 
+[System glyph fallback evidence](../../screenshots/cjk-filename-fallback/README.md) records Japanese filenames at ordinary and compact widths.
+
 Matching a few panel positions or recording a difference as an adaptation does not close it. Functional tests and successful native bundles are separate evidence from visual acceptance. Native material effects, system menus/pickers and incomplete capabilities must remain explicit gaps until implemented and exercised.
 
 ### Rejected native Mac iteration
@@ -526,6 +528,17 @@ The current arrangement, first derived from the BetterZip main-window image, is 
 
 Use shared styling tokens and native scale factors. Evaluate real text, long paths, non-ASCII names, smaller windows, and light/dark appearances. Keep archive search distinct from Favorites filtering. Treat fake folder counts, disabled controls that look enabled, and progress without a running job as quality defects.
 
+### Open or add a dropped archive
+
+An archive dropped on the workspace can mean switching documents or adding a
+single file to the archive already open. One native question identifies both
+archives and offers **Open Archive**, **Add to Archive**, and **Cancel**. The
+open document's save prompt and the Add input review remain available through
+their respective choices. Use the existing AppKit, Win32, and Linux dialog
+presenters and their platform button placement. [Apple alert guidelines](https://developer.apple.com/design/human-interface-guidelines/alerts) · [Windows Task Dialog](https://learn.microsoft.com/en-us/windows/win32/controls/task-dialogs) · [GNOME dialog guidelines](https://developer.gnome.org/hig/patterns/feedback/dialogs.html)
+
+[Desktop drop replays and screenshots](../../screenshots/archive-disk-drop/README.md)
+
 ### Archive table and Files sidebar
 
 The archive table sorts by column and keeps each folder's children together
@@ -627,6 +640,11 @@ their sizing rules. The table scrolls horizontally whenever it still overflows.
 The selected archive row clips its fill to the table viewport. The compact
 macOS Outline keeps the highlight and filename visible while the Inspector
 continues showing the selected file. [AppKit resize captures](../../screenshots/macos-archive-table/README.md#selected-row-during-a-compact-resize)
+
+**macOS Inspector typography.** Use the 11-point small system font for
+labels and values, with 13-point semibold titles. The
+[Inspector typography captures](../../screenshots/macos-inspector-typography/README.md)
+show the complete byte count on the archive overview at 296 points.
 
 **Inspector properties.** The tabbed Inspector uses the same property card for
 files, folders inferred from archive paths, and items staged for Save. The
@@ -826,6 +844,14 @@ that the native menu is attached. Windows and Linux workspaces use the remaining
 outline width for the automatic Name column while preserving horizontal scroll
 for extra fields. The Files footer keeps its five controls in one row.
 
+#### Search in the Files pane
+
+**Edit > Search in Files** focuses the filesystem filter, even with no archive
+open. Use **Option+Command+F** on macOS and **Ctrl+Shift+F** on Windows and
+Linux. The command reveals a hidden Files pane immediately so users can type
+as soon as they invoke the shortcut. Opening Files search preserves the
+archive query and selected rows. Command+F and Ctrl+F focus archive search.
+
 #### Back and Forward keyboard shortcuts
 
 The Go menu uses the archive's navigation history and disables directions that
@@ -836,6 +862,12 @@ and [Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/comma
 Plain arrows still navigate archive rows. A focused editor, menu, settings window,
 or separate preview keeps its own input. macOS gets the history commands through
 AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
+
+Mouse Back and Forward use the same commands and take one history step on
+release. GNOME Wayland accepts both standard evdev button pairs through
+Mutter. The GNOME replay checks the visible folder before and after the
+release in light and dark appearance.
+[GNOME mouse history](../../screenshots/desktop-history/README.md#gnome-wayland-mouse-back-and-forward)
 
 #### Open and ascend archive folders
 
@@ -922,6 +954,13 @@ desktop replays verified that canceling export returns focus without
 writing a file and that saving preserves archive entry order.
 [GNOME replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-gnome-wayland) ·
 [Plasma replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-kde-plasma-wayland)
+
+The scoped replays export the filtered rows in display order through
+Current view and the chosen record through Selection. Both formats
+preserved Unicode in the output on Windows, GNOME and Plasma. The KDE
+FileChooser replay verified both scopes in Breeze Light and Dark,
+including focus return on escape and a pointer retry.
+[Scoped listing replays](../../screenshots/scoped-listing/README.md)
 
 #### Linux archive row accessibility
 

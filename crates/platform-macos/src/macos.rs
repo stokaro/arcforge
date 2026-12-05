@@ -357,6 +357,7 @@ enum Action {
     ForgetAllPasswords,
     RepairArchive,
     RebuildVolumes,
+    FilesSearch,
 }
 
 impl Action {
@@ -444,6 +445,7 @@ impl Action {
             79 => Self::ForgetAllPasswords,
             80 => Self::RepairArchive,
             81 => Self::RebuildVolumes,
+            82 => Self::FilesSearch,
             _ => return None,
         })
     }
@@ -497,6 +499,7 @@ impl Action {
             Self::LargeListIcons => true,
             Self::FoldersFirst => state.can_change_folder_order,
             Self::Search => state.can_search,
+            Self::FilesSearch => state.can_search_files,
             // The Rust dispatcher may have a text editor focused even when an
             // archive selection is unavailable; it owns that distinction.
             Self::SelectAll => true,
@@ -592,6 +595,7 @@ impl Action {
             Self::Favorites => Command::ToggleFavorites,
             Self::Inspector => Command::ToggleInspector,
             Self::Search => Command::FocusSearch,
+            Self::FilesSearch => Command::FocusFilesSearch,
             Self::SelectAll => Command::SelectAll,
             Self::Cut => Command::Cut,
             Self::Copy => Command::Copy,
@@ -1081,8 +1085,19 @@ impl ShellTarget {
         (self.ivars().wake)();
     }
 
+    fn action_enabled(&self, action: Action, state: &State) -> bool {
+        action.enabled(state)
+            && (!matches!(action, Action::FilesSearch)
+                || self
+                    .ivars()
+                    .split_view
+                    .get()
+                    .and_then(|view| view.window())
+                    .is_some_and(|window| window.isKeyWindow() && window.attachedSheet().is_none()))
+    }
+
     fn perform(&self, action: Action) {
-        if !action.enabled(&self.ivars().state.borrow()) {
+        if !self.action_enabled(action, &self.ivars().state.borrow()) {
             return;
         }
         if let Some(toolbar) = self.ivars().toolbar.get() {
@@ -1697,6 +1712,9 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&edit, "Select All", "a", Action::SelectAll);
     edit.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&edit, "Find…", "f", Action::Search);
+    let search_files = target.add_menu_item(&edit, "Search in Files", "f", Action::FilesSearch);
+    search_files
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
     add_submenu(&main, "Edit", &edit, mtm);
 
     let view = new_menu(mtm, "View");
@@ -2845,7 +2863,7 @@ impl NativeShell {
                     && (closes_settings
                         || closes_filename_review
                         || edits_text
-                        || action.enabled(state)),
+                        || self.target.action_enabled(action, state)),
             );
             let checked = match action {
                 Action::Outline => state.archive_view == crate::ArchiveView::Outline,
@@ -3020,6 +3038,14 @@ impl NativeShell {
         let bounds = content.bounds();
         let layout = self.window.contentLayoutRect();
         (bounds.size.height - (layout.origin.y + layout.size.height)).max(0.0) as f32
+    }
+
+    /// Focus the visible Files search field in the active archive window.
+    pub fn focus_files_search(&self) -> bool {
+        self.window.isKeyWindow()
+            && !self.files_search.isHidden()
+            && self.window.makeFirstResponder(Some(&self.files_search))
+            && self.files_search.currentEditor().is_some()
     }
 
     /// Begin typing in the toolbar's search field. Find brings back a

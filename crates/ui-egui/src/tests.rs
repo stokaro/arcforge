@@ -7352,6 +7352,96 @@ fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
 }
 
 #[test]
+fn files_search_shortcut_opens_the_sidebar_and_moves_text_focus() {
+    use egui::{Event, Key, Modifiers};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = false;
+    workspace.show_desktop_toolbar = false;
+    workspace.query = "guide".into();
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+
+    let size = egui::vec2(900.0, 660.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let modifiers = Modifiers::COMMAND
+        | if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::SHIFT
+        };
+    native_workspace_frame_with(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        archive_key(Key::F, modifiers),
+        modifiers,
+    );
+    assert!(workspace.show_sidebar, "the shortcut must reveal Files");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![Event::Text("needle".into())],
+    );
+    assert_eq!(workspace.favorites_query, "needle");
+    assert_eq!(workspace.query, "guide");
+}
+
+#[test]
+fn files_search_edit_menu_is_available_before_opening_an_archive() {
+    fn find_search(entries: &[MenuEntry]) -> (usize, bool) {
+        let mut line = 0;
+        for entry in entries {
+            if let MenuEntry::Item {
+                title,
+                enabled,
+                command: MenuCommand::Workspace(WorkspaceCommand::FocusFilesSearch),
+                shortcut: Some(shortcut),
+                ..
+            } = entry
+            {
+                assert_eq!(title, "Search in Files");
+                assert_eq!(shortcut.logical_key, egui::Key::F);
+                assert!(shortcut.modifiers.command);
+                assert_eq!(shortcut.modifiers.alt, cfg!(target_os = "macos"));
+                assert_eq!(shortcut.modifiers.shift, !cfg!(target_os = "macos"));
+                return (line, *enabled);
+            }
+            line += entry.lines();
+        }
+        panic!("Search in Files is missing from Edit");
+    }
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        show_sidebar: false,
+        ..ArchiveWorkspace::default()
+    };
+    let edit_entries = |workspace: &ArchiveWorkspace| {
+        let MenuEntry::Submenu { title, entries, .. } = workspace.desktop_menus().remove(1) else {
+            panic!("missing Edit menu");
+        };
+        assert_eq!(title, "Edit");
+        entries
+    };
+    let entries = edit_entries(&workspace);
+    let (line, enabled) = find_search(&entries);
+    assert!(enabled);
+    workspace.activate_desktop_menu(&entries, line, &context);
+    assert!(workspace.show_sidebar);
+    assert!(workspace.files_search_focus_pending);
+    assert!(!workspace.show_search);
+
+    workspace.favorite_label_edit = Some((0, "Renaming a location".into()));
+    assert!(!find_search(&edit_entries(&workspace)).1);
+}
+
+#[test]
 fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
     for width in [900.0, 1024.0] {
         let context = egui::Context::default();
@@ -7702,6 +7792,61 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_inspector_uses_compact_type_at_the_preview_reference_width() {
+    fn collect<'a>(shape: &'a egui::Shape, texts: &mut Vec<&'a egui::epaint::TextShape>) {
+        match shape {
+            egui::Shape::Text(text) => texts.push(text),
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, texts);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let fixture = Fixture::new(b"guide.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip(b"guide.txt", &vec![b'a'; 3_008_827]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.inspector_width = 296.0;
+
+    let size = egui::vec2(1100.0, 620.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let mut texts = Vec::new();
+    for shape in &output.shapes {
+        collect(&shape.shape, &mut texts);
+    }
+    for (label, points, count) in [
+        ("Archive info", 13.0, 1),
+        ("Compressed", 11.0, 1),
+        // The stored ZIP shows the same byte count in Size and Compressed.
+        ("2.9 MiB (3,008,827 bytes)", 11.0, 2),
+        ("Select an item to see its properties and preview.", 11.0, 1),
+        ("Comment", 11.0, 1),
+        ("Archive metadata", 11.0, 1),
+        ("guide.txt", 13.0, 1),
+    ] {
+        let matches = texts.iter().filter(|text| text.galley.job.text == label);
+        assert_eq!(matches.clone().count(), count, "{label:?}");
+        for text in matches {
+            for section in &text.galley.job.sections {
+                assert_eq!(section.format.font_id.size, points, "{label:?}");
+            }
+            assert!(!text.galley.elided, "{label:?} is elided");
+        }
+    }
+}
+
 #[test]
 fn narrow_archive_overview_wraps_its_heading_between_words() {
     let fixture = Fixture::new(b"guide.txt");
@@ -7721,7 +7866,8 @@ fn narrow_archive_overview_wraps_its_heading_between_words() {
                 .size()
                 .x
         };
-        narrow_width = (measure(METRICS.heading) + measure(METRICS.section)) / 2.0;
+        narrow_width =
+            (measure(typography::INSPECTOR_HEADING) + measure(typography::INSPECTOR_SECTION)) / 2.0;
     });
     measure.textures_delta.clear();
 
@@ -9124,6 +9270,7 @@ mod add_inputs;
 mod appearance;
 mod context_menus;
 mod copying;
+mod disk_drop;
 mod drag_targets;
 mod extraction_sheet;
 mod help;

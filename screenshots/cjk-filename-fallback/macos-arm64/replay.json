@@ -1,0 +1,371 @@
+{
+  "baseline": {
+    "wide/light": {
+      "pixel_dimensions": [
+        2560,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [],
+        "regular": false,
+        "semibold": false
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            991.765625,
+            128.0,
+            1132.171875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    },
+    "wide/dark": {
+      "pixel_dimensions": [
+        2560,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [],
+        "regular": false,
+        "semibold": false
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            991.765625,
+            128.0,
+            1132.171875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    },
+    "compact/light": {
+      "pixel_dimensions": [
+        1800,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [],
+        "regular": false,
+        "semibold": false
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            674.515625,
+            128.0,
+            814.921875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    },
+    "compact/dark": {
+      "pixel_dimensions": [
+        1800,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [],
+        "regular": false,
+        "semibold": false
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            674.515625,
+            128.0,
+            814.921875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    }
+  },
+  "fixed": {
+    "wide/light": {
+      "pixel_dimensions": [
+        2560,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [
+          "system:Heiti SC:0:1",
+          "system:Heiti SC:0:1"
+        ],
+        "regular": true,
+        "semibold": true
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            991.765625,
+            128.0,
+            1132.171875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    },
+    "wide/dark": {
+      "pixel_dimensions": [
+        2560,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [
+          "system:Heiti SC:0:1",
+          "system:Heiti SC:0:1"
+        ],
+        "regular": true,
+        "semibold": true
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            991.765625,
+            128.0,
+            1132.171875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    },
+    "compact/light": {
+      "pixel_dimensions": [
+        1800,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [
+          "system:Heiti SC:0:1",
+          "system:Heiti SC:0:1"
+        ],
+        "regular": true,
+        "semibold": true
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            674.515625,
+            128.0,
+            814.921875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    },
+    "compact/dark": {
+      "pixel_dimensions": [
+        1800,
+        1320
+      ],
+      "scale": 2.0,
+      "font": {
+        "embedded": false,
+        "name": "System Font",
+        "points": 13.0,
+        "source_path": "/System/Library/Fonts/SFNS.ttf",
+        "weight": 400.0
+      },
+      "glyph_coverage": {
+        "ascii_width_points": 71.5625,
+        "discovered_faces": [
+          "system:Heiti SC:0:1",
+          "system:Heiti SC:0:1"
+        ],
+        "regular": true,
+        "semibold": true
+      },
+      "painted_names": [
+        {
+          "bounds_points": [
+            674.515625,
+            128.0,
+            814.921875,
+            145.5
+          ],
+          "fully_visible": true
+        },
+        {
+          "bounds_points": [
+            50.0,
+            144.75,
+            168.125,
+            160.25
+          ],
+          "fully_visible": true
+        }
+      ],
+      "appkit_path_titles": [
+        "Scoped.zip",
+        "Guide 02 日本語.txt"
+      ]
+    }
+  },
+  "fixture_sha256": "6abfb70aaaa0a9421d74efe10661ec6d597d2c6954617b114d5478f9e175cee0"
+}
