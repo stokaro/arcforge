@@ -165,9 +165,14 @@ and COM interfaces on the same thread.
   it with `CoTaskMemFree`, replaces the previous type's suffix with the
   chosen one (safe code in `src/save_name.rs`, tested on every platform),
   and sets the name and the default suffix, as Windows applications keep
-  the name with the type. The other events return S_OK or `E_NOTIMPL`, so
-  the dialog keeps its own overwrite question (`FOS_OVERWRITEPROMPT`). The
-  sink is advised before `Show` and unadvised after it. The dialog runs on
+  the name with the type. `OnFileOk` reads the name field the same way and
+  keeps the text in an `Rc<RefCell<…>>` it shares with `save_file`; it
+  always returns S_OK. When the result is that text with the default suffix
+  added and the text ends in another offered type's suffix, `save_file`
+  reports the text (safe code in `typed_name`), so New Archive switches to
+  that type. The other events return S_OK or `E_NOTIMPL`, so the dialog
+  keeps its own overwrite question (`FOS_OVERWRITEPROMPT`). The sink is
+  advised before `Show` and unadvised after it. The dialog runs on
   the calling thread in a single-threaded apartment entered with
   `COINIT_DISABLE_OLE1DDE` and left by a guard (or the thread's existing
   apartment), so the app calls it off its event loop, as rfd does. A

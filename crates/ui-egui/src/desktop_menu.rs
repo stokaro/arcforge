@@ -1324,12 +1324,8 @@ mod tests {
             (Role::MenuItemCheckBox, Some(Toggled::False))
         );
         assert_eq!(state("Outline"), (Role::MenuItemRadio, Some(Toggled::True)));
-        let preview_title = if cfg!(target_os = "windows") {
-            "Open preview window"
-        } else {
-            "Open Preview Window"
-        };
-        assert_eq!(state(preview_title), (Role::MenuItem, None));
+        let preview_title = platform_case("Open Preview Window");
+        assert_eq!(state(&preview_title), (Role::MenuItem, None));
         let shortcut = context.format_shortcut(&shortcut(&Command::ViewOutline).unwrap());
         assert!(update.nodes.iter().any(|(_, node)| {
             node.label() == Some(format!("Outline {shortcut}").as_str())

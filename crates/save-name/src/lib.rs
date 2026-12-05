@@ -2,10 +2,11 @@
 //!
 //! New Archive's save panel offers several file types, each with its own
 //! suffix: `zip`, `7z`, or `tar.gz` for a compressed TAR. The macOS Format
-//! pop-up, the Windows "Save as type" list, the GTK chooser's filters and
-//! ArcForge's check of the panel's answer all follow [`SaveTypes::name_for`],
-//! so a name changes alike on every platform and the file written is the
-//! one the panel showed.
+//! pop-up, the Windows "Save as type" list and the GTK chooser's filters
+//! follow [`SaveTypes::name_for`] when the type changes, so a name changes
+//! alike on every platform. ArcForge reads the panel's answer by
+//! [`SaveTypes::answer`]: a suffix typed for another type chooses that
+//! type.
 
 /// The types a save panel offers, by suffix, and the name of the one file
 /// that a single-file type compresses.
@@ -63,15 +64,10 @@ impl SaveTypes<'_> {
             return name.to_owned();
         }
         if previous.is_some()
-            && let Some(input) = self.input
-            && let Some(rest) = name
-                .get(..input.len())
-                .filter(|head| head.eq_ignore_ascii_case(input))
-                .and_then(|_| name.get(input.len()..))
-                .and_then(|rest| rest.strip_prefix('.'))
+            && let Some(rest) = self.after_input(name)
             && self.known().any(|suffix| suffix.eq_ignore_ascii_case(rest))
         {
-            return renamed(&name[..input.len()]);
+            return renamed(&name[..name.len() - rest.len() - 1]);
         }
         if let Some((head, _)) = previous
             .and_then(|previous| self.extensions.get(previous))
@@ -91,6 +87,52 @@ impl SaveTypes<'_> {
         }
     }
 
+    /// The name and the type of a panel's answer: `name` as the user left
+    /// it, `suggested`, the name the panel opened with, and the type the
+    /// panel reported at `chosen`.
+    ///
+    /// - The suggested name, left as it was, keeps the chosen type and gets
+    ///   its suffix. Its suffix is the one the panel opened with, not one
+    ///   the user typed: a chooser that leaves the name alone when its
+    ///   filter changes answers `notes.txt.zip` with an XZ file chosen.
+    /// - The one input's name with the chosen suffix keeps the chosen type:
+    ///   `Notes.tar.gz` with a gzip file chosen is the gzip file of
+    ///   `Notes.tar`.
+    /// - Otherwise the longest offered suffix that ends the name chooses
+    ///   its type, and the name stays: `Notes.rar` with ZIP chosen is a
+    ///   RAR archive and `Notes.tar.xz` a TAR with XZ. A compressed TAR's
+    ///   suffix chooses the TAR also when it ends in the chosen stream's
+    ///   suffix: `Report.tar.gz` with a gzip file chosen is a TAR with
+    ///   gzip, never `Report.gz`.
+    /// - A name with no offered suffix, or an unknown one, keeps the chosen
+    ///   type and gets its suffix: `Report.txt` becomes `Report.txt.zip`.
+    ///
+    /// A `chosen` outside the types is returned as it is.
+    pub fn answer(&self, name: &str, suggested: &str, chosen: usize) -> (String, usize) {
+        let Some(&extension) = self.extensions.get(chosen) else {
+            return (name.to_owned(), chosen);
+        };
+        let kept = name == suggested
+            || self
+                .after_input(name)
+                .is_some_and(|rest| rest.eq_ignore_ascii_case(extension));
+        let typed = if kept {
+            chosen
+        } else {
+            self.longest(name).unwrap_or(chosen)
+        };
+        (self.name_for(name, None, typed), typed)
+    }
+
+    /// What follows the one input's name and a dot in `name`, the name
+    /// compared without ASCII case.
+    fn after_input<'n>(&self, name: &'n str) -> Option<&'n str> {
+        let input = self.input?;
+        name.get(..input.len())
+            .filter(|head| head.eq_ignore_ascii_case(input))?;
+        name.get(input.len()..)?.strip_prefix('.')
+    }
+
     /// The suffixes a name may end in: each offered one, and the last part
     /// of a two-part one, such as `gz` of `tar.gz`.
     fn known(&self) -> impl Iterator<Item = &str> {
@@ -104,11 +146,26 @@ impl SaveTypes<'_> {
         })
     }
 
-    /// The type whose suffix ends `name`, the longest first, compared
-    /// without ASCII case: what a panel that does not report its type most
-    /// likely chose. `Notes.tar.gz` reads as a compressed TAR, even when it
-    /// is a gzip file of `Notes.tar`.
+    /// The type a name names when the panel reports none, compared without
+    /// ASCII case. The one input's name with an offered suffix is the name
+    /// the panel gives that type, so it names that type: `Notes.tar.gz` is
+    /// a gzip file of `Notes.tar`. Otherwise the longest offered suffix
+    /// that ends the name does, so `Report.tar.gz` is a TAR with gzip.
+    /// `None` when no offered suffix ends the name.
     pub fn type_of(&self, name: &str) -> Option<usize> {
+        let offered = |suffix: &str| {
+            self.extensions
+                .iter()
+                .position(|extension| extension.eq_ignore_ascii_case(suffix))
+        };
+        self.after_input(name)
+            .and_then(offered)
+            .or_else(|| self.longest(name))
+    }
+
+    /// The type of the longest offered suffix that ends `name`, compared
+    /// without ASCII case.
+    fn longest(&self, name: &str) -> Option<usize> {
         self.extensions
             .iter()
             .enumerate()
@@ -194,7 +251,7 @@ mod tests {
         assert_eq!(change(many, "UNTITLED.ZIP", "zip", "7z"), "UNTITLED.7z");
         assert_eq!(change(many, "Notes.Tar.Gz", "tar.gz", "rar"), "Notes.rar");
         assert_eq!(change(many, "Отчёт.zip", "zip", "7z"), "Отчёт.7z");
-        // A suffix typed by hand that names another type is replaced too.
+        // When the type changes, a suffix of another type is replaced too.
         assert_eq!(change(many, "Notes.RAR", "zip", "7z"), "Notes.7z");
         assert_eq!(change(many, "Notes.x.tar.xz", "zip", "7z"), "Notes.x.7z");
         // The chosen suffix stays as typed.
@@ -378,5 +435,163 @@ mod tests {
         assert_eq!(one.type_of("Notes"), None);
         assert_eq!(one.type_of(".zip"), None);
         assert_eq!(one.type_of("Отчёт.zip"), Some(index("zip")));
+        // The one input's name with an offered suffix names that type.
+        let notes_tar = types(&ONE_FILE, Some("Notes.tar"));
+        assert_eq!(notes_tar.type_of("Notes.tar.gz"), Some(index("gz")));
+        assert_eq!(notes_tar.type_of("notes.TAR.GZ"), Some(index("gz")));
+        assert_eq!(notes_tar.type_of("Notes.tar.tar.gz"), Some(index("tar.gz")));
+        assert_eq!(notes_tar.type_of("Other.tar.gz"), Some(index("tar.gz")));
+        assert_eq!(notes_tar.type_of("Notes.tar.txt"), None);
+    }
+
+    /// The name and type ArcForge reads from a panel's answer, the panel
+    /// opened with another name.
+    fn answer(types: SaveTypes<'_>, name: &str, chosen: &str) -> (String, String) {
+        let chosen = types
+            .extensions
+            .iter()
+            .position(|offered| *offered == chosen)
+            .unwrap();
+        let (name, typed) = types.answer(name, "Untitled.zip", chosen);
+        (name, types.extensions[typed].to_owned())
+    }
+
+    fn named(name: &str, extension: &str) -> (String, String) {
+        (name.to_owned(), extension.to_owned())
+    }
+
+    /// A suffix typed for another type chooses that type, and the name
+    /// stays as typed.
+    #[test]
+    fn a_suffix_typed_for_another_type_chooses_it() {
+        let many = types(&MANY, None);
+        assert_eq!(answer(many, "Notes.rar", "zip"), named("Notes.rar", "rar"));
+        assert_eq!(answer(many, "Notes.RAR", "zip"), named("Notes.RAR", "rar"));
+        assert_eq!(answer(many, "Notes.7z", "tar.gz"), named("Notes.7z", "7z"));
+        assert_eq!(answer(many, "Notes.zip", "zip"), named("Notes.zip", "zip"));
+        // A two-part suffix counts as a whole.
+        assert_eq!(
+            answer(many, "Notes.tar.xz", "zip"),
+            named("Notes.tar.xz", "tar.xz")
+        );
+        assert_eq!(
+            answer(many, "Notes.tar", "tar.gz"),
+            named("Notes.tar", "tar")
+        );
+        assert_eq!(
+            answer(many, "Notes.Tar.Bz2", "7z"),
+            named("Notes.Tar.Bz2", "tar.bz2")
+        );
+        // Without the single-file types, a plain .gz names none of them.
+        assert_eq!(answer(many, "Notes.gz", "zip"), named("Notes.zip", "zip"));
+        assert_eq!(
+            answer(many, "Notes.gz", "tar.gz"),
+            named("Notes.tar.gz", "tar.gz")
+        );
+        // A single-file type is chosen by its suffix too.
+        let one = types(&ONE_FILE, Some("notes.txt"));
+        assert_eq!(
+            answer(one, "notes.txt.xz", "zip"),
+            named("notes.txt.xz", "xz")
+        );
+        assert_eq!(answer(one, "Report.gz", "tar.gz"), named("Report.gz", "gz"));
+        assert_eq!(
+            answer(one, "notes.txt.7z", "gz"),
+            named("notes.txt.7z", "7z")
+        );
+    }
+
+    /// With a stream chosen, the longest typed suffix still decides: a
+    /// compressed TAR's suffix chooses that TAR, its own twin included.
+    /// Only the one input's name with the chosen stream's suffix is that
+    /// stream.
+    #[test]
+    fn a_compressed_tars_suffix_chooses_the_tar_over_a_stream() {
+        let report = types(&ONE_FILE, Some("Report.txt"));
+        assert_eq!(
+            answer(report, "Report.tar.gz", "gz"),
+            named("Report.tar.gz", "tar.gz")
+        );
+        assert_eq!(
+            answer(report, "Report.TAR.XZ", "xz"),
+            named("Report.TAR.XZ", "tar.xz")
+        );
+        assert_eq!(
+            answer(report, "Report.txt.tar.gz", "gz"),
+            named("Report.txt.tar.gz", "tar.gz")
+        );
+        assert_eq!(
+            answer(report, "Report.tar.xz", "gz"),
+            named("Report.tar.xz", "tar.xz")
+        );
+        assert_eq!(answer(report, "Report.gz", "gz"), named("Report.gz", "gz"));
+        // The input's own name with the chosen stream's suffix is that
+        // stream, the gzip file of Notes.tar.
+        let notes_tar = types(&ONE_FILE, Some("Notes.tar"));
+        assert_eq!(
+            answer(notes_tar, "Notes.tar.gz", "gz"),
+            named("Notes.tar.gz", "gz")
+        );
+        assert_eq!(
+            answer(notes_tar, "notes.TAR.GZ", "gz"),
+            named("notes.TAR.GZ", "gz")
+        );
+        // With another type chosen, or another stream's suffix, the longest
+        // suffix decides there too.
+        assert_eq!(
+            answer(notes_tar, "Notes.tar.gz", "zip"),
+            named("Notes.tar.gz", "tar.gz")
+        );
+        assert_eq!(
+            answer(notes_tar, "Notes.tar.xz", "gz"),
+            named("Notes.tar.xz", "tar.xz")
+        );
+        assert_eq!(
+            answer(notes_tar, "Notes.tar.gz", "tar.gz"),
+            named("Notes.tar.gz", "tar.gz")
+        );
+        assert_eq!(
+            answer(notes_tar, "Notes.tar.tar.gz", "gz"),
+            named("Notes.tar.tar.gz", "tar.gz")
+        );
+    }
+
+    /// A name with no offered suffix keeps the chosen type and gets its
+    /// suffix, as the panel's type change gives it.
+    #[test]
+    fn an_unknown_suffix_keeps_the_chosen_type() {
+        let many = types(&MANY, None);
+        assert_eq!(answer(many, "Report", "zip"), named("Report.zip", "zip"));
+        assert_eq!(
+            answer(many, "Report.txt", "7z"),
+            named("Report.txt.7z", "7z")
+        );
+        assert_eq!(
+            answer(many, "Report.tgz", "tar.gz"),
+            named("Report.tgz.tar.gz", "tar.gz")
+        );
+        assert_eq!(answer(many, ".rar", "zip"), named(".rar.zip", "zip"));
+        assert_eq!(
+            many.answer("Report.rar", "Report.zip", 99),
+            ("Report.rar".to_owned(), 99)
+        );
+        assert_eq!(many.answer("", "Report.zip", 0), (String::new(), 0));
+    }
+
+    /// A chooser that leaves the name alone when its filter changes
+    /// answers with the suffix it opened with; the user did not type it,
+    /// so the chosen type stays and the name gets its suffix.
+    #[test]
+    fn the_suggested_name_left_alone_keeps_the_chosen_type() {
+        let one = types(&ONE_FILE, Some("notes.txt"));
+        assert_eq!(
+            one.answer("notes.txt.zip", "notes.txt.zip", index("xz")),
+            ("notes.txt.xz".to_owned(), index("xz"))
+        );
+        // Typed again with another type's suffix, it chooses that type.
+        assert_eq!(
+            one.answer("notes.txt.rar", "notes.txt.zip", index("xz")),
+            ("notes.txt.rar".to_owned(), index("rar"))
+        );
     }
 }

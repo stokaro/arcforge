@@ -20,9 +20,44 @@ pub(crate) fn name_for_type(
     arcforge_save_name::SaveTypes { extensions, input }.name_for(name, Some(previous), chosen)
 }
 
+/// The file name to report when the dialog returned `result` for the
+/// text `typed` in its name field, with the type at `chosen`.
+///
+/// The dialog adds its default suffix to a name typed with a suffix it
+/// does not know, so `Notes.rar` typed with ZIP chosen may come back as
+/// `Notes.rar.zip`. A suffix typed for another offered type chooses that
+/// type when ArcForge reads the answer
+/// ([`arcforge_save_name::SaveTypes::answer`]), so that name is reported
+/// as typed. Any other result is reported as the dialog returned it.
+pub(crate) fn typed_name(
+    result: &str,
+    typed: &str,
+    extensions: &[&str],
+    input: Option<&str>,
+    chosen: usize,
+) -> Option<String> {
+    let extension = extensions.get(chosen)?;
+    // The field may hold a path; the result's folder is the one it names.
+    let typed = typed.rsplit(['\\', '/']).next()?;
+    let added = result
+        .len()
+        .checked_sub(extension.len() + 1)
+        .and_then(|at| result.get(..at).zip(result.get(at..)))
+        .filter(|(head, tail)| {
+            head.eq_ignore_ascii_case(typed)
+                && tail
+                    .strip_prefix('.')
+                    .is_some_and(|tail| tail.eq_ignore_ascii_case(extension))
+        });
+    let other = arcforge_save_name::SaveTypes { extensions, input }
+        .type_of(typed)
+        .is_some_and(|typed| typed != chosen);
+    (added.is_some() && other).then(|| typed.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::name_for_type;
+    use super::{name_for_type, typed_name};
 
     const TYPES: [&str; 8] = ["zip", "7z", "rar", "tar", "tar.gz", "tar.xz", "gz", "xz"];
 
@@ -97,6 +132,52 @@ mod tests {
         );
     }
 
+    /// Windows adds the chosen type's suffix to a name typed with a suffix
+    /// it does not know; ArcForge reads the name as typed, so the typed
+    /// suffix chooses its type (#502).
+    #[test]
+    fn a_suffix_the_dialog_added_to_another_types_is_left_out() {
+        let zip = 0;
+        let typed = |result, typed| typed_name(result, typed, &TYPES, None, zip);
+        assert_eq!(
+            typed("Notes.rar.zip", "Notes.rar").as_deref(),
+            Some("Notes.rar")
+        );
+        assert_eq!(
+            typed("Notes.RAR.ZIP", "Notes.RAR").as_deref(),
+            Some("Notes.RAR")
+        );
+        assert_eq!(
+            typed("Notes.tar.xz.zip", "C:\\Archives\\Notes.tar.xz").as_deref(),
+            Some("Notes.tar.xz")
+        );
+        // A name the dialog returned as typed, a typed name without an
+        // offered suffix, and a name ending in the chosen type's suffix
+        // are reported as returned.
+        assert_eq!(typed("Notes.rar", "Notes.rar"), None);
+        assert_eq!(typed("Notes.txt.zip", "Notes.txt"), None);
+        assert_eq!(typed("Notes.zip", "Notes"), None);
+        assert_eq!(typed("Notes.zip", "Notes.zip"), None);
+        assert_eq!(typed("Other.rar.zip", "Notes.rar"), None);
+        assert_eq!(
+            typed_name("Notes.rar.zip", "Notes.rar", &TYPES, None, 99),
+            None
+        );
+        // The one input's name with another type's suffix is reported as
+        // typed too.
+        assert_eq!(
+            typed_name(
+                "Notes.tar.gz.zip",
+                "Notes.tar.gz",
+                &TYPES,
+                Some("Notes.tar"),
+                zip
+            )
+            .as_deref(),
+            Some("Notes.tar.gz")
+        );
+    }
+
     #[test]
     fn suffixes_match_without_case_and_names_keep_their_text() {
         assert_eq!(change("UNTITLED.ZIP", None, "zip", "7z"), "UNTITLED.7z");
@@ -105,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_suffix_of_another_type_is_replaced() {
+    fn a_type_change_replaces_a_typed_suffix_of_another_type() {
         assert_eq!(change("Notes.rar", None, "zip", "7z"), "Notes.7z");
         assert_eq!(change("Notes.x.tar.xz", None, "zip", "7z"), "Notes.x.7z");
     }

@@ -64,10 +64,11 @@ impl ChooserFormats {
     }
 
     /// The type of the chosen file: the filter the portal reported, else
-    /// the offered suffix that ends the file's name as typed, else the type
-    /// selected when the chooser opened. A portal that does not say which
-    /// filter was left chosen, or reports one ArcForge did not offer, never
-    /// turns a typed Notes.7z into Notes.zip (#549).
+    /// the type the file's name as typed names
+    /// ([`arcforge_save_name::SaveTypes::type_of`]), else the type selected
+    /// when the chooser opened. A portal that does not say which filter was
+    /// left chosen, or reports one ArcForge did not offer, never turns a
+    /// typed Notes.7z into Notes.zip (#549).
     fn chosen_type(&self, current: Option<&PortalFilter>, path: Option<&Path>) -> usize {
         self.index_of(current)
             .or_else(|| {
@@ -79,7 +80,7 @@ impl ChooserFormats {
                     .collect();
                 arcforge_save_name::SaveTypes {
                     extensions: &extensions,
-                    input: None,
+                    input: self.input.as_deref(),
                 }
                 .type_of(&name)
             })
@@ -720,7 +721,13 @@ mod tests {
         // A name without an offered suffix keeps the selected type.
         assert_eq!(archive_types(1).chosen_type(None, Some(&typed("Notes"))), 1);
         assert_eq!(archive_types(1).chosen_type(None, None), 1);
-        // A reported filter is the type; the name then takes its suffix.
+        // The one input's name with a stream's suffix is that stream.
+        let mut notes_tar = archive_types(0);
+        notes_tar.input = Some("Notes.tar".into());
+        assert_eq!(notes_tar.chosen_type(None, Some(&typed("Notes.tar.gz"))), 3);
+        assert_eq!(notes_tar.chosen_type(None, Some(&typed("Other.tar.gz"))), 2);
+        // A reported filter is the panel's type; New Archive's check of the
+        // answer then reads the typed suffix, as on every platform.
         assert_eq!(
             formats.chosen_type(
                 Some(&filter("ZIP archive (.zip)", "*.zip")),

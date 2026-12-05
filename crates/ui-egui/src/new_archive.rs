@@ -2350,17 +2350,22 @@ impl ArchiveWorkspace {
         if !creation.separate
             && let Some(index) = format
         {
-            let (_, _, _, formats) = creation.destination_request();
-            let Some(&chosen) = creation.panel_formats().get(index) else {
+            let (_, suggested, _, formats) = creation.destination_request();
+            let offered = creation.panel_formats();
+            if index >= offered.len() {
                 creation.step = Step::Review;
                 creation.problem =
                     Some("The save panel chose a type New Archive does not offer.".into());
                 return;
-            };
-            // The name ends in the type the panel showed, whatever was typed.
+            }
+            // A suffix typed for another type chooses that type, as the
+            // panel's own list does; a name without one, or the name the
+            // panel opened with, gets the suffix of the type it showed.
+            let mut chosen = offered[index];
             if let Some(name) = destination.file_name() {
-                let name = formats.name_with_suffix(&name.to_string_lossy(), index);
+                let (name, typed) = formats.answer(&name.to_string_lossy(), &suggested, index);
                 destination.set_file_name(name);
+                chosen = offered.get(typed).copied().unwrap_or(chosen);
             }
             if chosen != PanelFormat::of(creation.options.format) {
                 creation.panel_destination = Some(destination);
@@ -3551,7 +3556,7 @@ mod tests {
             panel_type(
                 &mut workspace,
                 &context,
-                folder.path().join("Field Notes.zip"),
+                folder.path().join("Field Notes.rar"),
                 PanelFormat::Rar,
             );
             assert!(!destination.exists());
@@ -3571,7 +3576,7 @@ mod tests {
         panel_type(
             &mut workspace,
             &context,
-            folder.path().join("Field Notes.zip"),
+            folder.path().join("Field Notes.rar"),
             PanelFormat::Rar,
         );
         assert_eq!(shown(&workspace).question, platform_case("RAR Format"));
@@ -3752,12 +3757,12 @@ mod tests {
         assert_eq!(snapshot.entries.len(), 3);
 
         // A plain TAR has no levels, so the header format is the last
-        // question. A name typed with another suffix gets .tar.
+        // question. A name typed without a suffix gets .tar.
         plan(&mut workspace, &context, vec![source]);
         panel_type(
             &mut workspace,
             &context,
-            folder.path().join("Field Notes.tar.gz"),
+            folder.path().join("Field Notes"),
             PanelFormat::Tar(None),
         );
         assert_eq!(names(&workspace), cased(&["PAX", "GNU", "USTAR"]));
@@ -3774,8 +3779,8 @@ mod tests {
     }
 
     /// The panel returns the type it showed: the reviewed one writes at
-    /// once, and a name typed with another type's suffix is written with
-    /// the shown type's suffix, so the file's name matches its contents.
+    /// once, and a name typed without an offered suffix gets the type's
+    /// suffix, so the file's name matches its contents.
     #[test]
     fn the_reviewed_type_writes_with_its_own_suffix() {
         let folder = tempfile::tempdir().unwrap();
@@ -3785,13 +3790,168 @@ mod tests {
         let mut workspace = ArchiveWorkspace::default();
         plan(&mut workspace, &context, vec![source]);
         choose_destination(&mut workspace, &context);
-        save_as_reviewed(&mut workspace, folder.path().join("Notes.RAR"), &context);
+        save_as_reviewed(&mut workspace, folder.path().join("Notes.txt"), &context);
         assert!(workspace.file_job_active(), "{:?}", workspace.error);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
-        assert_eq!(snapshot.path(), folder.path().join("Notes.zip"));
+        assert_eq!(snapshot.path(), folder.path().join("Notes.txt.zip"));
         assert_eq!(snapshot.capabilities().format.id, "zip");
+    }
+
+    /// The review of `question` follows a switch to another type, with the
+    /// folder and the name as typed, and that type selected in the panel.
+    fn switched_to(
+        workspace: &ArchiveWorkspace,
+        question: &str,
+        folder: &Path,
+        name: &str,
+        chosen: PanelFormat,
+    ) {
+        assert!(!workspace.file_job_active());
+        let review = shown(workspace);
+        assert_eq!(review.question, platform_case(question));
+        let creation = workspace.new_archive.as_ref().unwrap();
+        let (_, suggested, directory, formats) = creation.destination_request();
+        assert_eq!(suggested, name);
+        assert_eq!(directory.as_deref(), Some(folder));
+        assert_eq!(
+            creation.panel_formats()[formats.selected],
+            chosen,
+            "{formats:?}"
+        );
+    }
+
+    /// A name typed with another type's suffix chooses that type, as the
+    /// panel's own list does: its questions and its review follow, and the
+    /// folder and the name stay (#502). The ZIP shown in the panel is not
+    /// written.
+    #[test]
+    fn a_suffix_typed_for_another_type_chooses_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"notes, notes, notes").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source.clone()]);
+        choose_destination(&mut workspace, &context);
+        let typed = folder.path().join("Notes.RAR");
+        save_as_type(&mut workspace, typed.clone(), PanelFormat::Zip, &context);
+        assert_eq!(shown(&workspace).question, platform_case("RAR Format"));
+        assert!(!folder.path().join("Notes.zip").exists());
+        choose(&mut workspace, &context, "RAR 5…");
+        choose_paged(&mut workspace, &context, "Store");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New RAR Archive",
+            folder.path(),
+            "Notes.RAR",
+            PanelFormat::Rar,
+        );
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, typed.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), typed);
+        assert_eq!(snapshot.capabilities().format.id, "rar");
+
+        // A two-part suffix counts as a whole: TAR with XZ.
+        plan(&mut workspace, &context, vec![source.clone()]);
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            folder.path().join("Notes.tar.xz"),
+            PanelFormat::Zip,
+            &context,
+        );
+        assert_eq!(shown(&workspace).question, platform_case("TAR Format"));
+        choose(&mut workspace, &context, "PAX…");
+        choose(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New TAR Archive",
+            folder.path(),
+            "Notes.tar.xz",
+            PanelFormat::Tar(Some(StreamFormat::Xz)),
+        );
+
+        // With a gzip file chosen, a compressed TAR's suffix still chooses
+        // the TAR, its own twin included: the name stays Report.tar.gz.
+        let report = folder.path().join("Report.txt");
+        std::fs::write(&report, b"report, report, report").unwrap();
+        workspace.cancel_new_archive();
+        plan(&mut workspace, &context, vec![report]);
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            folder.path().join("Report.tar.gz"),
+            PanelFormat::Stream(StreamFormat::Gzip),
+            &context,
+        );
+        assert_eq!(shown(&workspace).question, platform_case("TAR Format"));
+        choose(&mut workspace, &context, "PAX…");
+        choose_paged(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New TAR Archive",
+            folder.path(),
+            "Report.tar.gz",
+            PanelFormat::Tar(Some(StreamFormat::Gzip)),
+        );
+    }
+
+    /// rfd's chooser, the fallback where no platform panel offers the
+    /// types, does not report the filter; the name's suffix chooses the
+    /// type, with the same questions and review as a platform panel.
+    #[test]
+    fn without_a_reported_type_the_typed_suffix_chooses_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"notes, notes, notes").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        choose_destination(&mut workspace, &context);
+        let typed = folder.path().join("Notes.7z");
+        let formats = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .destination_request()
+            .3;
+        let reported = formats.suffix_of(&typed);
+        workspace.creation_destination_picked(Some(typed), Some(reported), &context);
+        assert_eq!(shown(&workspace).question, platform_case("7z Compression"));
+        choose(&mut workspace, &context, "Store");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New 7z Archive",
+            folder.path(),
+            "Notes.7z",
+            PanelFormat::SevenZip,
+        );
+        // A name without an offered suffix keeps the type selected when the
+        // chooser opened, the reviewed 7z, and gets its suffix.
+        choose_destination(&mut workspace, &context);
+        let formats = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .destination_request()
+            .3;
+        let plain = folder.path().join("Notes");
+        let reported = formats.suffix_of(&plain);
+        assert_eq!(reported, formats.selected);
+        workspace.creation_destination_picked(Some(plain), Some(reported), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), folder.path().join("Notes.7z"));
     }
 
     /// Every question of every type has at most three buttons besides
@@ -4039,9 +4199,12 @@ mod tests {
         assert_eq!(notes_tar.name_with_suffix("Other.tar.gz", 3), "Other.gz");
     }
 
-    /// A gzip file is written under the gzip suffix, never its TAR twin's:
-    /// the macOS Format pop-up left notes.txt.tar.gz when the type went from
-    /// TAR with gzip to a gzip file, and the answer's check kept it (#549).
+    /// A gzip file is never written under its TAR twin's name: the macOS
+    /// Format pop-up once left notes.txt.tar.gz when the type went from TAR
+    /// with gzip to a gzip file (#549). That name, answered with the gzip
+    /// file chosen, is a TAR with gzip and nothing is written before its
+    /// review. Only the one input's name with .gz is the gzip file: the
+    /// gzip file of Notes.tar is Notes.tar.gz (#502).
     #[test]
     fn a_gzip_file_never_takes_a_compressed_tars_name() {
         let folder = tempfile::tempdir().unwrap();
@@ -4058,31 +4221,67 @@ mod tests {
             .3;
         assert_eq!(formats.input.as_deref(), Some("notes.txt"));
         choose_destination(&mut workspace, &context);
-        let tar_named = folder.path().join("notes.txt.tar.gz");
         save_as_type(
             &mut workspace,
-            tar_named.clone(),
+            folder.path().join("notes.txt.gz"),
             PanelFormat::Stream(StreamFormat::Gzip),
             &context,
         );
         choose_paged(&mut workspace, &context, "Level 6");
         finish_job(&mut workspace);
-        assert_eq!(
-            workspace
-                .new_archive
-                .as_ref()
-                .unwrap()
-                .destination_request()
-                .1,
-            "notes.txt.gz"
+        switched_to(
+            &workspace,
+            "Review New Compressed File",
+            folder.path(),
+            "notes.txt.gz",
+            PanelFormat::Stream(StreamFormat::Gzip),
         );
         choose_destination(&mut workspace, &context);
+        let tar_named = folder.path().join("notes.txt.tar.gz");
         save_as_reviewed(&mut workspace, tar_named.clone(), &context);
+        assert_eq!(shown(&workspace).question, platform_case("TAR Format"));
+        choose(&mut workspace, &context, "PAX…");
+        choose_paged(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New TAR Archive",
+            folder.path(),
+            "notes.txt.tar.gz",
+            PanelFormat::Tar(Some(StreamFormat::Gzip)),
+        );
+        assert!(!tar_named.exists());
+        assert!(!folder.path().join("notes.txt.gz").exists());
+
+        // The gzip file of the one input Notes.tar keeps its name.
+        let notes_tar = folder.path().join("Notes.tar");
+        std::fs::write(&notes_tar, b"not really a TAR, only its name").unwrap();
+        workspace.cancel_new_archive();
+        plan(&mut workspace, &context, vec![notes_tar]);
+        choose_destination(&mut workspace, &context);
+        let gzip_named = folder.path().join("Notes.tar.gz");
+        save_as_type(
+            &mut workspace,
+            gzip_named.clone(),
+            PanelFormat::Stream(StreamFormat::Gzip),
+            &context,
+        );
+        choose_paged(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New Compressed File",
+            folder.path(),
+            "Notes.tar.gz",
+            PanelFormat::Stream(StreamFormat::Gzip),
+        );
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, gzip_named.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
-        assert_eq!(snapshot.path(), folder.path().join("notes.txt.gz"));
-        assert!(!tar_named.exists());
+        assert_eq!(snapshot.path(), gzip_named);
+        assert_eq!(snapshot.capabilities().format.id, "gzip");
     }
 
     #[test]

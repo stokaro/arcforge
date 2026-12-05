@@ -58,12 +58,20 @@ impl SaveFormats {
     /// platform's panel follows when its type changes
     /// ([`arcforge_save_name::SaveTypes::name_for`]): the longest known
     /// suffix that ends the name is replaced, and a name with none gets the
-    /// chosen one. A panel that leaves the name alone when the type
-    /// changes, or a name typed with another suffix, still ends in the type
-    /// the panel showed.
+    /// chosen one.
     pub fn name_with_suffix(&self, name: &str, chosen: usize) -> String {
         let extensions = self.extensions();
         self.types(&extensions).name_for(name, None, chosen)
+    }
+
+    /// The name and the format of a panel's answer, `name` as typed, the
+    /// panel opened with `suggested`, and the format the panel reported at
+    /// `chosen` ([`arcforge_save_name::SaveTypes::answer`]): a suffix typed
+    /// for another format chooses that format, and a name without an
+    /// offered suffix gets the reported format's.
+    pub fn answer(&self, name: &str, suggested: &str, chosen: usize) -> (String, usize) {
+        let extensions = self.extensions();
+        self.types(&extensions).answer(name, suggested, chosen)
     }
 
     /// Each format's suffix, for [`arcforge_save_name::SaveTypes`].
@@ -165,11 +173,11 @@ impl FilePickerRequest {
 }
 
 impl SaveFormats {
-    /// The format whose suffix ends `path`'s name, the longest first, or
-    /// the selected one. rfd does not report the filter the user chose, so
-    /// a gzip file of `Notes.tar`, named `Notes.tar.gz`, reads as a TAR with
-    /// gzip here; the platform panels report their type and keep it.
-    fn suffix_of(&self, path: &std::path::Path) -> usize {
+    /// The format the name of `path` names, or the selected one when no
+    /// offered suffix ends it. rfd does not report the filter the user
+    /// chose, so the name alone decides: `Notes.tar.gz` is a gzip file of
+    /// the one input `Notes.tar` and otherwise a TAR with gzip.
+    pub(crate) fn suffix_of(&self, path: &std::path::Path) -> usize {
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy())

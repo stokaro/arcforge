@@ -696,8 +696,8 @@ in those alerts keeps the previous type. On Windows the New Archive
 titles and buttons use sentence case, such as Choose destination…; macOS and
 GNOME use title case.
 
-The name follows one rule on every platform, when the type changes in the
-panel and again when ArcForge reads the panel's answer (#549). The longest
+When the type changes in the panel, the name follows one rule on every
+platform (#549). The longest
 known suffix that ends the name is replaced by the chosen type's: each
 offered suffix is known, and the last part of a two-part one, such as `.gz`
 of `.tar.gz`. A name without a known suffix gets the chosen one added. A
@@ -711,17 +711,29 @@ typed with the chosen suffix is kept when the panel answers. Windows may
 change the suffix itself before it reports the new type; the name comes out
 the same either way.
 
-The type chosen in the panel decides. A suffix typed by hand that names
-another type, such as `Notes.rar` with ZIP selected, is replaced by the
-chosen type's suffix (`Notes.zip`) without a question; the status line names
-the file written. On Linux, a portal that does not report the chosen filter,
-or reports one ArcForge did not offer, leaves the type to the typed suffix;
-the type selected when the panel opened applies only to a name without one.
-Without ArcForge's GTK helper, Linux falls back to rfd's chooser, which does
-not report the chosen filter either. There the type is read from the suffix,
-the longest first, so one file named `Notes.tar` saved with the gzip file
-filter is written as a TAR with gzip named `Notes.tar.gz`; the portal and
-the helper report the filter and write the gzip file.
+A suffix typed for another type chooses that type (#502). `Notes.rar`
+saved with ZIP selected is a RAR archive: New Archive asks for the RAR
+method and level, shows the RAR review and keeps the chosen folder and
+name, as when the type is changed in the panel's list. Nothing is written
+before that review. A two-part suffix counts as a whole, so `Notes.tar.xz`
+is a TAR with XZ. The longest typed suffix decides also with a single-file
+type selected, so `Report.tar.gz` saved as a gzip file is a TAR with gzip
+under that name, never `Report.gz`. Only the one input's name with the
+selected stream's suffix stays that stream: `Notes.tar.gz` saved as a gzip
+file of `Notes.tar` is that gzip file. A name without an offered suffix, or
+with an unknown one, keeps the selected type and gets its suffix:
+`Report.txt` becomes `Report.txt.zip`.
+So does the name the panel opened with, left as it was, since a chooser
+that does not rename when its filter changes answers with the old suffix.
+On Windows the dialog may add the selected type's suffix to a typed suffix
+it does not know, as in `Notes.rar.zip`; ArcForge reads the name as typed.
+On Linux, a portal that does not report the chosen filter, or reports one
+ArcForge did not offer, leaves the type to the typed name. So does rfd's
+chooser, which Linux uses without ArcForge's GTK helper and which never
+reports the filter. With no type reported, the one input's name with a
+stream's suffix, the name the panel gives that stream, is that stream;
+otherwise the longest offered suffix decides, and the type selected when the
+chooser opened applies only to a name without an offered suffix.
 
 No New Archive alert has more than three buttons besides Cancel (#502). The
 first alert offers Add Files…, Add Folders… and Review Contents…. The review
