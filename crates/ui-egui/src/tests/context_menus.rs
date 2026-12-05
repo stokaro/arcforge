@@ -4,6 +4,12 @@
 use super::*;
 use crate::row_menu::{INFO_TITLE, MenuCommand, MenuEntry};
 
+/// A menu title as this platform writes it: Windows in sentence case
+/// (#502).
+fn shown(title: &str) -> String {
+    crate::new_archive::platform_case(title)
+}
+
 fn titles(entries: &[MenuEntry]) -> Vec<&str> {
     entries
         .iter()
@@ -41,9 +47,10 @@ fn a_right_click_below_the_rows_clears_the_selection_and_offers_folder_commands(
         "as List",
         INFO_TITLE,
     ] {
-        assert!(painted_text_rect(&output, title).is_some(), "{title}");
+        let title = shown(title);
+        assert!(painted_text_rect(&output, &title).is_some(), "{title}");
     }
-    assert!(painted_text_rect(&output, "Delete Selected").is_none());
+    assert!(painted_text_rect(&output, &shown("Delete Selected")).is_none());
 }
 
 #[test]
@@ -65,13 +72,16 @@ fn a_native_shell_takes_the_menu_once_and_its_answer_runs_the_command() {
         1,
     );
     assert!(
-        painted_text_rect(&output, "Open in Default App").is_none(),
+        painted_text_rect(&output, &shown("Open in Default App")).is_none(),
         "a native shell draws the menu, not egui"
     );
     let menu = workspace.take_context_menu().expect("a menu request");
     assert!(workspace.take_context_menu().is_none(), "taken once");
     let entries = titles(&menu.entries);
-    assert_eq!(&entries[..3], ["Open in Default App", "Preview", "-"]);
+    assert_eq!(
+        &entries[..3],
+        [shown("Open in Default App"), shown("Preview"), "-".into()]
+    );
     assert!(label.expand(4.0).contains(menu.anchor), "{:?}", menu.anchor);
     let delete = menu
         .entries
@@ -82,7 +92,7 @@ fn a_native_shell_takes_the_menu_once_and_its_answer_runs_the_command() {
                 MenuEntry::Item {
                     title,
                     ..
-                } if title == "Delete Selected"
+                } if *title == shown("Delete Selected")
             )
         })
         .unwrap();
@@ -155,7 +165,7 @@ fn a_native_answer_after_the_archive_changed_is_ignored() {
                 MenuEntry::Item {
                     title,
                     ..
-                } if title == "Delete Selected"
+                } if *title == shown("Delete Selected")
             )
         })
         .unwrap();
@@ -178,7 +188,7 @@ fn shortcuts_match_the_menu_bar_on_this_platform() {
                     title: found,
                     shortcut,
                     ..
-                } if found == title => Some(shortcut),
+                } if found == shown(title) => Some(shortcut),
                 _ => None,
             })
     };
@@ -206,7 +216,7 @@ fn shortcuts_match_the_menu_bar_on_this_platform() {
             _ => None,
         })
         .collect();
-    assert_eq!(checked, ["as Outline"]);
+    assert_eq!(checked, [shown("as Outline")]);
 }
 
 #[test]
@@ -227,18 +237,18 @@ fn add_items_appear_in_folder_and_background_menus_only_when_available() {
         workspace.background_menu(),
         workspace.row_menu(&document, &row),
     ] {
-        assert!(titles(&menu).contains(&"Add Files…"));
-        assert!(titles(&menu).contains(&"Add Folder…"));
+        assert!(titles(&menu).contains(&shown("Add Files…").as_str()));
+        assert!(titles(&menu).contains(&shown("Add Folder…").as_str()));
         let submenu = menu.iter().find_map(|entry| match entry {
-            MenuEntry::Submenu { title, entries, .. } if title == "Update from Disk" => {
+            MenuEntry::Submenu { title, entries, .. } if *title == shown("Update from Disk") => {
                 Some(entries)
             }
             _ => None,
         });
-        assert!(titles(submenu.unwrap()).contains(&"Synchronize Folder…"));
+        assert!(titles(submenu.unwrap()).contains(&shown("Synchronize Folder…").as_str()));
     }
     workspace.source_changed = true;
-    assert!(!titles(&workspace.background_menu()).contains(&"Add Files…"));
+    assert!(!titles(&workspace.background_menu()).contains(&shown("Add Files…").as_str()));
 }
 
 #[test]
@@ -262,7 +272,7 @@ fn a_file_with_a_provisional_name_can_be_opened_as_a_double_click_can() {
         .row_menu(&document, &row)
         .into_iter()
         .find_map(|entry| match entry {
-            MenuEntry::Item { title, enabled, .. } if title == "Open in Default App" => {
+            MenuEntry::Item { title, enabled, .. } if title == shown("Open in Default App") => {
                 Some(enabled)
             }
             _ => None,
@@ -312,7 +322,7 @@ fn the_drawn_menu_follows_the_arrow_keys_and_runs_the_item_on_return() {
         );
         let pending = workspace.drawn_menu.as_ref().expect("still open");
         let focus = pending.focus.expect("an item is highlighted");
-        assert_eq!(titles(&pending.menu.entries)[focus], expected);
+        assert_eq!(titles(&pending.menu.entries)[focus], shown(expected));
     }
     assert_eq!(workspace.selection_count(), 0);
     native_workspace_frame(
@@ -584,10 +594,10 @@ fn a_keyboard_menu_for_a_focused_column_header_keeps_the_file_selection() {
             .expect("the column settings menu");
         let menu_titles = titles(&menu.entries);
         assert!(
-            menu_titles.contains(&"Auto Size Columns"),
+            menu_titles.contains(&shown("Auto Size Columns").as_str()),
             "opened {menu_titles:?}"
         );
-        assert!(!menu_titles.contains(&"Delete Selected"));
+        assert!(!menu_titles.contains(&shown("Delete Selected").as_str()));
         assert!(menu.anchor.y >= header.bottom());
         let choice = activate.then(|| {
             menu_titles
@@ -681,7 +691,7 @@ fn a_keyboard_menu_for_a_selected_row_out_of_view_opens_at_the_top_of_the_list()
     workspace.keyboard_context_menu(&context, None);
     context.end_pass().textures_delta.clear();
     let menu = workspace.take_context_menu().expect("the row menu");
-    assert!(titles(&menu.entries).contains(&"Delete Selected"));
+    assert!(titles(&menu.entries).contains(&shown("Delete Selected").as_str()));
     assert!(list.contains(menu.anchor), "{:?} in {list:?}", menu.anchor);
 }
 
@@ -719,7 +729,7 @@ fn shift_f10_and_the_menu_key_open_the_row_menu_for_the_selection_off_macos() {
             let menu = menu.unwrap_or_else(|| panic!("{key:?} opens the menu"));
             // The selected row's menu, not the folder menu.
             assert!(
-                titles(&menu.entries).contains(&"Delete Selected"),
+                titles(&menu.entries).contains(&shown("Delete Selected").as_str()),
                 "{key:?}"
             );
         }
@@ -791,7 +801,7 @@ fn press_drawn_background_menu(
     let secondary = egui::PointerButton::Secondary;
     pointer_frame(context, workspace, size, 1, press, Some((secondary, true)));
     let output = pointer_frame(context, workspace, size, 2, press, None);
-    let (select_all, _) = painted_text_rect(&output, "Select All").expect("the drawn menu");
+    let (select_all, _) = painted_text_rect(&output, &shown("Select All")).expect("the drawn menu");
     (press, select_all.center())
 }
 
@@ -809,7 +819,7 @@ fn select_all_index(workspace: &ArchiveWorkspace) -> usize {
                 MenuEntry::Item {
                     title,
                     ..
-                } if title == "Select All"
+                } if *title == shown("Select All")
             )
         })
         .expect("Select All")
@@ -871,7 +881,7 @@ fn a_quick_release_leaves_the_drawn_menu_open_even_over_an_item() {
     );
     let output = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
     assert!(workspace.drawn_menu.is_some());
-    assert!(painted_text_rect(&output, "Select All").is_some());
+    assert!(painted_text_rect(&output, &shown("Select All")).is_some());
     assert_eq!(workspace.selection_count(), 0, "nothing ran");
 }
 
@@ -1019,7 +1029,7 @@ fn a_control_click_below_the_rows_opens_the_folder_menu_on_macos() {
         egui::Modifiers::CTRL,
     );
     let menu = workspace.take_context_menu().expect("a menu request");
-    assert_eq!(titles(&menu.entries)[0], "New Folder");
+    assert_eq!(titles(&menu.entries)[0], shown("New Folder"));
 }
 
 #[test]
@@ -1053,7 +1063,7 @@ fn a_release_where_the_menu_opened_keeps_it_open() {
     );
     let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
     assert!(workspace.drawn_menu.is_some());
-    assert!(painted_text_rect(&output, "Select All").is_some());
+    assert!(painted_text_rect(&output, &shown("Select All")).is_some());
 }
 
 #[test]
@@ -1125,7 +1135,7 @@ fn a_right_click_outside_the_selection_rings_the_row_on_macos_and_selects_it_els
     let menu = workspace.take_context_menu().expect("a menu request");
     assert_eq!(
         titles(&menu.entries)[0],
-        "Open in Default App",
+        shown("Open in Default App"),
         "the clicked file's menu"
     );
     if cfg!(target_os = "macos") {
@@ -1145,7 +1155,7 @@ fn a_right_click_outside_the_selection_rings_the_row_on_macos_and_selects_it_els
                 MenuEntry::Item {
                     title,
                     ..
-                } if title == "Delete Selected"
+                } if *title == shown("Delete Selected")
             )
         })
         .unwrap();
@@ -1387,4 +1397,131 @@ fn a_drawn_submenu_slides_in_and_the_arrow_keys_go_in_and_back() {
     press(&mut workspace, egui::Key::Enter);
     assert!(workspace.drawn_menu.is_none());
     assert_eq!(workspace.view_mode, ViewMode::List);
+}
+
+/// Windows writes every menu item and submenu title in sentence case, as
+/// its own menus do; macOS and Linux keep theirs (#502). Names keep their
+/// case: a file's, a folder's, an application's, File Explorer and the
+/// Recycle Bin.
+#[test]
+fn every_windows_menu_is_in_sentence_case() {
+    use crate::new_archive::platform_case;
+    use crate::open_with::{Listing, entries as open_with_entries};
+
+    fn walk<'a>(entries: &'a [MenuEntry], titles: &mut Vec<&'a str>) {
+        for entry in entries {
+            match entry {
+                MenuEntry::Item { title, .. } => titles.push(title),
+                MenuEntry::Submenu { title, entries, .. } => {
+                    titles.push(title);
+                    walk(entries, titles);
+                }
+                MenuEntry::Separator => {}
+            }
+        }
+    }
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    // The recent archives are file names.
+    workspace.recent_archives.clear();
+    let document = workspace.document.clone().unwrap();
+    let mut menus = vec![
+        workspace.desktop_menus(),
+        workspace.background_menu(),
+        workspace.archive_column_menu(),
+        workspace.move_menu(),
+        open_with_entries(0, &Listing::Looking, true),
+        open_with_entries(0, &Listing::Found(Vec::new()), false),
+    ];
+    for index in 0..workspace.rows.len() {
+        workspace.select_row(index, egui::Modifiers::NONE);
+        let row = row_key(&document, workspace.rows[index]);
+        menus.push(workspace.row_menu(&document, &row));
+    }
+    let shelf = std::path::PathBuf::from("/Shelf");
+    let rows = [
+        (
+            shelf.clone(),
+            crate::FavoritesRowKind::Directory {
+                expanded: false,
+                count: None,
+            },
+        ),
+        (
+            shelf.clone(),
+            crate::FavoritesRowKind::Directory {
+                expanded: true,
+                count: None,
+            },
+        ),
+        (fixture.path.clone(), crate::FavoritesRowKind::Archive),
+        (shelf.join("other.zip"), crate::FavoritesRowKind::Archive),
+    ];
+    for (path, kind) in rows {
+        let row = crate::FavoritesRow {
+            path,
+            label: String::new(),
+            depth: 0,
+            kind,
+            status: None,
+        };
+        workspace.open_files_context_menu(row, egui::Pos2::ZERO, &context);
+        menus.push(
+            workspace
+                .take_context_menu()
+                .expect("the Files menu")
+                .entries,
+        );
+    }
+    workspace.open_compact_files_menu(egui::Pos2::ZERO);
+    menus.push(
+        workspace
+            .take_context_menu()
+            .expect("the Files actions")
+            .entries,
+    );
+
+    let mut titles = Vec::new();
+    for menu in &menus {
+        walk(menu, &mut titles);
+    }
+    // The walk reaches the menu bar, the row, list, column, Move, Open With
+    // and Files menus.
+    for title in [
+        "Enclosing Folder",
+        "Open Preview Window",
+        "Open Folder",
+        "Open in Default App",
+        "Update from Disk",
+        "Select All",
+        "Auto Size Columns",
+        "Total Size",
+        "Other Folder…",
+        "Looking for Applications…",
+        "No Applications Found",
+        "Pin Folder to Sidebar",
+        "Show Archive Info",
+        "Move Location Up",
+    ] {
+        let shown = platform_case(title);
+        assert!(titles.contains(&shown.as_str()), "no {shown} in {titles:?}");
+    }
+    let names = [
+        crate::relocation::MOVE_TO_TRASH,
+        "Show in File Explorer",
+        "Show in File Manager",
+        "Reveal in Finder",
+    ];
+    for title in titles {
+        if !names.contains(&title) {
+            assert_eq!(
+                title,
+                platform_case(title),
+                "{title} is not in the platform's case"
+            );
+        }
+    }
 }

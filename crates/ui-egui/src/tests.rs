@@ -2636,7 +2636,9 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
         let item = menu
             .entries
             .iter()
-            .position(|entry| matches!(entry, MenuEntry::Item { title, .. } if title == action))
+            .position(
+                |entry| matches!(entry, MenuEntry::Item { title, .. } if *title == crate::new_archive::platform_case(action)),
+            )
             .expect("action for the clicked row");
         assert_eq!(workspace.selection_count(), 1);
         if label == "Sample Archive" {
@@ -2731,7 +2733,9 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
                     shortcut: Some(shortcut),
                     command: MenuCommand::Workspace(command),
                     ..
-                } if label == title => Some((enabled, shortcut, command)),
+                } if label == crate::new_archive::platform_case(title) => {
+                    Some((enabled, shortcut, command))
+                }
                 _ => None,
             })
             .unwrap_or_else(|| panic!("missing Go menu item: {title}"))
@@ -5134,7 +5138,13 @@ fn right_click_selects_the_clicked_file_and_opens_it_from_its_menu() {
         egui::PointerButton::Secondary,
         1,
     );
-    assert!(painted_text_rect(&output, "Open in Default App").is_some());
+    assert!(
+        painted_text_rect(
+            &output,
+            &crate::new_archive::platform_case("Open in Default App")
+        )
+        .is_some()
+    );
     assert!(
         incoming.try_recv().is_err(),
         "showing the menu starts no worker job"
@@ -5165,7 +5175,11 @@ fn right_click_selects_the_clicked_file_and_opens_it_from_its_menu() {
         egui::PointerButton::Secondary,
         5,
     );
-    let (open, _) = painted_text_rect(&output, "Open in Default App").expect("reopened file menu");
+    let (open, _) = painted_text_rect(
+        &output,
+        &crate::new_archive::platform_case("Open in Default App"),
+    )
+    .expect("reopened file menu");
     click_workspace(
         &context,
         &mut workspace,
@@ -5249,8 +5263,14 @@ fn right_click_on_a_selected_folder_keeps_the_group_for_delete() {
         1,
     );
     assert_eq!(workspace.selection_count(), 2);
-    assert!(painted_text_rect(&output, "Open Folder").is_none());
-    let (delete, _) = painted_text_rect(&output, "Delete Selected").expect("group context menu");
+    assert!(
+        painted_text_rect(&output, &crate::new_archive::platform_case("Open Folder")).is_none()
+    );
+    let (delete, _) = painted_text_rect(
+        &output,
+        &crate::new_archive::platform_case("Delete Selected"),
+    )
+    .expect("group context menu");
     click_workspace(
         &context,
         &mut workspace,

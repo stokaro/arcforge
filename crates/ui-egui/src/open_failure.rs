@@ -872,7 +872,9 @@ impl ArchiveWorkspace {
                     return None;
                 };
                 let id = offer.interpretation(index)?.id.clone();
-                Some(super::row_menu::item(
+                // The labels are in the platform's case already, and name
+                // formats.
+                Some(super::row_menu::named_item(
                     &label,
                     enabled,
                     None,
