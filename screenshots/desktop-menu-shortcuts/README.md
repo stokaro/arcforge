@@ -46,6 +46,50 @@ while open. The shortcut column stays readable. The Search frame was taken
 as soon as only `Marker.txt` was visible and still shows the filtering
 status. The following frame confirms the search row closed with the archive.
 
+## Windows caption access keys at startup
+
+The replay built the [combined #550 tree](https://github.com/stokaro/arcforge/commit/b7488217a3e742cd8fcbc23a133320d7dabf1c09)
+with `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --target x86_64-pc-windows-msvc -p arcforge`.
+The fixture `ViewMenu.zip` stores `Guide.txt` with `ArcForge guide.\n` and
+the DOS modification time January 15, 2026 at 10:30. It stayed byte-identical.
+The replay used a fresh portable profile and a new process for each state.
+
+With ArcForge in the foreground, the driver sent Win32 key-down and key-up
+events for Alt+V. UI Automation identified the native View popup and its
+Outline, Files pane, and Info and preview entries. Escape returned to the
+workspace. Alt+F opened the native File popup with Open archive and Open by
+path. Escape returned to the same window and retained Archive Info when the
+ZIP was already open. [Replay script](https://github.com/stokaro/arcforge/blob/20be3f77f3268f6ba967154ed96baa731be55496/scripts/probe_windows_caption_keys.ps1) ·
+[Win32 menu access keys](https://learn.microsoft.com/en-us/windows/win32/menurc/about-menus#menu-access-keys)
+
+On Windows Server 2025 x64 build 26100 at 96 DPI, the original 902 × 601 px
+workspace frames show the integrated DWM caption and all three panes in
+light appearance. In the empty window, Open Archive and New Archive fit
+below the drop target. When the archive is open, `Guide.txt` has no selection
+and the right pane shows Archive Info and collapsed metadata. The archive
+table shows a horizontal scrollbar. The native
+popup frames show only the Win32 menu bounds.
+
+| Startup state | Alt+V | Alt+F | After Escape | Report |
+| --- | --- | --- | --- | --- |
+| Empty workspace | [View](windows-startup-x64/empty-startup/01-alt-v-view.png) | [File](windows-startup-x64/empty-startup/02-alt-f-file.png) | [Workspace](windows-startup-x64/empty-startup/03-workspace.png) | [Result](windows-startup-x64/empty-startup/replay.json) |
+| Archive open, no selected entry | [View](windows-startup-x64/archive-open/01-alt-v-view.png) | [File](windows-startup-x64/archive-open/02-alt-f-file.png) | [Workspace](windows-startup-x64/archive-open/03-workspace.png) | [Result](windows-startup-x64/archive-open/replay.json) |
+
+The first run also opened both menus in both states. The loaded window's
+right edge extended beyond the test display and prevented the final workspace
+capture. The successful replay positioned the window inside the display after
+the keyboard steps. [Original run](https://github.com/stokaro/arcforge/actions/runs/47551049836) ·
+[Successful replay](https://github.com/stokaro/arcforge/actions/runs/47551524338/job/145772092329)
+
+On the Windows 11 ARM64 image (build 26200), both ArcForge windows were
+enabled in the runner's desktop session. Another process retained the
+foreground even after the replay used fresh private temporary directories
+and tried activation from the ArcForge caption. The driver stopped before
+sending keys. Windows 11 startup-menu access remains unverified for this
+source. [Empty startup](windows-startup-arm64/empty-startup/replay.json) ·
+[Archive open](windows-startup-arm64/archive-open/replay.json) ·
+[Windows 11 ARM64 diagnostic](https://github.com/stokaro/arcforge/actions/runs/47552221564/job/145774272179)
+
 ## Linux X11 x64
 
 Light appearance on Debian 12.15 with Openbox 3.6.1 and Xvfb at 96 DPI.

@@ -944,6 +944,10 @@ Command+W action on macOS.
 [GNOME standard keyboard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html) ·
 [Desktop archive shortcut captures](../../screenshots/desktop-menu-shortcuts/README.md)
 
+On Windows Server 2025 x64, Alt+V and Alt+F open the native View and
+File popups from empty startup and with an archive open before entry selection.
+Escape returns to the workspace. [Windows startup keyboard replay](../../screenshots/desktop-menu-shortcuts/README.md#windows-caption-access-keys-at-startup)
+
 #### Linux Wayland window captions
 
 Some compositors delegate the title and window controls to the client.
