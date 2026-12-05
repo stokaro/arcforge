@@ -1143,13 +1143,17 @@ its suffix, and its answer changes only the name, not the Format pop-up.
 typed suffix needs no question, and the review that follows names the type
 before anything is written. `SaveTypes::answer` in `crates/save-name` holds
 the rule; the macOS, Windows and GTK panels still rename when their own
-type changes. Three choices follow. A stream keeps the rule for its TAR
-twin: `Report.tar.gz` saved as a gzip file is `Report.gz`, and another
-TAR's suffix chooses that TAR. The name the panel opened with, left as it
-was, counts as not typed, because a chooser that does not rename when its
-filter changes, such as the portal's GTK backend, answers with the old
-suffix. On Windows, a default suffix the dialog adds to an unknown typed
-one (`Notes.rar.zip`) is left out: `OnFileOk` reads the name field as typed.
+type changes. Three choices follow. The longest typed suffix decides also
+over a selected stream: `Report.tar.gz` saved as a gzip file is a TAR with
+gzip under that name, never `Report.gz`. Only the one input's name with the
+selected stream's suffix stays that stream, as `Notes.tar.gz` for a gzip file
+of `Notes.tar`. A first version kept the stream for its own TAR twin's
+suffix and wrote `Report.gz`; review chose the single rule instead. The name
+the panel opened with, left as it was, counts as not typed, because a
+chooser that does not rename when its filter changes, such as the portal's
+GTK backend, answers with the old suffix. On Windows, a default suffix the
+dialog adds to an unknown typed one (`Notes.rar.zip`) is left out:
+`OnFileOk` reads the name field as typed.
 
 Open gaps: the Windows and Linux observers do not read back the selected file
 type; the captured image shows it. Linux without ArcForge's GTK helper uses

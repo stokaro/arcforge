@@ -95,14 +95,15 @@ impl SaveTypes<'_> {
     ///   its suffix. Its suffix is the one the panel opened with, not one
     ///   the user typed: a chooser that leaves the name alone when its
     ///   filter changes answers `notes.txt.zip` with an XZ file chosen.
-    /// - A name that ends in the chosen suffix keeps the chosen type, also
-    ///   when a stream's suffix ends a compressed TAR's, as `Report.tar.gz`
-    ///   with a gzip file chosen; [`Self::name_for`] then makes it
-    ///   `Report.gz`, or keeps `Notes.tar.gz` for a gzip file of
+    /// - The one input's name with the chosen suffix keeps the chosen type:
+    ///   `Notes.tar.gz` with a gzip file chosen is the gzip file of
     ///   `Notes.tar`.
-    /// - Otherwise a name typed with another offered type's suffix chooses
-    ///   that type ([`Self::type_of`]): `Notes.rar` with ZIP chosen is a
-    ///   RAR archive, `Notes.tar.xz` a TAR with XZ, and the name stays.
+    /// - Otherwise the longest offered suffix that ends the name chooses
+    ///   its type, and the name stays: `Notes.rar` with ZIP chosen is a
+    ///   RAR archive and `Notes.tar.xz` a TAR with XZ. A compressed TAR's
+    ///   suffix chooses the TAR also when it ends in the chosen stream's
+    ///   suffix: `Report.tar.gz` with a gzip file chosen is a TAR with
+    ///   gzip, never `Report.gz`.
     /// - A name with no offered suffix, or an unknown one, keeps the chosen
     ///   type and gets its suffix: `Report.txt` becomes `Report.txt.zip`.
     ///
@@ -111,10 +112,14 @@ impl SaveTypes<'_> {
         let Some(&extension) = self.extensions.get(chosen) else {
             return (name.to_owned(), chosen);
         };
-        let typed = if name == suggested || strip_suffix(name, extension).is_some() {
+        let kept = name == suggested
+            || self
+                .after_input(name)
+                .is_some_and(|rest| rest.eq_ignore_ascii_case(extension));
+        let typed = if kept {
             chosen
         } else {
-            self.type_of(name).unwrap_or(chosen)
+            self.longest(name).unwrap_or(chosen)
         };
         (self.name_for(name, None, typed), typed)
     }
@@ -141,25 +146,32 @@ impl SaveTypes<'_> {
         })
     }
 
-    /// The type a typed name names, compared without ASCII case: the one
-    /// input's name with an offered suffix names that suffix's type, so
-    /// `Notes.tar.gz` is a gzip file of `Notes.tar`; otherwise the longest
-    /// offered suffix that ends the name does, so `Report.tar.gz` is a TAR
-    /// with gzip. `None` when no offered suffix ends the name.
+    /// The type a name names when the panel reports none, compared without
+    /// ASCII case. The one input's name with an offered suffix is the name
+    /// the panel gives that type, so it names that type: `Notes.tar.gz` is
+    /// a gzip file of `Notes.tar`. Otherwise the longest offered suffix
+    /// that ends the name does, so `Report.tar.gz` is a TAR with gzip.
+    /// `None` when no offered suffix ends the name.
     pub fn type_of(&self, name: &str) -> Option<usize> {
         let offered = |suffix: &str| {
             self.extensions
                 .iter()
                 .position(|extension| extension.eq_ignore_ascii_case(suffix))
         };
-        self.after_input(name).and_then(offered).or_else(|| {
-            self.extensions
-                .iter()
-                .enumerate()
-                .filter(|(_, extension)| strip_suffix(name, extension).is_some())
-                .max_by_key(|(_, extension)| extension.len())
-                .map(|(index, _)| index)
-        })
+        self.after_input(name)
+            .and_then(offered)
+            .or_else(|| self.longest(name))
+    }
+
+    /// The type of the longest offered suffix that ends `name`, compared
+    /// without ASCII case.
+    fn longest(&self, name: &str) -> Option<usize> {
+        self.extensions
+            .iter()
+            .enumerate()
+            .filter(|(_, extension)| strip_suffix(name, extension).is_some())
+            .max_by_key(|(_, extension)| extension.len())
+            .map(|(index, _)| index)
     }
 }
 
@@ -489,39 +501,57 @@ mod tests {
         );
     }
 
-    /// A stream keeps the rule for its compressed TAR's suffix: a name
-    /// that ends in the stream's suffix stays that stream (#549).
+    /// With a stream chosen, the longest typed suffix still decides: a
+    /// compressed TAR's suffix chooses that TAR, its own twin included.
+    /// Only the one input's name with the chosen stream's suffix is that
+    /// stream.
     #[test]
-    fn a_stream_keeps_the_rule_for_its_tar_twin() {
-        let one = types(&ONE_FILE, Some("notes.txt"));
+    fn a_compressed_tars_suffix_chooses_the_tar_over_a_stream() {
+        let report = types(&ONE_FILE, Some("Report.txt"));
         assert_eq!(
-            answer(one, "notes.txt.tar.gz", "gz"),
-            named("notes.txt.gz", "gz")
+            answer(report, "Report.tar.gz", "gz"),
+            named("Report.tar.gz", "tar.gz")
         );
-        assert_eq!(answer(one, "Report.tar.xz", "xz"), named("Report.xz", "xz"));
-        // Another TAR's suffix chooses that TAR.
         assert_eq!(
-            answer(one, "Report.tar.xz", "gz"),
+            answer(report, "Report.TAR.XZ", "xz"),
+            named("Report.TAR.XZ", "tar.xz")
+        );
+        assert_eq!(
+            answer(report, "Report.txt.tar.gz", "gz"),
+            named("Report.txt.tar.gz", "tar.gz")
+        );
+        assert_eq!(
+            answer(report, "Report.tar.xz", "gz"),
             named("Report.tar.xz", "tar.xz")
         );
-        // The input's own name with a stream's suffix is that stream, also
-        // with another type chosen.
+        assert_eq!(answer(report, "Report.gz", "gz"), named("Report.gz", "gz"));
+        // The input's own name with the chosen stream's suffix is that
+        // stream, the gzip file of Notes.tar.
         let notes_tar = types(&ONE_FILE, Some("Notes.tar"));
         assert_eq!(
             answer(notes_tar, "Notes.tar.gz", "gz"),
             named("Notes.tar.gz", "gz")
         );
         assert_eq!(
-            answer(notes_tar, "Notes.tar.gz", "zip"),
-            named("Notes.tar.gz", "gz")
+            answer(notes_tar, "notes.TAR.GZ", "gz"),
+            named("notes.TAR.GZ", "gz")
         );
-        // With TAR with gzip chosen, the name fits the chosen type.
+        // With another type chosen, or another stream's suffix, the longest
+        // suffix decides there too.
+        assert_eq!(
+            answer(notes_tar, "Notes.tar.gz", "zip"),
+            named("Notes.tar.gz", "tar.gz")
+        );
+        assert_eq!(
+            answer(notes_tar, "Notes.tar.xz", "gz"),
+            named("Notes.tar.xz", "tar.xz")
+        );
         assert_eq!(
             answer(notes_tar, "Notes.tar.gz", "tar.gz"),
             named("Notes.tar.gz", "tar.gz")
         );
         assert_eq!(
-            answer(notes_tar, "Notes.tar.tar.gz", "zip"),
+            answer(notes_tar, "Notes.tar.tar.gz", "gz"),
             named("Notes.tar.tar.gz", "tar.gz")
         );
     }

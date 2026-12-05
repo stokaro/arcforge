@@ -716,21 +716,24 @@ saved with ZIP selected is a RAR archive: New Archive asks for the RAR
 method and level, shows the RAR review and keeps the chosen folder and
 name, as when the type is changed in the panel's list. Nothing is written
 before that review. A two-part suffix counts as a whole, so `Notes.tar.xz`
-is a TAR with XZ. A single-file type keeps the rule for its TAR twin: a name
-that ends in the selected stream's suffix stays that stream, so
-`Report.tar.gz` saved as a gzip file is `Report.gz`, and the one input's
-name with a stream's suffix, such as `Notes.tar.gz` for `Notes.tar`, is that
-stream. A name without an offered suffix, or with an unknown one, keeps the
-selected type and gets its suffix: `Report.txt` becomes `Report.txt.zip`.
+is a TAR with XZ. The longest typed suffix decides also with a single-file
+type selected, so `Report.tar.gz` saved as a gzip file is a TAR with gzip
+under that name, never `Report.gz`. Only the one input's name with the
+selected stream's suffix stays that stream: `Notes.tar.gz` saved as a gzip
+file of `Notes.tar` is that gzip file. A name without an offered suffix, or
+with an unknown one, keeps the selected type and gets its suffix:
+`Report.txt` becomes `Report.txt.zip`.
 So does the name the panel opened with, left as it was, since a chooser
 that does not rename when its filter changes answers with the old suffix.
 On Windows the dialog may add the selected type's suffix to a typed suffix
 it does not know, as in `Notes.rar.zip`; ArcForge reads the name as typed.
 On Linux, a portal that does not report the chosen filter, or reports one
-ArcForge did not offer, leaves the type to the typed name by the same rule.
-So does rfd's chooser, which Linux uses without ArcForge's GTK helper and
-which never reports the filter; there the type selected when the chooser
-opened applies only to a name without an offered suffix.
+ArcForge did not offer, leaves the type to the typed name. So does rfd's
+chooser, which Linux uses without ArcForge's GTK helper and which never
+reports the filter. With no type reported, the one input's name with a
+stream's suffix, the name the panel gives that stream, is that stream;
+otherwise the longest offered suffix decides, and the type selected when the
+chooser opened applies only to a name without an offered suffix.
 
 No New Archive alert has more than three buttons besides Cancel (#502). The
 first alert offers Add Files…, Add Folders… and Review Contents…. The review

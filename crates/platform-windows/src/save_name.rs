@@ -163,7 +163,8 @@ mod tests {
             typed_name("Notes.rar.zip", "Notes.rar", &TYPES, None, 99),
             None
         );
-        // The one input's name with a stream's suffix is that stream.
+        // The one input's name with another type's suffix is reported as
+        // typed too.
         assert_eq!(
             typed_name(
                 "Notes.tar.gz.zip",

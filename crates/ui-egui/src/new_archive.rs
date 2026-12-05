@@ -3878,9 +3878,12 @@ mod tests {
             PanelFormat::Tar(Some(StreamFormat::Xz)),
         );
 
-        // A gzip file keeps the rule for its TAR twin's suffix: the name
-        // ends in .gz, so the gzip file stays and loses .tar.
-        plan(&mut workspace, &context, vec![source.clone()]);
+        // With a gzip file chosen, a compressed TAR's suffix still chooses
+        // the TAR, its own twin included: the name stays Report.tar.gz.
+        let report = folder.path().join("Report.txt");
+        std::fs::write(&report, b"report, report, report").unwrap();
+        workspace.cancel_new_archive();
+        plan(&mut workspace, &context, vec![report]);
         choose_destination(&mut workspace, &context);
         save_as_type(
             &mut workspace,
@@ -3888,14 +3891,16 @@ mod tests {
             PanelFormat::Stream(StreamFormat::Gzip),
             &context,
         );
+        assert_eq!(shown(&workspace).question, platform_case("TAR Format"));
+        choose(&mut workspace, &context, "PAX…");
         choose_paged(&mut workspace, &context, "Level 6");
         finish_job(&mut workspace);
         switched_to(
             &workspace,
-            "Review New Compressed File",
+            "Review New TAR Archive",
             folder.path(),
-            "Report.gz",
-            PanelFormat::Stream(StreamFormat::Gzip),
+            "Report.tar.gz",
+            PanelFormat::Tar(Some(StreamFormat::Gzip)),
         );
     }
 
@@ -4194,9 +4199,12 @@ mod tests {
         assert_eq!(notes_tar.name_with_suffix("Other.tar.gz", 3), "Other.gz");
     }
 
-    /// A gzip file is written under the gzip suffix, never its TAR twin's:
-    /// the macOS Format pop-up left notes.txt.tar.gz when the type went from
-    /// TAR with gzip to a gzip file, and the answer's check kept it (#549).
+    /// A gzip file is never written under its TAR twin's name: the macOS
+    /// Format pop-up once left notes.txt.tar.gz when the type went from TAR
+    /// with gzip to a gzip file (#549). That name, answered with the gzip
+    /// file chosen, is a TAR with gzip and nothing is written before its
+    /// review. Only the one input's name with .gz is the gzip file: the
+    /// gzip file of Notes.tar is Notes.tar.gz (#502).
     #[test]
     fn a_gzip_file_never_takes_a_compressed_tars_name() {
         let folder = tempfile::tempdir().unwrap();
@@ -4213,31 +4221,67 @@ mod tests {
             .3;
         assert_eq!(formats.input.as_deref(), Some("notes.txt"));
         choose_destination(&mut workspace, &context);
-        let tar_named = folder.path().join("notes.txt.tar.gz");
         save_as_type(
             &mut workspace,
-            tar_named.clone(),
+            folder.path().join("notes.txt.gz"),
             PanelFormat::Stream(StreamFormat::Gzip),
             &context,
         );
         choose_paged(&mut workspace, &context, "Level 6");
         finish_job(&mut workspace);
-        assert_eq!(
-            workspace
-                .new_archive
-                .as_ref()
-                .unwrap()
-                .destination_request()
-                .1,
-            "notes.txt.gz"
+        switched_to(
+            &workspace,
+            "Review New Compressed File",
+            folder.path(),
+            "notes.txt.gz",
+            PanelFormat::Stream(StreamFormat::Gzip),
         );
         choose_destination(&mut workspace, &context);
+        let tar_named = folder.path().join("notes.txt.tar.gz");
         save_as_reviewed(&mut workspace, tar_named.clone(), &context);
+        assert_eq!(shown(&workspace).question, platform_case("TAR Format"));
+        choose(&mut workspace, &context, "PAX…");
+        choose_paged(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New TAR Archive",
+            folder.path(),
+            "notes.txt.tar.gz",
+            PanelFormat::Tar(Some(StreamFormat::Gzip)),
+        );
+        assert!(!tar_named.exists());
+        assert!(!folder.path().join("notes.txt.gz").exists());
+
+        // The gzip file of the one input Notes.tar keeps its name.
+        let notes_tar = folder.path().join("Notes.tar");
+        std::fs::write(&notes_tar, b"not really a TAR, only its name").unwrap();
+        workspace.cancel_new_archive();
+        plan(&mut workspace, &context, vec![notes_tar]);
+        choose_destination(&mut workspace, &context);
+        let gzip_named = folder.path().join("Notes.tar.gz");
+        save_as_type(
+            &mut workspace,
+            gzip_named.clone(),
+            PanelFormat::Stream(StreamFormat::Gzip),
+            &context,
+        );
+        choose_paged(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        switched_to(
+            &workspace,
+            "Review New Compressed File",
+            folder.path(),
+            "Notes.tar.gz",
+            PanelFormat::Stream(StreamFormat::Gzip),
+        );
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, gzip_named.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
-        assert_eq!(snapshot.path(), folder.path().join("notes.txt.gz"));
-        assert!(!tar_named.exists());
+        assert_eq!(snapshot.path(), gzip_named);
+        assert_eq!(snapshot.capabilities().format.id, "gzip");
     }
 
     #[test]
