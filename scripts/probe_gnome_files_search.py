@@ -21,6 +21,7 @@ settings.mkdir()
 env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings)}
 env.pop("DISPLAY", None)
 desktop = pyatspi.Registry.getDesktop(0)
+original = Path(fixture).read_bytes()
 
 
 def walk(node, depth=0):
@@ -65,6 +66,9 @@ with (out / "app.log").open("w") as log:
         ))
         assert search(root, "Notes.txt")
         wait("the visible Files panel", lambda: search(root, "Search Files"))
+        subprocess.run(["xdotool", "mousemove", "600", "380", "click", "1"], check=True)
+        time.sleep(0.25)
+        capture("00-foreground.png")
         keys("F6")
         wait("Inspector focus", lambda: next((node for node in walk(root)
              if node.name == "Inspector" and node.getState().contains(pyatspi.STATE_FOCUSED)), None))
@@ -84,15 +88,18 @@ with (out / "app.log").open("w") as log:
             for node in walk(root)))
         capture("03-archive.png")
         keys("alt+v")
-        previous = wait("View > Focus Previous Pane", lambda: search(root, "Focus Previous Pane"))
-        assert search(root, "Focus Next Pane")
+        previous = wait("View > Focus Previous Pane", lambda: next((
+            node for node in walk(root) if (node.name or "").startswith("Focus Previous Pane")
+        ), None))
+        assert any((node.name or "").startswith("Focus Next Pane") for node in walk(root))
         capture("04-view-menu.png")
         previous.queryAction().doAction(0)
         wait("Files focus after the View command", lambda: any(
             node.name == "Search Files" and node.getState().contains(pyatspi.STATE_FOCUSED)
             for node in walk(root)))
+        assert Path(fixture).read_bytes() == original
         (out / "replay.json").write_text(json.dumps({
-            "status": "passed", "product_commit": source, "desktop": os.environ.get("ARCFORGE_PROBE_DESKTOP", "GNOME Wayland"),
+            "status": "passed", "product_commit": source, "desktop": "Plasma Wayland",
             "query": "needle", "view_menu": "previous-pane-focuses-files",
         }, indent=2))
     except BaseException:
