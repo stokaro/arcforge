@@ -17,8 +17,10 @@ from the installed operating system at runtime.
 
 ## Audited unsafe scope
 
-All unsafe code is confined to the private `macos` module. The rest of the crate
-denies unsafe code. The module supplies objc2 callback and target-action declarations
+All unsafe code of this crate is confined to the private `macos` module. The rest
+of the crate denies unsafe code. `src/keychain.rs` is not part of this crate: it is
+compiled into `arcforge-platform-fs`, as its private macOS keychain module, and its
+audit is in that crate's README. The module supplies objc2 callback and target-action declarations
 and copies the AppKit file-type bitmap into an owned Rust buffer.
 
 - File-type icons use `NSWorkspace` with a uniform type derived from a suffix or
