@@ -2,7 +2,7 @@ name: Replay the Windows pinned folder status
 
 on:
   push:
-    branches: [probe/windows-files-row-status-555]
+    branches: [probe/files-status-observation-555]
 
 permissions:
   contents: read
@@ -30,7 +30,9 @@ jobs:
           cache-on-failure: true
       - name: Build the merged product tree
         shell: bash
-        run: cargo build --locked --target "$TARGET" -p arcforge
+        run: |
+          python scripts/hold_files_status_observation.py .
+          cargo build --locked --target "$TARGET" -p arcforge
       - name: Install the pinned software OpenGL driver
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET

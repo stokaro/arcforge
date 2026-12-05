@@ -2,7 +2,7 @@ name: Replay the ArcForge pinned folder status in Mutter
 
 on:
   push:
-    branches: [probe/files-row-status-555]
+    branches: [probe/files-status-observation-555]
 
 permissions:
   contents: read
@@ -46,6 +46,7 @@ jobs:
       - name: Build and generate synthetic archive
         shell: bash
         run: |
+          python3 scripts/hold_files_status_observation.py .
           cargo build --locked --target "$TARGET" -p arcforge
           mkdir -p "$RUNNER_TEMP/files-search"
           python_bin=python3
@@ -66,6 +67,7 @@ jobs:
             ${{ runner.temp }}/files-search/*.log
             ${{ runner.temp }}/files-search/versions.txt
             ${{ runner.temp }}/files-search/shot/*.png
+            ${{ runner.temp }}/files-search/shot/startup/*.png
             ${{ runner.temp }}/files-search/shot/replay.json
             ${{ runner.temp }}/files-search/shot/*.log
           retention-days: 7

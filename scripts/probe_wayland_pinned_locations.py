@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -45,6 +46,7 @@ original = Path(fixture).read_bytes()
 env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "TMPDIR": str(private_temp),
        "WAYLAND_DEBUG": "client", "RUST_BACKTRACE": "1"}
 env.pop("DISPLAY", None)
+gate = out / "watch-observer-ready"
 desktop = pyatspi.Registry.getDesktop(0)
 report = {"status": "failed", "source_commit": source,
           "desktop": os.environ["ARCFORGE_PROBE_DESKTOP"], "frames": [], "order": []}
@@ -105,8 +107,9 @@ def snapshot(name):
 
 def launch(index):
     trace = out / f"wayland-{index}.log"
+    launch_env = {**env, "ARCFORGE_PROBE_WATCH_GATE": str(gate)} if index == 4 else env
     with trace.open("wb") as stream:
-        process = subprocess.Popen([application, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
+        process = subprocess.Popen([application, fixture], env=launch_env, stdout=stream, stderr=subprocess.STDOUT)
     return process, trace
 
 
@@ -174,6 +177,43 @@ try:
     process, trace = restart(process, 3)
     root = tree(trace)
     expect_order(root, ["Atlas"])
+    atlas = folders["Atlas"]
+    moved = atlas.with_name("Atlas-temporarily-moved")
+    atlas.rename(moved)
+    try:
+        process, trace = restart(process, 4)
+        startup = out / "startup"
+        startup.mkdir()
+        for frame in range(16):
+            subprocess.run(["import", "-window", "root", str(startup / f"{frame:02d}.png")],
+                           check=True, timeout=5)
+            time.sleep(0.03)
+        gate.touch()
+        report["watch_gate_released"] = True
+        root = tree(trace)
+        expect_order(root, ["Atlas"])
+        assert not atlas.exists()
+        screen = Observation(process, out, report)
+
+        def unavailable_status():
+            lines = screen.wait("visible pinned Atlas", ("atlas",))
+            x, y = screen.label("atlas", list(lines), (95, 140, 320, 770))
+            raster = subprocess.check_output([
+                "convert", str(screen.image), "-crop", f"124x23+{x + 25}+{y - 11}",
+                "+repage", "-resize", "300%", "png:-",
+            ], timeout=5)
+            status = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
+                                    input=raster, capture_output=True, check=True, timeout=6)
+            text = status.stdout.decode().strip()
+            report["observed_status"] = text
+            return "location" in text.casefold()
+
+        wait("unavailable status in the Atlas row", unavailable_status)
+        shutil.copyfile(screen.image, out / "05-unavailable.png")
+        report["frames"].append("05-unavailable.png")
+        report["pinned_path_unavailable"] = True
+    finally:
+        moved.rename(atlas)
     assert marker_bytes_unchanged()
     report["fixture_preserved"] = True
     report["status"] = "passed"

@@ -129,8 +129,19 @@ function Save-StartupFrames($process) {
 }
 
 function Start-Workspace([switch]$SampleStartup) {
+    if ($SampleStartup) {
+        $ready = Join-Path $Output 'watch-observer-ready'
+        $start.Environment['ARCFORGE_PROBE_WATCH_GATE'] = $ready
+    }
     $process = [Diagnostics.Process]::Start($start)
-    if ($SampleStartup) { Save-StartupFrames $process }
+    if ($SampleStartup) {
+        try { Save-StartupFrames $process }
+        finally {
+            [void](New-Item -ItemType File -Path $ready)
+            [void]$start.Environment.Remove('ARCFORGE_PROBE_WATCH_GATE')
+            $report.watch_gate_released = $true
+        }
+    }
     $window = Wait-For 'archive window' {
         $process.Refresh()
         if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq $title) { $process.MainWindowHandle }

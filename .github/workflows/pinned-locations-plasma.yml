@@ -2,7 +2,7 @@ name: Replay the ArcForge pinned folder status on Plasma Wayland
 
 on:
   push:
-    branches: [probe/files-row-status-555]
+    branches: [probe/files-status-observation-555]
 
 permissions:
   contents: read
@@ -46,6 +46,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE"
           test -z "$(git status --porcelain)"
+          python3 ../scripts/hold_files_status_observation.py .
           cargo build --locked --target "$TARGET" -p arcforge
       - name: Replay the pinned locations in Plasma
         run: |
