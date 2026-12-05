@@ -1,8 +1,8 @@
-name: Replay Windows 11 ARM64 caption access keys at startup
+name: Replay Windows 11 ARM64 VS2026 caption access keys at startup
 
 on:
   push:
-    branches: [probe/windows-view-access-key-arm64]
+    branches: [probe/windows-view-access-key-arm64-vs2026]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ env:
 
 jobs:
   replay:
-    runs-on: windows-11-arm
+    runs-on: windows-11-vs2026-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
