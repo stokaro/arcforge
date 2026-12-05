@@ -117,3 +117,14 @@ transactional three-drawable pool steady, so the comparison does not isolate a
 change in either one. The local binary contained the timing diagnostics and
 selected the persistent policy before the first paint. All tries left the
 fixture byte-identical.
+
+### Implementation replay
+
+The release-profile implementation candidate `19910808` completed 15 of 16
+separate physical Retina runs in the same scene. A first run stopped on the
+archive-focus assertion. The eight-run repeat completed in full. The longest
+interval between changes during any completed transition was 15.32 ms. There
+was no observed one-second stall in either set. The test kept the preview's
+verified bytes and both pane widths on every completed run. The ZIP remained
+byte-identical across all runs. The compositor and held-drag checks are
+separate.
