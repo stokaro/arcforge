@@ -256,6 +256,23 @@ do {
     }
     try require((report["inspector_focus"] as? [String])?.contains("Inspector") == true,
         "The Inspector did not receive accessibility focus")
+    guard let bar = attribute(ax, "AXMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else {
+        throw ProbeError(description: "AppKit did not expose its menu bar")
+    }
+    let view = try waitForElement(bar as! AXUIElement, named: "View")
+    click(try point(view))
+    let previous = try waitForElement(view, named: "Focus Previous Pane")
+    _ = try waitForElement(view, named: "Focus Next Pane")
+    try capture(output.appendingPathComponent("04-view-menu.png"),
+        frame: CGRect(x: display.minX, y: display.minY, width: display.width, height: min(660, display.height)))
+    click(try point(previous))
+    guard let returnFocus = attribute(ax, "AXFocusedUIElement"),
+          CFGetTypeID(returnFocus) == AXUIElementGetTypeID() else {
+        throw ProbeError(description: "View did not return focus to the workspace")
+    }
+    try require(attribute(returnFocus as! AXUIElement, "AXDescription") as? String == "Search Files",
+        "Focus Previous Pane did not focus Files")
+    report["view_menu"] = "previous-pane-focuses-files"
     try require(try Data(contentsOf: fixture) == reference, "Fixture changed")
     report["query"] = "needle"
     report["status"] = "passed"

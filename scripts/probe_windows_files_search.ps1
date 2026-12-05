@@ -72,6 +72,18 @@ try {
     }
     Desktop-Keys '{DOWN}'
     Save-Workspace '03-archive.png'
+    Desktop-Keys '%v'
+    $menu = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $app.Id -Output (Join-Path $Output '04-view-menu.png')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not capture the native View popup' }
+    $menu | Set-Content (Join-Path $Output 'menu.json')
+    $entries = ($menu | ConvertFrom-Json).menu_items -join ' '
+    if ($entries -notmatch 'Focus Previous Pane' -or $entries -notmatch 'Focus Next Pane') {
+        throw 'The View popup did not offer both pane commands'
+    }
+    Desktop-Keys '{END}{UP}{UP}{ENTER}'
+    $null = Wait-For 'Files focus after the View command' {
+        (Query-Name $root 'Search Files').Current.HasKeyboardFocus
+    }
     if ((Get-FileHash $Fixture).Hash -ne $before) { throw 'Fixture changed.' }
     @{
         status = 'passed'
@@ -79,6 +91,7 @@ try {
         architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
         platform = [Environment]::OSVersion.VersionString
         query = $pattern.Current.Value
+        view_menu = 'previous-pane-focuses-files'
     } | ConvertTo-Json | Set-Content (Join-Path $Output 'replay.json')
 } finally {
     if (-not $app.HasExited) { Stop-Process -Id $app.Id }
