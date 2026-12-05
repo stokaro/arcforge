@@ -41,6 +41,12 @@ ends the request, including the GTK reply code used for Escape. Both paths
 return native path bytes, and the GTK helper delimits paths with NUL bytes
 so names can contain newlines.
 
+For native dialogs, a Wayland parent identifier includes the opaque
+handle supplied by the compositor. ArcForge preserves every character
+in that handle and treats the exact empty identifier `wayland:` as an
+unavailable owner.
+[Wayland surface export protocol](https://wayland.app/protocols/xdg-foreign-unstable-v2)
+
 The crate uses `zbus` with its `async-io` runtime, so it starts no Tokio
 runtime; `zbus` and its dependencies were already in the lockfile through
 `rfd`'s portal support.
