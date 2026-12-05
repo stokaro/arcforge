@@ -1433,6 +1433,10 @@ pub fn repair_rar(
     let staging = StagingZip::new(&target)?;
     let space = SpaceWatch::new(&target.parent)?;
     let staged_path = staging.named_path(&leaf);
+    // rars writes the copy by path and gives it its name when it is done;
+    // the stage owns that name from the start, so a copy finished after a
+    // cancel or a failed check is removed with the stage.
+    staging.adopt_named(&leaf)?;
     read.store(0, Ordering::Relaxed);
     let input = Counted {
         file: file.try_clone()?,
@@ -1457,7 +1461,6 @@ pub fn repair_rar(
     }
     cancel.check()?;
     let report = repaired.map_err(|error| repair_error(source, &error))?;
-    staging.adopt_named(&leaf)?;
     let written = staging.open_named_to_sync(&leaf)?;
     crate::durable::sync_all(&written)?;
     let key = FileKey::of(&written)?;

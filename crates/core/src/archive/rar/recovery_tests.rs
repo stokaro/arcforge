@@ -411,12 +411,22 @@ fn create(
     destination: &Path,
     options: super::RarWriteOptions,
 ) -> Result<super::super::CreatedArchive, ArchiveError> {
-    use super::super::{CreateFormat, CreateOptions, StreamLimits, create_archive};
+    create_sized(destination, options, 150_000, None)
+}
+
+/// [`create`] with `noise` bytes of noise, encrypted with `encryption`.
+fn create_sized(
+    destination: &Path,
+    options: super::RarWriteOptions,
+    noise: usize,
+    encryption: Option<&super::super::NewArchiveEncryption>,
+) -> Result<super::super::CreatedArchive, ArchiveError> {
+    use super::super::{CreateFormat, CreateOptions, StreamLimits, create_archive_encrypted};
     let inputs = destination.parent().unwrap().join("inputs");
     fs::create_dir_all(inputs.join("Field Notes")).unwrap();
     fs::write(
         inputs.join("Field Notes/spread.bin"),
-        super::volume_tests::noise(150_000, 83),
+        super::volume_tests::noise(noise, 83),
     )
     .unwrap();
     fs::write(
@@ -424,17 +434,97 @@ fn create(
         b"Recovery data.\n".repeat(200),
     )
     .unwrap();
-    create_archive(
+    create_archive_encrypted(
         &super::tests::plan(&[inputs.join("Field Notes")]),
         destination,
         &CreateOptions {
             format: CreateFormat::Rar(options),
             ..CreateOptions::default()
         },
+        encryption,
         &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
+}
+
+/// A progress sink that cancels `cancel` at the first report of `phase`,
+/// and how many reports of it arrived.
+fn cancel_at(
+    phase: super::super::WorkPhase,
+    cancel: &CancellationToken,
+) -> (
+    WorkProgressSink,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let seen = std::sync::Arc::new(AtomicUsize::new(0));
+    let (cancel, counted) = (cancel.clone(), seen.clone());
+    let sink = WorkProgressSink::new(move |sample| {
+        if sample.phase == phase {
+            counted.fetch_add(1, Ordering::Relaxed);
+            cancel.cancel();
+        }
+    });
+    (sink, seen)
+}
+
+/// Repair and rebuild canceled while they write, and the repair while it
+/// checks its copy: each stops, and the folder is as it was, with no stage
+/// and no partial output.
+#[test]
+fn a_repair_or_rebuild_canceled_while_it_runs_leaves_nothing_behind() {
+    use super::super::WorkPhase;
+    use std::sync::atomic::Ordering;
+    let scratch = Scratch::new();
+    let created = create_sized(
+        &scratch.0.join("Large.rar"),
+        super::RarWriteOptions {
+            version: super::RarVersion::Rar5,
+            level: 0,
+            solid: false,
+            volume_size: Some(8 << 20),
+            recovery_record: Some(3),
+            recovery_volumes: Some(super::RarRecoveryVolumes::Count(2)),
+        },
+        20 << 20,
+        None,
+    )
+    .unwrap();
+    let volumes = created.report.volumes.clone();
+    assert_eq!(volumes.len(), 3, "{volumes:?}");
+    fs::remove_dir_all(scratch.0.join("inputs")).unwrap();
+
+    for phase in [WorkPhase::Writing, WorkPhase::CheckingWritten] {
+        let before = folder_state(&scratch.0);
+        let cancel = CancellationToken::new();
+        let (sink, seen) = cancel_at(phase, &cancel);
+        let error = repair_rar(
+            &volumes[0],
+            &scratch.0.join("repaired.rar"),
+            None,
+            &cancel,
+            &sink,
+        )
+        .unwrap_err();
+        assert!(seen.load(Ordering::Relaxed) > 0, "{phase:?}");
+        assert!(
+            matches!(error, ArchiveError::Cancelled),
+            "{phase:?}: {error:?}"
+        );
+        assert_eq!(folder_state(&scratch.0), before, "{phase:?}");
+    }
+
+    let gone = volumes[1].clone();
+    fs::remove_file(&gone).unwrap();
+    let before = folder_state(&scratch.0);
+    let cancel = CancellationToken::new();
+    let (sink, seen) = cancel_at(WorkPhase::Writing, &cancel);
+    let error = rebuild_rar_volume_set(&volumes[0], &scratch.0, &cancel, &sink).unwrap_err();
+    assert!(seen.load(Ordering::Relaxed) > 0);
+    assert!(matches!(error, ArchiveError::Cancelled), "{error:?}");
+    assert_eq!(folder_state(&scratch.0), before);
+    assert!(!gone.exists());
 }
 
 #[test]
@@ -595,6 +685,83 @@ fn a_new_archive_with_a_recovery_record_is_repaired_from_it() {
                 same_bytes(&by_rar[..end], &original[..end], "a repaired volume");
                 assert_eq!(by_rar.len(), original.len());
             }
+        }
+    }
+}
+
+/// An archive whose headers are encrypted is read with its password to be
+/// repaired; without it, the repair asks for it and writes nothing. The
+/// password never shows up in the report or an error.
+#[test]
+fn an_archive_with_encrypted_headers_is_repaired_with_its_password() {
+    use super::super::{ArchivePassword, NewArchiveEncryption};
+    const SECRET: &str = "repair-sentinel-41c7";
+    for version in [super::RarVersion::Rar5, super::RarVersion::Rar4] {
+        let scratch = Scratch::new();
+        let destination = scratch.0.join("Locked.rar");
+        create_sized(
+            &destination,
+            super::RarWriteOptions {
+                version,
+                level: 3,
+                solid: false,
+                volume_size: None,
+                recovery_record: Some(5),
+                recovery_volumes: None,
+            },
+            150_000,
+            Some(&NewArchiveEncryption {
+                password: ArchivePassword::new(SECRET.into()).unwrap(),
+                encrypt_names: true,
+            }),
+        )
+        .unwrap();
+        let original = fs::read(&destination).unwrap();
+        let damaged_path = scratch.0.join("damaged.rar");
+        let mut damaged = original.clone();
+        let at = original.len() / 2;
+        for byte in &mut damaged[at..at + 64] {
+            *byte ^= 0xa5;
+        }
+        fs::write(&damaged_path, &damaged).unwrap();
+
+        let repaired = scratch.0.join("repaired.rar");
+        let refused = repair_rar(
+            &damaged_path,
+            &repaired,
+            None,
+            &CancellationToken::new(),
+            &WorkProgressSink::default(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(refused, ArchiveError::PasswordRequired { .. }),
+            "{version:?}: {refused:?}"
+        );
+        assert!(!repaired.exists());
+
+        let password = ArchivePassword::new(SECRET.into()).unwrap();
+        let report = repair_rar(
+            &damaged_path,
+            &repaired,
+            Some(&password),
+            &CancellationToken::new(),
+            &WorkProgressSink::default(),
+        )
+        .unwrap();
+        assert!(report.data_repaired, "{version:?} {}", report.summary());
+        same_bytes(
+            &fs::read(&repaired).unwrap(),
+            &original,
+            &format!("{version:?}"),
+        );
+        assert_eq!(fs::read(&damaged_path).unwrap(), damaged);
+        for text in [
+            format!("{report:?}"),
+            report.summary(),
+            format!("{refused}"),
+        ] {
+            assert!(!text.contains(SECRET), "{text}");
         }
     }
 }
