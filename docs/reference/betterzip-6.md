@@ -772,6 +772,11 @@ shortcut column. The Linux menu keeps the selected view's radio indicator and
 displays its Ctrl-number shortcut beside the title. Windows shows Ctrl+Y for
 Redo and Linux shows Ctrl+Shift+Z. Both aliases remain available.
 
+When a portable application menu or submenu exceeds the available height,
+it scrolls inside the window. Moving keyboard focus reveals the focused
+command, and opening a menu again starts at its first row. Scrolling past
+a submenu trigger dismisses its child once the trigger is fully clipped.
+
 Ctrl+W closes the archive and keeps the workspace window open. The key uses
 the same Close Archive command as the menu and asks what to do with staged
 changes. Cancel preserves the archive, edits, and search. A completed close
