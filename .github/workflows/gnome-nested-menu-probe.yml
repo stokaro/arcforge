@@ -1,0 +1,77 @@
+name: GNOME compact nested File menus
+
+on:
+  push:
+    branches: [probe/gnome-compact-nested-file-menu]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 9a723e80b87aa3bb1855ca0480f29af518c8944e
+  PACKAGE_RUN: 47510893690
+  TARGET: aarch64-unknown-linux-gnu
+
+jobs:
+  gnome-shell:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install an isolated GNOME Wayland desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell libadwaita-1-0 \
+            xdg-desktop-portal xdg-desktop-portal-gtk zenity
+      - name: Wait for the matching Linux package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN"
+          for attempt in {1..20}; do
+            names=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[].name')
+            if grep -Fxq "arcforge-$TARGET" <<< "$names"; then exit 0; fi
+            if [[ $(gh api "$run" --jq .status) == completed ]]; then break; fi
+            sleep 20
+          done
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: ${{ env.PACKAGE_RUN }}
+          name: arcforge-${{ env.TARGET }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/arcforge-package
+      - name: Verify the exact clean binary and replay the menus
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/arcforge-package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          output="$RUNNER_TEMP/gnome-nested-menu"
+          mkdir -p "$output"
+          evidence="$dist/$bundle.evidence.json"
+          jq -e --arg source "$SOURCE" --arg target "$TARGET" \
+            '.build.source_commit == $source and .build.target == $target and (.build.source_dirty | not)' "$evidence"
+          printf '%s  %s\n' "$(jq -r '.archive_sha256' "$evidence")" "$dist/$bundle.tar.gz" | sha256sum -c
+          tar -xf "$dist/$bundle.tar.gz" -C "$dist"
+          cp "$evidence" "$output/packaging.json"
+          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
+          bash scripts/probe_gnome_nested_menu.sh "$dist/$bundle/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
+      - name: Upload the native menus and measured results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gnome-compact-nested-menus
+          path: |
+            ${{ runner.temp }}/gnome-nested-menu/**/*.png
+            ${{ runner.temp }}/gnome-nested-menu/**/replay.json
+            ${{ runner.temp }}/gnome-nested-menu/**/*.log
+            ${{ runner.temp }}/gnome-nested-menu/packaging.json
+            ${{ runner.temp }}/gnome-nested-menu/versions.txt
+            ${{ runner.temp }}/gnome-nested-menu/wayland-info.txt
+          retention-days: 7
