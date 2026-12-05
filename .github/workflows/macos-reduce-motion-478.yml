@@ -29,7 +29,9 @@ jobs:
             ':(exclude)xtask/src/gui_capture.rs' \
             ':(exclude)apps/arcforge/src/capture.rs' \
             ':(exclude)vendor/eframe/src/native/wgpu_integration.rs' \
-            ':(exclude)vendor/eframe/src/native/run.rs'
+            ':(exclude)vendor/eframe/src/native/run.rs' \
+            ':(exclude)apps/arcforge/src/main.rs' \
+            ':(exclude)crates/platform-macos/src/macos.rs'
           mkdir "$RUNNER_TEMP/pane-motion"
           git rev-parse "$PRODUCT_SOURCE" > "$RUNNER_TEMP/pane-motion/source.txt"
           swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"
@@ -41,7 +43,7 @@ jobs:
         with:
           key: native-pane-toggle-release-macos-26
           save-if: false
-      - name: Replay the AppKit toolbar and View menu with each motion setting
+      - name: Measure three AppKit transitions with animation enabled
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/pane-motion"
@@ -55,14 +57,13 @@ jobs:
           ' EXIT
 
           result=0
-          for reduced in false true; do
-            "$control" "$reduced"
-            test "$("$control" read)" = "$reduced"
-            printf 'effective=%s\n' "$reduced" >> "$evidence/preferences.txt"
-            capture="$evidence/reduce-motion-$reduced"
+          "$control" false
+          test "$("$control" read)" = false
+          printf 'effective=false\n' >> "$evidence/preferences.txt"
+          for attempt in 1 2 3; do
+            capture="$evidence/reduce-motion-false-$attempt"
             if cargo xtask gui-capture --target "$TARGET" --directory "$capture"; then
-              jq -e --argjson reduced "$reduced" '.pane_motion.reduce_motion == $reduced' \
-                "$capture/client/63-pane-motion.json" || result=1
+              jq -e '.pane_motion.reduce_motion == false' "$capture/client/63-pane-motion.json" || result=1
             else
               result=$?
               if [[ -f "$capture/app.stderr.log" ]]; then

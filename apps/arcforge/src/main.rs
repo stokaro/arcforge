@@ -251,10 +251,16 @@ impl eframe::App for DesktopApp {
         {
             return;
         }
+        #[cfg(all(target_os = "macos", feature = "native-capture"))]
+        let frame_started = std::time::Instant::now();
         self.workspace.enable_filesystem_favorites(ui.ctx());
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
+        #[cfg(all(target_os = "macos", feature = "native-capture"))]
+        let native_input_done = std::time::Instant::now();
         self.workspace.show(ui);
+        #[cfg(all(target_os = "macos", feature = "native-capture"))]
+        let workspace_done = std::time::Instant::now();
         #[cfg(feature = "native-capture")]
         let show_native_picker = self
             .capture
@@ -267,6 +273,8 @@ impl eframe::App for DesktopApp {
         }
         self.native_shell
             .after_frame(&mut self.workspace, ui.ctx(), frame);
+        #[cfg(all(target_os = "macos", feature = "native-capture"))]
+        let native_controls_done = std::time::Instant::now();
         #[cfg(not(target_os = "macos"))]
         {
             let observation = window_size::Observation::of(ui.ctx());
@@ -307,6 +315,17 @@ impl eframe::App for DesktopApp {
                     capture.alert_not_answered(alert_id, ui.ctx());
                 }
             }
+        }
+        #[cfg(all(target_os = "macos", feature = "native-capture"))]
+        if frame_started.elapsed().as_millis() >= 12 {
+            eprintln!(
+                "arcforge workspace update t={:.6} input={:.6} layout={:.6} appkit={:.6} capture={:.6}",
+                ui.input(|input| input.time),
+                (native_input_done - frame_started).as_secs_f64(),
+                (workspace_done - native_input_done).as_secs_f64(),
+                (native_controls_done - workspace_done).as_secs_f64(),
+                native_controls_done.elapsed().as_secs_f64(),
+            );
         }
     }
 }

@@ -2761,6 +2761,8 @@ impl NativeShell {
     }
 
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
+        #[cfg(feature = "native-capture")]
+        let started = std::time::Instant::now();
         *self.target.ivars().state.borrow_mut() = state.clone();
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
@@ -2782,7 +2784,11 @@ impl NativeShell {
                 constraint.setConstant(width);
             }
         }
+        #[cfg(feature = "native-capture")]
+        let toolbar_done = std::time::Instant::now();
         self.update_side_panes(state, pane_widths);
+        #[cfg(feature = "native-capture")]
+        let panes_done = std::time::Instant::now();
         // Clone retained handles before native calls so an AppKit callback can
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
@@ -2862,6 +2868,15 @@ impl NativeShell {
                 }
                 _ => {}
             }
+        }
+        #[cfg(feature = "native-capture")]
+        if started.elapsed().as_millis() >= 12 {
+            eprintln!(
+                "arcforge AppKit update widths={pane_widths:?} toolbar={:.6} split={:.6} menu={:.6}",
+                (toolbar_done - started).as_secs_f64(),
+                (panes_done - toolbar_done).as_secs_f64(),
+                panes_done.elapsed().as_secs_f64(),
+            );
         }
     }
 
