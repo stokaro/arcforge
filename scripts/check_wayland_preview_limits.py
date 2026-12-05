@@ -14,7 +14,7 @@ from zipfile import ZipFile
 from PIL import Image, ImageChops
 import pyatspi
 
-from check_wayland_archive_go import find, walk
+from check_wayland_archive_go import click, find, locate, walk
 from check_wayland_window_captions import key, wait, window_state
 from make_native_preview_limits_fixture import (
     AT_LIMIT, MIB, OVER_LIMIT, PAGE_COLORS, PDF, TAIL, TOO_LARGE, write_fixture,
@@ -259,7 +259,10 @@ def run(args):
         )
         close_detached(PDF)
 
-        select_next(TOO_LARGE)
+        # The Inspector has keyboard focus after opening through its button.
+        # Locate the visible archive row so this stage is independent of it.
+        click(wait("the over-limit archive row", lambda: locate(output, "Too", (465, 300, 620, 420))))
+        wait("the over-limit row selected", lambda: selected(TOO_LARGE))
         wait("unavailable preview over the explicit limit", lambda: named("This file is too large to preview."))
         assert named("Load Full Preview") is None
         screenshot(output / "08-preview-unavailable.png")

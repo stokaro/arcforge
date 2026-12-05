@@ -39,7 +39,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
-            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick tesseract-ocr \
             wl-clipboard python3-gi python3-pil python3-pyatspi at-spi2-core fonts-cantarell libxkbcommon-dev \
             libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
       - name: Install Plasma and build dependencies
@@ -48,7 +48,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
             plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
-            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick wl-clipboard python3-pil \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick tesseract-ocr wl-clipboard python3-pil \
             python3-gi python3-pyatspi at-spi2-core fonts-noto-cjk libegl-mesa0 libgl1-mesa-dri \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
             libgl1-mesa-dev libegl-dev
