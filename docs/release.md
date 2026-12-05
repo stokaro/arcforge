@@ -91,7 +91,9 @@ secrets explicitly: `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`,
 and `APPLE_API_ISSUER_ID`. The certificate is a password-protected PKCS#12
 identity encoded in Base64; the API key is the raw `.p8` text of an App Store
-Connect team key. The expected V-Media team is `G663WAP3L2`. Neither secret
+Connect team key. The helper supplies the API key to each `notarytool`
+invocation through standard input (`--key /dev/stdin`), without writing an
+unencrypted `.p8` file. The expected V-Media team is `G663WAP3L2`. Neither secret
 values nor a persistent credential keychain belong in the repository.
 
 `cargo xtask package --target aarch64-apple-darwin --sign-macos` finishes the

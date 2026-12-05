@@ -48,10 +48,19 @@ class SigningTests(unittest.TestCase):
         self.original_keychains = ["/Users/runner/Library/Keychains/login.keychain-db", "/Users/runner/Library/Keychains/path with spaces.keychain-db"]
         self.keychains = self.original_keychains.copy()
         self.cleanup_failure = None
+        self.notary_inputs = []
 
     def run_apple_tool(self, args, **kwargs):
         self.commands.append(args)
         self.assertFalse(set(kwargs["env"]) & set(macos_sign.SECRETS))
+        if args[:2] == ["xcrun", "notarytool"]:
+            self.notary_inputs.append(kwargs.get("input"))
+            self.assertEqual(args[args.index("--key") + 1], "/dev/stdin")
+            self.assertEqual(kwargs.get("input"), self.values["APPLE_API_KEY"])
+            self.assertNotIn(self.values["APPLE_API_KEY"], args)
+            for path in self.root.rglob("*"):
+                if path.is_file():
+                    self.assertNotIn(self.values["APPLE_API_KEY"].encode(), path.read_bytes(), str(path))
         operation = args[1]
         if args[0] == "xcrun":
             operation = args[2]
@@ -135,6 +144,12 @@ class SigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "APPLE_CERTIFICATE_BASE64"):
                 macos_sign.sign(self.staging, self.diagnostics)
         run.assert_not_called()
+
+    def test_api_key_is_piped_for_each_notary_operation_without_plaintext_files(self):
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.sign(self.staging, self.diagnostics)
+        self.assertEqual(self.notary_inputs, [self.values["APPLE_API_KEY"]] * 3)
+        self.assert_credentials_removed()
 
     def test_keychain_cleanup_attempts_all_steps_even_when_restore_or_delete_fails(self):
         for cleanup_failure in ("restore", "delete"):

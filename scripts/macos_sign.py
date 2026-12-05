@@ -53,13 +53,14 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def command(*args, check=True):
+def command(*args, check=True, input_data=None):
     # Do not let a CalledProcessError display the password-bearing argv.
     result = subprocess.run(
         [str(arg) for arg in args],
         check=False,
         capture_output=True,
         text=True,
+        input=input_data,
         env={key: value for key, value in os.environ.items() if key not in SECRETS},
     )
     if check and result.returncode:
@@ -167,10 +168,7 @@ def sign(staging, diagnostics):
         original_keychains = shlex.split(command("security", "list-keychains", "-d", "user").stdout)
         certificate = work / "certificate.p12"
         certificate.write_bytes(base64.b64decode("".join(values["APPLE_CERTIFICATE_BASE64"].split()), validate=True))
-        private_key = work / "AuthKey.p8"
-        private_key.write_text(values["APPLE_API_KEY"])
         certificate.chmod(0o600)
-        private_key.chmod(0o600)
         command("security", "create-keychain", "-p", keychain_password, keychain)
         created = True
         command("security", "list-keychains", "-d", "user", "-s", keychain, *original_keychains)
@@ -193,17 +191,19 @@ def sign(staging, diagnostics):
             verify_identity(staging / relative)
         submission = work / "submission.zip"
         command("ditto", "-c", "-k", "--keepParent", staging, submission)
-        auth = ("--key", private_key, "--key-id", values["APPLE_API_KEY_ID"], "--issuer", values["APPLE_API_ISSUER_ID"])
-        result = command("xcrun", "notarytool", "submit", submission, *auth, "--output-format", "json", check=False)
+        # Feed the PEM key through an anonymous pipe for each invocation.
+        # No unencrypted .p8 file is written to the runner's filesystem.
+        auth = ("--key", "/dev/stdin", "--key-id", values["APPLE_API_KEY_ID"], "--issuer", values["APPLE_API_ISSUER_ID"])
+        result = command("xcrun", "notarytool", "submit", submission, *auth, "--output-format", "json", check=False, input_data=values["APPLE_API_KEY"])
         retain_result(diagnostics, "submit", result)
         if result.returncode:
             raise RuntimeError("notarytool submit failed; check the submission diagnostics")
         submitted = json.loads(result.stdout)
         submission_id = str(uuid.UUID(submitted["id"]))
         print(f"Notarization submitted: {submission_id}", flush=True)
-        result = command("xcrun", "notarytool", "wait", submission_id, *auth, "--timeout", "30m", "--output-format", "json", check=False)
+        result = command("xcrun", "notarytool", "wait", submission_id, *auth, "--timeout", "30m", "--output-format", "json", check=False, input_data=values["APPLE_API_KEY"])
         retain_result(diagnostics, "status", result)
-        log = command("xcrun", "notarytool", "log", submission_id, *auth, check=False)
+        log = command("xcrun", "notarytool", "log", submission_id, *auth, check=False, input_data=values["APPLE_API_KEY"])
         retain_result(diagnostics, "notarization-log", log)
         if result.returncode or json.loads(result.stdout).get("status") != "Accepted":
             raise RuntimeError(f"notarization did not reach Accepted within 30 minutes: {submission_id}")
