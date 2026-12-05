@@ -4,17 +4,28 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated hosted
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Drawing.Common
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 public static class PinInput {
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attr,
+        out NativeRect bounds, int length);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter,
         int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    public static int[] ForegroundBounds(IntPtr window) {
+        if (window == IntPtr.Zero || window != GetForegroundWindow() ||
+            DwmGetWindowAttribute(window, 9, out NativeRect frame, Marshal.SizeOf<NativeRect>()) != 0)
+            return null;
+        return new int[] { frame.Left, frame.Top, frame.Right - frame.Left, frame.Bottom - frame.Top };
+    }
     public static bool Place(IntPtr window) {
         return SetWindowPos(window, IntPtr.Zero, 42, 64, 0, 0, 0x0015);
     }
@@ -89,8 +100,37 @@ $report = [ordered]@{
     frames = [Collections.Generic.List[string]]::new()
 }
 
-function Start-Workspace {
+function Save-StartupFrames($process) {
+    $directory = Join-Path $Output 'startup'
+    New-Item -ItemType Directory -Force $directory | Out-Null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $sample = 0
+    while ($clock.Elapsed.TotalSeconds -lt 3 -and $sample -lt 32) {
+        $process.Refresh()
+        $handle = $process.MainWindowHandle
+        $bounds = [PinInput]::ForegroundBounds($handle)
+        if ($bounds -and $bounds[2] -gt 0 -and $bounds[3] -gt 0) {
+            $snapshot = [Drawing.Bitmap]::new($bounds[2], $bounds[3])
+            try {
+                $graphics = [Drawing.Graphics]::FromImage($snapshot)
+                try {
+                    $graphics.CopyFromScreen($bounds[0], $bounds[1], 0, 0, $snapshot.Size)
+                } finally { $graphics.Dispose() }
+                if ([PinInput]::GetForegroundWindow() -eq $handle) {
+                    $file = Join-Path $directory ('{0:d2}.png' -f $sample)
+                    $snapshot.Save($file, [Drawing.Imaging.ImageFormat]::Png)
+                    $sample++
+                }
+            } finally { $snapshot.Dispose() }
+        }
+        Start-Sleep -Milliseconds 25
+    }
+    $report.startup_frames = $sample
+}
+
+function Start-Workspace([switch]$SampleStartup) {
     $process = [Diagnostics.Process]::Start($start)
+    if ($SampleStartup) { Save-StartupFrames $process }
     $window = Wait-For 'archive window' {
         $process.Refresh()
         if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq $title) { $process.MainWindowHandle }
@@ -196,7 +236,7 @@ try {
     $moved = Join-Path $fixtureRoot 'Atlas-temporarily-moved'
     Move-Item -LiteralPath $atlas -Destination $moved
     try {
-        $scene = Start-Workspace
+        $scene = Start-Workspace -SampleStartup
         $app = $scene.process
         Expect-Order $scene.root @('Atlas')
         Start-Sleep -Milliseconds 300
