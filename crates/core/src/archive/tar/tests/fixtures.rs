@@ -221,15 +221,17 @@ pub(super) fn python3() -> Option<PathBuf> {
 }
 
 /// Every file under `root` with its bytes, and every link with its target.
+/// Names join their components with `/` on every system, as archive paths
+/// do.
 pub(super) fn tree(root: &Path) -> Vec<(String, Vec<u8>)> {
     let mut found = Vec::new();
-    let mut stack = vec![PathBuf::new()];
-    while let Some(relative) = stack.pop() {
+    let mut stack = vec![(PathBuf::new(), String::new())];
+    while let Some((relative, prefix)) = stack.pop() {
         for item in fs::read_dir(root.join(&relative)).unwrap() {
             let item = item.unwrap();
             let path = relative.join(item.file_name());
             let kind = item.file_type().unwrap();
-            let name = path.to_string_lossy().into_owned();
+            let name = format!("{prefix}{}", item.file_name().to_string_lossy());
             if kind.is_symlink() {
                 let target = fs::read_link(root.join(&path)).unwrap();
                 found.push((
@@ -238,7 +240,7 @@ pub(super) fn tree(root: &Path) -> Vec<(String, Vec<u8>)> {
                 ));
             } else if kind.is_dir() {
                 found.push((format!("{name}/"), Vec::new()));
-                stack.push(path);
+                stack.push((path, format!("{name}/")));
             } else {
                 found.push((name, fs::read(root.join(&path)).unwrap()));
             }
