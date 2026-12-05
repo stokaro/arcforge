@@ -5363,9 +5363,24 @@ fn inspector_property_card_keeps_labels_and_values_visible_at_high_zoom() {
         ("Compressed", "267 bytes".into()),
         ("Path", "Documents/Привет/Guide.txt".into()),
     ];
-    for width in [60.0, 100.0, 360.0] {
-        let context = egui::Context::default();
-        configure_style(&context);
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut compressed_width = 0.0;
+    let mut font_frame = context.run_ui(egui::RawInput::default(), |ui| {
+        compressed_width = ui
+            .painter()
+            .layout_no_wrap(
+                "Compressed".into(),
+                typography::regular(METRICS.small),
+                egui::Color32::WHITE,
+            )
+            .size()
+            .x;
+    });
+    font_frame.textures_delta.clear();
+    let just_wide_enough = compressed_width + 4.0;
+
+    for width in [just_wide_enough, 60.0, 100.0, 360.0] {
         let mut output = context.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -5386,6 +5401,13 @@ fn inspector_property_card_keeps_labels_and_values_visible_at_high_zoom() {
                 })
                 .unwrap_or_else(|| panic!("{label:?} is missing at {width} points"));
             assert!(!text.galley.elided, "{label:?} is elided at {width} points");
+            if width == just_wide_enough && label == "Compressed" {
+                assert_eq!(
+                    text.galley.rows.len(),
+                    1,
+                    "the caption fits inside the card at {width} points"
+                );
+            }
             let rect = text.galley.rect.translate(text.pos.to_vec2());
             assert!(
                 clip.expand(1.0).contains_rect(rect),
