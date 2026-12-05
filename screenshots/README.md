@@ -37,6 +37,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
 | [GNOME Wayland at 200%](gnome-hidpi-workspace/README.md) | Normal and compact startup and image preview in both themes, with the trailing table column revealed by the scrollbar |
 | [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane motion, outside-window selection, compact Outline, and detached preview clipboard replay |
+| [Plasma Wayland at 200%](plasma-hidpi-workspace/README.md) | Breeze window chrome, normal and compact startup and PNG inspection, and the trailing table column revealed by the scrollbar |
 | [KDE pane motion](kde-pane-motion/README.md) | Both pane toggles with an archive open on KWin X11 and at empty startup on Plasma Wayland, with live animation preference changes |
 | [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |

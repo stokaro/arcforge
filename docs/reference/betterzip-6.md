@@ -678,6 +678,11 @@ use a quarter-second motion with immediate layout changes under the platform's
 reduced-motion setting. Plasma can disable the transition through the XDG
 Settings portal or its native zero animation-duration factor on older releases.
 
+The [Plasma Wayland 200% replay](../../screenshots/plasma-hidpi-workspace/README.md)
+shows the compact and normal workspace with Breeze window chrome in both
+appearances. The selected preview and property card stay visible while the
+table scrolls to the remaining columns.
+
 The checksum control pairs the recorded CRC32 with an on-demand SHA-256
 calculation for one saved member. The popup uses AppKit and Win32 menus on
 their native shells. The Linux winit workspace uses ArcForge's shared menu

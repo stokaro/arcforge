@@ -141,3 +141,11 @@ the same file selected in each appearance. The full compact command inventory
 remains open in [#475](https://github.com/stokaro/arcforge/issues/475).
 [Windows 120 DPI](../../../../screenshots/desktop-workspace/windows-11-layout-125/README.md) ·
 [Hosted GNOME compact replay](../../../../screenshots/desktop-workspace/wayland-layout.md#hosted-compact-gnome-replay)
+
+## Supplemental Plasma 200% workspace evidence
+
+KWin 6.3.6 and Breeze verified normal and compact client sizes at 200%
+in both appearances. A real scrollbar drag at 900 logical points revealed
+Ratio with the same PNG selected and metadata collapsed. The compositor
+and Wayland client trace establish the scale and buffer sizes.
+[Plasma 200% replay and composed frames](../../../../screenshots/plasma-hidpi-workspace/README.md)
