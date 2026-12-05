@@ -141,7 +141,7 @@ pub enum Scene {
     NewArchiveReview,
     /// The save panel of New Archive with its Format control (#502).
     NewArchiveFormat,
-    /// Store or Deflate, after Compression Options in the review.
+    /// Store or Deflate, after Options…, Compression… in the review.
     NewArchiveMethod,
     NewArchiveDestination,
     NewArchiveError,
@@ -162,6 +162,10 @@ pub enum Scene {
     /// New Archive's Solid Compression question for RAR 4, with the
     /// libarchive warning; the observer chooses Solid.
     NewRarSolid,
+    /// The settings behind the Options… of that solid RAR 4 archive's
+    /// review (#502): Compression…, Password… and More Options…; the
+    /// observer cancels them, which returns to the review.
+    NewRarOptions,
     /// The review of that solid RAR 4 archive, with the same warning; the
     /// observer cancels it.
     NewRarReview,
@@ -308,6 +312,7 @@ impl Scene {
         Self::RarEntry,
         Self::RarInfo,
         Self::NewRarSolid,
+        Self::NewRarOptions,
         Self::NewRarReview,
         Self::EncryptedOpenPassword,
         // Scene 81 comes next so that scene 75 checks that its Cancel left
@@ -410,6 +415,7 @@ impl Scene {
             Self::RarEntry => "70-rar-entry-details",
             Self::RarInfo => "71-rar-archive-info",
             Self::NewRarSolid => "72-new-rar-solid",
+            Self::NewRarOptions => "93-new-rar-options",
             Self::NewRarReview => "73-new-rar-review",
             Self::EncryptedOpenPassword => "74-encrypted-open-alert",
             Self::WrongPasswordRetry => "81-wrong-password-retry",
@@ -478,6 +484,7 @@ impl Scene {
                 | Self::NewStreamLevel
                 | Self::NewStreamReview
                 | Self::NewRarSolid
+                | Self::NewRarOptions
                 | Self::NewRarReview
                 | Self::EncryptedOpenPassword
                 | Self::WrongPasswordRetry
@@ -601,6 +608,9 @@ pub struct ReadyNewArchive {
     pub stream: Option<ReadyStream>,
     /// The save panel the review's Choose Destination opened (#502).
     pub panel: Option<ReadyCreationPanel>,
+    /// The settings behind the review's Options…, as the platform writes
+    /// them; none when the alert is not the review (#502).
+    pub options: Vec<String>,
 }
 
 /// The save panel New Archive asked the platform for: its title, the
@@ -1732,7 +1742,7 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(rar::LOCKED_FIXTURE),
                 );
             }
-            Scene::NewRarSolid | Scene::NewRarReview => {
+            Scene::NewRarSolid | Scene::NewRarOptions | Scene::NewRarReview => {
                 return self.prepare_new_rar_capture(scene, context, saved_copy);
             }
             Scene::RarStagedEdit

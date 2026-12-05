@@ -123,3 +123,10 @@ Method keeps Deflate… and Store. The capture now records that panel as scene
 (`57-new-archive-method`). The 02 Compression images above still show the
 seven-button alert and the old scene names until the next CI capture replaces
 them; no new image in this folder comes from a local run.
+
+The review now asks one question with three buttons besides Cancel: Choose
+Destination… (the default), Add More Inputs… and Options…. Compression…, One
+ZIP per Input… and ZIP Write Limits… are behind Options…, and scene 57 is
+reached through Options… and Compression…. The 01 Review and 03 Destination
+images still show Compression Options… and One ZIP per Input… in the review
+until the next CI capture replaces them.

@@ -42,7 +42,8 @@ fn capture_checked(
     let open_agenda = scene == "52-add-picker";
     let stage_changes = scene == "53-add-picked-review";
     // Scene 56's save panel is captured and canceled; the review it returns
-    // to opens Compression Options in the application before scene 57.
+    // to opens Options…, Compression… in the application before scene 57.
+    // Scenes 73 and 93 are canceled, so nothing is written.
     let creation_action = match scene {
         "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
             Some(("ChooseDestination", "Choose Destination…"))

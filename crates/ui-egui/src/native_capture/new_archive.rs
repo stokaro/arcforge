@@ -43,12 +43,12 @@ impl ArchiveWorkspace {
             return false;
         }
         // The panel canceled in scene 56 returns to the review; scene 57
-        // opens Compression Options from it before it is presented.
+        // opens Options…, Compression… from it before it is presented.
         if matches!(scene, Scene::NewArchiveFormat | Scene::NewArchiveMethod)
             && step == Some(CaptureStep::DeflateReview)
         {
             if scene == Scene::NewArchiveMethod && preparing {
-                self.capture_walk(&["Compression Options…"], context);
+                self.capture_walk(&["Options…", "Compression…"], context);
                 return true;
             }
             return false;
@@ -81,6 +81,14 @@ impl ArchiveWorkspace {
             && preparing
             && self.capture_open_rar_solid(rar_destination.clone(), context)
         {
+            return true;
+        }
+        // Once scene 72 is recorded, the review its Solid leads to waits
+        // for scene 93, which opens its Options… before it is presented.
+        if scene == Scene::NewRarSolid && !preparing && self.capture_holds_rar_review() {
+            return false;
+        }
+        if scene == Scene::NewRarOptions && preparing && self.capture_open_rar_options(context) {
             return true;
         }
         // The recovery walkthrough passes the same steps to its own.
@@ -237,6 +245,7 @@ impl ArchiveWorkspace {
                     status: self.status.clone(),
                     stream: None,
                     panel,
+                    options: Vec::new(),
                 })));
             }
             let Some(alert) = self.capture_creation_alert() else {
@@ -279,6 +288,7 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             stream: None,
             panel,
+            options: self.capture_creation_options(),
         })))
     }
 
@@ -405,12 +415,14 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             stream,
             panel: None,
+            options: self.capture_creation_options(),
         })))
     }
 
     /// From the clean Field Notes.rar of scenes 70 and 71: plan the Station
     /// Log folder and choose RAR 4 at Normal. The observer chooses Solid in
-    /// the native question, then cancels the review, so nothing is written.
+    /// the native question, then cancels the review's options and the
+    /// review, so nothing is written.
     pub(crate) fn prepare_new_rar_capture(
         &mut self,
         scene: Scene,
@@ -447,6 +459,10 @@ impl ArchiveWorkspace {
         };
         let shown = match scene {
             Scene::NewRarSolid => alert.question == platform_case("Solid Compression"),
+            Scene::NewRarOptions => {
+                alert.question == platform_case("RAR Options")
+                    && alert.detail.contains(RAR_SETTINGS)
+            }
             Scene::NewRarReview => {
                 alert.question == platform_case("Review New RAR Archive")
                     && alert.detail.contains(RAR_SETTINGS)
@@ -466,6 +482,7 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             stream: None,
             panel: None,
+            options: self.capture_creation_options(),
         })))
     }
 }

@@ -102,6 +102,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("70-rar-entry-details", None),
     ("71-rar-archive-info", None),
     ("72-new-rar-solid", None),
+    // The review Solid leads to opens its Options… first (#502).
+    ("93-new-rar-options", None),
     ("73-new-rar-review", None),
     ("74-encrypted-open-alert", None),
     // Scene 75 starts only after scene 81's prompt was canceled, as scene
@@ -153,6 +155,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "67-new-stream-level"
             | "68-new-stream-review"
             | "72-new-rar-solid"
+            | "93-new-rar-options"
             | "73-new-rar-review"
             | "74-encrypted-open-alert"
             | "76-rar-save-review"
@@ -1291,15 +1294,19 @@ fn capture(
                 "70-rar-entry-details"
                     | "71-rar-archive-info"
                     | "72-new-rar-solid"
+                    | "93-new-rar-options"
                     | "73-new-rar-review"
                     | "74-encrypted-open-alert"
                     | "81-wrong-password-retry"
             ) {
-                // Scenes 71 to 73 keep the archive scene 70 opened; the
-                // password scenes open none.
+                // Scenes 71 to 73 and 93 keep the archive scene 70 opened;
+                // the password scenes open none.
                 if matches!(
                     *scene,
-                    "71-rar-archive-info" | "72-new-rar-solid" | "73-new-rar-review"
+                    "71-rar-archive-info"
+                        | "72-new-rar-solid"
+                        | "93-new-rar-options"
+                        | "73-new-rar-review"
                 ) {
                     let opened = read_json(&clients.join("70-rar-entry-details.json"))?;
                     if observed["snapshot_id"] != opened["snapshot_id"] {
@@ -3047,14 +3054,15 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     let review = &value["new_archive_review"];
     let problem = &value["workspace_error"];
     let detail = review["detail"].as_str().unwrap_or_default();
+    // The review asks one question; the ZIP's settings are behind
+    // Options… (#502).
     let review_actions = cased(
         value,
-        &[
-            "Choose Destination…",
-            "Compression Options…",
-            "One ZIP per Input…",
-            "Add More Inputs…",
-        ],
+        &["Choose Destination…", "Add More Inputs…", "Options…"],
+    );
+    let review_options = cased(
+        value,
+        &["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
     );
     let valid = match scene {
         "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
@@ -3062,6 +3070,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
             let error = scene == "59-new-archive-error";
             review["question"] == case_of(value, "Review New ZIP Archive")
                 && review["actions"] == review_actions
+                && review["options"] == review_options
                 && detail.contains("1 entry")
                 && detail.contains("Encryption is unavailable.")
                 && detail.contains(if initial {
@@ -3134,12 +3143,10 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
                 && review["actions"]
                     == cased(
                         value,
-                        &[
-                            "Choose Destination…",
-                            "Compression Options…",
-                            "Add More Inputs…",
-                        ],
+                        &["Choose Destination…", "Add More Inputs…", "Options…"],
                     )
+                // A stream's one setting, its level, opens from Options….
+                && review["options"] == cased(value, &["Compression…"])
                 && detail.contains("1 entry")
                 && detail.contains(STREAM_SETTINGS)
                 // The input row is in the detail or, where the platform
@@ -3306,10 +3313,11 @@ fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
-/// Scenes 72 and 73: from the clean RAR of scenes 70 and 71, the Station
-/// Log folder is planned as a RAR 4 archive at Normal. Solid RAR 4 warns
-/// that libarchive cannot open it, in the question and again in the review,
-/// which the observer cancels.
+/// Scenes 72, 93 and 73: from the clean RAR of scenes 70 and 71, the
+/// Station Log folder is planned as a RAR 4 archive at Normal. Solid RAR 4
+/// warns that libarchive cannot open it, in the question and again in the
+/// review. The review's Options… show its settings three to a page, and
+/// the observer cancels them and then the review.
 fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"] != RAR_FIXTURE
@@ -3323,6 +3331,16 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
     let review = &value["new_archive_review"];
     let detail = review["detail"].as_str().unwrap_or_default();
     let rows = review["details"].as_str().unwrap_or_default();
+    if scene == "93-new-rar-options" {
+        let valid = review["question"] == case_of(value, "RAR Options")
+            && review["kind"] == "question"
+            && review["actions"] == cased(value, &["Compression…", "Password…", "More Options…"])
+            && detail.contains(&format!("{RAR_SETTINGS}\nNo password."));
+        if !valid {
+            return Err(format!("{scene} did not present the RAR archive's settings").into());
+        }
+        return Ok(());
+    }
     let valid = review["kind"] == "warning"
         && detail.contains(SOLID_RAR4_WARNING)
         && match scene {
@@ -3336,14 +3354,13 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
                     && review["actions"]
                         == cased(
                             value,
-                            &[
-                                "Choose Destination…",
-                                "Compression Options…",
-                                "Password…",
-                                "Volumes…",
-                                "Recovery…",
-                                "Add More Inputs…",
-                            ],
+                            &["Choose Destination…", "Add More Inputs…", "Options…"],
+                        )
+                    // Every RAR setting stays behind Options….
+                    && review["options"]
+                        == cased(
+                            value,
+                            &["Compression…", "Password…", "Volumes…", "Recovery…"],
                         )
                     && detail.contains("3 entries")
                     && detail.contains(RAR_SETTINGS)
@@ -5605,25 +5622,28 @@ mod tests {
                 "question": "Review New Compressed File",
                 "detail": format!("1 entry · 26 bytes · {STREAM_SETTINGS}\nEncryption is unavailable."),
                 "details": "Agenda.txt",
-                "actions": ["Choose Destination…", "Compression Options…", "Add More Inputs…"],
+                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
+                "options": ["Compression…"],
             },
         });
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_ok());
         review["new_archive_review"]["details"] = json!("Agenda.txt · ZIP mode 0644");
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
         review["new_archive_review"]["details"] = json!("Agenda.txt");
+        // A stream has no per-input layout, and the review offers three
+        // actions at most (#502).
+        review["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
+        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
+        review["new_archive_review"]["options"] = json!(["Compression…"]);
         review["new_archive_review"]["actions"] = json!([
             "Choose Destination…",
             "Compression Options…",
-            "One ZIP per Input…",
-            "Add More Inputs…"
+            "Add More Inputs…",
+            "Options…"
         ]);
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-        review["new_archive_review"]["actions"] = json!([
-            "Choose Destination…",
-            "Compression Options…",
-            "Add More Inputs…"
-        ]);
+        review["new_archive_review"]["actions"] =
+            json!(["Choose Destination…", "Add More Inputs…", "Options…"]);
         review["new_archive_review"]["detail"] =
             json!("1 entry · XZ level 6 · One file, without a ZIP");
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
@@ -5671,10 +5691,16 @@ mod tests {
                 "question": "Review New ZIP Archive",
                 "detail": format!("1 entry · Store · ZIP64 when needed\nEncryption is unavailable.\n{error}"),
                 "details": format!("Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
-                "actions": ["Choose Destination…", "Compression Options…", "One ZIP per Input…", "Add More Inputs…"],
+                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
+                "options": ["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
             },
         });
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
+        // The ZIP Write Limits stay behind Options….
+        scene["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        scene["new_archive_review"]["options"] =
+            json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]);
         scene["staged_path"] = json!("Other.txt");
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
         scene["staged_path"] = json!("Revised.txt");
@@ -5825,6 +5851,8 @@ mod tests {
             ("10% of the Volumes", "10% of the volumes"),
             ("Brotli Level", "Brotli level"),
             ("RAR 5…", "RAR 5…"),
+            ("ZIP Write Limits…", "ZIP write limits…"),
+            ("RAR Options", "RAR options"),
         ] {
             assert_eq!(os_case("windows", title), windows);
             assert_eq!(os_case("linux", title), title);
@@ -6524,29 +6552,63 @@ mod tests {
             );
         }
 
+        // Scene 93: the review's options, three to a page (#502).
+        let mut options = solid.clone();
+        let page = &mut options["new_archive_review"];
+        page["question"] = json!("RAR Options");
+        page["detail"] = json!(format!(
+            "{RAR_SETTINGS}\nNo password.\n\nThe review shows the new settings before anything is written."
+        ));
+        page["actions"] = json!(["Compression…", "Password…", "More Options…"]);
+        page["kind"] = json!("question");
+        assert!(alert_scene("93-new-rar-options"));
+        assert!(validate_alert_state(&options, "93-new-rar-options").is_ok());
+        for (pointer, value) in [
+            (
+                "/new_archive_review/actions",
+                json!(["Compression…", "Password…", "Volumes…", "Recovery…"]),
+            ),
+            ("/new_archive_review/detail", json!("No password.")),
+            (
+                "/new_archive_review/question",
+                json!("Review New RAR Archive"),
+            ),
+            ("/archive_name", json!(CREATED_STREAM)),
+        ] {
+            let mut invalid = options.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "93-new-rar-options").is_err(),
+                "{pointer}"
+            );
+        }
+
         let review = &mut solid["new_archive_review"];
         review["question"] = json!("Review New RAR Archive");
         review["detail"] = json!(format!(
             "3 entries · 87 B · {RAR_SETTINGS}\nNo password.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
         ));
         review["details"] = json!("Station Log/\nStation Log/notes.txt\nStation Log/readings.csv");
-        review["actions"] = json!([
-            "Choose Destination…",
-            "Compression Options…",
-            "Password…",
-            "Volumes…",
-            "Recovery…",
-            "Add More Inputs…"
-        ]);
+        review["actions"] = json!(["Choose Destination…", "Add More Inputs…", "Options…"]);
+        review["options"] = json!(["Compression…", "Password…", "Volumes…", "Recovery…"]);
         assert!(alert_scene("73-new-rar-review"));
         assert!(validate_alert_state(&solid, "73-new-rar-review").is_ok());
         for (pointer, value) in [
-            // A RAR review offers a password and says there is none.
+            // A RAR review offers a password behind Options… and says
+            // there is none.
+            (
+                "/new_archive_review/options",
+                json!(["Compression…", "Volumes…", "Recovery…"]),
+            ),
+            // At most three actions besides Cancel (#502).
             (
                 "/new_archive_review/actions",
                 json!([
                     "Choose Destination…",
                     "Compression Options…",
+                    "Password…",
+                    "Volumes…",
+                    "Recovery…",
                     "Add More Inputs…"
                 ]),
             ),
@@ -6557,13 +6619,8 @@ mod tests {
                 )),
             ),
             (
-                "/new_archive_review/actions",
-                json!([
-                    "Choose Destination…",
-                    "Compression Options…",
-                    "One ZIP per Input…",
-                    "Add More Inputs…"
-                ]),
+                "/new_archive_review/options",
+                json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]),
             ),
             (
                 "/new_archive_review/detail",

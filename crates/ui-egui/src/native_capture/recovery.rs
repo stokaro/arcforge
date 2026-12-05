@@ -119,6 +119,7 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             stream: None,
             panel: None,
+            options: self.capture_creation_options(),
         })))
     }
 

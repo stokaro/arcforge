@@ -93,4 +93,6 @@ the capture answers that panel with XZ file and the levels follow: scene 66
 (`66-new-stream-default-level`) offers Level 6 and Other Levels…, and scene 67
 offers Level 0, Level 1 and Other Levels…. The images in this folder still
 show the Single-File Format alert and levels 0 to 2 until the next CI capture
-replaces them.
+replaces them. Scene 68's review now offers Choose Destination…, Add More
+Inputs… and Options…, which opens the level at once; the 03 Review image still
+shows Compression Options… until then.

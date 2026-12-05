@@ -48,6 +48,9 @@ enum Step {
     Planning,
     Checking,
     Review,
+    /// The reviewed type's settings behind the review's Options…, a page
+    /// from this offset (see [`level_page`]).
+    Options(u32),
     /// ZIP's Store or Deflate.
     Compression,
     /// Deflate's levels, a page from this offset (see [`level_page`]).
@@ -216,6 +219,9 @@ pub(super) struct NewArchive {
     /// differed from the reviewed one. The panel opens with them again
     /// after the new type's settings and review.
     panel_destination: Option<PathBuf>,
+    /// The last plan was refused for the ZIP write limits, so the first
+    /// alert offers ZIP Write Limits… in place of Review Contents….
+    limits_refused: bool,
 }
 
 /// The formats one file can be compressed as on its own, the most widely
@@ -245,7 +251,8 @@ const TAR_COMPRESSION: [Option<StreamFormat>; 8] = [
 
 /// A type the save panel of New Archive offers (#502). The panel chooses
 /// the type; the method and level of a newly chosen type follow in short
-/// questions, and Compression Options changes them for the reviewed type.
+/// questions, and Compression… in the review's Options… changes them for
+/// the reviewed type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PanelFormat {
     Zip,
@@ -324,6 +331,12 @@ fn default_offset(levels: &std::ops::RangeInclusive<u32>, default: u32) -> u32 {
     default.clamp(*levels.start(), *levels.end()) - levels.start()
 }
 
+/// The rows on one page of the review: all of them where the platform
+/// scrolls the review, five where it does not.
+fn review_page_size(scroll: bool) -> usize {
+    if scroll { 256 } else { 5 }
+}
+
 /// The levels one page of a level question offers, as offsets from the
 /// first level, and the offset Other Levels… opens. Up to three levels fit
 /// on one page; more go two to a page beside Other Levels…, so no page has
@@ -370,7 +383,7 @@ pub(super) fn windows_case(text: &str) -> String {
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CaptureStep {
-    /// The review of a ZIP with Deflate, before Compression Options.
+    /// The review of a ZIP with Deflate, before Options…, Compression….
     DeflateReview,
     /// ZIP Compatibility, after Store or a Deflate level.
     Compatibility,
@@ -475,9 +488,130 @@ impl NewArchive {
     }
 
     /// The first question of the reviewed type's method and level, which
-    /// Compression Options opens, or None when the type has none.
+    /// Compression… in the review's options opens, or None when the type
+    /// has none.
     fn options_step(&self) -> Option<Step> {
         first_step(PanelFormat::of(self.options.format))
+    }
+
+    /// Whether the plan has something to write, so the review offers a
+    /// destination.
+    fn can_choose_destination(&self) -> bool {
+        self.inputs.as_ref().is_some_and(|plan| {
+            self.summary.added != 0 || (!plan.separate() && self.summary.skipped == 0)
+        })
+    }
+
+    /// The number of pages the review's rows take at `page_size` rows each.
+    fn review_pages(&self, page_size: usize) -> usize {
+        self.inputs.as_ref().map_or(1, |plan| {
+            plan.rows(&self.summary).div_ceil(page_size).max(1)
+        })
+    }
+
+    /// The reviewed type's method and level, and what the archive will be,
+    /// as the review and its options state them.
+    fn settings(&self) -> (String, &'static str) {
+        match self.options.format {
+            CreateFormat::Stream(stream) => (
+                format!("{} level {}", stream.format.name(), stream.level),
+                "One file, without a ZIP",
+            ),
+            CreateFormat::Rar(rar) => (
+                rar.summary(),
+                if rar.volume_size.is_some() {
+                    "RAR volume set"
+                } else {
+                    "RAR archive"
+                },
+            ),
+            CreateFormat::SevenZip(sevenz) => (sevenz.summary(), "7z archive"),
+            CreateFormat::Tar(tar) => (
+                tar.compression.map_or_else(
+                    || "Not compressed".to_owned(),
+                    |compression| {
+                        format!("{} level {}", compression.format.name(), compression.level)
+                    },
+                ),
+                tar.variant.label(),
+            ),
+            CreateFormat::Zip => {
+                let compression = match self.options.compression {
+                    CreateCompression::Stored => "Store".to_owned(),
+                    CreateCompression::Deflate { level } => format!("Deflate level {level}"),
+                };
+                let size = match self.options.size_mode {
+                    ZipSizeMode::Classic => "Classic ZIP",
+                    ZipSizeMode::AllowZip64 => "ZIP64 when needed",
+                };
+                (compression, size)
+            }
+        }
+    }
+
+    /// Whether the archive is written with a password, as the review says.
+    fn encryption_line(&self) -> &'static str {
+        match (self.rar(), &self.encryption) {
+            (None, _) => "Encryption is unavailable.",
+            (Some(_), None) => "No password.",
+            (Some(_), Some(encryption)) if encryption.encrypt_names => {
+                "Password protected; file names are encrypted too."
+            }
+            (Some(_), Some(_)) => "Password protected; file names stay visible.",
+        }
+    }
+
+    /// The labels of the settings behind the review's Options…, as the
+    /// platform writes them; none away from the review.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn review_options(&self, scroll: bool) -> Vec<String> {
+        if self.step != Step::Review {
+            return Vec::new();
+        }
+        self.option_items(self.review_pages(review_page_size(scroll)) > 1)
+            .into_iter()
+            .map(|(label, ..)| platform_case(label))
+            .collect()
+    }
+
+    /// The settings of the reviewed type behind the review's Options…, in
+    /// order: its method and level, then a RAR archive's password, volumes
+    /// and recovery, or a ZIP's layout and write limits. Where the review's
+    /// rows are `paged`, Next Page takes the place of Add More Inputs…,
+    /// which comes first here instead. The review keeps three actions at
+    /// most, and so does each page of these (#502).
+    fn option_items(&self, paged: bool) -> Vec<(&'static str, char, Choice)> {
+        let Some(plan) = &self.inputs else {
+            return Vec::new();
+        };
+        let can_choose_destination = self.can_choose_destination();
+        let rar = self.rar().is_some();
+        let mut items = Vec::new();
+        if paged {
+            items.push(("Add More Inputs…", 'A', Choice::More));
+        }
+        if (can_choose_destination || !rar) && self.options_step().is_some() {
+            items.push(("Compression…", 'C', Choice::Compression));
+        }
+        // Only a RAR archive is written with a password.
+        if can_choose_destination && rar {
+            items.push(("Password…", 'P', Choice::RarPasswords));
+            items.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
+            items.push(("Recovery…", 'R', Choice::RarRecovery));
+        }
+        // A stream holds one file and One ZIP per Input writes ZIPs; the
+        // write limits apply to ZIPs only.
+        if self.options.format == CreateFormat::Zip {
+            if !self.sources.is_empty() {
+                items.push(if plan.separate() {
+                    ("Combine in One ZIP…", 'b', Choice::Layout)
+                } else {
+                    ("One ZIP per Input…", 'I', Choice::Layout)
+                });
+            }
+            items.push((ZIP_WRITE_LIMITS, 'L', Choice::Limits));
+        }
+        items
     }
 }
 
@@ -627,7 +761,7 @@ impl NewArchive {
         let mut details = None;
         let mut warning = false;
         let mut dismiss = Dismiss::Cancel;
-        let page_size = if scroll { 256 } else { 5 };
+        let page_size = review_page_size(scroll);
         let levels = [
             "Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6", "Level 7", "Level 8",
             "Level 9",
@@ -646,16 +780,18 @@ impl NewArchive {
                     warning = true;
                     let _ = write!(detail, "\n\n{problem}");
                 }
-                (
-                    "New Archive",
-                    detail,
-                    vec![
-                        ("Add Files…", 'F', Choice::Pick(false)),
-                        ("Add Folders…", 'o', Choice::Pick(true)),
-                        ("Review Contents…", 'R', Choice::Plan),
-                        (ZIP_WRITE_LIMITS, 'L', Choice::Limits),
-                    ],
-                )
+                // Three actions at most (#502). A plan the ZIP write limits
+                // refused needs other limits before it is reviewed again;
+                // otherwise the limits are in the ZIP review's Options… and
+                // in the File menu.
+                let add_files = ("Add Files…", 'F', Choice::Pick(false));
+                let add_folders = ("Add Folders…", 'o', Choice::Pick(true));
+                let actions = if self.limits_refused {
+                    vec![(ZIP_WRITE_LIMITS, 'L', Choice::Limits), add_files, add_folders]
+                } else {
+                    vec![add_files, add_folders, ("Review Contents…", 'R', Choice::Plan)]
+                };
+                ("New Archive", detail, actions)
             }
             Step::Review => {
                 let plan = self.inputs.as_ref()?;
@@ -665,40 +801,8 @@ impl NewArchive {
                 let rar = self.rar();
                 let sevenz = self.sevenz();
                 let tar = self.tar();
-                let (compression, size) = match self.options.format {
-                    CreateFormat::Stream(stream) => (format!("{} level {}", stream.format.name(), stream.level), "One file, without a ZIP"),
-                    CreateFormat::Rar(rar) => (
-                        rar.summary(),
-                        if rar.volume_size.is_some() { "RAR volume set" } else { "RAR archive" },
-                    ),
-                    CreateFormat::SevenZip(sevenz) => (sevenz.summary(), "7z archive"),
-                    CreateFormat::Tar(tar) => (
-                        tar.compression.map_or_else(
-                            || "Not compressed".to_owned(),
-                            |compression| format!("{} level {}", compression.format.name(), compression.level),
-                        ),
-                        tar.variant.label(),
-                    ),
-                    CreateFormat::Zip => {
-                        let compression = match self.options.compression {
-                            CreateCompression::Stored => "Store".to_owned(),
-                            CreateCompression::Deflate { level } => format!("Deflate level {level}"),
-                        };
-                        let size = match self.options.size_mode {
-                            ZipSizeMode::Classic => "Classic ZIP",
-                            ZipSizeMode::AllowZip64 => "ZIP64 when needed",
-                        };
-                        (compression, size)
-                    }
-                };
-                let encryption = match (rar, &self.encryption) {
-                    (None, _) => "Encryption is unavailable.",
-                    (Some(_), None) => "No password.",
-                    (Some(_), Some(encryption)) if encryption.encrypt_names => {
-                        "Password protected; file names are encrypted too."
-                    }
-                    (Some(_), Some(_)) => "Password protected; file names stay visible.",
-                };
+                let (compression, size) = self.settings();
+                let encryption = self.encryption_line();
                 let mut detail = format!(
                     "{} · {} · {compression} · {size}\n{encryption}\n{}",
                     super::counted(summary.added as u64, "entry", "entries"),
@@ -756,9 +860,11 @@ impl NewArchive {
                 } else if !rows.is_empty() {
                     let _ = write!(detail, "\n\n{rows}");
                 }
+                // The review asks one question (#502): its destination, Add
+                // More Inputs… (or the next page of rows, where they are
+                // paged), and the type's settings behind Options….
                 let mut actions = Vec::new();
-                let can_choose_destination = summary.added != 0 || (!plan.separate() && summary.skipped == 0);
-                if can_choose_destination {
+                if self.can_choose_destination() {
                     actions.push((
                         match (summary.problems == 0, plan.separate()) {
                             (false, _) => "Use Eligible Items…",
@@ -769,32 +875,19 @@ impl NewArchive {
                         Choice::Destination,
                     ));
                 }
-                // The reviewed type's method and level; the save panel
-                // chooses another type.
-                if (can_choose_destination || rar.is_none()) && self.options_step().is_some() {
-                    actions.push(("Compression Options…", 'O', Choice::Options));
-                }
-                // Only a RAR archive is written with a password.
-                if can_choose_destination && rar.is_some() {
-                    actions.push(("Password…", 'P', Choice::RarPasswords));
-                    actions.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
-                    actions.push(("Recovery…", 'R', Choice::RarRecovery));
-                }
-                // A stream holds one file and One ZIP per Input writes ZIPs;
-                // Compression Options leads back to a ZIP.
-                if !self.sources.is_empty() && zip {
-                    let (label, key) = if plan.separate() {
-                        ("Combine in One ZIP…", 'C')
-                    } else {
-                        ("One ZIP per Input…", 'I')
-                    };
-                    actions.push((label, key, Choice::Layout));
-                }
                 if pages > 1 {
                     let (label, key) = if self.page + 1 == pages { ("First Page", 'F') } else { ("Next Page", 'N') };
                     actions.push((label, key, Choice::Page((self.page + 1) % pages)));
+                } else {
+                    actions.push(("Add More Inputs…", 'M', Choice::More));
                 }
-                actions.push(("Add More Inputs…", 'M', Choice::More));
+                // One setting opens at once; more open their own page.
+                let settings = self.option_items(pages > 1);
+                match settings.as_slice() {
+                    [] => {}
+                    [(_, _, choice)] => actions.push(("Options…", 'O', *choice)),
+                    _ => actions.push(("Options…", 'O', Choice::OptionsPage(0))),
+                }
                 let title = if plan.separate() {
                     "Review New ZIP Archives"
                 } else {
@@ -805,6 +898,29 @@ impl NewArchive {
                         CreateFormat::SevenZip(_) => "Review New 7z Archive",
                         CreateFormat::Tar(_) => "Review New TAR Archive",
                     }
+                };
+                (title, detail, actions)
+            }
+            Step::Options(offset) => {
+                let items = self.option_items(self.review_pages(page_size) > 1);
+                let (page, next) = level_page(items.len() as u32, offset);
+                let mut actions: Vec<_> =
+                    page.filter_map(|index| items.get(index as usize).copied()).collect();
+                if let Some(next) = next {
+                    actions.push(("More Options…", 'M', Choice::OptionsPage(next)));
+                }
+                let (compression, size) = self.settings();
+                let mut detail = format!("{compression} · {size}\n{}", self.encryption_line());
+                if self.options.format == CreateFormat::Zip {
+                    let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
+                }
+                detail.push_str("\n\nThe review shows the new settings before anything is written.");
+                let title = match self.options.format {
+                    CreateFormat::Zip => "ZIP Options",
+                    CreateFormat::Stream(_) => "Compression Options",
+                    CreateFormat::Rar(_) => "RAR Options",
+                    CreateFormat::SevenZip(_) => "7z Options",
+                    CreateFormat::Tar(_) => "TAR Options",
                 };
                 (title, detail, actions)
             }
@@ -1148,7 +1264,10 @@ enum Choice {
     Layout,
     More,
     Page(usize),
-    Options,
+    /// The page of the reviewed type's settings from this offset.
+    OptionsPage(u32),
+    /// The reviewed type's method and level.
+    Compression,
     Store,
     Levels(u32),
     Level(u8),
@@ -1192,6 +1311,17 @@ impl ArchiveWorkspace {
             .filter(|creation| creation.alert_open())?
             .offer(self.appearance, self.native_input_review.is_some())
             .map(|(alert, _)| alert)
+    }
+
+    /// The settings behind the review's Options… for the readiness record.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_creation_options(&self) -> Vec<String> {
+        self.new_archive
+            .as_ref()
+            .filter(|creation| creation.alert_open())
+            .map_or_else(Vec::new, |creation| {
+                creation.review_options(self.native_input_review.is_some())
+            })
     }
 
     #[cfg(feature = "native-capture")]
@@ -1275,14 +1405,26 @@ impl ArchiveWorkspace {
         true
     }
 
+    /// Scene 93: the RAR review scene 72's Solid leads to opens its
+    /// Options… before it is presented; the observer cancels them, and
+    /// scene 73 shows the review. Returns whether the wizard moved on.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_rar_options(&mut self, context: &egui::Context) -> bool {
+        if !self.capture_holds_rar_review() {
+            return false;
+        }
+        self.capture_walk(&["Options…"], context);
+        true
+    }
+
     /// Scenes 89 to 91 (#83), before the review is presented again: from
     /// the planned ZIP review, a RAR archive in the save panel, then RAR 5,
     /// Normal and Not Solid; once the RAR review is planned, 100 MB volumes
-    /// and Recovery…; after the observer cancels the Recovery Record step,
-    /// Recovery… and 3%; after it cancels the Recovery Volumes step, end
-    /// New Archive. The state decides, so an answer that arrives before or
-    /// after the next scene starts takes the same path. Returns whether the
-    /// wizard moved on.
+    /// and Recovery…, both behind the review's Options…; after the
+    /// observer cancels the Recovery Record step, Recovery… and 3%; after
+    /// it cancels the Recovery Volumes step, end New Archive. The state
+    /// decides, so an answer that arrives before or after the next scene
+    /// starts takes the same path. Returns whether the wizard moved on.
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_open_rar_recovery(
         &mut self,
@@ -1302,10 +1444,13 @@ impl ArchiveWorkspace {
                 }
             }
             Some(rar) if rar.recovery_record.is_none() && rar.volume_size.is_none() => {
-                self.capture_walk(&["Volumes…", "100 MB", "Recovery…"], context);
+                self.capture_walk(
+                    &["Options…", "Volumes…", "100 MB", "Options…", "Recovery…"],
+                    context,
+                );
             }
             Some(rar) if rar.recovery_record.is_none() => {
-                self.capture_walk(&["Recovery…", "3%"], context);
+                self.capture_walk(&["Options…", "Recovery…", "3%"], context);
             }
             Some(rar) if rar.recovery_record.is_some() => self.cancel_new_archive(),
             _ => return false,
@@ -1369,22 +1514,37 @@ impl ArchiveWorkspace {
     pub(crate) fn capture_walk(&mut self, labels: &[&str], context: &egui::Context) {
         let scroll = self.native_input_review.is_some();
         for &label in labels {
-            let offered = self
-                .new_archive
-                .as_ref()
-                .and_then(|creation| creation.offer(self.appearance, scroll));
-            let Some((index, choice)) = offered.and_then(|(alert, choices)| {
-                let index = alert
-                    .actions
-                    .iter()
-                    .position(|action| action.label == platform_case(label))?;
-                Some((index, *choices.get(index)?))
-            }) else {
-                self.cancel_new_archive();
-                self.error = Some(format!("New Archive did not offer {label}"));
-                return;
-            };
-            self.answer_creation_alert(NativeAlertAnswer::Action(index), Some(choice), context);
+            // A setting behind Options… can be on a later page of them.
+            for _ in 0..4 {
+                let offered = self
+                    .new_archive
+                    .as_ref()
+                    .and_then(|creation| creation.offer(self.appearance, scroll));
+                let find = |text: &str| {
+                    let (alert, choices) = offered.as_ref()?;
+                    let index = alert
+                        .actions
+                        .iter()
+                        .position(|action| action.label == platform_case(text))?;
+                    Some((index, *choices.get(index)?))
+                };
+                let (found, answer) = match find(label) {
+                    Some(answer) => (true, answer),
+                    None => match find("More Options…") {
+                        Some(answer) => (false, answer),
+                        None => {
+                            self.cancel_new_archive();
+                            self.error = Some(format!("New Archive did not offer {label}"));
+                            return;
+                        }
+                    },
+                };
+                let (index, choice) = answer;
+                self.answer_creation_alert(NativeAlertAnswer::Action(index), Some(choice), context);
+                if found {
+                    break;
+                }
+            }
         }
     }
 
@@ -1586,9 +1746,17 @@ impl ArchiveWorkspace {
                     | Step::RarVolumes(_)
                     | Step::RarRecoveryRecord(_)
                     | Step::RarRecoveryVolumes(_)
+                    | Step::Options(_)
             );
             if creation.step == Step::WriteLimits {
-                creation.step = Step::Sources;
+                // Back to the first alert that offered the limits after
+                // they refused the plan, or to the review whose options
+                // opened them.
+                creation.step = if creation.inputs.is_some() && !creation.limits_refused {
+                    Step::Review
+                } else {
+                    Step::Sources
+                };
                 if let NativeAlertAnswer::Unavailable(reason) = answer {
                     self.error = Some(escape_display(&format!(
                         "Could not show ZIP Write Limits: {reason}"
@@ -1615,8 +1783,15 @@ impl ArchiveWorkspace {
             Choice::UseLimits(profile) => {
                 creation.write_profile = profile;
                 creation.problem = None;
+                // A reviewed plan, or one the old limits refused, is made
+                // again within the new ones.
+                let plan_again = creation.inputs.is_some() || creation.limits_refused;
+                creation.limits_refused = false;
                 creation.step = Step::Sources;
                 self.set_zip_write_profile(profile, context);
+                if plan_again {
+                    self.start_creation_plan(false, context);
+                }
             }
             Choice::Pick(folders) => {
                 creation.step = Step::PickingSources;
@@ -1627,7 +1802,8 @@ impl ArchiveWorkspace {
             }
             Choice::More => creation.step = Step::Sources,
             Choice::Page(page) => creation.page = page,
-            Choice::Options => {
+            Choice::OptionsPage(offset) => creation.step = Step::Options(offset),
+            Choice::Compression => {
                 if let Some(step) = creation.options_step() {
                     creation.step = step;
                 }
@@ -1825,6 +2001,7 @@ impl ArchiveWorkspace {
         }
         creation.step = Step::Planning;
         creation.problem = None;
+        creation.limits_refused = false;
         creation.planned_unlimited = creation.unlimited();
         let task = Task::PlanCreation {
             sources: creation.sources.clone(),
@@ -1841,6 +2018,9 @@ impl ArchiveWorkspace {
     pub(super) fn creation_sources_picked(&mut self, paths: Option<Vec<PathBuf>>) {
         if let Some(creation) = &mut self.new_archive {
             if let Some(paths) = paths {
+                // The inputs changed, so the limits may no longer refuse
+                // them: Review Contents… is offered again.
+                creation.limits_refused = false;
                 creation.sources.extend(paths);
                 creation.sources.sort();
                 creation.sources.dedup();
@@ -1884,11 +2064,15 @@ impl ArchiveWorkspace {
             && let Some(creation) = &mut self.new_archive
         {
             // The ZIP write limits are not what holds back a 7z or TAR.
-            let problem = if creation.sevenz().is_some() || creation.tar().is_some() {
-                native_path::archive_error(error)
-            } else {
+            let zip_limits = creation.sevenz().is_none() && creation.tar().is_none();
+            let problem = if zip_limits {
                 write_limit_error(error)
+            } else {
+                native_path::archive_error(error)
             };
+            // Other ZIP write limits can let the plan through, unless it was
+            // made without them.
+            creation.limits_refused = zip_limits && !creation.planned_unlimited;
             creation.step = Step::Sources;
             creation.problem = Some(problem.clone());
             self.error = Some(problem);
@@ -2332,6 +2516,35 @@ mod tests {
         panic!("{label} is on no page");
     }
 
+    /// From the review, choose the setting `label` behind Options…,
+    /// turning its pages with More Options… until it shows. A type with
+    /// one setting opens it from Options… at once: Compression… then
+    /// needs no choice.
+    fn choose_setting(workspace: &mut ArchiveWorkspace, context: &egui::Context, label: &str) {
+        choose(workspace, context, "Options…");
+        for _ in 0..4 {
+            let alert = shown(workspace);
+            let offered = |text: &str| {
+                alert
+                    .actions
+                    .iter()
+                    .any(|action| action.label == platform_case(text))
+            };
+            if offered(label) {
+                return choose(workspace, context, label);
+            }
+            if !offered("More Options…") {
+                assert_eq!(
+                    label, "Compression…",
+                    "{label} is not a setting in {alert:?}"
+                );
+                return;
+            }
+            choose(workspace, context, "More Options…");
+        }
+        panic!("{label} is on no page of the options");
+    }
+
     fn choose_destination(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         choose(workspace, context, "Choose Destination…");
         finish_job(workspace);
@@ -2388,12 +2601,217 @@ mod tests {
             .offer(workspace.appearance, true)
             .unwrap();
         assert!(alert.detail.contains("ZIP write limits · No Limits"));
-        assert!(
+        // The limits are in the ZIP review's options and in Settings; the
+        // first alert offers three actions (#502).
+        assert_eq!(
             alert
                 .actions
                 .iter()
-                .any(|action| action.label == platform_case("ZIP Write Limits…"))
+                .map(|action| action.label.to_string())
+                .collect::<Vec<_>>(),
+            cased(&["Add Files…", "Add Folders…", "Review Contents…"])
         );
+    }
+
+    /// Answer action `index` of the alert New Archive shows, then let a job
+    /// it started finish.
+    fn answer_action(
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+        scroll: bool,
+        index: usize,
+    ) {
+        let (_, choices) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, scroll)
+            .unwrap();
+        workspace.answer_creation_alert(
+            NativeAlertAnswer::Action(index),
+            Some(choices[index]),
+            context,
+        );
+        finish_job(workspace);
+    }
+
+    /// New Archive at its first alert of `format` with `sources`: the
+    /// review for a ZIP, the type's first question for another type
+    /// chosen in the save panel.
+    fn start_type(
+        context: &egui::Context,
+        sources: &[PathBuf],
+        format: PanelFormat,
+        destination: &Path,
+    ) -> ArchiveWorkspace {
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, context, sources.to_vec());
+        if format != PanelFormat::Zip {
+            panel_type(&mut workspace, context, destination.to_path_buf(), format);
+        }
+        workspace
+    }
+
+    /// Every alert of New Archive, for each type and with and without the
+    /// scrolling review, offers three actions at most besides Cancel
+    /// (#502). The walk answers every action of every alert it reaches
+    /// from the start of each type, until an action leaves the alerts for
+    /// a picker, the save panel or a password prompt.
+    #[test]
+    fn every_new_archive_alert_has_at_most_three_actions_besides_cancel() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("notes.txt");
+        std::fs::write(&file, b"meeting notes").unwrap();
+        // Seven files take two pages of rows without the scrolling review.
+        let many = folder.path().join("Field Notes");
+        std::fs::create_dir(&many).unwrap();
+        for index in 0..7 {
+            std::fs::write(many.join(format!("reading-{index}.csv")), b"time,depth\n").unwrap();
+        }
+        let context = egui::Context::default();
+        let starts = [
+            (vec![many.clone()], PanelFormat::Zip),
+            (vec![many.clone()], PanelFormat::Rar),
+            (vec![many.clone()], PanelFormat::SevenZip),
+            (vec![many.clone()], PanelFormat::Tar(None)),
+            (vec![many.clone()], PanelFormat::Tar(Some(StreamFormat::Xz))),
+            (vec![file.clone()], PanelFormat::Stream(StreamFormat::Xz)),
+        ];
+        for scroll in [true, false] {
+            let mut seen = std::collections::HashSet::new();
+            let mut questions = std::collections::BTreeSet::new();
+            let mut offered = std::collections::BTreeSet::new();
+            for (sources, format) in &starts {
+                let destination = folder.path().join("New Archive");
+                let mut paths = vec![Vec::<usize>::new()];
+                while let Some(path) = paths.pop() {
+                    let mut workspace = start_type(&context, sources, *format, &destination);
+                    for &index in &path {
+                        answer_action(&mut workspace, &context, scroll, index);
+                    }
+                    let Some(creation) = workspace.new_archive.as_ref() else {
+                        continue;
+                    };
+                    let Some((alert, _)) = creation.offer(workspace.appearance, scroll) else {
+                        continue;
+                    };
+                    let labels: Vec<String> = alert
+                        .actions
+                        .iter()
+                        .map(|action| action.label.to_string())
+                        .collect();
+                    assert!(
+                        labels.len() <= 3,
+                        "{format:?} after {path:?} (scroll {scroll}): {} offers {labels:?}",
+                        alert.question
+                    );
+                    // A RAR 5 volume set leads to the Recovery Volumes
+                    // question.
+                    let rar = creation
+                        .rar()
+                        .map(|rar| (rar.version == RarVersion::Rar5, rar.volume_size.is_some()));
+                    if !seen.insert((alert.question.clone(), labels.clone(), rar)) {
+                        continue;
+                    }
+                    questions.insert(alert.question.clone());
+                    offered.extend(labels.iter().cloned());
+                    paths.extend((0..labels.len()).map(|index| {
+                        let mut next = path.clone();
+                        next.push(index);
+                        next
+                    }));
+                }
+            }
+            // The walk reached the alerts of each type, its options and
+            // the first alert.
+            for question in [
+                "New Archive",
+                "Review New ZIP Archive",
+                "Review New ZIP Archives",
+                "ZIP Options",
+                "ZIP Write Limits",
+                "Compression Method",
+                "ZIP Compatibility",
+                "Review New RAR Archive",
+                "RAR Options",
+                "RAR Format",
+                "Solid Compression",
+                "Password Protection",
+                "Recovery Record",
+                "Recovery Volumes",
+                "Review New 7z Archive",
+                "7z Compression",
+                "Review New TAR Archive",
+                "TAR Format",
+                "Review New Compressed File",
+            ] {
+                // The limits alert is shared with the File menu's ZIP Write
+                // Limits… and keeps its own text.
+                let shown = if question == "ZIP Write Limits" {
+                    question.to_owned()
+                } else {
+                    platform_case(question)
+                };
+                assert!(
+                    questions.contains(&shown),
+                    "the walk (scroll {scroll}) missed {question}: {questions:?}"
+                );
+            }
+            // Without the scrolling review its rows are paged, and Add
+            // More Inputs… moves into the options.
+            let mut actions = vec!["Options…", "More Options…", "Add More Inputs…"];
+            if !scroll {
+                actions.extend(["Next Page", "First Page"]);
+            }
+            for action in actions {
+                assert!(
+                    offered.contains(&platform_case(action)),
+                    "the walk (scroll {scroll}) missed {action}: {offered:?}"
+                );
+            }
+        }
+
+        // A plan the ZIP write limits refused offers other limits first.
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![many.clone()]));
+        workspace.creation_planning_failed(&ArchiveError::LimitExceeded(
+            "the archive would exceed 4 GiB".into(),
+        ));
+        assert_eq!(
+            names(&workspace),
+            cased(&["ZIP Write Limits…", "Add Files…", "Add Folders…"])
+        );
+        // Cancel in the limits returns to the alert that offered them.
+        choose(&mut workspace, &context, "ZIP Write Limits…");
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert_eq!(
+            names(&workspace),
+            cased(&["ZIP Write Limits…", "Add Files…", "Add Folders…"])
+        );
+        // New inputs can be reviewed again under the same limits.
+        workspace.creation_sources_picked(Some(vec![file.clone()]));
+        assert_eq!(
+            names(&workspace),
+            cased(&["Add Files…", "Add Folders…", "Review Contents…"])
+        );
+
+        // Cancel in the options, or in a setting they open, returns to the
+        // review unchanged.
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![file.clone()]);
+        let review = (shown(&workspace).detail, names(&workspace));
+        for path in [&["Options…"][..], &["Options…", "ZIP Write Limits…"]] {
+            for label in path {
+                choose(&mut workspace, &context, label);
+            }
+            workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+            assert_eq!(
+                (shown(&workspace).detail, names(&workspace)),
+                review,
+                "{path:?}"
+            );
+        }
     }
 
     #[test]
@@ -2409,22 +2827,22 @@ mod tests {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
         workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        // Standard, chosen explicitly, skips an input over 1 GiB.
-        choose(&mut workspace, &context, "ZIP Write Limits…");
-        choose(&mut workspace, &context, "Use Standard");
         choose(&mut workspace, &context, "Add Files…");
         workspace.native_picker_request.take().unwrap();
         workspace.creation_sources_picked(Some(vec![source]));
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
+        // Standard, chosen explicitly in the review's options, plans again
+        // and skips an input over 1 GiB.
+        choose_setting(&mut workspace, &context, "ZIP Write Limits…");
+        choose(&mut workspace, &context, "Use Standard");
+        finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         assert_eq!(creation.summary.added, 0);
         assert_eq!(creation.summary.skipped, 1);
 
-        choose(&mut workspace, &context, "Add More Inputs…");
-        choose(&mut workspace, &context, "ZIP Write Limits…");
+        choose_setting(&mut workspace, &context, "ZIP Write Limits…");
         choose(&mut workspace, &context, "Use Large Archives");
-        choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         assert_eq!(creation.summary.added, 1);
@@ -2432,7 +2850,7 @@ mod tests {
         let (alert, _) = creation.offer(workspace.appearance, true).unwrap();
         assert!(alert.detail.contains("Large Archives · 16 GiB per entry"));
 
-        choose(&mut workspace, &context, "Compression Options…");
+        choose_setting(&mut workspace, &context, "Compression…");
         choose(&mut workspace, &context, "Deflate…");
         choose_paged(&mut workspace, &context, "Level 1");
         choose(&mut workspace, &context, "Automatic");
@@ -2493,7 +2911,7 @@ mod tests {
         assert!(rows[0].starts_with("Empty/ · Modification time "));
         assert!(rows[1].starts_with("notes.txt · Modification time 1970-01-01 00:16:40 UTC only"));
         assert!(!destination.exists());
-        choose(&mut workspace, &context, "Compression Options…");
+        choose_setting(&mut workspace, &context, "Compression…");
         choose(&mut workspace, &context, "Store");
         choose(&mut workspace, &context, "Classic ZIP");
         choose_destination(&mut workspace, &context);
@@ -2533,6 +2951,19 @@ mod tests {
             .0
     }
 
+    /// The settings behind the review's Options…, as this platform
+    /// writes them.
+    fn settings(workspace: &ArchiveWorkspace) -> Vec<String> {
+        workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .option_items(false)
+            .iter()
+            .map(|(label, ..)| platform_case(label))
+            .collect()
+    }
+
     /// `labels` as this platform writes them.
     fn cased(labels: &[&str]) -> Vec<String> {
         labels.iter().map(|label| platform_case(label)).collect()
@@ -2568,8 +2999,8 @@ mod tests {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
         plan(&mut workspace, &context, vec![source.clone()]);
-        // A ZIP is reviewed first; Compression Options offers its methods only.
-        choose(&mut workspace, &context, "Compression Options…");
+        // A ZIP is reviewed first; Compression… offers its methods only.
+        choose_setting(&mut workspace, &context, "Compression…");
         assert_eq!(names(&workspace), cased(&["Deflate…", "Store"]));
         workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
 
@@ -2646,11 +3077,7 @@ mod tests {
         // A stream stores no time or permissions, so the row shows neither,
         // and a stream has no per-input layout.
         assert_eq!(review.details.as_deref(), Some("notes.txt"));
-        assert!(
-            !names(&workspace)
-                .iter()
-                .any(|name| *name == platform_case("One ZIP per Input…"))
-        );
+        assert!(!settings(&workspace).contains(&platform_case("One ZIP per Input…")));
         // Choose Destination opens the panel again where it was, as XZ.
         let (_, name, directory, formats) = creation.destination_request();
         assert_eq!(name, "notes.txt.xz");
@@ -2843,11 +3270,7 @@ mod tests {
         );
         assert!(review.detail.contains(RAR_CREATE_POLICY.summary));
         assert!(matches!(review.kind, AlertKind::Warning));
-        assert!(
-            !names(&workspace)
-                .iter()
-                .any(|name| *name == platform_case("One ZIP per Input…"))
-        );
+        assert!(!settings(&workspace).contains(&platform_case("One ZIP per Input…")));
         assert_eq!(creation.destination_request().1, "Field Notes.rar");
 
         choose_destination(&mut workspace, &context);
@@ -2899,8 +3322,8 @@ mod tests {
         );
         assert!(!review.detail.contains("libarchive"));
         assert!(matches!(review.kind, AlertKind::Question));
-        // Compression Options changes the reviewed RAR's settings.
-        choose(&mut workspace, &context, "Compression Options…");
+        // Compression… changes the reviewed RAR's settings.
+        choose_setting(&mut workspace, &context, "Compression…");
         assert_eq!(names(&workspace), cased(&["RAR 5…", "RAR 4…"]));
     }
 
@@ -2960,16 +3383,8 @@ mod tests {
                 .detail
                 .contains(TarVariant::Pax.create_policy().summary)
         );
-        assert!(
-            !names(&workspace)
-                .iter()
-                .any(|name| *name == platform_case("Password…"))
-        );
-        assert!(
-            !names(&workspace)
-                .iter()
-                .any(|name| *name == platform_case("One ZIP per Input…"))
-        );
+        assert!(!settings(&workspace).contains(&platform_case("Password…")));
+        assert!(!settings(&workspace).contains(&platform_case("One ZIP per Input…")));
         assert_eq!(creation.destination_request().1, "Field Notes.tar.xz");
 
         choose_destination(&mut workspace, &context);
@@ -3179,7 +3594,7 @@ mod tests {
                 .0
         };
         rar_review(&mut workspace, &context, &source, "RAR 5…");
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         let volumes = offer(&workspace);
         assert_eq!(volumes.question, platform_case("Volumes"));
         assert!(
@@ -3195,7 +3610,7 @@ mod tests {
         // Cancel goes back to the review and keeps one file.
         workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
         assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "Other Sizes…");
         assert_eq!(
             names(&workspace),
@@ -3288,9 +3703,9 @@ mod tests {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
         rar_review(&mut workspace, &context, &source, "RAR 5…");
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "100 MB");
-        choose(&mut workspace, &context, "Recovery…");
+        choose_setting(&mut workspace, &context, "Recovery…");
         let (record, labels) = offered(&workspace);
         assert_eq!(record.question, platform_case("Recovery Record"));
         assert_eq!(
@@ -3337,7 +3752,7 @@ mod tests {
 
         // One file has no volumes to rebuild: the recovery volumes go, the
         // record stays, and the review says why.
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "One File");
         let (review, _) = offered(&workspace);
         assert!(
@@ -3358,14 +3773,14 @@ mod tests {
 
         // Cancel in a recovery step goes back to the review and keeps
         // the earlier choices, as Cancel in Volumes does.
-        choose(&mut workspace, &context, "Recovery…");
+        choose_setting(&mut workspace, &context, "Recovery…");
         workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
         let creation = workspace.new_archive.as_ref().expect("still open");
         assert!(creation.step == Step::Review);
         assert_eq!(creation.rar().unwrap().recovery_record, Some(5));
 
         // A single file is asked only for a record.
-        choose(&mut workspace, &context, "Recovery…");
+        choose_setting(&mut workspace, &context, "Recovery…");
         choose(&mut workspace, &context, "No Recovery Record");
         assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
         let rar = workspace.new_archive.as_ref().unwrap().rar().unwrap();
@@ -3384,9 +3799,9 @@ mod tests {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
         rar_review(&mut workspace, &context, &source, "RAR 4…");
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "100 MB");
-        choose(&mut workspace, &context, "Recovery…");
+        choose_setting(&mut workspace, &context, "Recovery…");
         let (record, labels) = offered(&workspace);
         assert_eq!(record.question, platform_case("Recovery Record"));
         assert_eq!(labels, cased(&["No Recovery Record"]));
@@ -3394,9 +3809,9 @@ mod tests {
         choose(&mut workspace, &context, "No Recovery Record");
         assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
 
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "One File");
-        choose(&mut workspace, &context, "Recovery…");
+        choose_setting(&mut workspace, &context, "Recovery…");
         let (_, labels) = offered(&workspace);
         assert_eq!(
             labels,
@@ -3414,7 +3829,7 @@ mod tests {
         );
 
         // Volumes again: a RAR 4 set cannot keep the record.
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "100 MB");
         let (review, _) = offered(&workspace);
         assert!(
@@ -3446,9 +3861,9 @@ mod tests {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
         rar_review(&mut workspace, &context, &source, "RAR 5…");
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "100 MB");
-        choose(&mut workspace, &context, "Recovery…");
+        choose_setting(&mut workspace, &context, "Recovery…");
         choose(&mut workspace, &context, "3%");
         choose(&mut workspace, &context, "10% of the Volumes");
         choose_destination(&mut workspace, &context);
@@ -3525,10 +3940,10 @@ mod tests {
         choose(&mut workspace, &context, "Normal");
         choose(&mut workspace, &context, "Not Solid");
         finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Volumes…");
+        choose_setting(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "100 MB");
         assert!(!review(&workspace).contains(RAR4_ENCRYPTED_VOLUMES));
-        choose(&mut workspace, &context, "Password…");
+        choose_setting(&mut workspace, &context, "Password…");
         choose(&mut workspace, &context, "Encrypt Files…");
         workspace.service_creation_alert(&NoNativeParent, &context);
         let detail = review(&workspace);
@@ -3597,11 +4012,7 @@ mod tests {
                 .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
-        assert!(
-            !names(&workspace)
-                .iter()
-                .any(|name| *name == platform_case("Password…"))
-        );
+        assert!(!settings(&workspace).contains(&platform_case("Password…")));
         panel_type(
             &mut workspace,
             &context,
@@ -3614,16 +4025,13 @@ mod tests {
         finish_job(&mut workspace);
         assert_eq!(
             names(&workspace),
-            cased(&[
-                "Choose Destination…",
-                "Compression Options…",
-                "Password…",
-                "Volumes…",
-                "Recovery…",
-                "Add More Inputs…"
-            ])
+            cased(&["Choose Destination…", "Add More Inputs…", "Options…"])
         );
-        choose(&mut workspace, &context, "Password…");
+        assert_eq!(
+            settings(&workspace),
+            cased(&["Compression…", "Password…", "Volumes…", "Recovery…"])
+        );
+        choose_setting(&mut workspace, &context, "Password…");
         assert_eq!(
             names(&workspace),
             cased(&["No Password", "Encrypt Files…", "Encrypt Files and Names…"])
@@ -3737,7 +4145,7 @@ mod tests {
         choose(&mut workspace, &context, "Normal");
         choose(&mut workspace, &context, "Not Solid");
         finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Password…");
+        choose_setting(&mut workspace, &context, "Password…");
         choose(&mut workspace, &context, "Encrypt Files…");
         workspace.service_creation_alert(&NoNativeParent, &context);
         {
@@ -3807,7 +4215,7 @@ mod tests {
         workspace.creation_sources_picked(Some(vec![first, second]));
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
-        choose(&mut workspace, &context, "One ZIP per Input…");
+        choose_setting(&mut workspace, &context, "One ZIP per Input…");
         finish_job(&mut workspace);
         let (review, _) = workspace
             .new_archive

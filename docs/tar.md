@@ -342,7 +342,8 @@ RAR, and Save and Save As write edits. Save As suggests the source's own
 suffix (`.tar.gz`, `.tgz`) and filters the native save panel by its last
 part. New Archive lists TAR archive and TAR archive with each compression in
 the save panel's file types (#502), then asks for the TAR Format (PAX, GNU,
-USTAR) and, for a compressed TAR, the level in native alerts. The CLI's
+USTAR) and, for a compressed TAR, the level in native alerts; **Options…**
+in the review asks for them again. The CLI's
 `list`, `info`, `test`, `hash`, `extract`, `delete`, `rename` and `create --format tar...` (with `--tar-format` and `--level`)
 use the same operations.
 

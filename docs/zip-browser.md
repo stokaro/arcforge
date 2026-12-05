@@ -665,11 +665,12 @@ Portable cleanup still requires its separate `--expect-plan` content proof.
 
 Choose **File > New Archive** on macOS, or press **Ctrl+N** on Windows or
 Linux. You can select files and folders in separate passes and review the
-relative names and any skipped inputs. Choose **One ZIP per Input** in the
-review to preview a separate ZIP for each selected file or folder. Next choose
-an existing folder for those ZIPs. Review without selecting inputs to create an
-empty archive. The review offers Store or Deflate,
-Deflate levels 1 through 9, and automatic ZIP64 or classic ZIP. ArcForge checks
+relative names and any skipped inputs. Choose **Options…** and then **One ZIP
+per Input** in the review to preview a separate ZIP for each selected file or
+folder. Next choose an existing folder for those ZIPs. Review without selecting
+inputs to create an empty archive. Compression… in the review's Options…
+offers Store or Deflate, Deflate levels 1 through 9, and automatic ZIP64 or
+classic ZIP. ArcForge checks
 the selected settings before opening the native Save panel. Choose an unused
 filename. A rejected destination returns to the same review. The existing
 document stays open until ArcForge publishes a combined ZIP, which opens with
@@ -686,13 +687,29 @@ asks for that type's method and level first, each in a short native alert
 with the default first and at most three buttons besides Cancel (Other
 Levels… opens the next page), and then shows that type's review; Choose
 Destination opens the panel again with the name and type filled in. Cancel
-in those alerts keeps the previous type. Compression Options in the review
-changes the method of the reviewed type only. On Windows the New Archive
+in those alerts keeps the previous type. On Windows the New Archive
 titles and buttons use sentence case, such as Choose destination…; macOS and
-GNOME use title case. The first plan is made within the ZIP write limits,
-because no type is chosen yet; for an input beyond them choose ZIP Write
-Limits in the first alert. A 7z, RAR, TAR or stream chosen later is planned
-again without them.
+GNOME use title case.
+
+No New Archive alert has more than three buttons besides Cancel (#502). The
+first alert offers Add Files…, Add Folders… and Review Contents…. The review
+asks one question and offers Choose Destination… (the default), Add More
+Inputs… and Options…. Where the platform does not scroll the review's rows
+(Windows and Linux), a review of more than five rows offers Next Page in
+place of Add More Inputs…, which moves into Options…. Options… opens the
+reviewed type's settings in an alert of its own, three to a page, with More
+Options… for the next page. Every type has Compression… for its method and
+level. A ZIP adds One ZIP per Input… (or Combine in One ZIP…) and ZIP Write
+Limits…; a RAR archive adds Password…, Volumes… and Recovery…. A 7z, TAR or
+stream has only its method and level, so Options… asks for them at once.
+Each setting returns to the review, which states every setting that will be
+written; Cancel in Options… returns to the review unchanged.
+
+The first plan is made within the ZIP write limits, because no type is chosen
+yet. If the limits refuse an input, the first alert offers ZIP Write Limits…
+in place of Review Contents… and plans again with the limits chosen; ZIP
+Write Limits… in the ZIP review's Options… does the same. A 7z, RAR, TAR or
+stream chosen later is planned again without them.
 
 ```sh
 arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
@@ -789,7 +806,7 @@ them, is not an archive (exit code 6). At most 32 volumes are held open at once;
 others are opened again when they are read, and each must still be the file
 that was checked.
 
-**Volumes…** in the New Archive review of a RAR archive, or
+**Volumes…** in the Options… of the New Archive review of a RAR archive, or
 `create --volume-size SIZE`, writes a volume set: RAR 5 names it
 `name.part01.rar` on, RAR 4 `name.rar`, `name.r00` on. Every volume is
 written into a private stage beside the destination, the set is opened from
@@ -820,9 +837,9 @@ set, `name.part01.rev` and on (RAR 3 and 4: `name01.rev`, or
 damaged volume. ArcForge writes both, repairs from a record and rebuilds
 from recovery volumes, as RAR's `-rr`, `-rv`, `r` and `rc` do.
 
-**Recovery…** in the New Archive review of a RAR archive, or
+**Recovery…** in the Options… of the New Archive review of a RAR archive, or
 `create --recovery-record PERCENT`, adds a recovery record of 1% to 100% of
-the archive (the review offers 3%, RAR's default, 5% and 10%). Each volume of
+the archive (Recovery… offers 3%, RAR's default, 5% and 10%). Each volume of
 a RAR 5 set gets its own record; a RAR 4 set gets none, as rars writes no
 record into one, and the review and the CLI say so. For a RAR 5 volume set
 the review then asks for recovery volumes, and `--recovery-volumes COUNT`
@@ -1493,8 +1510,9 @@ agree with its verdict on the source.
 #### ZIP write limits
 
 Open **ZIP Write Limits…** from the macOS File menu or the desktop archive
-menu on Windows and Linux. In **New Archive**, the same option appears as you
-choose files and folders. The system dialog shows the three profiles, marks
+menu on Windows and Linux. In **New Archive**, the same option is in the ZIP
+review's Options…, and in the first alert after the limits refused an input.
+The system dialog shows the three profiles, marks
 the active one and offers the other two as its buttons (**Remove Limits**,
 **Use Standard**, **Use Large Archives**). Cancel keeps your choice. ArcForge
 remembers an explicit change for subsequent ZIP writes.
