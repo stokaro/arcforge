@@ -160,6 +160,29 @@ class SigningTests(unittest.TestCase):
                 macos_sign.sign(self.staging, self.diagnostics)
         run.assert_not_called()
 
+    def test_wait_timeout_retains_pending_submission_without_stapling_or_success_evidence(self):
+        pending = {"id": SUBMISSION_ID, "status": "In Progress"}
+        diagnostic = "Timed out waiting for notarization."
+
+        def wait_timeout(args, **kwargs):
+            result = self.run_apple_tool(args, **kwargs)
+            if args[:3] == ["xcrun", "notarytool", "wait"]:
+                return subprocess.CompletedProcess(args, 1, json.dumps(pending), diagnostic)
+            return result
+
+        with patch.object(subprocess, "run", side_effect=wait_timeout):
+            with self.assertRaisesRegex(RuntimeError, f"did not reach Accepted within 60 minutes: {SUBMISSION_ID}"):
+                macos_sign.sign(self.staging, self.diagnostics)
+        wait = next(args for args in self.commands if args[:3] == ["xcrun", "notarytool", "wait"])
+        self.assertEqual(wait[wait.index("--timeout") + 1], "60m")
+        self.assertEqual(json.loads((self.diagnostics / "submit.json").read_text())["id"], SUBMISSION_ID)
+        self.assertEqual(json.loads((self.diagnostics / "status.json").read_text()), pending)
+        self.assertEqual((self.diagnostics / "status.stderr.txt").read_text(), diagnostic)
+        self.assertTrue((self.diagnostics / "notarization-log.json").is_file())
+        self.assertFalse(any(args[:2] == ["xcrun", "stapler"] for args in self.commands))
+        self.assertFalse((self.staging / macos_sign.REPORT).exists())
+        self.assert_credentials_removed()
+
     def test_api_key_is_private_only_during_import_and_absent_during_notarization(self):
         with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
             macos_sign.sign(self.staging, self.diagnostics)

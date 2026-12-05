@@ -51,7 +51,7 @@ jobs:
     name: Apple signing credential smoke
     if: github.event_name == 'workflow_dispatch' && inputs.macos_signing_smoke && github.repository == 'stokaro/arcforge'
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,7 +106,7 @@ jobs:
     needs: matrix
     runs-on: ${{ matrix.runner }}
     # A cold Intel macOS build can use nearly 45 minutes before cache upload.
-    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 105 || matrix.target == 'x86_64-apple-darwin' && 60 || 45 }}
+    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}

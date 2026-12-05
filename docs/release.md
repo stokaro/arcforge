@@ -119,7 +119,7 @@ update this explicit signing and inventory contract.
 
 The helper submits a temporary `ditto` ZIP containing both the application and
 the standalone CLI. It records the submission ID before waiting, requires
-`Accepted` within 30 minutes, retrieves the Apple diagnostic log, staples the
+`Accepted` within 60 minutes, retrieves the Apple diagnostic log, staples the
 application and validates its ticket. A standalone executable cannot be
 stapled and uses Apple's online ticket lookup. A failure, rejection or timeout
 fails packaging; it never falls back to unsigned release output. The private
@@ -164,8 +164,11 @@ Run the existing **CI** workflow manually on the intended branch:
 
 Only trusted same-repository manual runs and the version-tag caller use these
 secrets. Ordinary PR builds keep `sign_macos: false` and require no Apple
-credentials. An unfinished Apple submission remains a failed run: its ID is
-retained for diagnosis, and no success is claimed for `In Progress`.
+credentials. The smoke job allows 75 minutes; signed macOS native jobs allow
+135 minutes for the build, Apple wait and final verification. An unfinished
+Apple submission remains a failed run: its ID and status are retained for
+diagnosis, and no success is claimed for `In Progress`. A wait timeout can leave
+Apple still processing the submission; it does not establish a rejection.
 
 References: [Apple distribution signing](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/),
 [custom notarization workflows and stapling limitations](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/),
