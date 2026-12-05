@@ -81,6 +81,7 @@ def run(app, fixture, output, source, appearance):
     environment.pop("DISPLAY", None)
     trace = output / "wayland-client.log"
     desktop = pyatspi.Registry.getDesktop(0)
+    client_origin = None
     with trace.open("wb") as log:
         process = subprocess.Popen([app, archive], env=environment,
                                    stdout=log, stderr=subprocess.STDOUT)
@@ -204,7 +205,12 @@ def run(app, fixture, output, source, appearance):
                                               and node.getState().contains(pyatspi.STATE_SHOWING)})
             (output / "replay.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             if process.poll() is None:
-                process.terminate()
+                try:
+                    process.terminate()
+                except PermissionError:
+                    if client_origin is None or not active():
+                        raise
+                    click((client_origin[0] + WIDTH - 15, client_origin[1] - 14))
                 process.wait(timeout=8)
     verify(fixture, output)
 
