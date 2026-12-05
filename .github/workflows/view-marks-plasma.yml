@@ -2,13 +2,13 @@ name: Replay ArcForge View menu marks on Plasma Wayland
 
 on:
   push:
-    branches: [probe/desktop-menu-toggle-marks]
+    branches: [probe/desktop-menu-toggle-marks-verified]
 
 permissions:
   contents: read
 
 env:
-  SOURCE: 61ee594ba36cc6f97ca2394ba2516eb2657680c8
+  SOURCE: fc6e06a00d4ef6811dcb800c4c33cedcd297d9ff
   TARGET: x86_64-unknown-linux-gnu
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_TARGET_DIR: ${{ github.workspace }}/target

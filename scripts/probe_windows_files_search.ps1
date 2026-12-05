@@ -38,10 +38,25 @@ function Desktop-Keys([string]$keys) {
     [Windows.Forms.SendKeys]::SendWait($keys)
     Start-Sleep -Milliseconds 90
 }
-function Save-Workspace([string]$file) {
-    & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_workspace.ps1" `
-        -AppProcessId $app.Id -Title $title -IntegratedTitleBar -Output (Join-Path $Output $file)
-    if ($LASTEXITCODE -ne 0) { throw "Could not capture $file" }
+function Open-View($root) {
+    $heading = Wait-For 'View menu heading' {
+        $condition = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, 'View')
+        $headings = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
+        $bounds = $null
+        for ($i = 0; $i -lt $headings.Count; $i++) {
+            $candidate = $headings.Item($i).Current.BoundingRectangle
+            if ($candidate.Width -gt 0 -and $candidate.Height -gt 0 -and ($null -eq $bounds -or $candidate.Top -lt $bounds.Top)) {
+                $bounds = $candidate
+            }
+        }
+        $bounds
+    }
+    $x = [int]($heading.X + $heading.Width / 2)
+    $y = [int]($heading.Y + $heading.Height / 2)
+    if (-not [ProbePointer]::SetCursorPos($x, $y)) { throw 'View heading is not reachable.' }
+    [ProbePointer]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero)
+    [ProbePointer]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
 }
 try {
     $window = Wait-For 'archive window' {
@@ -53,7 +68,7 @@ try {
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
     $null = Wait-For 'Guide.txt' { Query-Name $root 'Guide.txt' }
     $null = Wait-For 'Files field' { Query-Name $root 'Search Files' }
-    Desktop-Keys '%v'
+    Open-View $root
     $env:ARCFORGE_PROBE_MENU_ITEM = 'Files pane'
     $menu = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $app.Id -Output (Join-Path $Output '01-view-checked.png')
     if ($LASTEXITCODE -ne 0) { throw 'Could not capture the native View popup' }
@@ -70,7 +85,7 @@ try {
     [ProbePointer]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero)
     [ProbePointer]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
     $null = Wait-For 'Files pane hidden' { -not (Query-Name $root 'Search Files') }
-    Desktop-Keys '%v'
+    Open-View $root
     $menu = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $app.Id -Output (Join-Path $Output '02-view-files-off.png')
     if ($LASTEXITCODE -ne 0) { throw 'Could not capture the changed View popup' }
     $menu | Set-Content (Join-Path $Output 'menu-files-off.json')

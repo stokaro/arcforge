@@ -2,7 +2,7 @@ name: Replay ArcForge View menu marks on native desktops
 
 on:
   push:
-    branches: [probe/desktop-menu-toggle-marks]
+    branches: [probe/desktop-menu-toggle-marks-verified]
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 30
     env:
       TARGET: ${{ matrix.target }}
-      ARCFORGE_PROBE_SOURCE: 61ee594ba36cc6f97ca2394ba2516eb2657680c8
+      ARCFORGE_PROBE_SOURCE: fc6e06a00d4ef6811dcb800c4c33cedcd297d9ff
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

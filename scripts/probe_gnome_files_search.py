@@ -65,7 +65,7 @@ def replay(appearance):
         "inspector_visible": True,
         "window": {"width": 1180, "height": 690},
     }))
-    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "WAYLAND_DEBUG": "client"}
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "WAYLAND_DEBUG": "client", "RUST_BACKTRACE": "1"}
     env.pop("DISPLAY", None)
     trace = scene / "app.log"
 
@@ -84,6 +84,8 @@ def replay(appearance):
                 state["keyboard_focus"] for title, state in window_state(trace).items()
                 if "FilesDemo.zip" in title
             ))
+            keys("Down")
+            wait("selected first row", lambda: search(root, "Guide.txt").getState().contains(pyatspi.STATE_SELECTED))
             keys("alt+v")
             files = check_item(root, "Files pane", pyatspi.ROLE_CHECK_MENU_ITEM, True)
             check_item(root, "Info and preview", pyatspi.ROLE_CHECK_MENU_ITEM, True)
@@ -100,7 +102,8 @@ def replay(appearance):
             capture("02-view-files-off.png")
             assert files.queryAction().doAction(0)
             wait("Files restored", lambda: search(root, "Search Files"))
-            assert search(root, "Guide.txt") and Path(fixture).read_bytes() == original
+            assert search(root, "Guide.txt").getState().contains(pyatspi.STATE_SELECTED)
+            assert Path(fixture).read_bytes() == original
             (scene / "replay.json").write_text(json.dumps({
                 "status": "passed", "product_commit": source,
                 "desktop": os.environ["ARCFORGE_PROBE_DESKTOP"],
