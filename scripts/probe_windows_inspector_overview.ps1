@@ -165,9 +165,13 @@ function Find-Control([IntPtr]$Window, [string]$Name) {
     $property = [System.Windows.Automation.AutomationElement]::NameProperty
     $condition = [System.Windows.Automation.PropertyCondition]::new($property, $Name)
     foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
-        if (-not $item.Current.IsOffscreen -and -not $item.Current.BoundingRectangle.IsEmpty) {
-            return $item
-        }
+        try {
+            $info = $item.Current
+            $bounds = $info.BoundingRectangle
+            if ($bounds -is [System.Windows.Rect] -and -not $bounds.IsEmpty -and -not $info.IsOffscreen) {
+                return $item
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] { }
     }
 }
 
