@@ -174,6 +174,23 @@ public static class ArchiveMenuDesktop
         return match;
     }
 
+    public static bool? PopupEnabled(int processId, string label)
+    {
+        bool? enabled = null;
+        ForPopups(processId, (hwnd, menu) => {
+            for (uint position = 0; position < GetMenuItemCount(menu); position++)
+            {
+                if (!String.Equals(PopupLabel(menu, position), label, StringComparison.OrdinalIgnoreCase)) continue;
+                uint flags = GetMenuState(menu, position, 0x400);
+                if (flags == uint.MaxValue) continue;
+                enabled = (flags & 3) == 0;
+                return false;
+            }
+            return true;
+        });
+        return enabled;
+    }
+
     public static Rectangle Frame(IntPtr hwnd)
     {
         int result = DwmGetWindowAttribute(hwnd, 9, out NativeRect bounds, Marshal.SizeOf<NativeRect>());
@@ -264,6 +281,14 @@ public static class ArchiveMenuDesktop
         finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
     }
 
+    public static void Click(IntPtr owner, int x, int y)
+    {
+        Move(owner, x, y);
+        mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
+        try { Thread.Sleep(45); }
+        finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
+    }
+
     public static void Capture(IntPtr hwnd, string file)
     {
         SaveFrame(Frame(hwnd), file);
@@ -321,22 +346,14 @@ $theme = $env:ARCFORGE_REPLAY_APPEARANCE
 if ($theme -notin @('light', 'dark')) { throw 'Choose the light or dark replay appearance.' }
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
-$settings = @{
+@{
     appearance = $theme
     window = @{ width = 900; height = 660 }
-    pane_sizes = @{ favorites = 220; inspector = 360 }
-}
-$settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
-$archives = @(1..12 | ForEach-Object {
-    $name = 'Recent-{0:00}.zip' -f $_
-    $path = Join-Path $Output $name
-    Copy-Item -LiteralPath $env:ARCFORGE_MENU_FIXTURE -Destination $path
-    $path
-})
-$fixtureHash = (Get-FileHash -LiteralPath $env:ARCFORGE_MENU_FIXTURE).Hash
-$exportName = 'Recent-01 full archive listing.csv'
-$exportStem = [IO.Path]::GetFileNameWithoutExtension($exportName)
-$destination = Join-Path $Output $exportName
+    pane_sizes = @{ favorites = 220; inspector = 290 }
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
+$archive = Join-Path $Output 'Scoped.zip'
+Copy-Item -LiteralPath $env:ARCFORGE_MENU_FIXTURE -Destination $archive
+$sourceHash = (Get-FileHash -LiteralPath $archive).Hash
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
@@ -368,19 +385,6 @@ function Read-Controls([IntPtr]$Window) {
         [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
 }
 
-function Wait-Archive([string]$Archive) {
-    $archiveTitle = [IO.Path]::GetFileName($Archive)
-    Wait-For "$archiveTitle loaded and focused" {
-        $handle = [ArchiveMenuDesktop]::Find($process.Id, $archiveTitle)
-        if ($handle -eq [IntPtr]::Zero) { return }
-        if ($report.stage -eq 'launch' -and [ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) {
-            $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle)
-        }
-        if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-            ((Find-Control $handle 'README.txt') -or (Find-Control $handle '5 visible rows · 14 archive entries'))) { $handle }
-    }
-}
-
 function Wait-Dialog([string]$Title, [string]$Action) {
     Wait-For "the owned $Title dialog" {
         $dialog = [ArchiveMenuDesktop]::Find($process.Id, $Title)
@@ -397,18 +401,6 @@ function Read-Filename([IntPtr]$Dialog) {
     Set-Clipboard -Value 'ArcForge synthetic filename control'
     [ArchiveMenuDesktop]::Key($Dialog, 0x43, 0x11)
     Get-Clipboard -Raw
-}
-
-function Open-ArchiveThroughPicker([string]$Archive) {
-    [ArchiveMenuDesktop]::Key($workspace, 0x4f, 0x11)
-    $dialog = Wait-Dialog 'Open archive' 'Open'
-    [ArchiveMenuDesktop]::Key($dialog, 0x4e, 0x12)
-    [ArchiveMenuDesktop]::Key($dialog, 0x41, 0x11)
-    Set-Clipboard -Value $Archive
-    [ArchiveMenuDesktop]::Key($dialog, 0x56, 0x11)
-    if ((Read-Filename $dialog) -cne $Archive) { throw 'The chooser did not retain the fixture path.' }
-    [ArchiveMenuDesktop]::Key($dialog, 0x0d, 0)
-    if ((Wait-Archive $Archive) -ne $workspace) { throw 'Opening an archive changed the workspace window.' }
 }
 
 function Open-FileMenu {
@@ -428,102 +420,114 @@ function Navigate-Menu([string]$Label, [int]$Direction = 0x28, [int]$Maximum = 3
     throw "Could not reach $Label by keyboard. $([ArchiveMenuDesktop]::PopupLabels($process.Id))"
 }
 
-function Find-CsvMenu([switch]$CaptureFileAfterCancel) {
+function Open-ExportScopes {
     Open-FileMenu
-    $export = Navigate-Menu 'Export listing'
-    if ($CaptureFileAfterCancel) {
-        [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $export, (Join-Path $Output '05-file-after-cancel.png'))
+    $null = Navigate-Menu 'Export listing'
+    [ArchiveMenuDesktop]::Key($workspace, 0x27, 0)
+    $null = Wait-For 'export scope menu' { [ArchiveMenuDesktop]::PopupItem($process.Id, 'Current view', $false) }
+}
+
+function Find-Format([string]$Scope, [string]$Format) {
+    Open-ExportScopes
+    $null = Navigate-Menu $Scope -Maximum 5
+    [ArchiveMenuDesktop]::Key($workspace, 0x27, 0)
+    $null = Wait-For 'both output formats' {
+        [ArchiveMenuDesktop]::PopupItem($process.Id, 'Text', $false) -and
+        [ArchiveMenuDesktop]::PopupItem($process.Id, 'CSV', $false)
     }
-    [ArchiveMenuDesktop]::Key($workspace, 0x27, 0)
-    $null = Wait-For 'the export scope menu' { [ArchiveMenuDesktop]::PopupItem($process.Id, 'Full archive', $false) }
-    $null = Navigate-Menu 'Full archive' -Maximum 4
-    [ArchiveMenuDesktop]::Key($workspace, 0x27, 0)
-    $null = Wait-For 'the sibling Text format' { [ArchiveMenuDesktop]::PopupItem($process.Id, 'Text', $false) }
-    Navigate-Menu 'CSV' -Maximum 4
+    Navigate-Menu $Format -Maximum 4
+}
+
+function Verify-ListingCase([string]$Scope, [string]$Format, [int]$Records, [string]$Scene) {
+    $scopeLabel = $Scope.ToLowerInvariant()
+    $extension = if ($Format -eq 'CSV') { 'csv' } else { 'txt' }
+    $stem = "Scoped $scopeLabel listing"
+    $destination = Join-Path $Output "$stem.$extension"
+    $report.stage = "$Scope $Format menu"
+    $target = Find-Format $Scope $Format
+    if ($Scene) {
+        [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $target, (Join-Path $Output "$Scene-menu.png"))
+    }
+    [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
+    $report.stage = "$Scope $Format native Save"
+    $dialog = Wait-Dialog "$scopeLabel ($Format)" 'Save'
+    $suggestion = Read-Filename $dialog
+    if ($suggestion -cnotin @($stem, "$stem.$extension")) {
+        throw "Unexpected filename '$suggestion' for $Scope $Format."
+    }
+    if ($Scene) {
+        [ArchiveMenuDesktop]::Capture($dialog, (Join-Path $Output "$Scene-picker.png"))
+        [ArchiveMenuDesktop]::Key($dialog, 0x1b, 0)
+        $null = Wait-For 'workspace active after Escape' { [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace }
+        if (Test-Path -LiteralPath $destination) { throw 'Cancel published a listing.' }
+        $null = Find-Format $Scope $Format
+        [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, $Format)
+        $dialog = Wait-Dialog "$scopeLabel ($Format)" 'Save'
+        if ((Read-Filename $dialog) -cne $suggestion) { throw 'Retry changed the suggested filename.' }
+    }
+    [ArchiveMenuDesktop]::Key($dialog, 0x0d, 0)
+    $report.stage = "$Scope $Format completed"
+    $status = Wait-For 'published listing and restored workspace focus' {
+        if ((Test-Path -LiteralPath $destination -PathType Leaf) -and [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace) {
+            Read-Controls $workspace | Where-Object { $_ -like "Exported $Records record*Source archive unchanged" } | Select-Object -First 1
+        }
+    }
+    $report.steps["$Scope $Format"] = @{ completion = $status; suggested_name = $suggestion; canceled_first = [bool]$Scene }
 }
 
 $process = $null
 $workspace = [IntPtr]::Zero
 try {
-    $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $archives[0]) -PassThru
-    $workspace = Wait-Archive $archives[0]
-    [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
-    $null = Wait-For 'the requested composed workspace appearance' {
-        [ArchiveMenuDesktop]::FrameReady($workspace, $theme -eq 'dark')
+    $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $archive) -PassThru
+    $workspace = Wait-For 'archive and its four entries' {
+        $handle = [ArchiveMenuDesktop]::Find($process.Id, 'Scoped.zip')
+        if ($handle -ne [IntPtr]::Zero) {
+            if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) { $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle) }
+            if (Find-Control $handle 'Unrelated.txt') { $handle }
+        }
     }
+    [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
+    $null = Wait-For 'composed workspace palette' { [ArchiveMenuDesktop]::FrameReady($workspace, $theme -eq 'dark') }
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
 
-    $report.stage = 'seed recent archives'
-    foreach ($archive in $archives[1..11]) { Open-ArchiveThroughPicker $archive }
-    $report.steps.archives_opened_at_launch = 1
-    $report.steps.archives_opened_through_owned_pickers = $archives.Count - 1
-
-    $report.stage = 'compact toolbar'
-    $initial = (Wait-For 'the accessible Name header before zoom' { Find-Control $workspace 'Name' }).Current.BoundingRectangle.Height
-    if ($initial -le 0) { throw 'The original Name header was outside the capture area.' }
-    for ($step = 0; $step -lt 14; $step++) {
-        [ArchiveMenuDesktop]::Key($workspace, 0xbb, 0x11)
+    $report.stage = 'filter workspace to Guide'
+    [ArchiveMenuDesktop]::Key($workspace, 0x46, 0x11)
+    Start-Sleep -Milliseconds 250
+    Set-Clipboard -Value 'Guide'
+    [ArchiveMenuDesktop]::Key($workspace, 0x56, 0x11)
+    $null = Wait-For 'three filtered Guide files' {
+        (Find-Control $workspace 'Guide 01 café, résumé.txt') -and
+        (Find-Control $workspace 'Guide 03 Přehled.txt') -and
+        -not (Find-Control $workspace 'Unrelated.txt')
     }
-    $enlarged = Wait-For 'compact command overflow and an enlarged Name header' {
-        $header = Find-Control $workspace 'Name'
-        if ($header -and (Find-Control $workspace 'More commands')) {
-            $height = $header.Current.BoundingRectangle.Height
-            if ($height -ge $initial * 1.8) { $height }
-        }
-    }
-    $report.steps.zoom_input_count = 14
-    $report.steps.initial_name_header_height = $initial
-    $report.steps.enlarged_name_header_height = $enlarged
 
-    $report.stage = 'open oldest recent archive'
-    Open-FileMenu
-    $null = Navigate-Menu 'Open recent'
-    [ArchiveMenuDesktop]::Key($workspace, 0x27, 0)
-    $null = Wait-For 'the recent archive submenu' { [ArchiveMenuDesktop]::PopupItem($process.Id, 'Recent-12.zip', $false) }
-    $report.steps.recent_menu = [ArchiveMenuDesktop]::PopupLabels($process.Id).Trim()
-    $oldest = Navigate-Menu 'Recent-01.zip' -Direction 0x26 -Maximum 13
-    [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $oldest, (Join-Path $Output '01-oldest-recent.png'))
-    [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
-    if ((Wait-Archive $archives[0]) -ne $workspace) { throw 'The recent archive opened in a different window.' }
-    $report.steps.reopened_oldest_in_same_window = $true
-
-    $report.stage = 'cancel CSV export from keyboard'
-    $csv = Find-CsvMenu
-    [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $csv, (Join-Path $Output '02-export-formats.png'))
-    [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
-    $saveDialog = Wait-Dialog 'full archive (CSV)' 'Save'
-    $suggestion = Read-Filename $saveDialog
-    if ($suggestion -cnotin @($exportName, $exportStem)) { throw "The native Save dialog proposed '$suggestion'." }
-    $report.steps.native_displayed_file_name = $suggestion
-    Start-Sleep -Milliseconds 350
-    [ArchiveMenuDesktop]::Capture($saveDialog, (Join-Path $Output '03-native-save.png'))
-    [ArchiveMenuDesktop]::Key($saveDialog, 0x1b, 0)
-    $null = Wait-For 'archive focus after cancelling CSV export' { [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace }
-    $report.stage = 'reopen File immediately after the native Save dialog returns focus'
-    $null = Find-CsvMenu -CaptureFileAfterCancel
-    $report.steps.reopened_file_menu_before_waiting_for_export_cancellation = $true
-    if (@(Get-ChildItem -LiteralPath $Output -Filter '*.csv').Count -ne 0) { throw 'Cancel wrote a CSV file.' }
-    $report.steps.cancel_restored_focus_with_no_output = $true
-
-    $report.stage = 'save CSV using pointer activation'
-    [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, 'CSV')
-    $saveDialog = Wait-Dialog 'full archive (CSV)' 'Save'
-    if ((Read-Filename $saveDialog) -cne $suggestion) { throw 'Pointer activation proposed a different file name.' }
-    [ArchiveMenuDesktop]::Key($saveDialog, 0x0d, 0)
-    $report.steps.export_completion_status = Wait-For 'a completed CSV export and restored archive focus' {
-        if ((Test-Path -LiteralPath $destination -PathType Leaf) -and [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace) {
-            Read-Controls $workspace | Where-Object { $_ -like 'Exported 14 records *' } | Select-Object -First 1
-        }
+    $report.stage = 'check Selection with no selection'
+    Open-ExportScopes
+    if ([ArchiveMenuDesktop]::PopupEnabled($process.Id, 'Selection') -ne $false) {
+        throw 'Selection export is enabled while nothing is selected.'
     }
-    foreach ($archive in $archives) {
-        if ((Get-FileHash -LiteralPath $archive).Hash -cne $fixtureHash) { throw 'The replay changed an input archive.' }
+    [ArchiveMenuDesktop]::Key($workspace, 0x1b, 0)
+    [ArchiveMenuDesktop]::Key($workspace, 0x1b, 0)
+    $report.steps.selection_disabled_without_selection = $true
+
+    Verify-ListingCase 'Current view' 'Text' 3 '01-current-view'
+    Verify-ListingCase 'Current view' 'CSV' 3 ''
+
+    $report.stage = 'select the Japanese filename in the filtered view'
+    $selected = Wait-For 'Japanese file row' { Find-Control $workspace 'Guide 02 日本語.txt' }
+    $rect = $selected.Current.BoundingRectangle
+    if ($rect.IsEmpty) { throw 'The target row is outside the visible workspace.' }
+    [ArchiveMenuDesktop]::Click($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+    $null = Wait-For 'one selected archive row' {
+        Read-Controls $workspace | Where-Object { $_ -like '1 selected*' } | Select-Object -First 1
     }
-    $report.steps.original_archives_unchanged = $true
-    $report.steps.saved_with_archive_focus = $true
-    $report.steps.saved_file_name = [IO.Path]::GetFileName($destination)
-    $null = Wait-For 'settled archive frame after saving' { [ArchiveMenuDesktop]::FrameReady($workspace, $theme -eq 'dark') }
-    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '04-export-completed.png'))
+    Verify-ListingCase 'Selection' 'CSV' 1 '02-selection'
+    Verify-ListingCase 'Selection' 'Text' 1 ''
+
+    if ((Get-FileHash -LiteralPath $archive).Hash -cne $sourceHash) { throw 'The export changed the archive.' }
+    $report.original_archive_unchanged = $true
+    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '03-selection-complete.png'))
     $report.status = 'passed'
 } catch {
     $report.error = $_.Exception.Message

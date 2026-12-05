@@ -1,8 +1,8 @@
-name: Replay Windows File menu immediately after Save closes
+name: Replay scoped archive listing on Windows
 
 on:
   push:
-    branches: [probe/windows-menu-after-picker]
+    branches: [probe/windows-scoped-listing]
 
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 28
     env:
-      SOURCE: a696f6df82522be85ee2a85199b72242ff4a0dc5
+      SOURCE: 4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2
       TARGET: ${{ matrix.target }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       ARCFORGE_REPLAY_APPEARANCE: ${{ matrix.appearance }}
@@ -57,7 +57,7 @@ jobs:
       - name: Prepare an isolated fixture
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'workspace-demo.zip'
-          python ./scripts/generate_ui_fixture.py $fixture --images
+          python ./scripts/scoped_listing_fixture.py create $fixture
           if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed.' }
           "ARCFORGE_REPLAY_APP=$(Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug/arcforge.exe")" >> $env:GITHUB_ENV
           "ARCFORGE_MENU_FIXTURE=$fixture" >> $env:GITHUB_ENV
@@ -74,35 +74,12 @@ jobs:
             Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18
             throw 'The isolated Windows menu replay did not pass.'
           }
-          $env:ARCFORGE_REPLAY_OUTPUT = Join-Path $output 'capture'
-          @'
-          import csv, json, os, zipfile
-          from pathlib import Path
-          folder = Path(os.environ["ARCFORGE_REPLAY_OUTPUT"])
-          report_path = folder / "replay.json"
-          report = json.loads(report_path.read_text(encoding="utf-8-sig"))
-          assert report["status"] == "passed" and report["source"] == os.environ["SOURCE"]
-          assert report["steps"]["cancel_restored_focus_with_no_output"]
-          assert report["steps"]["reopened_file_menu_before_waiting_for_export_cancellation"]
-          assert report["steps"]["original_archives_unchanged"]
-          assert report["steps"]["saved_file_name"] == "Recent-01 full archive listing.csv"
-          with (folder / report["steps"]["saved_file_name"]).open(newline="", encoding="utf-8-sig") as file:
-              rows = list(csv.reader(file))
-          assert rows[1][0] == "listing" and rows[1][5] == "archive", rows[1]
-          records = [row[10].rstrip("/") for row in rows[2:] if row[0] == "entry"]
-          with zipfile.ZipFile(os.environ["ARCFORGE_MENU_FIXTURE"]) as archive:
-              assert archive.testzip() is None
-              expected = [entry.rstrip("/") for entry in archive.namelist()]
-          assert len(expected) == 14 and records == expected, (records, expected)
-          report["steps"]["verified_export_entry_count"] = len(records)
-          report["steps"]["verified_export_source_order"] = True
-          report_path.write_text(json.dumps(report, indent=2) + "\n")
-          '@ | python -
-          if ($LASTEXITCODE -ne 0) { throw 'The independent CSV comparison failed.' }
+          python ./scripts/scoped_listing_fixture.py verify $env:ARCFORGE_MENU_FIXTURE (Join-Path $output 'capture')
+          if ($LASTEXITCODE -ne 0) { throw 'The independent scoped listing comparison failed.' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-nested-${{ matrix.target }}-${{ matrix.appearance }}
+          name: windows-scoped-${{ matrix.target }}-${{ matrix.appearance }}
           path: |
             ${{ runner.temp }}/desktop-smoke/**/*.png
             ${{ runner.temp }}/desktop-smoke/**/replay.json
