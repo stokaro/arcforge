@@ -246,8 +246,12 @@ do {
     _ = try waitForFrame(output.appendingPathComponent("03-add-review.png"), frame: frame) { labels in
         labels.map(\.normalized).joined().contains("stagechanges")
     }
-    press(53)
-    _ = try waitForElement(ax, named: "Guide.txt")
+    let cancelReview = try waitForElement(ax, named: "Cancel")
+    click(try point(cancelReview))
+    _ = try waitForFrame(output.appendingPathComponent("03b-review-canceled.png"), frame: frame) { labels in
+        let text = labels.map(\.normalized).joined()
+        return text.contains("guidetxt") && !text.contains("stagechanges")
+    }
 
     try choice("04-drop-over-files.png", CGPoint(x: frame.minX + 90, y: frame.maxY - 180))
     press(36)
