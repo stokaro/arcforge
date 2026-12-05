@@ -275,6 +275,10 @@ hint. Loading an archive restores Archive Info and the applicable Inspector
 tabs. The macOS startup screen presents native Open Archive and New Archive
 buttons. They open the same AppKit panels as the commands in the File menu. [Workspace captures and keyboard verification](../../screenshots/empty-workspace/README.md)
 
+When vertical space is short, the startup workspace reduces the decorative
+drop outline and keeps the hint and both archive actions inside the center
+pane. [Native startup captures and compact layout measurements](../../screenshots/compact-startup-workspace/README.md)
+
 ### macOS Settings — 2026-12-01
 
 **ArcForge > Settings…** and **Command-,** open a separate AppKit panel. Its
