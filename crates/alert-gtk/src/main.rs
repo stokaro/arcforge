@@ -20,6 +20,13 @@
 //! response ID and a line break, then the password and the confirmation,
 //! each followed by a NUL byte, since a pasted password may hold a line
 //! break. For the close response it prints only the ID and a line break.
+//! `--remember=LABEL` adds a check button under the fields, active with
+//! `--remember-checked=yes`; after the text the helper then prints `yes` or
+//! `no` and a NUL byte. For a new password `--suggest=LABEL`, `--match=TEXT`
+//! and `--mismatch=TEXT` add a line saying whether the fields agree and a
+//! Suggest button, which fills both fields with the next passphrase ArcForge
+//! wrote to standard input: each followed by a NUL byte, and the list by one
+//! more. Passphrases never travel in arguments or the environment.
 //! The text is written straight to standard output, a pipe to ArcForge,
 //! and never to standard error; no password is ever passed in.
 //!
@@ -111,6 +118,12 @@ fn print_password(answer: &dialog::Answer) -> ExitCode {
             for secret in &answer.secrets {
                 output.write_all(secret.as_bytes())?;
                 output.write_all(b"\0")?;
+            }
+            // With the text, whether the remember check button was active.
+            if !answer.secrets.is_empty()
+                && let Some(remember) = answer.remember
+            {
+                output.write_all(if remember { b"yes\0" } else { b"no\0" })?;
             }
             Ok(())
         });

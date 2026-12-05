@@ -16,29 +16,32 @@ use windows_sys::Win32::Foundation::{COLORREF, GetLastError, HWND, LPARAM, RECT,
 use windows_sys::Win32::Graphics::Gdi::{
     COLOR_3DFACE, CreateFontIndirectW, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX,
     DT_SINGLELINE, DT_WORDBREAK, DeleteObject, DrawTextW, GetDC, GetMonitorInfoW, GetObjectW,
-    GetSysColor, GetSysColorBrush, HDC, HFONT, LOGFONTW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromWindow, ReleaseDC, SelectObject, SetBkColor, SetTextColor,
+    GetSysColor, GetSysColorBrush, HDC, HFONT, InvalidateRect, LOGFONTW, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromWindow, ReleaseDC, SelectObject, SetBkColor, SetTextColor,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows_sys::Win32::UI::Controls::{
-    CloseThemeData, EM_EMPTYUNDOBUFFER, GetThemeColor, GetThemeFont, OpenThemeData, TEXT_BODYTEXT,
-    TEXT_MAININSTRUCTION, TMT_FONT, TMT_TEXTCOLOR,
+    BST_CHECKED, CloseThemeData, EM_EMPTYUNDOBUFFER, EM_GETPASSWORDCHAR, EM_SETPASSWORDCHAR,
+    GetThemeColor, GetThemeFont, OpenThemeData, TEXT_BODYTEXT, TEXT_MAININSTRUCTION, TMT_FONT,
+    TMT_TEXTCOLOR,
 };
 use windows_sys::Win32::UI::HiDpi::SystemParametersInfoForDpi;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DLGTEMPLATE, DialogBoxIndirectParamW, EndDialog, GWLP_USERDATA, GetClientRect, GetDlgItem,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, KillTimer,
-    MapDialogRect, NONCLIENTMETRICSW, PostMessageW, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, SystemParametersInfoW, WM_APP, WM_COMMAND,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_INITDIALOG, WM_SETFONT, WM_TIMER,
+    BM_GETCHECK, BM_SETCHECK, BN_CLICKED, DLGTEMPLATE, DialogBoxIndirectParamW, EN_CHANGE,
+    EndDialog, GWLP_USERDATA, GetClientRect, GetDlgItem, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, KillTimer, MapDialogRect, NONCLIENTMETRICSW,
+    PostMessageW, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    SetWindowTextW, SystemParametersInfoW, WM_APP, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DPICHANGED, WM_GETFONT, WM_INITDIALOG, WM_SETFONT, WM_TIMER,
 };
 
 use crate::password_dialog::{
     self as layout, CONFIRM, CONFIRM_LABEL, DETAIL, FIELD, FIELD_LABEL, Font, Frame, HEADING,
-    Heights, IDCANCEL, IDOK, Spacing, Texts, utf16,
+    Heights, IDCANCEL, IDOK, MATCH, REMEMBER, REVEAL, SUGGEST, Spacing, Texts, utf16,
 };
 use crate::{OwnerWindow, PasswordPrompt, PasswordReply};
 
@@ -60,6 +63,7 @@ const _: () = {
     assert!(layout::ES_AUTOHSCROLL == wm::ES_AUTOHSCROLL as u32);
     assert!(layout::BS_PUSHBUTTON == wm::BS_PUSHBUTTON as u32);
     assert!(layout::BS_DEFPUSHBUTTON == wm::BS_DEFPUSHBUTTON as u32);
+    assert!(layout::BS_AUTOCHECKBOX == wm::BS_AUTOCHECKBOX as u32);
     assert!(layout::IDOK as i32 == wm::IDOK);
     assert!(layout::IDCANCEL as i32 == wm::IDCANCEL);
 };
@@ -87,6 +91,7 @@ const BUTTON_TEXT: u32 = DT_SINGLELINE;
 struct Typed {
     password: String,
     confirmation: Option<String>,
+    remember: bool,
 }
 
 impl Drop for Typed {
@@ -106,7 +111,21 @@ struct HeadingTheme {
     body: Option<LOGFONTW>,
 }
 
-struct Session {
+/// Makes a suggested passphrase and hands its text to the function given.
+type Suggester<'a> = dyn Fn(&dyn Fn(&str)) -> bool + 'a;
+
+/// A new-password dialog's Show password, Suggest and match line.
+struct Aids<'a> {
+    suggest: Vec<u16>,
+    matching: Vec<u16>,
+    differing: Vec<u16>,
+    make_suggestion: &'a Suggester<'a>,
+    /// The character the edits mask with, restored when the text is
+    /// hidden again.
+    mask: Cell<usize>,
+}
+
+struct Session<'a> {
     owner: HWND,
     close_requested: Option<Arc<AtomicBool>>,
     /// NUL-terminated copies of the control texts, for measuring.
@@ -116,6 +135,9 @@ struct Session {
     confirm: Option<Vec<u16>>,
     accept: Vec<u16>,
     cancel: Vec<u16>,
+    aids: Option<Aids<'a>>,
+    /// The remember check box starts checked.
+    remember: Option<bool>,
     theme: Cell<HeadingTheme>,
     /// The heading's font, created for the dialog's DPI and deleted after
     /// the dialog is gone.
@@ -145,20 +167,31 @@ pub(crate) fn ask_password(
         },
     );
     let owner = owner.map_or(std::ptr::null_mut(), |hwnd| hwnd as HWND);
-    let session = Session {
-        owner,
-        close_requested: prompt.close_requested.clone(),
-        heading: utf16(&texts.heading),
-        detail: utf16(&texts.detail),
-        field: utf16(&texts.field),
-        confirm: texts.confirm.as_deref().map(utf16),
-        accept: utf16(&texts.accept),
-        cancel: utf16(&texts.cancel),
-        theme: Cell::default(),
-        heading_font: Cell::new(std::ptr::null_mut()),
-        ended: Cell::new(false),
-        typed: RefCell::new(None),
-    };
+    let session =
+        Session {
+            owner,
+            close_requested: prompt.close_requested.clone(),
+            heading: utf16(&texts.heading),
+            detail: utf16(&texts.detail),
+            field: utf16(&texts.field),
+            confirm: texts.confirm.as_deref().map(utf16),
+            accept: utf16(&texts.accept),
+            cancel: utf16(&texts.cancel),
+            aids: prompt.new_password.as_ref().zip(texts.aids.as_ref()).map(
+                |(aids, (_, suggest))| Aids {
+                    suggest: utf16(suggest),
+                    matching: utf16(aids.matching),
+                    differing: utf16(aids.differing),
+                    make_suggestion: &*aids.make_suggestion,
+                    mask: Cell::new(0),
+                },
+            ),
+            remember: prompt.remember.map(|(_, checked)| checked),
+            theme: Cell::default(),
+            heading_font: Cell::new(std::ptr::null_mut()),
+            ended: Cell::new(false),
+            typed: RefCell::new(None),
+        };
     // SAFETY: A null name asks for the executable's own module handle,
     // which needs no release.
     let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
@@ -196,6 +229,7 @@ pub(crate) fn ask_password(
             Some(mut typed) => PasswordReply::Typed {
                 password: std::mem::take(&mut typed.password),
                 confirmation: typed.confirmation.take(),
+                remember: typed.remember,
             },
             None => PasswordReply::Cancel,
         },
@@ -261,7 +295,7 @@ unsafe extern "system" fn dialog_procedure(
         unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, lparam) };
     }
     // SAFETY: Reads this dialog's own user data on its thread.
-    let session = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as *const Session;
+    let session = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as *const Session<'_>;
     if session.is_null() {
         // Messages before WM_INITDIALOG, such as WM_SETFONT.
         return 0;
@@ -273,7 +307,7 @@ unsafe extern "system" fn dialog_procedure(
     session.handle(window, message, wparam, lparam)
 }
 
-impl Session {
+impl Session<'_> {
     fn handle(&self, window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> isize {
         match message {
             WM_INITDIALOG => {
@@ -282,13 +316,29 @@ impl Session {
                 // password field.
                 1
             }
-            WM_COMMAND => match (wparam & 0xFFFF) as u16 {
-                IDOK => {
+            WM_COMMAND => match ((wparam & 0xFFFF) as u16, ((wparam >> 16) & 0xFFFF) as u32) {
+                // Enter with the fields still differing does nothing, as
+                // the disabled OK button does.
+                // SAFETY: Asks whether this dialog's OK button is enabled.
+                (IDOK, _) if unsafe { IsWindowEnabled(item(window, IDOK)) } == 0 => 1,
+                (IDOK, _) => {
                     self.finish(window, true);
                     1
                 }
-                IDCANCEL => {
+                (IDCANCEL, _) => {
                     self.finish(window, false);
+                    1
+                }
+                (FIELD | CONFIRM, EN_CHANGE) if self.aids.is_some() && !self.ended.get() => {
+                    self.update_match(window);
+                    1
+                }
+                (REVEAL, BN_CLICKED) => {
+                    self.reveal(window, checked(item(window, REVEAL)));
+                    1
+                }
+                (SUGGEST, BN_CLICKED) => {
+                    self.suggest(window);
                     1
                 }
                 _ => 0,
@@ -340,8 +390,95 @@ impl Session {
             unsafe { SetTimer(window, DISMISSAL_TIMER, DISMISSAL_POLL_MS, None) };
         }
         self.theme.set(heading_theme(window));
+        if self.remember == Some(true) {
+            // SAFETY: Checks this dialog's check box; no pointer passes.
+            unsafe {
+                SendMessageW(
+                    item(window, REMEMBER),
+                    BM_SETCHECK,
+                    BST_CHECKED as WPARAM,
+                    0,
+                )
+            };
+        }
+        if let Some(aids) = &self.aids {
+            // SAFETY: Asks the dialog's edit for its mask; no pointer passes.
+            aids.mask.set(
+                unsafe { SendMessageW(item(window, FIELD), EM_GETPASSWORDCHAR, 0, 0) } as usize,
+            );
+            self.update_match(window);
+        }
         self.relayout(window);
         self.center(window);
+    }
+
+    /// Say whether the two fields match, and enable OK only when they do.
+    fn update_match(&self, window: HWND) {
+        let Some(aids) = &self.aids else {
+            return;
+        };
+        let mut password = text_units(item(window, FIELD));
+        let mut confirmation = text_units(item(window, CONFIRM));
+        let empty = password.len() <= 1 && confirmation.len() <= 1;
+        let same = password == confirmation;
+        wipe(&mut password);
+        wipe(&mut confirmation);
+        let line: &[u16] = if empty {
+            &[0]
+        } else if same {
+            &aids.matching
+        } else {
+            &aids.differing
+        };
+        // SAFETY: `line` is NUL-terminated and outlives the calls; both
+        // controls are this dialog's.
+        unsafe {
+            SetWindowTextW(item(window, MATCH), line.as_ptr());
+            EnableWindow(item(window, IDOK), i32::from(same && !empty));
+        }
+    }
+
+    /// Show the fields' text, or mask it again.
+    fn reveal(&self, window: HWND, shown: bool) {
+        let Some(aids) = &self.aids else {
+            return;
+        };
+        let mask = if shown { 0 } else { aids.mask.get() };
+        for id in [FIELD, CONFIRM] {
+            let edit = item(window, id);
+            // SAFETY: Changes the mask of this dialog's edit and repaints
+            // it; no pointer passes but the null rectangle for all of it.
+            unsafe {
+                SendMessageW(edit, EM_SETPASSWORDCHAR, mask, 0);
+                InvalidateRect(edit, std::ptr::null(), 1);
+            }
+        }
+    }
+
+    /// Fill both fields with a suggested passphrase and show it, as it is
+    /// meant to be read and written down.
+    fn suggest(&self, window: HWND) {
+        let Some(aids) = &self.aids else {
+            return;
+        };
+        let filled = (aids.make_suggestion)(&|text| {
+            let mut units = utf16(text);
+            for id in [FIELD, CONFIRM] {
+                // SAFETY: `units` is NUL-terminated and outlives the call.
+                unsafe { SetWindowTextW(item(window, id), units.as_ptr()) };
+            }
+            wipe(&mut units);
+        });
+        if !filled {
+            return;
+        }
+        let reveal = item(window, REVEAL);
+        if !checked(reveal) {
+            // SAFETY: Checks this dialog's check box; no pointer passes.
+            unsafe { SendMessageW(reveal, BM_SETCHECK, BST_CHECKED as WPARAM, 0) };
+            self.reveal(window, true);
+        }
+        self.update_match(window);
     }
 
     /// Read what was typed on OK, clear the fields, and close.
@@ -359,6 +496,7 @@ impl Session {
             *self.typed.borrow_mut() = Some(Typed {
                 password: take_text(field),
                 confirmation: confirm.map(take_text),
+                remember: self.remember.is_some() && checked(item(window, REMEMBER)),
             });
         }
         scrub(field);
@@ -456,10 +594,19 @@ impl Session {
                 .confirm
                 .as_ref()
                 .map(|text| height(CONFIRM_LABEL, dialog_font, text, LABEL, spacing.line)),
+            suggest: None,
+            remember: self.remember.is_some(),
         };
         let button = |id: u16, text: &[u16]| {
             text_extent(item(window, id), dialog_font, text, width, BUTTON_TEXT)
                 .map_or(0, |(width, _)| width + 2 * spacing.button_padding)
+        };
+        let heights = Heights {
+            suggest: self
+                .aids
+                .as_ref()
+                .map(|aids| button(SUGGEST, &aids.suggest)),
+            ..heights
         };
         let placed = layout::layout(
             width,
@@ -476,6 +623,14 @@ impl Session {
         if let Some((label, edit)) = placed.confirm {
             place(item(window, CONFIRM_LABEL), label);
             place(item(window, CONFIRM), edit);
+        }
+        if let Some((line, reveal, suggest)) = placed.aids {
+            place(item(window, MATCH), line);
+            place(item(window, REVEAL), reveal);
+            place(item(window, SUGGEST), suggest);
+        }
+        if let Some(remember) = placed.remember {
+            place(item(window, REMEMBER), remember);
         }
         place(item(window, IDOK), placed.accept);
         place(item(window, IDCANCEL), placed.cancel);
@@ -608,6 +763,29 @@ fn heading_theme(window: HWND) -> HeadingTheme {
     // SAFETY: Closes the handle OpenThemeData returned, once.
     unsafe { CloseThemeData(theme) };
     HeadingTheme { color, main, body }
+}
+
+/// Whether a check box is checked.
+fn checked(button: HWND) -> bool {
+    // SAFETY: Asks one of this dialog's buttons for its state; a null
+    // handle answers zero.
+    unsafe { SendMessageW(button, BM_GETCHECK, 0, 0) == BST_CHECKED as isize }
+}
+
+/// An edit's text as NUL-terminated UTF-16, for comparing; wipe it after.
+fn text_units(edit: HWND) -> Vec<u16> {
+    // SAFETY: `edit` is the dialog's edit control, read on its thread.
+    let length = usize::try_from(unsafe { GetWindowTextLengthW(edit) }).unwrap_or(0);
+    let mut units = vec![0_u16; length + 1];
+    let capacity = i32::try_from(units.len()).unwrap_or(i32::MAX);
+    // SAFETY: `units` holds `capacity` writable u16s, and GetWindowTextW
+    // writes at most that many, the NUL included.
+    let copied = unsafe { GetWindowTextW(edit, units.as_mut_ptr(), capacity) };
+    units.truncate(usize::try_from(copied).unwrap_or(0).min(length) + 1);
+    if let Some(last) = units.last_mut() {
+        *last = 0;
+    }
+    units
 }
 
 fn item(window: HWND, id: u16) -> HWND {

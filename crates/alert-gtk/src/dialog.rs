@@ -12,7 +12,7 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode};
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::request::{Appearance, ColorScheme, Parent, Password, Request};
+use crate::request::{Aids, Appearance, ColorScheme, Parent, Password, Request};
 
 pub const MAX_PATH_CHARS: u32 = 16_384;
 
@@ -23,6 +23,90 @@ pub struct Answer {
     /// one. GTK keeps an entry's own text in memory it clears; these copies
     /// end with the process, right after they are printed.
     pub secrets: Vec<glib::GString>,
+    /// Whether the remember check button was active, when there is one.
+    pub remember: Option<bool>,
+}
+
+/// Passphrases ArcForge wrote to standard input for the Suggest button,
+/// each followed by a NUL byte and the list by one more. They are zeroed
+/// when dropped.
+#[derive(Default)]
+pub struct Suggestions {
+    texts: Vec<String>,
+    next: usize,
+}
+
+impl Suggestions {
+    /// The most suggestions read, and the most bytes.
+    const COUNT: usize = 32;
+    const LIMIT: usize = 16 * 1024;
+
+    /// Read the list from standard input through a duplicate descriptor,
+    /// without Rust's buffer, so no other copy is left in this process.
+    pub fn read() -> Result<Self, String> {
+        use std::io::Read as _;
+        use std::os::fd::AsFd as _;
+
+        let mut input = std::io::stdin()
+            .as_fd()
+            .try_clone_to_owned()
+            .map(std::fs::File::from)
+            .map_err(|error| format!("could not read the suggestions: {error}"))?;
+        let mut buffer = zeroize::Zeroizing::new(vec![0_u8; Self::LIMIT]);
+        let mut filled = 0;
+        let ended = loop {
+            if buffer[..filled].windows(2).any(|pair| pair == b"\0\0")
+                || filled == 1 && buffer[0] == 0
+            {
+                break true;
+            }
+            if filled == buffer.len() {
+                break false;
+            }
+            match input.read(&mut buffer[filled..]) {
+                Ok(0) => break false,
+                Ok(count) => filled += count,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break false,
+            }
+        };
+        let mut suggestions = Self::default();
+        if ended {
+            for text in buffer[..filled].split(|&byte| byte == 0) {
+                if text.is_empty() || suggestions.texts.len() == Self::COUNT {
+                    break;
+                }
+                if let Ok(text) = std::str::from_utf8(text) {
+                    suggestions.texts.push(text.to_owned());
+                }
+            }
+        }
+        drop(buffer);
+        if ended {
+            Ok(suggestions)
+        } else {
+            Err("the suggestions were not given in full".into())
+        }
+    }
+
+    fn next(&mut self) -> Option<&str> {
+        let text = self.texts.get(self.next)?;
+        self.next += 1;
+        Some(text)
+    }
+
+    fn remaining(&self) -> bool {
+        self.next < self.texts.len()
+    }
+}
+
+impl Drop for Suggestions {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        for text in &mut self.texts {
+            text.zeroize();
+        }
+    }
 }
 
 /// Show the dialog and return the chosen response. An error means the
@@ -73,25 +157,40 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String
         let initial = field.text();
         (field, initial)
     });
-    let fields = if let Some(password) = &request.password {
+    let (fields, remember) = if let Some(password) = &request.password {
+        // Read before the dialog shows, while ArcForge has just written
+        // them; the descriptor then stays open for a dismissal.
+        let suggestions = match &password.aids {
+            Some(_) => Suggestions::read()?,
+            None => Suggestions::default(),
+        };
         let fields = password_fields(&dialog, request, password);
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
         let labels = std::iter::once(&password.field).chain(password.confirm.as_ref());
         for (field, label) in fields.iter().zip(labels) {
             extra.append(&labeled(label, field));
         }
+        if let Some(aids) = &password.aids {
+            extra.append(&new_password_aids(&fields, aids, suggestions));
+        }
+        let remember = password.remember.as_ref().map(|(label, active)| {
+            let check = gtk::CheckButton::with_mnemonic(label);
+            check.set_active(*active);
+            extra.append(&check);
+            check
+        });
         if let Some(details) = &request.details {
             extra.append(&details_expander(details));
         }
         dialog.set_extra_child(Some(&extra));
-        fields
+        (fields, remember)
     } else {
         if entry.is_none()
             && let Some(details) = &request.details
         {
             dialog.set_extra_child(Some(&details_expander(details)));
         }
-        Vec::new()
+        (Vec::new(), None)
     };
     dialog.set_default_response(request.default.as_deref());
     dialog.set_close_response(&request.close);
@@ -110,6 +209,7 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String
         let main_loop = main_loop.clone();
         let chosen = chosen.clone();
         let fields = fields.clone();
+        let remember = remember.clone();
         let close = request.close.clone();
         move |_, response| {
             // The first response stands; a dismissal arriving after it does
@@ -123,6 +223,7 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String
                 *chosen.borrow_mut() = Some(Answer {
                     response: response.to_owned(),
                     secrets,
+                    remember: remember.as_ref().map(CheckButtonExt::is_active),
                 });
             }
             main_loop.quit();
@@ -185,6 +286,7 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String
     let answer = chosen.take().unwrap_or_else(|| Answer {
         response: request.close.clone(),
         secrets: Vec::new(),
+        remember: None,
     });
     let edited = entry.and_then(|(entry, initial)| {
         let text = entry.text();
@@ -226,7 +328,8 @@ fn path_entry(dialog: &adw::MessageDialog, draft: &str) -> gtk::Entry {
 /// The password entry, and the confirmation entry for a new password. Each
 /// has a peek icon, as GNOME's own password fields do, and Enter in it
 /// chooses the default response. The responses that return the text are
-/// enabled only while every field holds some.
+/// enabled only while every field holds some and, for a new password with
+/// the match line, while the two agree.
 fn password_fields(
     dialog: &adw::MessageDialog,
     request: &Request,
@@ -239,6 +342,7 @@ fn password_fields(
     if password.confirm.is_some() {
         fields.push(password_entry());
     }
+    let must_match = password.aids.is_some();
     let returning: Vec<String> = request
         .responses
         .iter()
@@ -253,8 +357,9 @@ fn password_fields(
                 return;
             };
             let filled = fields.iter().all(|field| !is_empty(field));
+            let agree = !must_match || same(&fields);
             for id in &returning {
-                dialog.set_response_enabled(id, filled);
+                dialog.set_response_enabled(id, filled && agree);
             }
         }
     });
@@ -264,6 +369,78 @@ fn password_fields(
         field.connect_changed(move |_| gate());
     }
     fields
+}
+
+/// Whether the password and its confirmation agree. GTK's entries hold the
+/// text already; these copies are freed at once.
+fn same(fields: &[gtk::PasswordEntry]) -> bool {
+    match fields {
+        [password, confirmation] => password.text() == confirmation.text(),
+        _ => true,
+    }
+}
+
+/// The line saying whether the fields match, and the Suggest button that
+/// fills both with the next suggestion and shows it, as a suggestion is
+/// meant to be read and written down. The button is insensitive once the
+/// suggestions are used up.
+fn new_password_aids(
+    fields: &[gtk::PasswordEntry],
+    aids: &Aids,
+    suggestions: Suggestions,
+) -> gtk::Box {
+    let line = gtk::Label::builder().xalign(0.0).wrap(true).build();
+    let update = Rc::new({
+        let line = line.clone();
+        let fields = fields.to_vec();
+        let (matching, differing) = (aids.matching.clone(), aids.differing.clone());
+        move || {
+            let empty = fields.iter().all(is_empty);
+            let agree = same(&fields);
+            line.set_text(if empty {
+                ""
+            } else if agree {
+                &matching
+            } else {
+                &differing
+            });
+            if agree || empty {
+                line.remove_css_class("error");
+                line.add_css_class("dim-label");
+            } else {
+                line.remove_css_class("dim-label");
+                line.add_css_class("error");
+            }
+        }
+    });
+    update();
+    for field in fields {
+        let update = update.clone();
+        field.connect_changed(move |_| update());
+    }
+    let button = gtk::Button::with_mnemonic(&aids.suggest);
+    button.set_halign(gtk::Align::End);
+    button.set_sensitive(suggestions.remaining());
+    let suggestions = RefCell::new(suggestions);
+    button.connect_clicked({
+        let fields = fields.to_vec();
+        move |button| {
+            let mut suggestions = suggestions.borrow_mut();
+            if let Some(text) = suggestions.next() {
+                for field in &fields {
+                    field.set_text(text);
+                    if let Some(text) = field.delegate().and_downcast::<gtk::Text>() {
+                        text.set_visibility(true);
+                    }
+                }
+            }
+            button.set_sensitive(suggestions.remaining());
+        }
+    });
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    column.append(&line);
+    column.append(&button);
+    column
 }
 
 fn password_entry() -> gtk::PasswordEntry {

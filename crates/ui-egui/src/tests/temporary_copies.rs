@@ -124,6 +124,7 @@ fn workspace_for(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace
         Box::pin(std::future::ready(PasswordAnswer::Typed {
             password: Zeroizing::new("password".into()),
             confirmation: None,
+            remember: false,
         }))
     }));
     workspace.open(fixture.path.clone(), context);

@@ -38,6 +38,7 @@ fn prompt_answers(
             Some(text) => PasswordAnswer::Typed {
                 password: Zeroizing::new(text),
                 confirmation: None,
+                remember: false,
             },
             None => PasswordAnswer::Cancel,
         };
@@ -466,4 +467,309 @@ fn a_typed_password_waits_while_the_workspace_is_busy() {
     workspace.edit_pending = false;
     settle(&mut workspace, &context);
     assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+}
+
+mod remembered {
+    //! Passwords remembered in the system's credential store (#49), with a
+    //! store in memory in place of the user's own.
+
+    use super::*;
+    use arcforge_core::archive::ArchivePassword;
+    use arcforge_core::archive::credentials::{
+        CredentialKey, MemoryState, MemoryStore, RememberedPasswords, StoreKind,
+    };
+
+    const KIND: StoreKind = StoreKind::Keychain;
+
+    /// A workspace with a store in memory, which the test keeps.
+    fn with_store(workspace: &mut ArchiveWorkspace) -> Arc<MemoryStore> {
+        let store = Arc::new(MemoryStore::new(KIND));
+        workspace.set_credential_store(RememberedPasswords::new(store.clone()));
+        store
+    }
+
+    /// A prompt that records each request and gives the queued answers,
+    /// each with the remember choice as given.
+    fn answers(
+        workspace: &mut ArchiveWorkspace,
+        answers: &[(&str, bool)],
+    ) -> Arc<Mutex<Vec<PasswordRequest>>> {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let recorder = asked.clone();
+        let mut answers: VecDeque<_> = answers
+            .iter()
+            .map(|(text, remember)| ((*text).to_owned(), *remember))
+            .collect();
+        workspace.set_native_password_prompt(Box::new(move |request, _| {
+            recorder.lock().unwrap().push(request);
+            let answer = match answers.pop_front() {
+                Some((text, remember)) => PasswordAnswer::Typed {
+                    password: Zeroizing::new(text),
+                    confirmation: None,
+                    remember,
+                },
+                None => PasswordAnswer::Cancel,
+            };
+            Box::pin(std::future::ready(answer))
+        }));
+        asked
+    }
+
+    /// Run the worker, the store and the prompt until nothing is left.
+    fn settle_store(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+        for _ in 0..32 {
+            workspace.wait_for_store();
+            finish_job(workspace);
+            workspace.service_native_picker(&NoNativeParent, context);
+            if workspace.current.is_none()
+                && workspace.password_prompt.is_none()
+                && workspace.resume_after_unlock.is_none()
+                && workspace.store_jobs.is_empty()
+            {
+                return;
+            }
+        }
+        panic!("the password prompt and the store did not settle");
+    }
+
+    fn account(path: &Path) -> String {
+        CredentialKey::for_archive(path)
+            .unwrap()
+            .account()
+            .to_owned()
+    }
+
+    /// Put `text` in the store for the archive at `path`.
+    fn remember(store: &Arc<MemoryStore>, path: &Path, text: &str) {
+        RememberedPasswords::new(store.clone())
+            .remember(
+                &CredentialKey::for_archive(path).unwrap(),
+                &ArchivePassword::new(text.into()).unwrap(),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_checked_choice_remembers_the_password_once_the_archive_accepts_it() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        let asked = answers(&mut workspace, &[(SENTINEL, true), ("password", true)]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        // Opt-in: the first prompt starts unchecked, and asking again after
+        // a wrong password keeps the user's choice.
+        assert_eq!(
+            asked[0].remember,
+            Some(crate::RememberChoice {
+                label: KIND.remember_label(),
+                checked: false,
+            })
+        );
+        assert!(asked[1].remember.is_some_and(|choice| choice.checked));
+        assert!(workspace.document.is_some());
+        let account = account(&fixture.path);
+        // Looked up once, then written once the archive took the password;
+        // the wrong one never reached the store.
+        assert_eq!(
+            store.calls(),
+            [format!("read {account}"), format!("write {account}")]
+        );
+        assert!(store.holds(b"password"));
+        assert!(!store.holds(SENTINEL.as_bytes()));
+        assert!(
+            workspace
+                .status
+                .contains("Password remembered in the keychain"),
+            "{}",
+            workspace.status
+        );
+        assert_no_sentinel(&workspace, &asked);
+    }
+
+    #[test]
+    fn an_unchecked_choice_keeps_the_password_for_the_session_only() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        let asked = answers(&mut workspace, &[("password", false)]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert!(workspace.document.is_some());
+        assert_eq!(store.calls(), [format!("read {}", account(&fixture.path))]);
+        assert!(store.accounts().is_empty());
+    }
+
+    #[test]
+    fn a_remembered_password_opens_the_archive_without_asking() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        remember(&store, &fixture.path, "password");
+        let asked = answers(&mut workspace, &[]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+
+        assert!(asked.lock().unwrap().is_empty());
+        let document = workspace.document.as_ref().expect("the archive opened");
+        assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+        assert!(
+            workspace
+                .status
+                .starts_with("Used the password remembered in the keychain."),
+            "{}",
+            workspace.status
+        );
+        let account = account(&fixture.path);
+        assert_eq!(
+            store.calls(),
+            [format!("write {account}"), format!("read {account}")]
+        );
+    }
+
+    #[test]
+    fn a_wrong_remembered_password_leaves_the_store_and_the_right_one_replaces_it() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        remember(&store, &fixture.path, SENTINEL);
+        let asked = answers(&mut workspace, &[("password", true)]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+
+        let asked = asked.lock().unwrap();
+        // One attempt with the remembered password, then one prompt that
+        // says why and starts with the choice to remember checked.
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].retry);
+        assert_eq!(
+            asked[0].detail,
+            Retry::Remembered(KIND, PasswordEvidence::CheckValue).text()
+        );
+        assert!(asked[0].remember.is_some_and(|choice| choice.checked));
+        assert!(workspace.document.is_some());
+        let account = account(&fixture.path);
+        assert_eq!(
+            store.calls(),
+            [
+                format!("write {account}"),
+                format!("read {account}"),
+                format!("delete {account}"),
+                format!("write {account}"),
+            ]
+        );
+        assert!(store.holds(b"password"));
+        assert!(!store.holds(SENTINEL.as_bytes()));
+        assert_no_sentinel(&workspace, &asked);
+    }
+
+    #[test]
+    fn a_locked_store_asks_says_so_and_reports_that_nothing_was_remembered() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        store.set_state(MemoryState::Locked);
+        let asked = answers(&mut workspace, &[("password", true)]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert!(
+            asked[0].detail.ends_with(
+                "The keychain is locked, so ArcForge could not look for a remembered password."
+            ),
+            "{}",
+            asked[0].detail
+        );
+        // A locked store can still be unlocked to remember the password.
+        assert!(asked[0].remember.is_some());
+        assert!(
+            workspace.document.is_some(),
+            "the session keeps the password"
+        );
+        assert!(store.accounts().is_empty());
+        assert_eq!(
+            workspace.error.as_deref(),
+            Some(
+                "The password for “locked.rar” was not remembered: The keychain is locked. ArcForge keeps it only while the archive is open."
+            )
+        );
+    }
+
+    #[test]
+    fn an_unavailable_store_offers_no_choice_to_remember() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        store.set_state(MemoryState::Unavailable);
+        let asked = answers(&mut workspace, &[("password", true)]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].remember.is_none());
+        assert!(asked[0].detail.contains("cannot be used now"));
+        assert!(workspace.document.is_some());
+        // Only the lookup reached the store.
+        assert_eq!(store.calls().len(), 1);
+    }
+
+    #[test]
+    fn forget_removes_the_open_archives_password_and_keeps_the_session() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = with_store(&mut workspace);
+        remember(&store, &fixture.path, "password");
+        answers(&mut workspace, &[]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+        assert!(workspace.toolbar_state().remembers_passwords);
+        assert!(workspace.toolbar_state().can_forget_password);
+
+        workspace.dispatch_command(WorkspaceCommand::ForgetRememberedPassword, &context);
+        settle_store(&mut workspace, &context);
+        assert!(store.accounts().is_empty());
+        assert_eq!(
+            workspace.status,
+            "Forgot the password remembered in the keychain for “locked.rar”."
+        );
+        let document = workspace.document.as_ref().expect("still open");
+        assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+
+        // Again: nothing is left to forget.
+        workspace.dispatch_command(WorkspaceCommand::ForgetRememberedPassword, &context);
+        settle_store(&mut workspace, &context);
+        assert_eq!(
+            workspace.status,
+            "No password for “locked.rar” was remembered in the keychain."
+        );
+    }
+
+    #[test]
+    fn without_a_store_no_choice_is_offered_and_no_command_exists() {
+        let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let asked = answers(&mut workspace, &[("password", true)]);
+        workspace.open(fixture.path.clone(), &context);
+        settle_store(&mut workspace, &context);
+        assert!(asked.lock().unwrap()[0].remember.is_none());
+        let toolbar = workspace.toolbar_state();
+        assert!(!toolbar.remembers_passwords);
+        assert!(!toolbar.can_forget_password);
+        assert!(!toolbar.can_forget_all_passwords);
+    }
 }

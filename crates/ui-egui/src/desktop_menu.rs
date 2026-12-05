@@ -862,6 +862,23 @@ impl ArchiveWorkspace {
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
             ),
+        ]);
+        // Only where a credential store is installed (#49).
+        if state.remembers_passwords {
+            menu.extend([
+                action(
+                    "Forget remembered password",
+                    state.can_forget_password,
+                    Command::ForgetRememberedPassword,
+                ),
+                action(
+                    "Forget all remembered passwords…",
+                    state.can_forget_all_passwords,
+                    Command::ForgetAllRememberedPasswords,
+                ),
+            ]);
+        }
+        menu.extend([
             action("Settings…", state.can_open, Command::OpenSettings),
             MenuEntry::Separator,
             action(

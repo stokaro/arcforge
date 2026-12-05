@@ -283,6 +283,7 @@ dependencies = [
  "gtk4",
  "libadwaita",
  "x11rb",
+ "zeroize",
 ]
 
 [[package]]
@@ -338,7 +339,11 @@ dependencies = [
 name = "arcforge-platform-fs"
 version = "0.1.0-dev"
 dependencies = [
+ "async-io",
+ "futures-lite",
+ "objc2-core-foundation",
  "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]

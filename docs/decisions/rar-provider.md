@@ -138,7 +138,8 @@ still turns editing off.
 Still refused, before anything is written: RAR 5 archives with encrypted
 headers and a quick-open record, and volume sets (#84). Packing an encrypted
 member again needs its password, so ArcForge turns editing off for encrypted
-archives until it can ask for one (#49). It also turns editing off for locked
+archives until a save can use the password the session holds (#507; the
+prompt and the credential store are #49). It also turns editing off for locked
 archives, for RAR 1.3 archives, which record no CRC32 to check the output
 against, and for solid archives with files packed with RAR 7 compression,
 which a save would pack again with output ArcForge has not verified yet. A

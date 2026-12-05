@@ -36,7 +36,9 @@ rustix = { workspace = true, features = ["process"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix-linux-procfs = "=0.1.1"
 
-[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# Filesystem operations on macOS and Windows; the credential store for
+# remembered passwords on all three (#49).
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 arcforge-platform-fs.workspace = true
 
 [lints]

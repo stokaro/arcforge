@@ -39,6 +39,15 @@ pub(crate) fn install_file_icons(
 /// missing). Each belongs to the ArcForge window or process, never to a
 /// system notification service. Open With lists the platform's
 /// applications.
+/// Remember archive passwords in the system's credential store when the
+/// user checks the prompt's choice to (#49): the login keychain, Credential
+/// Manager or the Secret Service.
+pub(crate) fn install_credentials(workspace: &mut ArchiveWorkspace) {
+    if let Some(store) = arcforge_core::archive::credentials::system_store() {
+        workspace.set_credential_store(store);
+    }
+}
+
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
@@ -111,10 +120,25 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     // An AppKit sheet with secure text fields, attached to the window.
     #[cfg(target_os = "macos")]
     workspace.set_native_password_prompt(Box::new(|request, parent| {
-        use arcforge_platform_macos::{PasswordPrompt, PasswordReply, ask_password};
+        use arcforge_platform_macos::{
+            NewPasswordControls, PasswordPrompt, PasswordReply, ask_password,
+        };
         use arcforge_ui_egui::{PasswordAnswer, Zeroizing, password_from_callback};
         password_from_callback(|answer| {
             let window = parent.window.ok_or("the archive window is unavailable")?;
+            let new_password = request.aids.as_ref().map(|aids| {
+                let suggest = aids.suggest.clone();
+                NewPasswordControls {
+                    suggest: aids.suggest_label,
+                    reveal: aids.reveal_label,
+                    matching: aids.matching,
+                    differing: aids.differing,
+                    // The suggestion is zeroed once the fields have it.
+                    make_suggestion: Box::new(move |fill: &dyn Fn(&str)| {
+                        suggest.make().map(|text| fill(&text)).is_some()
+                    }),
+                }
+            });
             ask_password(
                 window,
                 PasswordPrompt {
@@ -126,15 +150,21 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
                     cancel: request.cancel,
                     retry: request.retry,
                     close_requested: request.close_requested.clone(),
+                    remember: request
+                        .remember
+                        .map(|choice| (choice.label, choice.checked)),
+                    new_password,
                 },
                 move |reply| {
                     answer(match reply {
                         PasswordReply::Typed {
                             password,
                             confirmation,
+                            remember,
                         } => PasswordAnswer::Typed {
                             password: Zeroizing::new(password),
                             confirmation: confirmation.map(Zeroizing::new),
+                            remember,
                         },
                         PasswordReply::Cancel => PasswordAnswer::Cancel,
                     })
@@ -292,7 +322,7 @@ mod windows_alerts {
         request: arcforge_ui_egui::PasswordRequest,
         parent: AlertParent,
     ) -> arcforge_ui_egui::PasswordFuture {
-        use arcforge_platform_windows::{PasswordPrompt, PasswordReply};
+        use arcforge_platform_windows::{NewPasswordControls, PasswordPrompt, PasswordReply};
         use arcforge_ui_egui::{PasswordAnswer, Zeroizing, password_on_thread};
         let owner = match parent.window {
             Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
@@ -300,6 +330,19 @@ mod windows_alerts {
         };
         // The dialog adds each label's colon and access key itself.
         password_on_thread(move || {
+            let new_password = request.aids.as_ref().map(|aids| {
+                let suggest = aids.suggest.clone();
+                NewPasswordControls {
+                    suggest: aids.suggest_label,
+                    reveal: aids.reveal_label,
+                    matching: aids.matching,
+                    differing: aids.differing,
+                    // The suggestion is zeroed once the fields have it.
+                    make_suggestion: Box::new(move |fill: &dyn Fn(&str)| {
+                        suggest.make().map(|text| fill(&text)).is_some()
+                    }),
+                }
+            });
             let prompt = PasswordPrompt {
                 title: "ArcForge",
                 heading: &request.heading,
@@ -309,14 +352,20 @@ mod windows_alerts {
                 accept: request.accept,
                 cancel: request.cancel,
                 close_requested: request.close_requested.clone(),
+                remember: request
+                    .remember
+                    .map(|choice| (choice.label, choice.checked)),
+                new_password,
             };
             match arcforge_platform_windows::ask_password(owner, &prompt) {
                 PasswordReply::Typed {
                     password,
                     confirmation,
+                    remember,
                 } => PasswordAnswer::Typed {
                     password: Zeroizing::new(password),
                     confirmation: confirmation.map(Zeroizing::new),
+                    remember,
                 },
                 PasswordReply::Cancel => PasswordAnswer::Cancel,
                 PasswordReply::Unavailable(reason) => PasswordAnswer::Unavailable(reason),
@@ -1387,6 +1436,8 @@ fn workspace_command(
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
         Native::OpenAs => Workspace::OpenAs,
+        Native::ForgetRememberedPassword => Workspace::ForgetRememberedPassword,
+        Native::ForgetAllRememberedPasswords => Workspace::ForgetAllRememberedPasswords,
         Native::OpenSettings => Workspace::OpenSettings,
         Native::ReviewSettingsFilenameFallback {
             generation,
@@ -1548,6 +1599,8 @@ fn native_state(
         can_save_as: state.can_save_as,
         can_reopen: state.can_reopen,
         can_open_as: state.can_open_as,
+        can_forget_password: state.can_forget_password,
+        can_forget_all_passwords: state.can_forget_all_passwords,
         can_filename_encoding: state.can_filename_encoding,
         can_cleanup: state.can_cleanup,
         can_convert_filenames: state.can_convert_filenames,

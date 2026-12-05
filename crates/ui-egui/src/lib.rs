@@ -6,6 +6,7 @@ mod appearance;
 mod changes;
 mod columns;
 mod comment;
+mod credentials;
 mod edits;
 mod entry_views;
 mod extract_into;
@@ -72,7 +73,10 @@ pub use lifecycle::{
     NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
     password_from_callback, password_on_thread,
 };
-pub use password_prompt::{PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest};
+pub use password_prompt::{
+    NewPasswordAids, PasswordAnswer, PasswordFuture, PasswordPresenter, PasswordRequest,
+    RememberChoice, Suggest,
+};
 pub use zeroize::Zeroizing;
 
 #[cfg(feature = "native-capture")]
@@ -168,6 +172,12 @@ pub enum WorkspaceCommand {
     ExtractAll,
     ExtractSelected,
     TestArchive,
+    /// Remove the open archive's password from the system's credential
+    /// store (#49). The session keeps it while the archive stays open.
+    ForgetRememberedPassword,
+    /// Remove every archive password ArcForge remembered, after a native
+    /// confirmation.
+    ForgetAllRememberedPasswords,
     PreviewSelected,
     OpenPreviewWindow,
     SelectAllPreview,
@@ -251,6 +261,11 @@ pub struct ToolbarState {
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
     pub can_test: bool,
+    /// A credential store is installed, so the commands that forget
+    /// remembered passwords exist.
+    pub remembers_passwords: bool,
+    pub can_forget_password: bool,
+    pub can_forget_all_passwords: bool,
     pub can_preview: bool,
     pub can_select_all: bool,
     pub can_cancel: bool,
@@ -629,6 +644,26 @@ pub struct ArchiveWorkspace {
     /// The platform's password prompt, installed by the desktop shell.
     native_passwords: Option<password_prompt::PasswordPresenter>,
     password_prompt: Option<password_prompt::Pending>,
+    /// The system's credential store for remembered passwords (#49).
+    credentials: Option<arcforge_core::archive::credentials::RememberedPasswords>,
+    /// Store calls whose answers are reported when they come.
+    store_jobs: Vec<credentials::StoreJob>,
+    /// File > Forget All Remembered Passwords is asking to confirm.
+    forget_all_dialog: Option<credentials::ForgetAllDialog>,
+    /// The archive opening with a password, to say where it came from.
+    password_open: Option<password_prompt::OpenAttempt>,
+    /// Where the password of the document with this token came from, so
+    /// a refused one also leaves the store.
+    password_source: Option<(u64, password_prompt::Source)>,
+    /// The user's last answer to the choice to remember, kept for the
+    /// prompt that asks again.
+    remember_checked: bool,
+    /// The word that a remembered password was used, put before the
+    /// resumed action's own status.
+    resume_note: Option<String>,
+    /// Asks for a frame when a background thread has an answer. Set on
+    /// each frame the shell services.
+    repaint: Option<egui::Context>,
     /// The unlock the worker is running.
     unlocking: Option<password_prompt::Unlocking>,
     /// The action to repeat on the next frame, now that the session has
@@ -940,6 +975,14 @@ impl ArchiveWorkspace {
             sidecar_files: None,
             native_passwords: None,
             password_prompt: None,
+            credentials: None,
+            store_jobs: Vec::new(),
+            forget_all_dialog: None,
+            password_open: None,
+            password_source: None,
+            remember_checked: false,
+            resume_note: None,
+            repaint: None,
             unlocking: None,
             resume_after_unlock: None,
             testing: testing::TestState::default(),
@@ -1144,6 +1187,9 @@ impl ArchiveWorkspace {
                     .is_some_and(|doc| doc.totals.entries != 0 || !dirty),
             can_extract_selected: can_extract && self.archive_selection_count() > 0,
             can_test: self.can_test(ready),
+            remembers_passwords: self.credentials.is_some(),
+            can_forget_password: self.can_forget_remembered_password(),
+            can_forget_all_passwords: self.can_forget_all_passwords(),
             can_preview: ready
                 && supports(ArchiveCapability::Preview)
                 && self
@@ -1804,6 +1850,8 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
+            WorkspaceCommand::ForgetRememberedPassword => self.forget_remembered_password(),
+            WorkspaceCommand::ForgetAllRememberedPasswords => self.request_forget_all_passwords(),
             WorkspaceCommand::PreviewSelected if self.toolbar_state().can_preview => {
                 self.show_inspector = true;
                 if self.uses_inspector_tabs() {
@@ -1996,7 +2044,10 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
+        self.repaint = Some(context.clone());
         self.service_password_prompt(parent, context);
+        self.service_store_jobs();
+        self.service_forget_all(parent, context);
         self.service_test_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
@@ -2991,6 +3042,7 @@ impl ArchiveWorkspace {
                         self.status = status;
                     }
                     self.describe_recovered();
+                    self.opened_with_password();
                 }
             },
             Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),

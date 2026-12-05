@@ -57,6 +57,17 @@ The CP437 high-byte mapping in `crates/core/src/archive/names.rs` is adapted fro
 
 The CP850 high-byte table in the same file is derived from Microsoft's `cp850_DOSLatin1` table 2.00 (1996-04-24), distributed by [Unicode](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP850.TXT). The unchanged source data is retained in `tests/fixtures/unicode-cp850.txt`; the full [Unicode License v3](licenses/Unicode-3.0.txt), **Copyright © 1991–2026 Unicode, Inc.**, accompanies the data and derived table. [Filename codec provenance](docs/filename-codecs.md#cp850-provenance-and-verification) records source hashes, transformation and independent verification. Binary bundles include the complete license.
 
+## EFF large word list
+
+New Archive's Suggest button builds a passphrase from the Electronic Frontier Foundation's large word list for dice-generated passphrases ([#49](https://github.com/stokaro/arcforge/issues/49)):
+
+- Source: <https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt>, described in Joseph Bonneau, "EFF's New Wordlists for Random Passphrases" (EFF, 2016-07-19), <https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases>.
+- Path: `crates/core/src/archive/passphrase/eff_large_wordlist.txt`, unchanged: 7,776 lines, SHA-256 `addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e`. ArcForge leaves out the four words that contain a hyphen when it reads the list; the file itself is not modified.
+- Copyright: **Electronic Frontier Foundation**.
+- License: EFF's original material is under the Creative Commons Attribution license. EFF's [copyright page](https://www.eff.org/copyright), read on 2026-12-05, names [CC BY 4.0 International](https://creativecommons.org/licenses/by/4.0/) in its text and links its badge to [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/), the license of the site when the list was published. Both permit redistribution with this attribution and the license's URI.
+
+The selection policy and how the file is checked are in [docs/reference/passphrase-words.md](docs/reference/passphrase-words.md).
+
 ## OpenZip design reference
 
 OpenZip is the secondary interface/implementation reference for details unresolved by BetterZip 6 evidence. The reviewed source is [burakgon/openzip-mac](https://github.com/burakgon/openzip-mac/tree/83f27d3fd2d753779797b60311c2986f8f034e04), commit `83f27d3fd2d753779797b60311c2986f8f034e04`, MIT, **Copyright (c) 2026 Burak Goncu**. The complete [MIT notice](licenses/openzip-MIT.txt) is retained. [Source paths and adaptation boundaries](docs/reference/openzip-reuse.md) distinguish source-informed UX from copied implementation. No OpenZip application code, icon assets, system symbols, helpers, or Swift dependencies are copied by this slice. BetterZip remains a visual/behavior reference, with original ArcForge code and artwork.

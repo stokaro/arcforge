@@ -12,7 +12,11 @@
 // error. After the default response it prints the ID and a line break,
 // then the password and the confirmation, each followed by a NUL byte;
 // KNewPasswordDialog accepts only matching fields, so the confirmation is
-// the password. The text goes straight to standard output, a pipe to
+// the password. --remember=LABEL adds the choice to remember the password in
+// the keyring: KPasswordDialog's own "Remember password" box, or a check box
+// with LABEL under KNewPasswordDialog's fields, checked with
+// --remember-checked=yes. After the text the helper then prints yes or no
+// and a NUL byte. The text goes straight to standard output, a pipe to
 // ArcForge, and never to standard error; no password is passed in.
 
 #include <KColorSchemeManager>
@@ -21,6 +25,7 @@
 #include <KWindowSystem>
 #include <QApplication>
 #include <QAbstractItemModel>
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QLabel>
@@ -59,6 +64,8 @@ struct Request {
     QString field;
     QString confirm;
     bool retry = false;
+    QString remember;
+    bool rememberChecked = false;
     QList<Response> responses;
     QMessageBox::Icon icon = QMessageBox::Information;
     QMessageBox::ButtonRole closeRole = QMessageBox::RejectRole;
@@ -156,6 +163,19 @@ bool parse(int argc, char **argv, Request &request, int first) {
             return false;
         }
         request.retry = true;
+    }
+    if (options.contains(QStringLiteral("remember"))) {
+        request.remember = options.take(QStringLiteral("remember"));
+        if (!password || request.remember.isEmpty()) {
+            return false;
+        }
+    }
+    if (options.contains(QStringLiteral("remember-checked"))) {
+        if (request.remember.isEmpty()
+            || options.take(QStringLiteral("remember-checked")) != QStringLiteral("yes")) {
+            return false;
+        }
+        request.rememberChecked = true;
     }
     if (!password) {
         const auto icon = options.take(QStringLiteral("icon"));
@@ -327,6 +347,8 @@ int askPassword(const Request &request) {
     std::unique_ptr<QDialog> owner;
     KPasswordDialog *existing = nullptr;
     KNewPasswordDialog *fresh = nullptr;
+    QCheckBox *keep = nullptr;
+    const bool remember = !request.remember.isEmpty();
     // After a wrong password the body is the dialog's error message.
     QString prompt = request.heading;
     if (!request.body.isEmpty() && !request.retry) {
@@ -334,9 +356,13 @@ int askPassword(const Request &request) {
         prompt += request.body;
     }
     if (request.confirm.isEmpty()) {
-        existing = new KPasswordDialog;
+        existing = new KPasswordDialog(nullptr,
+                                       remember ? KPasswordDialog::ShowKeepPassword : KPasswordDialog::NoFlags);
         owner.reset(existing);
         existing->setPrompt(plain(prompt));
+        if (remember) {
+            existing->setKeepPassword(request.rememberChecked);
+        }
         if (request.retry && !request.body.isEmpty()) {
             existing->showErrorMessage(plain(request.body), KPasswordDialog::PasswordError);
         }
@@ -346,7 +372,21 @@ int askPassword(const Request &request) {
         owner.reset(fresh);
         fresh->setPrompt(plain(prompt));
         fresh->setAllowEmptyPasswords(false);
-        relabel(fresh->findChild<QDialogButtonBox *>(), request);
+        auto *buttons = fresh->findChild<QDialogButtonBox *>();
+        relabel(buttons, request);
+        if (remember) {
+            // KNewPasswordDialog has no box of its own: one goes above its
+            // buttons, as KPasswordDialog places its own.
+            auto *layout = qobject_cast<QBoxLayout *>(fresh->layout());
+            if (!layout) {
+                std::fputs("arcforge-alert-kde: the new password dialog has no layout to extend\n", stderr);
+                return 3;
+            }
+            keep = new QCheckBox(qtMnemonic(request.remember), fresh);
+            keep->setChecked(request.rememberChecked);
+            const auto index = buttons ? layout->indexOf(buttons) : -1;
+            layout->insertWidget(index, keep);
+        }
     }
     QDialog *dialog = owner.get();
     dialog->setWindowTitle(QStringLiteral("ArcForge"));
@@ -365,6 +405,10 @@ int askPassword(const Request &request) {
         written = writeLine(request.initial) && writeSecret(password);
         if (fresh) {
             written = written && writeSecret(password);
+        }
+        if (remember) {
+            const bool kept = existing ? existing->keepPassword() : keep->isChecked();
+            written = written && writeSecret(kept ? QStringLiteral("yes") : QStringLiteral("no"));
         }
     } else {
         written = writeLine(request.close);

@@ -395,10 +395,23 @@ impl ArchiveWorkspace {
         // A file whose list of entries is encrypted opens with its
         // password: ask for it, or again after a wrong one, instead of
         // reporting a failure.
+        let attempt = self
+            .password_open
+            .take()
+            .filter(|attempt| attempt.generation == failed.generation);
         let retry = match failed.diagnosis.failure {
             OpenFailure::PasswordRequired { .. } => Some(None),
             OpenFailure::WrongPassword { evidence } => {
-                Some(Some(super::password_prompt::Retry::Wrong(evidence)))
+                Some(Some(match attempt.map(|attempt| attempt.source) {
+                    // A remembered password the file refused leaves the
+                    // store; the prompt starts with the choice to remember
+                    // checked, so the right password replaces it.
+                    Some(super::password_prompt::Source::Remembered(kind)) => {
+                        self.discard_remembered_password(&failed.path);
+                        super::password_prompt::Retry::Remembered(kind, evidence)
+                    }
+                    _ => super::password_prompt::Retry::Wrong(evidence),
+                }))
             }
             _ => None,
         };

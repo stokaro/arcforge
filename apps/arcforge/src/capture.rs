@@ -142,6 +142,18 @@ pub(crate) fn run(options: Options) -> ExitCode {
             )?;
             let mut workspace = super::desktop_workspace(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
+            // A store in memory with the platform's wording: the scenes show
+            // the choice to remember and never touch the runner's keychain.
+            {
+                use arcforge_core::archive::credentials::{
+                    MemoryStore, RememberedPasswords, StoreKind,
+                };
+                if let Some(kind) = StoreKind::of_this_system() {
+                    workspace.set_credential_store(RememberedPasswords::new(std::sync::Arc::new(
+                        MemoryStore::new(kind),
+                    )));
+                }
+            }
             crate::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             workspace.capture_filename_preferences(preferences);
             // Light whatever the runner's system uses; the dark scenes

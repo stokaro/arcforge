@@ -29,7 +29,8 @@ use super::lifecycle::{
     present_alert,
 };
 use super::password_prompt::{
-    ACCEPT, CANCEL, CONFIRM, Entered, FIELD, PasswordFuture, PasswordRequest, Retry,
+    ACCEPT, CANCEL, CONFIRM, Entered, FIELD, PasswordFuture, PasswordRequest, RememberChoice,
+    Retry, new_password_aids,
 };
 use super::preferences::{
     ZIP_WRITE_LIMITS, write_limit_error, write_limits_alert, write_profile_summary,
@@ -202,6 +203,9 @@ pub(super) struct NewArchive {
     /// or New Archive closes. It is never shown or written anywhere else.
     encryption: Option<Arc<NewArchiveEncryption>>,
     password_prompt: Option<(PasswordFuture, Waker)>,
+    /// The user chose to remember the password in the system's store once
+    /// the archive is written.
+    remember_password: bool,
 }
 
 /// The formats a single file can be written as, the most widely read first,
@@ -1103,6 +1107,11 @@ impl ArchiveWorkspace {
                 cancel: CANCEL,
                 appearance: self.appearance,
                 close_requested: None,
+                remember: self.credentials.as_ref().map(|store| RememberChoice {
+                    label: store.kind().remember_label(),
+                    checked: retry.is_some() && creation.remember_password,
+                }),
+                aids: Some(new_password_aids()),
             };
             creation.password_prompt = Some((
                 present(request, super::lifecycle::AlertParent::of(parent)),
@@ -1116,6 +1125,7 @@ impl ArchiveWorkspace {
             return;
         };
         creation.password_prompt = None;
+        creation.remember_password = answer.remember() && self.credentials.is_some();
         if let super::password_prompt::PasswordAnswer::Unavailable(reason) = &answer {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
             creation.step = Step::Review;
@@ -1324,6 +1334,7 @@ impl ArchiveWorkspace {
             }
             Choice::RarPassword(None) => {
                 creation.encryption = None;
+                creation.remember_password = false;
                 creation.step = Step::Review;
             }
             Choice::RarPassword(Some(names)) => {
@@ -1400,6 +1411,7 @@ impl ArchiveWorkspace {
             && creation.rar().is_none()
         {
             creation.encryption = None;
+            creation.remember_password = false;
         }
         // Choosing a RAR archive or a stream after a plan made for a ZIP, or
         // a ZIP after one of those, plans again, so the review counts what
@@ -1707,13 +1719,19 @@ impl ArchiveWorkspace {
         mode: ViewMode,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
     ) {
-        self.new_archive = None;
+        let remember = self
+            .new_archive
+            .take()
+            .is_some_and(|creation| creation.remember_password && creation.encryption.is_some());
         match view {
             Ok((document, rows)) if self.next_generation() => {
                 self.reset_document_view();
                 self.comment_draft = None;
                 self.forget_open_failure();
                 self.path_input = path.as_os_str().to_owned();
+                if remember {
+                    self.remember_password(path, document.snapshot.password_for_reopen());
+                }
                 self.install_document(document, rows, String::new(), mode);
                 self.error = (!report.post_commit_warnings.is_empty())
                     .then(|| super::sentences(&report.post_commit_warnings));
@@ -2587,6 +2605,7 @@ mod tests {
             Box::pin(std::future::ready(PasswordAnswer::Typed {
                 password: Zeroizing::new("sentinel-new".into()),
                 confirmation: Some(Zeroizing::new("sentinel-new".into())),
+                remember: false,
             }))
         }));
         let review = |workspace: &ArchiveWorkspace| {
@@ -2658,6 +2677,7 @@ mod tests {
                 Some((password, confirmation)) => PasswordAnswer::Typed {
                     password: Zeroizing::new(password.into()),
                     confirmation: Some(Zeroizing::new(confirmation.into())),
+                    remember: false,
                 },
                 None => PasswordAnswer::Cancel,
             };
@@ -2758,6 +2778,103 @@ mod tests {
             .unwrap_err(),
             ArchiveError::PasswordRequired { entry_id: None }
         );
+    }
+
+    /// The new-password prompt offers a suggestion and the choice to
+    /// remember, and a checked choice stores the password once the archive
+    /// is written (#49).
+    #[test]
+    fn a_new_rar_archive_suggests_a_password_and_remembers_the_one_chosen() {
+        use crate::{PasswordAnswer, PasswordRequest, Zeroizing};
+        use arcforge_core::archive::credentials::{
+            CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
+        };
+        use arcforge_core::archive::passphrase;
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("readings.csv"), b"time,depth\n".repeat(30)).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let store = Arc::new(MemoryStore::new(StoreKind::Keychain));
+        workspace.set_credential_store(RememberedPasswords::new(store.clone()));
+        let asked = Arc::new(std::sync::Mutex::new(Vec::<PasswordRequest>::new()));
+        let recorder = asked.clone();
+        // The user takes the suggestion, as the Suggest button fills both
+        // fields, and checks the choice to remember it.
+        let suggested = Arc::new(std::sync::Mutex::new(None::<Zeroizing<String>>));
+        let chosen = suggested.clone();
+        workspace.set_native_password_prompt(Box::new(move |request, _| {
+            let suggestion = request
+                .aids
+                .as_ref()
+                .and_then(|aids| aids.suggest.make())
+                .expect("a suggestion");
+            *chosen.lock().unwrap() = Some(suggestion.clone());
+            recorder.lock().unwrap().push(request);
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: suggestion.clone(),
+                confirmation: Some(suggestion),
+                remember: true,
+            }))
+        }));
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "RAR Archive…");
+        choose(&mut workspace, &context, "RAR 5…");
+        choose(&mut workspace, &context, "Normal");
+        choose(&mut workspace, &context, "Not Solid");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Password…");
+        choose(&mut workspace, &context, "Encrypt Files…");
+        workspace.service_creation_alert(&NoNativeParent, &context);
+        {
+            let asked = asked.lock().unwrap();
+            assert_eq!(asked.len(), 1);
+            let aids = asked[0].aids.as_ref().expect("new-password aids");
+            assert_eq!(aids.matching, "The passwords match.");
+            assert_eq!(
+                asked[0].remember,
+                Some(crate::RememberChoice {
+                    label: StoreKind::Keychain.remember_label(),
+                    checked: false,
+                })
+            );
+        }
+        let suggestion = suggested.lock().unwrap().clone().unwrap();
+        let words: Vec<&str> = suggestion.split(passphrase::SEPARATOR).collect();
+        assert_eq!(words.len(), passphrase::WORDS);
+        assert!(words.iter().all(|word| passphrase::words().contains(word)));
+
+        choose_destination(&mut workspace, &context);
+        let destination = folder.path().join("Field Notes.rar");
+        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        for _ in 0..8 {
+            workspace.wait_for_store();
+            workspace.service_store_jobs();
+            if workspace.store_jobs.is_empty() {
+                break;
+            }
+        }
+        let account = CredentialKey::for_archive(&destination)
+            .unwrap()
+            .account()
+            .to_owned();
+        assert_eq!(store.accounts(), [account]);
+        assert!(store.holds(suggestion.as_bytes()));
+        assert!(
+            workspace
+                .status
+                .ends_with("Password remembered in the keychain"),
+            "{}",
+            workspace.status
+        );
+        assert!(!workspace.status.contains(suggestion.as_str()));
     }
 
     #[test]

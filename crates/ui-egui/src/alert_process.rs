@@ -86,12 +86,27 @@ pub(super) fn secret_output(
     close_requested: Option<&AtomicBool>,
     withdraw: Withdraw,
 ) -> io::Result<Option<SecretOutput>> {
+    secret_output_fed(command, None, close_requested, withdraw)
+}
+
+/// [`secret_output`], first writing `fed` to the dialog's standard input,
+/// such as the passphrases the GTK helper's Suggest button offers. The
+/// input stays open afterwards only while closing it withdraws the
+/// prompt. A dialog that ends before reading it all is not an error.
+pub(super) fn secret_output_fed(
+    command: &mut Command,
+    fed: Option<&[u8]>,
+    close_requested: Option<&AtomicBool>,
+    withdraw: Withdraw,
+) -> io::Result<Option<SecretOutput>> {
     if close_requested.is_some_and(|close| close.load(Ordering::Acquire)) {
         return Ok(None);
     }
-    let input = match (close_requested, withdraw) {
-        (Some(_), Withdraw::CloseInput) => Stdio::piped(),
-        _ => Stdio::null(),
+    let keep_open = matches!((close_requested, withdraw), (Some(_), Withdraw::CloseInput));
+    let input = if keep_open || fed.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
     };
     let mut child = command
         .stdin(input)
@@ -99,6 +114,20 @@ pub(super) fn secret_output(
         .stderr(Stdio::piped())
         .spawn()?;
     let mut input = child.stdin.take();
+    if let (Some(fed), Some(pipe)) = (fed, input.as_mut()) {
+        match pipe.write_all(fed).and_then(|()| pipe.flush()) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        }
+    }
+    if !keep_open {
+        drop(input.take());
+    }
     let stdout = child.stdout.take().expect("stdout was piped");
     let stderr = child.stderr.take().expect("stderr was piped");
     std::thread::scope(|scope| {

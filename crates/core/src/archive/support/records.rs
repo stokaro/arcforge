@@ -1229,8 +1229,8 @@ pub const RECORDS: &[FormatRecord] = &[
                 status: S::Partial,
                 provider: Some(RAR_PROVIDER),
                 evidence: None,
-                pending: &[49],
-                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again. The files a non-solid archive keeps keep their packed data, so a save reads and writes about the archive's size once and decodes nothing it keeps (#448); the files of a solid archive are decoded, checked and packed again at the highest level the source used. Times, attributes, host system, comments, links, solid mode, checksum type, the recovery record (RAR 5, RAR 2.9 to 4, or a RAR 2.0 protect header) and quick-open data are kept; the stage is read back and compared with the source before it is published, decoding the files packed again, comparing the headers, coding and packed bytes of the files copied, and checking that the quick-open data repeats each header as written. Before copying, a source with a recovery record is checked against it; when it finds damage, the kept files are decoded and a damaged one refuses the save until the archive is repaired. Without a recovery record the copied files are not checked, and the save says how many. A self-extracting archive keeps its program byte for byte in front of the archive. A RAR 5 archive with encrypted headers is saved with the password that opened it, and its headers, files, comment and quick-open data stay encrypted; a new comment is encrypted too (#402). Turned off for other encrypted archives, with encrypted files or an encrypted comment behind readable headers or with RAR 1.5 to 4 header encryption (#49), for a solid archive with encrypted headers whose files are checked by a BLAKE2sp alone, locked and RAR 1.3 archives, an unreadable archive comment, solid archives with files packed with RAR 7 compression, which a save packs again (a non-solid archive's are copied), files packed with a method ArcForge does not know, a recovery record rars cannot write again such as a RAR 1.5 one, and archives holding something else rars cannot write again. Adding files and new folders are not offered.",
+                pending: &[507],
+                note: "Save and Save As delete and rename entries and folders and set or clear the comment, in RAR 1.5 to 4 and RAR 5. rars writes the whole archive again. The files a non-solid archive keeps keep their packed data, so a save reads and writes about the archive's size once and decodes nothing it keeps (#448); the files of a solid archive are decoded, checked and packed again at the highest level the source used. Times, attributes, host system, comments, links, solid mode, checksum type, the recovery record (RAR 5, RAR 2.9 to 4, or a RAR 2.0 protect header) and quick-open data are kept; the stage is read back and compared with the source before it is published, decoding the files packed again, comparing the headers, coding and packed bytes of the files copied, and checking that the quick-open data repeats each header as written. Before copying, a source with a recovery record is checked against it; when it finds damage, the kept files are decoded and a damaged one refuses the save until the archive is repaired. Without a recovery record the copied files are not checked, and the save says how many. A self-extracting archive keeps its program byte for byte in front of the archive. A RAR 5 archive with encrypted headers is saved with the password that opened it, and its headers, files, comment and quick-open data stay encrypted; a new comment is encrypted too (#402). Turned off for other encrypted archives, with encrypted files or an encrypted comment behind readable headers or with RAR 1.5 to 4 header encryption (#507), for a solid archive with encrypted headers whose files are checked by a BLAKE2sp alone, locked and RAR 1.3 archives, an unreadable archive comment, solid archives with files packed with RAR 7 compression, which a save packs again (a non-solid archive's are copied), files packed with a method ArcForge does not know, a recovery record rars cannot write again such as a RAR 1.5 one, and archives holding something else rars cannot write again. Adding files and new folders are not offered.",
             },
             not_offered(
                 O::Repair,
@@ -1243,14 +1243,14 @@ pub const RECORDS: &[FormatRecord] = &[
             feature(
                 F::ContentEncryption,
                 S::Partial,
-                &[49],
-                "Files encrypted with AES-256 (RAR 5), AES-128 (RAR 2.9 to 4) or the older RAR ciphers are previewed, tested and extracted with the password given once for the session; it is reused for every file of the archive and never guessed. RAR 5's check value refuses a wrong password before any data is decrypted; older versions show it only as a checksum failure. Info shows content encryption apart from header encryption. Remembered passwords and a store in the system keychain are not offered (#49).",
+                &[507],
+                "Files encrypted with AES-256 (RAR 5), AES-128 (RAR 2.9 to 4) or the older RAR ciphers are previewed, tested and extracted with the password given once for the session; it is reused for every file of the archive and never guessed. RAR 5's check value refuses a wrong password before any data is decrypted; older versions show it only as a checksum failure. Info shows content encryption apart from header encryption. New RAR 4 and RAR 5 archives are encrypted with a password typed twice or suggested. The desktop remembers a password in the system's credential store when the user chooses to, tries a remembered one once, and forgets one the archive refuses (#49). Saving an archive with encrypted files behind readable headers is #507.",
             ),
             feature(
                 F::HeaderEncryption,
                 S::Partial,
-                &[49],
-                "An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, asks for its password when it is opened and opens with it.",
+                &[507],
+                "An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, asks for its password when it is opened, or uses a remembered one, and opens with it; New Archive's Encrypt Files and Names writes one. Saving a RAR 2.9 to 4 one is #507.",
             ),
             feature(
                 F::SolidStreams,
@@ -1278,8 +1278,8 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         codecs: RAR_CODECS,
-        pending: &[83, 49],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password, and reading and writing volume sets (#84); remembered passwords and editing encrypted archives are #49, repair and rebuilding volumes from recovery volumes #83.",
+        pending: &[83, 507],
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84); editing archives with encrypted files is #507, repair and rebuilding volumes from recovery volumes #83.",
     },
     pending(
         "ar",

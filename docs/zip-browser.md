@@ -222,12 +222,68 @@ password runs on the archive worker and waits for the job before it, so the
 prompt never cancels another job; while the prompt is open the window keeps
 running.
 
-The password is kept for the open document only. It is used for every
-encrypted entry of the same archive, tried once per entry, and nothing else
-is tried. ArcForge never stores it, writes it to a log, a report, a preset
-or job history, or passes it on a command line; Revert to Saved reopens the
-file with it. Closing the document drops it, and the buffers that held it are
-cleared.
+The password is kept for the open document only, unless you choose to
+remember it (see below). It is used for every encrypted entry of the same
+archive, tried once per entry, and nothing else is tried. ArcForge never
+writes it to a file of its own, a log, a report, a preset or job history,
+or passes it on a command line; Revert to Saved reopens the file with it.
+Closing the document drops it, and the buffers that held it are cleared.
+
+#### Remembered passwords
+
+Where the system has a credential store, the prompt has a check box to
+remember the password there ([#49](https://github.com/stokaro/arcforge/issues/49)):
+**Remember this password in my keychain** on macOS (the login keychain),
+**Remember in Credential Manager** on Windows, and **Remember password in
+the keyring** on Linux, through a freedesktop Secret Service such as GNOME
+Keyring, KWallet or KeePassXC; under Plasma the KDE password dialog shows
+its own **Remember password** box. kdialog and zenity, the last fallbacks,
+cannot show one. It starts unchecked. A password is stored
+only after the archive accepted it: its check value, or a read that
+decrypted and checked an entry. The status line then adds “Password
+remembered in the keychain”.
+
+The next time an archive needs its password, ArcForge looks in the store
+first, once, and tries what it finds once; the status line says “Used the
+password remembered in the keychain.” If the archive refuses it, the item
+is deleted from the store and the prompt says that the remembered password
+does not open the archive, with the check box checked, so the password you
+type replaces it. Asking again never looks in the store again. Every store
+call runs on a thread of its own, so the window keeps running while the
+store answers or shows its own unlock prompt (the keychain's password or
+Touch ID prompt, Windows' logon-protected vault needs none, the keyring's
+unlock dialog).
+
+A store that is locked and not unlocked does not stop the archive: the
+prompt says the store is locked, still offers to remember, and if that
+fails too, the window says the password was not remembered and is kept only
+while the archive is open. A store that cannot be used, such as a Linux
+session without a Secret Service or a Windows service account without a
+logon session, gives the prompt no check box and keeps the password for the
+session. No store is installed on other systems.
+
+**Forget Remembered Password** (File menu) deletes the open archive's item;
+the open document keeps its password until it closes. **Forget All
+Remembered Passwords…** asks first, in a native alert, and deletes every
+password ArcForge remembered, including those of archives that were moved
+or renamed since. Both appear only where a store is installed. ArcForge's
+items can also be seen and deleted in Keychain Access, Credential Manager or
+Seahorse: each is named “ArcForge archive password” and names no file (see
+the [store schema](architecture.md#remembered-passwords)).
+
+New Archive's password prompt for a RAR archive has **Suggest Password**
+(**Suggest** on Windows and in the GTK dialog), which fills both fields with
+six random words from the EFF large word list joined by hyphens, about 77
+bits ([passphrase suggestions](reference/passphrase-words.md)); a way to
+show what the fields hold (**Show Password** on macOS, **Show password** on
+Windows, the fields' own icons in the GTK dialog); and a line that says
+whether the two fields match. OK stays disabled while they differ. Under
+Plasma, KDE's new-password dialog has its own match line and strength meter
+and no Suggest button. The prompt also offers to remember the password,
+which is stored once the new archive is written and verified.
+
+The CLI does not use the store: it reads a password only when a command asks
+for one, as described below.
 
 Open in Default App and Open With hand another app a decrypted copy. That
 copy is removed when the document closes, when another archive opens in the
