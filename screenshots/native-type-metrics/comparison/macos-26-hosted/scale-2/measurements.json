@@ -1,0 +1,267 @@
+{
+  "product_source": "0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4",
+  "driver_source": "04501bee414a55f00fa3fd7e6d2029e6518b7031",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug"
+  },
+  "runtime": {
+    "architecture": "aarch64",
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer"
+  },
+  "tolerances": {
+    "cap_height_px": "max(1, 0.08 x native)",
+    "edge_px": 1.0,
+    "stem": 0.15,
+    "word_width_px": 1
+  },
+  "actual_backing_scale": 2,
+  "displays": {
+    "before": {
+      "primary_display_id": 2,
+      "screens": [
+        {
+          "frame": "{{0, 0}, {1480, 960}}",
+          "id": 2,
+          "scale": 2
+        },
+        {
+          "frame": "{{1480, -120}, {1920, 1080}}",
+          "id": 1,
+          "scale": 1
+        }
+      ],
+      "valid": true
+    },
+    "after": {
+      "primary_display_id": 2,
+      "screens": [
+        {
+          "frame": "{{0, 0}, {1480, 960}}",
+          "id": 2,
+          "scale": 2
+        },
+        {
+          "frame": "{{1480, -120}, {1920, 1080}}",
+          "id": 1,
+          "scale": 1
+        }
+      ],
+      "valid": true
+    }
+  },
+  "png_dimensions": {
+    "arcforge-dark.png": [
+      2560,
+      1600
+    ],
+    "arcforge-light.png": [
+      2560,
+      1600
+    ],
+    "compare-dark.png": [
+      933,
+      171
+    ],
+    "compare-light.png": [
+      933,
+      171
+    ],
+    "native-dark.png": [
+      720,
+      344
+    ],
+    "native-light.png": [
+      720,
+      344
+    ]
+  },
+  "appearances": {
+    "dark": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 38.0,
+          "cap_height_px": 18.53,
+          "cap_rows": 19,
+          "edge_px": 1.0,
+          "glyph_box": [
+            102,
+            297,
+            16,
+            19
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            102,
+            238
+          ],
+          "word_width_px": 136
+        },
+        "report": {
+          "capture_api": "egui::Context::request_screenshot",
+          "font": {
+            "embedded": false,
+            "name": "System Font",
+            "points": 13.0,
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "weight": 400.0
+          },
+          "label": "Documents",
+          "label_rect": [
+            100.0,
+            289.5,
+            139.4375,
+            31.0
+          ],
+          "scale": 2.0,
+          "row_points": 20.0,
+          "icon_points": 16.0
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 30.0,
+          "cap_height_px": 18.92,
+          "cap_rows": 19,
+          "edge_px": 0.0,
+          "glyph_box": [
+            70,
+            79,
+            16,
+            19
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            70,
+            205
+          ],
+          "word_width_px": 135
+        },
+        "report": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "font": {
+            "cap_height_points": 9.15966796875,
+            "family": ".AppleSystemUIFont",
+            "name": ".AppleSystemUIFont",
+            "points": 13
+          },
+          "label": "Documents",
+          "label_rect": [
+            64,
+            72,
+            147,
+            32
+          ],
+          "scale": 2,
+          "row_points": 24,
+          "icon_points": 16
+        }
+      },
+      "side_by_side": "compare-dark.png"
+    },
+    "light": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 244.0,
+          "cap_height_px": 18.31,
+          "cap_rows": 18,
+          "edge_px": 1.0,
+          "glyph_box": [
+            102,
+            298,
+            16,
+            18
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            102,
+            238
+          ],
+          "word_width_px": 136
+        },
+        "report": {
+          "capture_api": "egui::Context::request_screenshot",
+          "font": {
+            "embedded": false,
+            "name": "System Font",
+            "points": 13.0,
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "weight": 400.0
+          },
+          "label": "Documents",
+          "label_rect": [
+            100.0,
+            289.5,
+            139.4375,
+            31.0
+          ],
+          "scale": 2.0,
+          "row_points": 20.0,
+          "icon_points": 16.0
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 255.0,
+          "cap_height_px": 18.62,
+          "cap_rows": 19,
+          "edge_px": 1.0,
+          "glyph_box": [
+            70,
+            79,
+            16,
+            19
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            70,
+            205
+          ],
+          "word_width_px": 135
+        },
+        "report": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "font": {
+            "cap_height_points": 9.15966796875,
+            "family": ".AppleSystemUIFont",
+            "name": ".AppleSystemUIFont",
+            "points": 13
+          },
+          "label": "Documents",
+          "label_rect": [
+            64,
+            72,
+            147,
+            32
+          ],
+          "scale": 2,
+          "row_points": 24,
+          "icon_points": 16
+        }
+      },
+      "side_by_side": "compare-light.png"
+    }
+  },
+  "fixture": {
+    "file": "type-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py",
+    "sha256": "ab3ff6096cad427fe9ad48d7b829717f127a2e837464a4893c81f312405f4949"
+  }
+}
