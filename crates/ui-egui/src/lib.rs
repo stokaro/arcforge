@@ -2749,12 +2749,6 @@ impl ArchiveWorkspace {
         desktop_menu::finish_menu_keyboard_focus(ui.ctx());
     }
 
-    /// Whether the archive window owns the current macOS divider drag.
-    #[cfg(target_os = "macos")]
-    pub fn native_divider_drag_active(&self, context: &egui::Context) -> bool {
-        side_pane::divider_drag_active(context)
-    }
-
     /// The measured Files and Inspector widths of this frame, in egui points.
     pub fn native_side_pane_widths(&self) -> [f32; 2] {
         [self.native_favorites_width, self.native_inspector_width]
@@ -11464,9 +11458,9 @@ impl InspectorCardLayout {
     fn measure<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)]) -> Self {
         let width = ui.available_width();
         let body = typography::regular(METRICS.body);
-        let text_width = |text: &str| {
+        let text_width = |text: &str, font: &egui::FontId| {
             ui.painter()
-                .layout_no_wrap(text.into(), body.clone(), egui::Color32::WHITE)
+                .layout_no_wrap(text.into(), font.clone(), egui::Color32::WHITE)
                 .size()
                 .x
         };
@@ -11475,7 +11469,7 @@ impl InspectorCardLayout {
         let gap = ui.spacing().item_spacing.x;
         let value_budget = 7.0 * METRICS.body;
         let stacked = rows.iter().any(|(name, value)| {
-            text_width(name.as_ref()) + gap + text_width(value).min(value_budget)
+            text_width(name.as_ref(), &body) + gap + text_width(value, &body).min(value_budget)
                 > width - 2.0 * PROPERTY_CARD_INSET
         });
         if !stacked {
@@ -11486,9 +11480,15 @@ impl InspectorCardLayout {
             };
         }
 
-        let inset = (width * 0.08).clamp(0.0, 8.0);
-        let content_width = (width - 2.0 * inset).max(1.0);
         let caption = typography::regular(METRICS.small);
+        let longest_caption_word = rows
+            .iter()
+            .flat_map(|(name, _)| name.as_ref().split_whitespace())
+            .map(|word| text_width(word, &caption))
+            .fold(0.0, f32::max);
+        let preferred_inset = (width * 0.08).clamp(0.0, 8.0);
+        let inset = preferred_inset.min((width - longest_caption_word).max(0.0) * 0.5);
+        let content_width = (width - 2.0 * inset).max(1.0);
         let text_height = |text: &str, font: &egui::FontId| {
             ui.painter()
                 .layout(

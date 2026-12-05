@@ -92,8 +92,6 @@ pub struct SharedState {
     viewport_from_window: HashMap<WindowId, ViewportId>,
     focused_viewport: Option<ViewportId>,
     resized_viewport: Option<ViewportId>,
-    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
-    workspace_layout_in_motion: bool,
     #[cfg(feature = "accesskit")]
     accesskit_proxy: EventLoopProxy<UserEvent>,
     #[cfg(feature = "accesskit")]
@@ -304,6 +302,8 @@ impl<'app> WgpuWinitApp<'app> {
 
         {
             profiling::scope!("set_window");
+            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+            painter.use_macos_transactional_root();
             pollster::block_on(painter.set_window(ViewportId::ROOT, Some(Arc::clone(&window))))?;
         }
 
@@ -405,8 +405,6 @@ impl<'app> WgpuWinitApp<'app> {
             painter,
             focused_viewport: Some(ViewportId::ROOT),
             resized_viewport: None,
-            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
-            workspace_layout_in_motion: false,
             #[cfg(feature = "accesskit")]
             accesskit_proxy,
             #[cfg(feature = "accesskit")]
@@ -834,21 +832,6 @@ impl WgpuWinitRunning<'_> {
 
         let mut shared_mut = shared.borrow_mut();
 
-        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
-        if is_visible && viewport_id == ViewportId::ROOT {
-            let moving = app.macos_workspace_layout_in_motion();
-            let was_moving = core::mem::replace(&mut shared_mut.workspace_layout_in_motion, moving);
-            let window_resizing = shared_mut.resized_viewport == Some(ViewportId::ROOT);
-            if moving || was_moving || window_resizing {
-                // set_window above may have recreated the surface. Reapply the
-                // request while it is needed and clear it when both kinds of
-                // resizing end. The upstream setter skips unchanged states.
-                shared_mut
-                    .painter
-                    .on_window_resize_state_change(ViewportId::ROOT, moving || window_resizing);
-            }
-        }
-
         let SharedState {
             egui_ctx,
             viewports,
@@ -1046,14 +1029,7 @@ impl WgpuWinitRunning<'_> {
             && let Some(id) = viewport_id
             && shared.resized_viewport == viewport_id
         {
-            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
-            let workspace_layout_in_motion =
-                id == ViewportId::ROOT && shared.workspace_layout_in_motion;
-            #[cfg(not(all(target_os = "macos", feature = "macos-transactional-present")))]
-            let workspace_layout_in_motion = false;
-            if !workspace_layout_in_motion {
-                shared.painter.on_window_resize_state_change(id, false);
-            }
+            shared.painter.on_window_resize_state_change(id, false);
             shared.resized_viewport = None;
         }
 

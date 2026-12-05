@@ -161,8 +161,9 @@ Rust dependencies remain subject to their respective package licenses. `Cargo.lo
 
 The desktop currently enables `default_fonts` in **egui/eframe 0.37**. The font assets supplied by `epaint_default_fonts` retain their upstream font licenses. Their complete notices and original font copyright/license metadata are retained in [licenses/fonts/](licenses/fonts/README.md).
 
-ArcForge carries a local copy of eframe 0.37.0 under the
-[upstream MIT terms](vendor/eframe/LICENSE-MIT). The
+ArcForge carries local copies of eframe 0.37.0 and egui-wgpu 0.37.0 under the
+[eframe MIT terms](vendor/eframe/LICENSE-MIT) and
+[egui-wgpu MIT terms](vendor/egui-wgpu/LICENSE-MIT). The
 [source inventory](docs/reference/eframe-accesskit.md) records the exact
 release and changes to the Glow accessibility integration.
 

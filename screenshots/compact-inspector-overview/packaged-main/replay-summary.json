@@ -1,0 +1,139 @@
+{
+  "source": "97d99b0b151c46abb32781ee804873717e344b9c",
+  "package_build_run": 47497824456,
+  "fixture": "property-demo.zip",
+  "appearances": {
+    "light": {
+      "macos": {
+        "os": "Version 26.7.2 (Build 25G332)",
+        "display_scale": 1,
+        "window_points": [
+          900,
+          660
+        ],
+        "ocr": "archive info",
+        "guide_text_width_ratio": 2.5162248717666023,
+        "restored_ratio": 1,
+        "archive_unchanged": true,
+        "pixels": [
+          900,
+          660
+        ]
+      },
+      "windows": {
+        "os": "Microsoft Windows NT 10.0.26200.0",
+        "display_scale": 1.25,
+        "dpi_restored": 96,
+        "table_header_height_ratio": 2.4545454545454546,
+        "restored_guide": true,
+        "archive_unchanged": true,
+        "pixels": [
+          984,
+          736
+        ]
+      },
+      "gnome": {
+        "display_scale": 1,
+        "app_zoom": 2.4,
+        "client_points": [
+          900,
+          660
+        ],
+        "guide_row_heights_pixels": [
+          28,
+          67,
+          28
+        ],
+        "archive_unchanged": true,
+        "pixels": [
+          1600,
+          1000
+        ]
+      },
+      "plasma": {
+        "display_scale": 2,
+        "app_zoom": 2.4,
+        "client_points": [
+          900,
+          660
+        ],
+        "guide_row_heights_pixels": [
+          56,
+          134,
+          56
+        ],
+        "archive_unchanged": true,
+        "pixels": [
+          3200,
+          2200
+        ]
+      }
+    },
+    "dark": {
+      "macos": {
+        "os": "Version 26.7.2 (Build 25G332)",
+        "display_scale": 1,
+        "window_points": [
+          900,
+          660
+        ],
+        "ocr": "archive info",
+        "guide_text_width_ratio": 2.2816585672312755,
+        "restored_ratio": 1,
+        "archive_unchanged": true,
+        "pixels": [
+          900,
+          660
+        ]
+      },
+      "windows": {
+        "os": "Microsoft Windows NT 10.0.26200.0",
+        "display_scale": 1.25,
+        "dpi_restored": 96,
+        "table_header_height_ratio": 2.4545454545454546,
+        "restored_guide": true,
+        "archive_unchanged": true,
+        "pixels": [
+          984,
+          736
+        ]
+      },
+      "gnome": {
+        "display_scale": 1,
+        "app_zoom": 2.4,
+        "client_points": [
+          900,
+          660
+        ],
+        "guide_row_heights_pixels": [
+          28,
+          67,
+          28
+        ],
+        "archive_unchanged": true,
+        "pixels": [
+          1600,
+          1000
+        ]
+      },
+      "plasma": {
+        "display_scale": 2,
+        "app_zoom": 2.4,
+        "client_points": [
+          900,
+          660
+        ],
+        "guide_row_heights_pixels": [
+          56,
+          134,
+          56
+        ],
+        "archive_unchanged": true,
+        "pixels": [
+          3200,
+          2200
+        ]
+      }
+    }
+  }
+}

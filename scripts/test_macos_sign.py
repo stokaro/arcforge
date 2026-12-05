@@ -1,0 +1,247 @@
+"""Exercise the Apple-tool boundary without certificates or network access."""
+
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import stat
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import macos_sign
+
+
+SUBMISSION_ID = "5e1fc3a3-37d1-4cc7-989f-098ae0257b71"
+
+
+class SigningTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.staging = self.root / "package"
+        self.staging.mkdir()
+        self.diagnostics = self.root / "diagnostics"
+        for name in macos_sign.PAYLOADS:
+            path = self.staging / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"executable")
+        self.build = {"target": "aarch64-apple-darwin", "source_dirty": False, "source_commit": "a" * 40}
+        (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
+        self.values = {
+            "RUNNER_TEMP": str(self.root),
+            "APPLE_CERTIFICATE_BASE64": base64.b64encode(b"test certificate").decode(),
+            "APPLE_CERTIFICATE_PASSWORD": "private-test-password",
+            "APPLE_SIGNING_IDENTITY": f"Developer ID Application: V-Media s.r.o. ({macos_sign.TEAM_ID})",
+            "APPLE_TEAM_ID": macos_sign.TEAM_ID,
+            "APPLE_API_KEY": "test-private-api-key",
+            "APPLE_API_KEY_ID": "ABC1234567",
+            "APPLE_API_ISSUER_ID": "7d51a9b5-a8d2-48aa-9b59-1ce147401c88",
+        }
+        self.environment = patch.dict(os.environ, self.values)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        self.failure = None
+        self.commands = []
+        self.submitted_hashes = None
+        self.original_keychains = ["/Users/runner/Library/Keychains/login.keychain-db", "/Users/runner/Library/Keychains/path with spaces.keychain-db"]
+        self.keychains = self.original_keychains.copy()
+        self.cleanup_failure = None
+        self.notary_operations = []
+        self.import_key_path = None
+
+    def run_apple_tool(self, args, **kwargs):
+        self.commands.append(args)
+        self.assertFalse(set(kwargs["env"]) & set(macos_sign.SECRETS))
+        self.assertEqual(kwargs.get("stdin"), subprocess.DEVNULL)
+        if args[0] == "security" and self.import_key_path is not None:
+            self.assertFalse(self.import_key_path.exists())
+        if args[:2] == ["xcrun", "notarytool"]:
+            self.notary_operations.append(args[2])
+            self.assertNotIn(self.values["APPLE_API_KEY"], args)
+            if args[2] == "store-credentials":
+                path = Path(args[args.index("--key") + 1])
+                self.import_key_path = path
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+                self.assertEqual(path.read_text(), self.values["APPLE_API_KEY"])
+                self.assertIn(args[args.index("--keychain") + 1], self.keychains)
+            else:
+                self.assertEqual(args[args.index("--keychain-profile") + 1], "arcforge-notary")
+                self.assertNotIn("--key", args)
+                self.assertIsNotNone(self.import_key_path)
+                self.assertFalse(self.import_key_path.exists())
+                for path in self.root.rglob("*"):
+                    if path.is_file():
+                        self.assertNotIn(self.values["APPLE_API_KEY"].encode(), path.read_bytes(), str(path))
+        operation = args[1]
+        if args[0] == "xcrun":
+            operation = args[2]
+        if operation == self.failure:
+            return subprocess.CompletedProcess(args, 1, "", "deliberate tool failure")
+        output = ""
+        if args[:2] == ["security", "list-keychains"]:
+            if "-s" in args:
+                requested = args[args.index("-s") + 1:]
+                if requested == self.original_keychains and self.cleanup_failure == "restore":
+                    return subprocess.CompletedProcess(args, 1, "", "deliberate restore failure")
+                self.keychains = requested
+            else:
+                output = "\n".join(json.dumps(path) for path in self.keychains)
+        elif args[:2] == ["security", "delete-keychain"] and self.cleanup_failure == "delete":
+            return subprocess.CompletedProcess(args, 1, "", "deliberate delete failure")
+        elif args[:2] == ["security", "find-identity"]:
+            output = f'1) {"a" * 40} "{self.values["APPLE_SIGNING_IDENTITY"]}"\n1 valid identities found'
+        elif args[0] == "codesign" and "--sign" in args:
+            if args[args.index("--keychain") + 1] not in self.keychains:
+                return subprocess.CompletedProcess(args, 1, "", "error: The specified item could not be found in the keychain.")
+            path = Path(args[-1])
+            if path.name == macos_sign.APP:
+                (path / "Contents/MacOS/arcforge").write_bytes(b"signed main")
+                resources = path / "Contents/_CodeSignature/CodeResources"
+                resources.parent.mkdir()
+                resources.write_bytes(b"resource seal")
+            else:
+                path.write_bytes(b"signed helper")
+        elif args[:2] == ["codesign", "--display"]:
+            output = f"TeamIdentifier={macos_sign.TEAM_ID}\nAuthority=Developer ID Application: V-Media\nTimestamp=now\nflags=0x10000(runtime)\n"
+        elif args[:3] == ["xcrun", "notarytool", "submit"]:
+            self.submitted_hashes = {name: macos_sign.sha256(self.staging / name) for name in macos_sign.PAYLOADS}
+            output = json.dumps({"id": SUBMISSION_ID})
+        elif args[:3] == ["xcrun", "notarytool", "wait"]:
+            output = json.dumps({"id": SUBMISSION_ID, "status": "Invalid" if self.failure == "rejected" else "Accepted"})
+        elif args[:3] == ["xcrun", "notarytool", "log"]:
+            output = json.dumps({"jobId": SUBMISSION_ID, "issues": []})
+        elif args[:3] == ["xcrun", "stapler", "staple"]:
+            (self.staging / macos_sign.SIGNATURE_FILES[1]).write_bytes(b"Apple ticket")
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    def assert_credentials_removed(self):
+        self.assertEqual(list(self.root.glob("arcforge-signing-*")), [])
+        self.assertTrue(any(args[:2] == ["security", "delete-keychain"] for args in self.commands))
+        self.assertIn(["security", "list-keychains", "-d", "user", "-s", *self.original_keychains], self.commands)
+        if self.cleanup_failure != "restore":
+            self.assertEqual(self.keychains, self.original_keychains)
+
+    def test_accepted_submission_binds_exact_final_payloads_and_cleans_credentials(self):
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.sign(self.staging, self.diagnostics)
+        report = macos_sign.validate_report(self.staging)
+        self.assertEqual(report["submission_id"], SUBMISSION_ID)
+        self.assertEqual(report["build"], self.build)
+        self.assertEqual(report["sha256"][macos_sign.PAYLOADS[1]], report["sha256"][macos_sign.PAYLOADS[2]])
+        self.assertEqual(self.submitted_hashes, {name: report["sha256"][name] for name in macos_sign.PAYLOADS})
+        self.assertTrue((self.diagnostics / "submit.json").is_file())
+        self.assertTrue((self.diagnostics / "notarization-log.json").is_file())
+        self.assert_credentials_removed()
+
+    def test_failures_never_leave_success_evidence_and_always_remove_private_files(self):
+        for failure in ("import", "store-credentials", "submit", "wait", "rejected", "staple", "--assess"):
+            with self.subTest(failure=failure):
+                self.failure = failure
+                self.commands = []
+                signature_dir = self.staging / macos_sign.APP / "Contents/_CodeSignature"
+                if signature_dir.exists():
+                    import shutil
+                    shutil.rmtree(signature_dir)
+                with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+                    with self.assertRaises((RuntimeError, ValueError)) as caught:
+                        macos_sign.sign(self.staging, self.diagnostics)
+                self.assertNotIn(self.values["APPLE_CERTIFICATE_PASSWORD"], str(caught.exception))
+                self.assertFalse((self.staging / macos_sign.REPORT).exists())
+                self.assert_credentials_removed()
+
+    def test_missing_secret_fails_before_any_apple_command(self):
+        os.environ.pop("APPLE_CERTIFICATE_BASE64")
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "APPLE_CERTIFICATE_BASE64"):
+                macos_sign.sign(self.staging, self.diagnostics)
+        run.assert_not_called()
+
+    def test_wait_timeout_retains_pending_submission_without_stapling_or_success_evidence(self):
+        pending = {"id": SUBMISSION_ID, "status": "In Progress"}
+        diagnostic = "Timed out waiting for notarization."
+
+        def wait_timeout(args, **kwargs):
+            result = self.run_apple_tool(args, **kwargs)
+            if args[:3] == ["xcrun", "notarytool", "wait"]:
+                return subprocess.CompletedProcess(args, 1, json.dumps(pending), diagnostic)
+            return result
+
+        with patch.object(subprocess, "run", side_effect=wait_timeout):
+            with self.assertRaisesRegex(RuntimeError, f"did not reach Accepted within 60 minutes: {SUBMISSION_ID}"):
+                macos_sign.sign(self.staging, self.diagnostics)
+        wait = next(args for args in self.commands if args[:3] == ["xcrun", "notarytool", "wait"])
+        self.assertEqual(wait[wait.index("--timeout") + 1], "60m")
+        self.assertEqual(json.loads((self.diagnostics / "submit.json").read_text())["id"], SUBMISSION_ID)
+        self.assertEqual(json.loads((self.diagnostics / "status.json").read_text()), pending)
+        self.assertEqual((self.diagnostics / "status.stderr.txt").read_text(), diagnostic)
+        self.assertTrue((self.diagnostics / "notarization-log.json").is_file())
+        self.assertFalse(any(args[:2] == ["xcrun", "stapler"] for args in self.commands))
+        self.assertFalse((self.staging / macos_sign.REPORT).exists())
+        self.assert_credentials_removed()
+
+    def test_api_key_is_private_only_during_import_and_absent_during_notarization(self):
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.sign(self.staging, self.diagnostics)
+        self.assertEqual(self.notary_operations, ["store-credentials", "submit", "wait", "log"])
+        self.assertFalse(self.import_key_path.exists())
+        self.assert_credentials_removed()
+
+    def test_credential_import_failure_removes_plaintext_key_before_keychain_cleanup(self):
+        self.failure = "store-credentials"
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            with self.assertRaises(RuntimeError):
+                macos_sign.sign(self.staging, self.diagnostics)
+        self.assertFalse(self.import_key_path.exists())
+        self.assertEqual(self.notary_operations, ["store-credentials"])
+        self.assert_credentials_removed()
+
+    def test_handled_termination_during_import_removes_plaintext_key(self):
+        def terminate_during_import(args, **kwargs):
+            result = self.run_apple_tool(args, **kwargs)
+            if args[:3] == ["xcrun", "notarytool", "store-credentials"]:
+                # The CLI's SIGTERM handler raises SystemExit(143).
+                raise SystemExit(143)
+            return result
+        with patch.object(subprocess, "run", side_effect=terminate_during_import):
+            with self.assertRaises(SystemExit) as caught:
+                macos_sign.sign(self.staging, self.diagnostics)
+        self.assertEqual(caught.exception.code, 143)
+        self.assertFalse(self.import_key_path.exists())
+        self.assert_credentials_removed()
+
+    def test_keychain_cleanup_attempts_all_steps_even_when_restore_or_delete_fails(self):
+        for cleanup_failure in ("restore", "delete"):
+            with self.subTest(cleanup_failure=cleanup_failure):
+                self.cleanup_failure = cleanup_failure
+                self.failure = "import"
+                self.commands = []
+                self.keychains = self.original_keychains.copy()
+                with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+                    with self.assertRaises(RuntimeError):
+                        macos_sign.sign(self.staging, self.diagnostics)
+                self.assert_credentials_removed()
+
+    def test_tampering_is_rejected_before_native_verification(self):
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.sign(self.staging, self.diagnostics)
+        (self.staging / "arcforge-cli").write_bytes(b"replaced after notarization")
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "signed payload changed"):
+                macos_sign.verify(self.staging)
+        run.assert_not_called()
+
+    def test_dirty_source_is_not_signed(self):
+        self.build["source_dirty"] = True
+        (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "dirty"):
+                macos_sign.sign(self.staging, self.diagnostics)
+        run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

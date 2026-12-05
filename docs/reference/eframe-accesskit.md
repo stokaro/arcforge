@@ -22,12 +22,22 @@ without changing the requested focus behavior. Events route by the live native
 window ID. Tracking active adapters keeps egui's shared accessibility switch
 enabled while any window still has an accessibility client.
 
-The macOS build enables egui-wgpu's Metal live-resize support. During
-pane motion, the root surface presents with the AppKit transaction so a
-sidebar's native material and the content in the fixed-size window update
-together. The renderer releases that transaction after the final changed
-frame. Ordinary native window resize events retain eframe's resize lifecycle.
-The web integration retains the upstream implementation.
+The macOS main window presents with AppKit transactions for the lifetime of
+each Metal surface. This keeps the native sidebar materials and archive
+content in the same transaction. The renderer applies that preference at
+surface creation and again if a lost surface is replaced. Changing the mode
+on a live surface during the slide could leave the main thread waiting for a
+drawable for about one second on physical Retina. [Physical timing and samples](../../screenshots/macos-transactional-workspace/README.md#physical-retina-pane-toggles)
+
+The local renderer copy uses the published [egui-wgpu 0.37.0 package](https://crates.io/crates/egui-wgpu/0.37.0).
+Its registry metadata records revision `7c0b40402271e8d40cda69f87cf3c2617c2e4382`.
+The original package had SHA-256 `0309cbe1febed48af5b974e4bcc424b35e9664863a4d402697147b57a488c864`.
+The [shared MIT text](../../vendor/egui-wgpu/LICENSE-MIT) comes from the
+pinned 0.37.0 release in the source notice inventory. The sole source change
+is the root surface policy and reapplication on surface creation in
+[`src/winit.rs`](../../vendor/egui-wgpu/src/winit.rs). The auxiliary windows
+keep the original live-resize lifecycle. The web integration and the Glow
+fallback retain their existing renderers.
 The [native drag and auxiliary-window replay](../../screenshots/macos-transactional-workspace/README.md)
 records the actual release-profile macOS behavior.
 

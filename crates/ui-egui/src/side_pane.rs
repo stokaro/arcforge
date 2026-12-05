@@ -7,15 +7,6 @@ const DIVIDER_PRESS: &str = "macOS pane divider primary press";
 const CLICK_DISTANCE: &str = "macOS divider saved click distance";
 
 #[cfg(target_os = "macos")]
-pub(super) fn divider_drag_active(context: &egui::Context) -> bool {
-    context.input(|input| input.focused && input.pointer.primary_down())
-        && context.data(|data| {
-            data.get_temp::<bool>(egui::Id::unique(DIVIDER_PRESS))
-                .unwrap_or_default()
-        })
-}
-
-#[cfg(target_os = "macos")]
 pub(super) fn restore_click_distance(context: &egui::Context) {
     let saved = context.data_mut(|data| data.remove_temp::<f32>(egui::Id::unique(CLICK_DISTANCE)));
     if let Some(saved) = saved {
