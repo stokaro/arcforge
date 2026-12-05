@@ -23,11 +23,18 @@ final class FileDragSource: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        print("Native drag began")
+        fflush(stdout)
         let item = NSDraggingItem(pasteboardWriter: file as NSURL)
         let icon = NSWorkspace.shared.icon(forFile: file.path)
         let point = convert(event.locationInWindow, from: nil)
         item.setDraggingFrame(NSRect(x: point.x - 18, y: point.y - 18, width: 36, height: 36), contents: icon)
         beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        print("Native drag ended with operation \(operation.rawValue)")
+        fflush(stdout)
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {

@@ -207,11 +207,15 @@ let settings: [String: Any] = ["appearance": "light", "window": ["width": size.w
 try JSONSerialization.data(withJSONObject: settings).write(to: preferences.appendingPathComponent("settings.json"))
 NSApplication.shared.setActivationPolicy(.accessory)
 let display = CGDisplayBounds(CGMainDisplayID())
-let app = Process()
-app.executableURL = URL(fileURLWithPath: args[1])
-app.arguments = [original.path]
-app.environment = env.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, value in value }
-try app.run()
+func startArchive() throws -> Process {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: args[1])
+    process.arguments = [original.path]
+    process.environment = env.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, value in value }
+    try process.run()
+    return process
+}
+var app = try startArchive()
 let source = Process()
 var report: [String: Any] = [
     "product_commit": env["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
@@ -221,8 +225,8 @@ var report: [String: Any] = [
 ]
 var failure: String?
 do {
-    let (frame, _, _) = try windowFrame(for: app, size: size, display: display)
-    let ax = AXUIElementCreateApplication(app.processIdentifier)
+    var (frame, _, _) = try windowFrame(for: app, size: size, display: display)
+    var ax = AXUIElementCreateApplication(app.processIdentifier)
     _ = try waitForElement(ax, named: "Guide.txt")
     source.executableURL = URL(fileURLWithPath: args[4])
     source.arguments = [incoming.path]
@@ -253,6 +257,12 @@ do {
         return text.contains("guidetxt") && !text.contains("stagechanges")
     }
 
+    app.terminate()
+    app.waitUntilExit()
+    app = try startArchive()
+    (frame, _, _) = try windowFrame(for: app, size: size, display: display)
+    ax = AXUIElementCreateApplication(app.processIdentifier)
+    _ = try waitForElement(ax, named: "Guide.txt")
     try choice("04-drop-over-files.png", CGPoint(x: frame.minX + 90, y: frame.maxY - 180))
     press(36)
     _ = try waitForElement(ax, named: "Replacement.txt")

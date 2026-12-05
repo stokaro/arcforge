@@ -14,6 +14,7 @@ public static class DropPointer
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr other);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect rect, int size);
 }
 '@
 
@@ -65,7 +66,11 @@ function Send-Drop([int]$fromX, [int]$fromY, [int]$toX, [int]$toY) {
     [DropPointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 function Capture-Dialog([string]$name) {
-    $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $frame = [DropPointer+Rect]::new()
+    if ([DropPointer]::DwmGetWindowAttribute($app.MainWindowHandle, 9, [ref]$frame, 16) -ne 0) {
+        throw 'DWM did not report the composed window bounds.'
+    }
+    $bounds = [Drawing.Rectangle]::FromLTRB($frame.Left, $frame.Top, $frame.Right, $frame.Bottom)
     $bitmap = [Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
@@ -75,6 +80,15 @@ function Capture-Dialog([string]$name) {
         $graphics.Dispose()
         $bitmap.Dispose()
     }
+}
+function Click-Button($element) {
+    $bounds = $element.Current.BoundingRectangle
+    if ($bounds.IsEmpty -or $bounds.Width -lt 4) { throw 'The button has no visible hit target.' }
+    $null = [DropPointer]::SetCursorPos([int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
+    Start-Sleep -Milliseconds 80
+    [DropPointer]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 70
+    [DropPointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 function Press-Buttons([string]$keys) {
     [Windows.Forms.SendKeys]::SendWait($keys)
@@ -104,12 +118,12 @@ try {
             Press-Buttons '{ESC}'
             $null = Wait-For 'archive kept after Escape' { Window-For $app 'Original.zip - ArcForge' }
         } elseif ($scene -eq 'add') {
-            $invoke = $add.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
-            $invoke.Invoke()
+            Click-Button $add
             $null = Wait-For 'Add review' { Query-Name $desktop 'Stage Changes' }
             Start-Sleep -Milliseconds 180
             Capture-Dialog 'input-review.png'
             Press-Buttons '{ESC}'
+            $null = Wait-For 'Add review canceled' { $null -eq (Query-Name $desktop 'Stage Changes') }
         } else {
             Press-Buttons '{ENTER}'
             $null = Wait-For 'incoming archive' { Window-For $app 'Incoming.zip - ArcForge' }
