@@ -1,0 +1,120 @@
+{
+  "build": {
+    "source_commit": "4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2",
+    "source_dirty": false,
+    "profile": "debug",
+    "architecture": "aarch64"
+  },
+  "probe_source": "d4f1072323d53b308f0f6248c43216a4e2326c62",
+  "run": 47535149555,
+  "job": 145720794895,
+  "desktop": "GNOME Shell 46.0 and Mutter 46.2 on Ubuntu 24.04.5 LTS ARM64",
+  "virtual_display_pixels": [
+    1440,
+    900
+  ],
+  "virtual_display_hz": 60,
+  "scale": 1,
+  "client_points": [
+    1280,
+    780
+  ],
+  "replays": {
+    "light": {
+      "side_buttons": [
+        {
+          "only_visible_marker": "AlphaMarker.txt",
+          "input_button": 275,
+          "wl_pointer_button": 275,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 638,
+          "capture": "light/01-mutter-side-extra-back.png"
+        },
+        {
+          "only_visible_marker": "BetaMarker.txt",
+          "input_button": 276,
+          "wl_pointer_button": 276,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 1097,
+          "capture": "light/02-mutter-side-extra-forward.png"
+        },
+        {
+          "only_visible_marker": "AlphaMarker.txt",
+          "input_button": 278,
+          "wl_pointer_button": 278,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 1237
+        },
+        {
+          "only_visible_marker": "BetaMarker.txt",
+          "input_button": 277,
+          "wl_pointer_button": 277,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 1055
+        }
+      ],
+      "focused_query_preserved": "betamarker",
+      "original_archive_unchanged": true
+    },
+    "dark": {
+      "side_buttons": [
+        {
+          "only_visible_marker": "AlphaMarker.txt",
+          "input_button": 275,
+          "wl_pointer_button": 275,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 1147
+        },
+        {
+          "only_visible_marker": "BetaMarker.txt",
+          "input_button": 276,
+          "wl_pointer_button": 276,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 1020
+        },
+        {
+          "only_visible_marker": "AlphaMarker.txt",
+          "input_button": 278,
+          "wl_pointer_button": 278,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 1033,
+          "capture": "dark/01-mutter-back-forward-back.png"
+        },
+        {
+          "only_visible_marker": "BetaMarker.txt",
+          "input_button": 277,
+          "wl_pointer_button": 277,
+          "origin_preserved_on_press": true,
+          "observed_stable_seconds": 0.6,
+          "wayland_events": 2,
+          "pointer_resources": 2,
+          "press_duration_ms": 994,
+          "capture": "dark/02-mutter-back-forward-forward.png"
+        }
+      ],
+      "focused_query_preserved": "betamarker",
+      "original_archive_unchanged": true
+    }
+  }
+}
