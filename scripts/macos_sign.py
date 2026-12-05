@@ -212,12 +212,12 @@ def sign(staging, diagnostics):
         submitted = json.loads(result.stdout)
         submission_id = str(uuid.UUID(submitted["id"]))
         print(f"Notarization submitted: {submission_id}", flush=True)
-        result = command("xcrun", "notarytool", "wait", submission_id, *auth, "--timeout", "30m", "--output-format", "json", check=False)
+        result = command("xcrun", "notarytool", "wait", submission_id, *auth, "--timeout", "60m", "--output-format", "json", check=False)
         retain_result(diagnostics, "status", result)
         log = command("xcrun", "notarytool", "log", submission_id, *auth, check=False)
         retain_result(diagnostics, "notarization-log", log)
         if result.returncode or json.loads(result.stdout).get("status") != "Accepted":
-            raise RuntimeError(f"notarization did not reach Accepted within 30 minutes: {submission_id}")
+            raise RuntimeError(f"notarization did not reach Accepted within 60 minutes: {submission_id}")
         command("xcrun", "stapler", "staple", staging / APP)
         command("xcrun", "stapler", "validate", staging / APP)
         # Signing and stapling add regular files, preserved by xtask's stored
