@@ -273,6 +273,7 @@ pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let mut command = vec![
         "cargo",
         "build",
+        "--release",
         "--locked",
         "--target",
         output.target.as_str(),
@@ -293,7 +294,8 @@ pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
         "source_dirty": output.source.1,
         "build": {
             "command": command,
-            "profile": "debug",
+            "profile": "release",
+            "diagnostic_stop_after": "63-pane-motion",
             "feature": "native-capture",
             "release_bundle": false,
         },
@@ -410,6 +412,7 @@ fn build_capture_binary(root: &Path, target: &str, target_directory: &Path) -> R
     let mut build = crate::cargo(root);
     build.args([
         "build",
+        "--release",
         "--locked",
         "--target",
         target,
@@ -426,7 +429,7 @@ fn build_capture_binary(root: &Path, target: &str, target_directory: &Path) -> R
     let suffix = if cfg!(windows) { ".exe" } else { "" };
     let binary = target_directory
         .join(target)
-        .join("debug")
+        .join("release")
         .join(format!("arcforge{suffix}"));
     crate::package::verify_binary(&binary, target)?;
     Ok(binary)
@@ -1246,6 +1249,13 @@ fn capture(
             // The application advances only after the exact scene's native
             // window capture attempt has finished and its outcome is recorded.
             evidence["scenes"] = json!(captured);
+            if *scene == "63-pane-motion" {
+                if file_sha256(&fixture)? != fixture_hash {
+                    return Err("pane motion changed the source ZIP fixture".into());
+                }
+                evidence["fixture"]["unchanged_after_capture"] = json!(true);
+                return Ok(());
+            }
             write_json(&directory.join("capture-run.json"), evidence)?;
             OpenOptions::new()
                 .write(true)

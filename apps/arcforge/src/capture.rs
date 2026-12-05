@@ -647,6 +647,7 @@ impl Session {
                 Ok(true) => {}
                 Ok(false) => return,
                 Err(error) => {
+                    eprintln!("arcforge capture: pane trace {}", self.pane_motion.report());
                     self.finish(Err(error), context);
                     return;
                 }
