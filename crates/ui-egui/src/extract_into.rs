@@ -13,8 +13,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use arcforge_core::archive::{
-    BlockReason, ConflictChoice, ExistingKind, ExtractionOptions, ExtractionPreview,
-    ExtractionReport, OutputAction, Placement, PreviewItem, escape_display,
+    AppleDoubleAction, AppleDoubleResult, AppleDoubleSkip, BlockReason, ConflictChoice,
+    ExistingKind, ExtractionOptions, ExtractionPreview, ExtractionReport, OutputAction, Placement,
+    PreviewItem, escape_display,
 };
 
 use super::jobs::PreparedDocument;
@@ -98,7 +99,8 @@ impl TopLevel {
 }
 
 /// The top-level outputs of the whole archive, or of the selected rows. The
-/// scan ends at the second distinct name.
+/// scan ends at the second distinct name. AppleDouble members (`._name`)
+/// are metadata of other items, never outputs.
 pub(super) fn top_level<'a>(
     document: &'a PreparedDocument,
     paths: impl IntoIterator<Item = &'a str>,
@@ -131,6 +133,7 @@ pub(super) fn top_level<'a>(
             .entries
             .iter()
             .filter(|entry| !document.edits.removed.contains(&entry.id))
+            .filter(|entry| document.snapshot.apple_double(entry.id).is_none())
             .all(|entry| check(&entry.name.display))
     } else {
         paths.into_iter().all(&mut check)
@@ -410,6 +413,60 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
         ));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// What happens to AppleDouble members (`._name`, macOS metadata), or `None`
+/// when there are none: how many are applied, and why the rest are left
+/// out. None is ever written as a file.
+pub(super) fn apple_double_line(
+    left_out: impl IntoIterator<Item = Option<AppleDoubleSkip>>,
+) -> Option<String> {
+    let mut applied = 0;
+    let mut reasons: Vec<(AppleDoubleSkip, u64)> = Vec::new();
+    for reason in left_out {
+        match reason {
+            None => applied += 1,
+            Some(reason) => match reasons.iter_mut().find(|(seen, _)| *seen == reason) {
+                Some((_, count)) => *count += 1,
+                None => reasons.push((reason, 1)),
+            },
+        }
+    }
+    if applied == 0 && reasons.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if applied > 0 {
+        parts.push(format!("{applied} applied as macOS metadata"));
+    }
+    for (reason, count) in reasons {
+        parts.push(format!("{count} left out ({})", reason.label()));
+    }
+    Some(format!(
+        "AppleDouble members (._ files) are not written as files: {}",
+        parts.join(" · ")
+    ))
+}
+
+/// The AppleDouble line of a preview.
+pub(super) fn preview_apple_double(preview: &ExtractionPreview) -> Option<String> {
+    apple_double_line(preview.apple_double.iter().map(|item| match item.action {
+        AppleDoubleAction::Apply => None,
+        AppleDoubleAction::Skip { reason } => Some(reason),
+    }))
+}
+
+/// The AppleDouble line of a finished extraction.
+pub(super) fn report_apple_double(report: &ExtractionReport) -> Option<String> {
+    apple_double_line(
+        report
+            .apple_double
+            .iter()
+            .map(|outcome| match &outcome.result {
+                AppleDoubleResult::Applied { .. } => None,
+                AppleDoubleResult::Skipped { reason } => Some(*reason),
+            }),
+    )
 }
 
 /// A popup that picks one of `choices`.

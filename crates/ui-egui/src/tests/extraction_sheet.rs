@@ -895,3 +895,81 @@ fn the_review_shows_why_an_item_cannot_be_replaced() {
         .native_alert(&out, workspace.appearance, false);
     assert!(alert.detail.contains(warning), "{}", alert.detail);
 }
+
+/// A TAR from macOS tar (#494) holds `._name` AppleDouble members beside
+/// its items. They are metadata, not outputs: the archive's one folder
+/// still goes directly in, and the review and the report say what happens
+/// to each member. None is written as a file.
+#[test]
+fn apple_double_members_are_named_in_the_review_and_the_report() {
+    let mut fixture = Fixture::new(b"placeholder.txt");
+    fixture.path = fixture.directory.join("macos.tar.gz");
+    let hex: String = include_str!("../../../../tests/fixtures/bsdtar-3.5.3-macos-appledouble.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&fixture.path, bytes).unwrap();
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    assert_eq!(
+        workspace.extraction.top_level,
+        TopLevel::One {
+            name: "Notes".into(),
+            folder: true
+        }
+    );
+    assert_eq!(workspace.extraction.placement, Placement::ExistingDirectory);
+
+    workspace.start_extraction(&context);
+    let choose = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("a metadata review")
+        .native_alert(&parent, workspace.appearance, false);
+    assert!(
+        choose.detail.contains("AppleDouble members"),
+        "{}",
+        choose.detail
+    );
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    finish_job(&mut workspace);
+    let alert = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("a metadata preview")
+        .native_alert(&parent, workspace.appearance, false);
+    // The folder chosen for "Directly in" existed, so it keeps its own.
+    let expected = if cfg!(target_os = "macos") {
+        "AppleDouble members (._ files) are not written as files: 4 applied as macOS metadata · 1 left out (the folder it describes existed before and keeps its own metadata)"
+    } else {
+        "AppleDouble members (._ files) are not written as files: 5 left out (this system does not store macOS metadata)"
+    };
+    assert!(alert.detail.contains(expected), "{}", alert.detail);
+
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let finished = report(&workspace);
+    assert!(finished.error.is_none(), "{:?}", finished.error);
+    assert_eq!(finished.files_written, 3);
+    assert_eq!(finished.apple_double.len(), 5);
+    let text = frame(&mut workspace);
+    assert!(text.contains(expected), "{text}");
+    let mut names: Vec<String> = fs::read_dir(parent.join("Notes"))
+        .unwrap()
+        .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["a.txt", "b.txt", "c.txt"]);
+    let top: Vec<_> = fs::read_dir(&parent)
+        .unwrap()
+        .map(|item| item.unwrap().file_name())
+        .collect();
+    assert_eq!(top, ["Notes"]);
+}
