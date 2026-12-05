@@ -1,0 +1,151 @@
+name: Replay native folder update variants
+
+on:
+  push:
+    branches: [probe/update-folder-variants]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: arcforge-folder-update-replay
+  cancel-in-progress: true
+
+env:
+  SOURCE: 97d99b0b151c46abb32781ee804873717e344b9c
+  PACKAGE_RUN: 47497824456
+
+jobs:
+  variants:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [update, freshen]
+        platform: [gnome, windows]
+        include:
+          - platform: gnome
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - platform: windows
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 22
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCFORGE_UPDATE_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch the verified clean-main package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
+          for _ in {1..30}; do
+            if gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" \
+              --name "arcforge-$TARGET" --dir "$RUNNER_TEMP/package"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Install an isolated GNOME Wayland desktop
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell libgtk-4-1 libadwaita-1-0 \
+            wl-clipboard tesseract-ocr tesseract-ocr-eng
+      - name: Verify the Linux package and exercise the folder from both menus
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          dir="$RUNNER_TEMP/package"
+          (cd "$dir"; sha256sum -c "$bundle.tar.gz.sha256"; tar -xzf "$bundle.tar.gz")
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$dir/$bundle/BUILD-INFO.json"
+          mkdir -p "$RUNNER_TEMP/desktop-smoke"
+          cp "$dir/$bundle/BUILD-INFO.json" "$RUNNER_TEMP/desktop-smoke/build-info.json"
+          bash scripts/probe_gnome_update_from_disk.sh "$dir/$bundle/arcforge" "$RUNNER_TEMP/desktop-smoke" "$SOURCE"
+      - name: Verify and stage the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidence = Get-Content -LiteralPath (Join-Path $dist "$bundle.evidence.json") -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The downloaded package does not match the clean pinned build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination $captureDirectory
+          "ARCFORGE_REPLAY_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the Windows capture driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Exercise both menus on the isolated Windows desktop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'desktop-smoke'
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_update_from_disk_desktop.ps1 -Application $env:ARCFORGE_REPLAY_APP -Output $output
+          $result = $LASTEXITCODE
+          $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+            Write-Output $desktopLog
+            Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18
+            throw 'The isolated Windows folder replay did not pass.'
+          }
+          $env:ARCFORGE_REPLAY_OUTPUT = Join-Path $output 'capture'
+          @'
+          import json, os, zipfile
+          from pathlib import Path
+          folder = Path(os.environ["ARCFORGE_REPLAY_OUTPUT"])
+          report_path = folder / "replay.json"
+          report = json.loads(report_path.read_text(encoding="utf-8-sig"))
+          mode = os.environ["ARCFORGE_UPDATE_MODE"]
+          assert report["status"] == "passed" and report["source_commit"] == os.environ["SOURCE"] and report["mode"] == mode
+          expected = {
+              "Keep.txt": b"Outside the sync scope.\n",
+              "Scope/DiskSource/Match.txt": b"Newer content from disk.\n",
+              "Scope/DiskSource/Keep-newer.txt": b"Newer archive copy.\n",
+              "Scope/DiskSource/Archive-only.txt": b"Only in the archive.\n",
+          }
+          if mode == "update":
+              expected["Scope/DiskSource/New.txt"] = b"Only on disk.\n"
+          with zipfile.ZipFile(folder / "Folder updates edited.zip") as saved:
+              assert saved.testzip() is None
+              assert {name: saved.read(name) for name in saved.namelist() if not name.endswith("/")} == expected
+          assert not list(folder.glob(".arcforge-save-*"))
+          report["steps"]["verified_output"] = sorted(expected)
+          report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Independent ZIP and CRC validation failed.' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: folder-${{ matrix.mode }}-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/desktop-smoke/**/*.png
+            ${{ runner.temp }}/desktop-smoke/**/*.json
+            ${{ runner.temp }}/desktop-smoke/**/*.log
+            ${{ runner.temp }}/desktop-smoke/versions.txt
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup

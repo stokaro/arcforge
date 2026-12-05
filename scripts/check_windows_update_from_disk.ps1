@@ -27,6 +27,7 @@ $references = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.
 
 Add-Type -ReferencedAssemblies @($references | Sort-Object -Unique) -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -76,6 +77,20 @@ public static class PreviewDesktop
             return false;
         }, IntPtr.Zero);
         return found;
+    }
+
+    public static IntPtr[] PopupMenus(int processId)
+    {
+        var menus = new List<IntPtr>();
+        EnumWindows((hwnd, state) => {
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid != processId || !IsWindowVisible(hwnd)) return true;
+            var name = new StringBuilder(240);
+            GetClassName(hwnd, name, name.Capacity);
+            if (name.ToString() == "#32768") menus.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return menus.ToArray();
     }
 
     public static Rectangle Frame(IntPtr hwnd)
@@ -137,14 +152,21 @@ public static class PreviewDesktop
         return GetWindow(dialog, 4) == owner && name.ToString() == "#32770";
     }
 
-    public static void Click(IntPtr owner, int x, int y)
+    public static void Move(IntPtr owner, int x, int y)
     {
         if (GetForegroundWindow() != owner) throw new InvalidOperationException("The menu owner lost focus.");
         if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         Thread.Sleep(60);
-        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+    }
+
+    public static void Click(IntPtr owner, int x, int y) => Click(owner, x, y, false);
+
+    public static void Click(IntPtr owner, int x, int y, bool secondary)
+    {
+        Move(owner, x, y);
+        mouse_event(secondary ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero);
         try { Thread.Sleep(45); }
-        finally { mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); }
+        finally { mouse_event(secondary ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero); }
     }
 
     public static void Capture(IntPtr hwnd, string file)
@@ -165,14 +187,21 @@ $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
 [IO.File]::WriteAllText((Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'),
     '{"appearance":"light","window":{"width":980,"height":610},"pane_sizes":{"favorites":170,"inspector":290}}')
 
-$fixture = Join-Path $Output 'Disk update.zip'
-$target = Join-Path $Output 'Disk update edited.zip'
+$mode = $env:ARCFORGE_UPDATE_MODE
+if ($mode -notin @('update', 'freshen')) { throw 'Set the folder replay mode.' }
+$verb = (Get-Culture).TextInfo.ToTitleCase($mode)
+$update = $mode -eq 'update'
+$chooserTitle = "Choose Folder to $verb From"
+$reviewTitle = if ($update) { 'Update from Disk' } else { 'Freshen Existing Entries' }
+$fixture = Join-Path $Output 'Folder updates.zip'
+$target = Join-Path $Output 'Folder updates edited.zip'
 $disk = Join-Path $Output 'DiskSource'
 $null = New-Item -ItemType Directory -Path $disk
 $files = [ordered]@{
     'Keep.txt' = "Outside the sync scope.`n"
-    'Scope/Match.txt' = "Original content.`n"
-    'Scope/Stale.txt' = "Only in the archive.`n"
+    'Scope/DiskSource/Match.txt' = "Original content.`n"
+    'Scope/DiskSource/Archive-only.txt' = "Only in the archive.`n"
+    'Scope/DiskSource/Keep-newer.txt' = "Newer archive copy.`n"
 }
 $archive = [IO.Compression.ZipFile]::Open($fixture, [IO.Compression.ZipArchiveMode]::Create)
 try {
@@ -193,11 +222,14 @@ $new = Join-Path $disk 'New.txt'
 foreach ($path in @($match, $new)) {
     [IO.File]::SetLastWriteTimeUtc($path, [DateTime]::new(2025, 1, 16, 0, 0, 0, [DateTimeKind]::Utc))
 }
+$older = Join-Path $disk 'Keep-newer.txt'
+[IO.File]::WriteAllText($older, "Older copy on disk.`n")
+[IO.File]::SetLastWriteTimeUtc($older, [DateTime]::new(2020, 1, 16, 0, 0, 0, [DateTimeKind]::Utc))
 $original = (Get-FileHash $fixture).Hash
 $report = [ordered]@{
     status = 'failed'; source_commit = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    stage = 'launch'; steps = [ordered]@{}; reason = $null
+    stage = 'launch'; mode = $mode; steps = [ordered]@{}; reason = $null
 }
 
 function Wait-For([string]$Name, [scriptblock]$Probe) {
@@ -225,6 +257,22 @@ function Find-StagedFile([IntPtr]$Window, [string]$Name) {
             [System.Windows.Automation.Condition]::TrueCondition)) {
         $display = $item.Current.Name
         if ($display -eq $Name -or $display.StartsWith("$Name,")) { return $item }
+    }
+}
+
+function Find-PopupItem([string]$Label) {
+    $name = $Label -replace '[^a-z]', ''
+    foreach ($handle in [PreviewDesktop]::PopupMenus($process.Id)) {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($item in $items) {
+            if ($item.Current.ControlType -eq [System.Windows.Automation.ControlType]::MenuItem -and
+                $item.Current.IsEnabled -and -not $item.Current.IsOffscreen -and
+                ($item.Current.Name -replace '[^a-z]', '') -eq $name) {
+                return $item
+            }
+        }
     }
 }
 
@@ -278,7 +326,7 @@ function Open-UpdateCommand([string]$Label, [string]$Title, [string]$Button, [st
     [PreviewDesktop]::Key($workspace, 0x46, 0x12)
     # The Win32 parent popup uses the underlined U for Update from disk.
     [PreviewDesktop]::Key($workspace, 0x55, 0)
-    $arrowCount = @{ 'Update files' = 0; 'Freshen files' = 2; 'Synchronize folder' = 4 }[$Label]
+    $arrowCount = @{ 'Update folder' = 1; 'Freshen folder' = 3 }[$Label]
     if ($null -eq $arrowCount) { throw "Unexpected update option $Label." }
     for ($i = 0; $i -lt $arrowCount; $i++) {
         [PreviewDesktop]::Key($workspace, 0x28, 0)
@@ -288,7 +336,7 @@ function Open-UpdateCommand([string]$Label, [string]$Title, [string]$Button, [st
     Wait-FileDialog $workspace $process.Id $Title $Button
 }
 
-function Review([string]$Title, [string[]]$Expected) {
+function Review([string]$Title, [string]$Scene, [string[]]$Expected) {
     $dialog = Wait-For "native review for $Title" {
         $active = [PreviewDesktop]::GetForegroundWindow()
         if ($active -ne $workspace -and [PreviewDesktop]::IsOwnedFileDialog($active, $workspace) -and
@@ -297,7 +345,7 @@ function Review([string]$Title, [string[]]$Expected) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($dialog)
     $labels = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join "`n"
-    $report.steps[$Title] = $labels
+    $report.steps[$Scene] = $labels
     foreach ($text in $Expected) {
         if (-not $labels.Contains($text)) { throw "$Title did not present $text." }
     }
@@ -307,7 +355,8 @@ function Review([string]$Title, [string[]]$Expected) {
 function Cancel-Review([IntPtr]$Dialog) {
     [PreviewDesktop]::Key($Dialog, 0x1b, 0)
     $null = Wait-For 'archive focus after Cancel' { [PreviewDesktop]::GetForegroundWindow() -eq $workspace }
-    if ((Get-FileHash $fixture).Hash -cne $original -or -not (Find-Control $workspace 'Stale.txt')) {
+    if ((Get-FileHash $fixture).Hash -cne $original -or -not (Find-Control $workspace 'Archive-only.txt') -or
+        -not (Find-Control $workspace 'Match.txt') -or (Find-StagedFile $workspace 'New.txt')) {
         throw 'Cancel altered the archive or its stage.'
     }
 }
@@ -317,7 +366,7 @@ $workspace = [IntPtr]::Zero
 try {
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $fixture) -PassThru
     $workspace = Wait-For 'the opened archive in the foreground' {
-        $handle = [PreviewDesktop]::Find($process.Id, 'Disk update.zip')
+        $handle = [PreviewDesktop]::Find($process.Id, 'Folder updates.zip')
         if ($handle -ne [IntPtr]::Zero -and [PreviewDesktop]::GetForegroundWindow() -eq $handle -and
             (Find-Control $handle 'Keep.txt')) { $handle }
     }
@@ -326,46 +375,53 @@ try {
     $report.client = [PreviewDesktop]::ClientSize($workspace)
     Click-Center $workspace (Wait-For 'Scope archive folder' { Find-Control $workspace 'Scope' })
     [PreviewDesktop]::Key($workspace, 0x27, 0)
-    $null = Wait-For 'expanded archive folder' { Find-Control $workspace 'Stale.txt' }
+    Click-Center $workspace (Wait-For 'DiskSource under Scope' { Find-Control $workspace 'DiskSource' })
+    [PreviewDesktop]::Key($workspace, 0x27, 0)
+    $null = Wait-For 'nested folder contents' { Find-Control $workspace 'Archive-only.txt' }
+    $scope = Wait-For 'Scope archive folder' { Find-Control $workspace 'Scope' }
+    Click-Center $workspace $scope
     Capture $workspace '00-original-scope'
 
-    $report.stage = 'update add'
-    $picker = Open-UpdateCommand 'Update files' 'Choose Files to Update' 'Open' '01-update-menu'
-    Capture $picker '02-update-picker'
-    Submit-FileDialog $picker 'Open' $new
-    $native = Review 'Update from Disk' @('Scope', '1 added', 'New.txt')
-    Capture $native '03-update-adds-new'
+    $report.stage = 'file menu'
+    $expectedCount = if ($update) { '1 added' } else { '1 skipped' }
+    $expected = @($reviewTitle, 'Scope', '1 replaced', $expectedCount, 'Match.txt', 'New.txt', 'Keep-newer.txt')
+    $picker = Open-UpdateCommand "$verb folder" $chooserTitle 'Select Folder' '01-file-submenu'
+    Capture $picker '02-folder-picker'
+    Submit-FileDialog $picker 'Select Folder' $disk
+    $native = Review $reviewTitle 'file_menu_review' $expected
+    Capture $native '03-file-review'
     Cancel-Review $native
+    $report.steps.cancel_restored_focus = $true
 
-    $report.stage = 'freshen replacement'
-    $picker = Open-UpdateCommand 'Freshen files' 'Choose Files to Freshen' 'Open' '04-freshen-menu'
-    Submit-FileDialog $picker 'Open' $match
-    $native = Review 'Freshen Existing Entries' @('Scope', '1 replaced', 'Match.txt')
-    Capture $native '05-freshen-replaces-existing'
-    Cancel-Review $native
+    $report.stage = 'row menu'
+    $scopeRect = (Wait-For 'Scope after cancellation' { Find-Control $workspace 'Scope' }).Current.BoundingRectangle
+    [PreviewDesktop]::Click($workspace, [int]($scopeRect.X + $scopeRect.Width / 2),
+        [int]($scopeRect.Y + $scopeRect.Height / 2), $true)
+    $entry = Wait-For 'Update from Disk in the native row popup' { Find-PopupItem 'Update from Disk' }
+    [PreviewDesktop]::Capture($workspace, (Join-Path $Output '04-row-menu.png'))
+    $rect = $entry.Current.BoundingRectangle
+    [PreviewDesktop]::Move($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+    $variant = Wait-For "$verb Folder in the row submenu" { Find-PopupItem "$verb Folder" }
+    [PreviewDesktop]::Capture($workspace, (Join-Path $Output '05-row-submenu.png'))
+    Click-Center $workspace $variant
+    $picker = Wait-FileDialog $workspace $process.Id $chooserTitle 'Select Folder'
+    Submit-FileDialog $picker 'Select Folder' $disk
+    $native = Review $reviewTitle 'row_menu_review' $expected
+    Capture $native '06-row-review'
+    Click-Center $native (Find-Control $native 'Stage Changes')
 
-    $report.stage = 'scoped synchronize'
-    foreach ($attempt in @(1, 2)) {
-        $picker = Open-UpdateCommand 'Synchronize folder' 'Choose Folder to Synchronize From' 'Select Folder' "06-sync-menu-$attempt"
-        if ($attempt -eq 1) { Capture $picker '07-sync-picker' }
-        Submit-FileDialog $picker 'Select Folder' $disk
-        $native = Review 'Synchronize Folder' @('Scope', '1 added', '1 replaced', '1 removed', 'New.txt', 'Match.txt', 'Stale.txt')
-        Capture $native "08-sync-review-$attempt"
-        if ($attempt -eq 1) { Cancel-Review $native }
-        else { Click-Center $native (Find-Control $native 'Stage Changes') }
+    $staged = {
+        [PreviewDesktop]::GetForegroundWindow() -eq $workspace -and
+            (Find-StagedFile $workspace 'Match.txt') -and -not (Find-Control $workspace 'Match.txt') -and
+            ([bool](Find-StagedFile $workspace 'New.txt') -eq $update) -and
+            (Find-Control $workspace 'Archive-only.txt') -and (Find-Control $workspace 'Keep.txt')
     }
-    $null = Wait-For 'synchronization staged in the original window' {
-        [PreviewDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Control $workspace 'Keep.txt') -and
-            (Find-StagedFile $workspace 'New.txt') -and
-            -not (Find-Control $workspace 'Stale.txt')
-    }
+    $null = Wait-For 'folder plan staged in the original window' $staged
     if ((Get-FileHash $fixture).Hash -cne $original) { throw 'Staging modified the original.' }
-    $null = Wait-For 'the staged compressed total' { Find-Control $workspace 'After Save' }
-    Capture $workspace '09-staged-sync'
     [PreviewDesktop]::Key($workspace, 0x5a, 0x11)
-    $null = Wait-For 'Undo restores the original folder' { Find-Control $workspace 'Stale.txt' }
+    $null = Wait-For 'Undo restores the original folder' { (Find-Control $workspace 'Match.txt') -and -not (Find-StagedFile $workspace 'New.txt') }
     [PreviewDesktop]::Key($workspace, 0x59, 0x11)
-    $null = Wait-For 'Redo reapplies the complete sync' { -not (Find-Control $workspace 'Stale.txt') }
+    $null = Wait-For 'Redo reapplies the complete folder plan' $staged
 
     $report.stage = 'Save As after redo'
     [PreviewDesktop]::Key($workspace, 0x53, 0x11, $true)
@@ -373,13 +429,13 @@ try {
     Submit-FileDialog $picker 'Save' $target
     $null = Wait-For 'the published ZIP open and focused' {
         (Test-Path -LiteralPath $target -PathType Leaf) -and
-            [PreviewDesktop]::Find($process.Id, 'Disk update edited.zip') -eq $workspace -and
+            [PreviewDesktop]::Find($process.Id, 'Folder updates edited.zip') -eq $workspace -and
             [PreviewDesktop]::GetForegroundWindow() -eq $workspace
     }
     if ((Get-FileHash $fixture).Hash -cne $original) { throw 'Save As modified the original.' }
-    Capture $workspace '10-saved-copy'
+    Capture $workspace '07-saved-copy'
     $report.steps.source_unchanged = $true
-    $report.steps.undo_redo_sync = $true
+    $report.steps.undo_redo = $true
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message

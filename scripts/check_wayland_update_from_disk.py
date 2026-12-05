@@ -19,16 +19,18 @@ from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 
 
-ARCHIVE = 'Disk update.zip'
+ARCHIVE = 'Folder updates.zip'
+SCOPE = 'Scope/DiskSource'
 ORIGINAL = {
     'Keep.txt': b'Outside the sync scope.\n',
-    'Scope/Match.txt': b'Original content.\n',
-    'Scope/Stale.txt': b'Only in the archive.\n',
+    f'{SCOPE}/Match.txt': b'Original content.\n',
+    f'{SCOPE}/Archive-only.txt': b'Only in the archive.\n',
+    f'{SCOPE}/Keep-newer.txt': b'Newer archive copy.\n',
 }
-SYNCED = {
-    'Keep.txt': ORIGINAL['Keep.txt'],
-    'Scope/Match.txt': b'Newer content from disk.\n',
-    'Scope/New.txt': b'Only on disk.\n',
+DISK = {
+    'Match.txt': b'Newer content from disk.\n',
+    'New.txt': b'Only on disk.\n',
+    'Keep-newer.txt': b'Older copy on disk.\n',
 }
 
 
@@ -42,10 +44,11 @@ def fixture(output):
             archive.writestr(info, payload)
     disk = output / 'DiskSource'
     disk.mkdir()
-    for name in ('Match.txt', 'New.txt'):
+    for name, payload in DISK.items():
         item = disk / name
-        item.write_bytes(SYNCED[f'Scope/{name}'])
-        os.utime(item, (1737000000, 1737000000))
+        item.write_bytes(payload)
+        stamp = 1579000000 if name == 'Keep-newer.txt' else 1737000000
+        os.utime(item, (stamp, stamp))
     return archive_path, disk
 
 
@@ -79,7 +82,15 @@ def menu_location(output, label, region):
     return None
 
 
-def run(application, output, source):
+def run(application, output, source, mode):
+    update = mode == 'update'
+    assert mode in ('update', 'freshen')
+    verb = mode.title()
+    chooser_title = f'Choose Folder to {verb} From'
+    review_title = 'Update from Disk' if update else 'Freshen Existing Entries'
+    expected = {**ORIGINAL, f'{SCOPE}/Match.txt': DISK['Match.txt']}
+    if update:
+        expected[f'{SCOPE}/New.txt'] = DISK['New.txt']
     portable = output / 'settings'
     portable.mkdir(parents=True)
     (portable / 'settings.json').write_text(json.dumps({
@@ -93,7 +104,7 @@ def run(application, output, source):
     env = {**os.environ, 'ARCFORGE_PORTABLE_HOME': str(portable), 'WAYLAND_DEBUG': 'client'}
     env.pop('DISPLAY', None)
     desktop = pyatspi.Registry.getDesktop(0)
-    report = {'source': source, 'platform': platform.platform(), 'desktop': env['XDG_CURRENT_DESKTOP'],
+    report = {'source': source, 'platform': platform.platform(), 'desktop': env['XDG_CURRENT_DESKTOP'], 'mode': mode,
               'status': 'failed', 'steps': {}, 'frames': []}
     steps = report['steps']
 
@@ -131,7 +142,7 @@ def run(application, output, source):
         process = subprocess.Popen([application, archive], env=env, stdout=log, stderr=subprocess.STDOUT)
         screen = Observation(process, output, report)
         try:
-            loaded = wait('the archive workspace receives keyboard focus', state)
+            wait('the archive workspace receives keyboard focus', state)
             scene = screen.wait('00-original-scope', ('scope', 'keep.txt'), capture=True)
 
             def selected(name):
@@ -147,7 +158,13 @@ def run(application, output, source):
                 click(screen.label('scope', scene, (325, 210, 800, 500)))
             wait('Scope becomes the selected folder', lambda: selected('Scope'))
             keys('Right')
-            wait('Scope expands and shows its original entries', lambda: row('Match.txt') and row('Stale.txt'))
+            wait('Scope expands and shows DiskSource', lambda: row('DiskSource'))
+            keys('Down')
+            wait('DiskSource becomes the selected folder', lambda: selected('DiskSource'))
+            keys('Right')
+            wait('nested folder contents', lambda: row('Match.txt') and row('Archive-only.txt'))
+            keys('Up')
+            wait('Scope is selected with its descendants visible', lambda: selected('Scope'))
 
             def opened_menu(label, title, scene_name):
                 keys('alt+f')
@@ -204,27 +221,47 @@ def run(application, output, source):
                 steps[scene_name] = wait(f'{helper} exposes {scene_name}', native_detail)
                 capture(output, scene_name)
 
-            opened_menu('synchronize folder...', 'Choose Folder to Synchronize From', '06-sync-menu')
-            capture(output, '07-sync-picker')
+            required = (review_title.casefold(), '1 replaced', 'scope', 'match.txt',
+                        'keep-newer.txt', 'new.txt', '1 added' if update else '1 skipped')
+            opened_menu(f'{mode} folder...', chooser_title, '01-file-submenu')
+            capture(output, '02-folder-picker')
             choose(disk)
-            review('08-sync-review', ('synchronize folder', '1 added', '1 replaced',
-                   '1 removed', 'scope', 'match.txt', 'new.txt', 'stale.txt'))
+            review('03-file-review', required)
+            keys('Escape')
+            wait('Cancel restores the focused archive and scoped selection',
+                 lambda: state() and selected('Scope') and not row('New.txt'))
+            assert archive.read_bytes() == original
+
+            scene = screen.wait('archive-selected', ('scope', 'match.txt'))
+            position = screen.label('scope', scene, (325, 210, 800, 500))
+            xdotool('mousemove', str(position[0]), str(position[1]), 'click', '3')
+            context_location = wait('Update from Disk in the archive row menu', lambda: menu_location(
+                output, 'update from disk', (330, 160, 750, 685)))
+            shutil.copyfile(output / 'menu-sample.png', output / '04-row-menu.png')
+            click(context_location)
+            variant = wait(f'{verb} Folder in the row submenu', lambda: menu_location(
+                output, f'{mode} folder', (330, 160, 750, 685)))
+            shutil.copyfile(output / 'menu-sample.png', output / '05-row-submenu.png')
+            click(variant)
+            steps['row_picker'] = wait('folder chooser from the row menu', lambda: dialog(chooser_title))
+            choose(disk)
+            review('06-row-review', required)
             click(wait('the rendered Stage Changes button', lambda: menu_location(
                 output, 'stage changes', (410, 155, 640, 685))))
 
-            def synced_rows():
-                return row('Match.txt') and row('New.txt') and row('Keep.txt') and not row('Stale.txt')
+            def changed_rows():
+                item = row('Match.txt')
+                return (state() and item and item.name != 'Match.txt'
+                        and bool(row('New.txt')) == update
+                        and row('Archive-only.txt') and row('Keep.txt'))
 
-            wait('synchronized changes in the opened archive', synced_rows)
+            wait('folder plan staged in the original archive', changed_rows)
             assert archive.read_bytes() == original
-            wait('the rendered After Save value', lambda: menu_location(
-                output, 'after save', (1100, 400, 135, 38)))
-            shutil.copyfile(output / 'menu-sample.png', output / '09-staged-sync.png')
-            report['frames'].append('09-staged-sync')
             keys('ctrl+z')
-            wait('Undo brings back the original scope', lambda: row('Stale.txt') and not row('New.txt'))
+            wait('Undo removes the staged folder plan',
+                 lambda: (item := row('Match.txt')) and item.name == 'Match.txt' and not row('New.txt'))
             keys('ctrl+shift+z')
-            wait('Redo restores the entire staged synchronization', synced_rows)
+            wait('Redo restores the entire folder plan', changed_rows)
             keys('ctrl+shift+s')
             steps['save_picker'] = wait('the desktop Save ZIP As dialog', lambda: dialog('save zip as'))
             keys('Return')
@@ -236,11 +273,12 @@ def run(application, output, source):
             with zipfile.ZipFile(saved) as copy:
                 assert copy.testzip() is None
                 actual = {name: copy.read(name) for name in copy.namelist() if not name.endswith('/')}
-                assert actual == SYNCED, list(actual)
+                assert actual == expected, list(actual)
             assert archive.read_bytes() == original
             assert not list(output.glob('.arcforge-save-*'))
-            capture(output, '10-saved-copy')
-            steps.update(source_unchanged=True, undo_redo_sync=True, verified_output=list(SYNCED))
+            capture(output, '07-saved-copy')
+            steps.update(source_unchanged=True, cancel_restored_focus=True,
+                         undo_redo=True, verified_output=sorted(expected))
             report['status'] = 'passed'
         except Exception as error:
             report['error'] = str(error)
@@ -263,4 +301,4 @@ if __name__ == '__main__':
     isolated_plasma = (Path('/.dockerenv').exists() and os.environ.get('WAYLAND_DISPLAY') == 'arcforge-plasma')
     assert hosted or isolated_plasma
     assert os.environ.get('WAYLAND_DISPLAY')
-    run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], os.environ['ARCFORGE_UPDATE_MODE'])
