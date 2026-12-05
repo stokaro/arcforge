@@ -995,9 +995,7 @@ impl WgpuWinitRunning<'_> {
                 .get(&ViewportId::ROOT)
                 .is_some_and(|output| output.repaint_delay.is_zero())
         {
-            // Enqueue the next requested frame from the native redraw handler.
-            // The equivalent egui proxy event can arrive late during a slide.
-            return Ok(EventResult::RepaintNext(window_id));
+            return Ok(EventResult::WorkspaceRepaint(window_id));
         }
         Ok(EventResult::Wait)
     }

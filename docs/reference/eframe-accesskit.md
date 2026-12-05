@@ -27,9 +27,12 @@ pane motion, the root surface presents with the AppKit transaction so a
 sidebar's native material and the content in the fixed-size window update
 together. The renderer releases that transaction after the final changed
 frame. While the visible root workspace is moving, an immediate egui repaint
-request also goes through the current native frame handler. This keeps the
-next frame scheduled when the posted repaint event arrives late. Ordinary
-native window resize events retain eframe's resize lifecycle. The web
+request queues the next native redraw and keeps a separate one-shot wakeup
+until that redraw arrives. The
+[`native run loop`](../../vendor/eframe/src/native/run.rs) gives the pending
+request a second wakeup after one nominal 60 Hz frame. It clears the deadline
+on delivery and leaves the hidden-window timeout in place. Ordinary native
+window resize events retain eframe's resize lifecycle. The web
 integration retains the upstream implementation.
 The [native drag and auxiliary-window replay](../../screenshots/macos-transactional-workspace/README.md)
 records the actual release-profile macOS behavior.

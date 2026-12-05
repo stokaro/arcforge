@@ -35,6 +35,11 @@ const INVISIBLE_WINDOW_REPAINT_INTERVAL: Duration = Duration::from_millis(100);
 /// See <https://github.com/emilk/egui/issues/5136>.
 const MISSED_REDRAW_TIMEOUT: Duration = Duration::from_millis(250);
 
+/// One nominal animation frame. Keep a one-shot wakeup until the next macOS
+/// workspace redraw arrives, even if an earlier request is already queued.
+#[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+const WORKSPACE_REDRAW_WAIT: Duration = Duration::from_millis(17);
+
 // ----------------------------------------------------------------------------
 fn create_event_loop(native_options: &mut epi::NativeOptions) -> Result<EventLoop<UserEvent>> {
     #[cfg(target_os = "android")]
@@ -92,6 +97,9 @@ struct WinitAppWrapper<T: WinitApp> {
     /// Windows we asked to redraw, and when to give up waiting for their `RedrawRequested`.
     windows_redraw_deadlines: HashMap<WindowId, Instant>,
 
+    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+    workspace_redraw_deadline: Option<(WindowId, Instant)>,
+
     winit_app: T,
     return_result: Result<(), crate::Error>,
     run_and_return: bool,
@@ -102,6 +110,8 @@ impl<T: WinitApp> WinitAppWrapper<T> {
         Self {
             windows_next_repaint_times: HashMap::default(),
             windows_redraw_deadlines: HashMap::default(),
+            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+            workspace_redraw_deadline: None,
             winit_app,
             return_result: Ok(()),
             run_and_return,
@@ -159,6 +169,13 @@ impl<T: WinitApp> WinitAppWrapper<T> {
                 );
                 event_result
             }
+            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+            EventResult::WorkspaceRepaint(window_id) => {
+                let now = Instant::now();
+                self.windows_next_repaint_times.insert(window_id, now);
+                self.workspace_redraw_deadline = Some((window_id, now + WORKSPACE_REDRAW_WAIT));
+                event_result
+            }
             EventResult::Save => {
                 save = true;
                 event_result
@@ -204,6 +221,16 @@ impl<T: WinitApp> WinitAppWrapper<T> {
 
     fn check_redraw_requests(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
+
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        if let Some((window_id, _)) = self
+            .workspace_redraw_deadline
+            .take_if(|(_, deadline)| *deadline <= now)
+            && let Some(window) = self.winit_app.window(window_id)
+            && !is_invisible_or_minimized(&window)
+        {
+            window.request_redraw();
+        }
 
         let mut invisible_window_ids = Vec::new();
 
@@ -294,6 +321,11 @@ impl<T: WinitApp> WinitAppWrapper<T> {
         )
         .min()
         .copied();
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        let next_repaint_time = next_repaint_time
+            .into_iter()
+            .chain(self.workspace_redraw_deadline.map(|(_, deadline)| deadline))
+            .min();
         event_loop.set_control_flow(match next_repaint_time {
             Some(next_repaint_time) => ControlFlow::WaitUntil(next_repaint_time),
             None => ControlFlow::Wait,
@@ -419,6 +451,13 @@ impl<T: WinitApp> ApplicationHandler<UserEvent> for WinitAppWrapper<T> {
             let event_result = match event {
                 winit::event::WindowEvent::RedrawRequested => {
                     self.windows_redraw_deadlines.remove(&window_id);
+                    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+                    if self
+                        .workspace_redraw_deadline
+                        .is_some_and(|(id, _)| id == window_id)
+                    {
+                        self.workspace_redraw_deadline = None;
+                    }
                     self.winit_app
                         .run_ui_and_paint(event_loop, window_id, PassMode::Full)
                 }

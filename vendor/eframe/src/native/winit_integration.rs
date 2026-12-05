@@ -158,6 +158,10 @@ pub enum EventResult {
 
     RepaintAt(WindowId, Instant),
 
+    /// Request the next macOS workspace frame with an independent wakeup deadline.
+    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+    WorkspaceRepaint(WindowId),
+
     /// Causes a save of the client state when the persistence feature is enabled.
     Save,
 
