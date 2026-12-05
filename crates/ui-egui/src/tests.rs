@@ -4930,6 +4930,28 @@ fn native_workspace_frame_with(
     output
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn pane_animation_settles_without_a_titlebar_inset() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace {
+        native_toolbar_attached: true,
+        native_titlebar_inset: 0.0,
+        ..Default::default()
+    };
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    assert!(!workspace.native_side_pane_animation_running(&context));
+
+    workspace.show_sidebar = false;
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(workspace.native_side_pane_animation_running(&context));
+
+    native_workspace_frame(&context, &mut workspace, size, 5, vec![]);
+    assert!(!workspace.native_side_pane_animation_running(&context));
+}
+
 #[test]
 fn double_click_requests_opening_the_clicked_file_after_the_first_click_previews_it() {
     let fixture = Fixture::new(b"double-click.txt");
