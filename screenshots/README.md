@@ -65,6 +65,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
+| [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |

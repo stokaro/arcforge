@@ -535,6 +535,9 @@ refresh symbol. Keeping these controls in Files scopes the filter and refresh
 action to that pane. The clear button belongs to the search field.
 The [macOS captures and interaction notes](../../screenshots/macos-archive-table/README.md)
 record the window's one-pixel separators, typography and native controls.
+During app zoom, macOS keeps cached system file artwork visible while the
+renderer loads the requested resolution.
+[Native file icon zoom replay](../../screenshots/native-file-icon-zoom/README.md)
 
 ### Windows and Linux desktop controls — 2026-12-02
 
