@@ -7699,6 +7699,53 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_inspector_uses_compact_type_at_the_preview_reference_width() {
+    fn find<'a>(shape: &'a egui::Shape, label: &str) -> Option<&'a egui::epaint::TextShape> {
+        match shape {
+            egui::Shape::Text(text) if text.galley.job.text == label => Some(text),
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, label)),
+            _ => None,
+        }
+    }
+
+    let fixture = Fixture::new(b"guide.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip(b"guide.txt", &vec![b'a'; 3_008_827]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.inspector_width = 296.0;
+
+    let size = egui::vec2(1100.0, 620.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    for (label, points) in [
+        ("Archive info", 13.0),
+        ("Compressed", 11.0),
+        ("2.9 MiB (3,008,827 bytes)", 11.0),
+        ("Select an item to see its properties and preview.", 11.0),
+        ("Comment", 11.0),
+        ("Archive metadata", 11.0),
+        ("guide.txt", 13.0),
+    ] {
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|shape| find(&shape.shape, label))
+            .unwrap_or_else(|| panic!("{label:?} is missing"));
+        for section in &text.galley.job.sections {
+            assert_eq!(section.format.font_id.size, points, "{label:?}");
+        }
+        assert!(!text.galley.elided, "{label:?} is elided");
+    }
+}
+
 #[test]
 fn narrow_archive_overview_wraps_its_heading_between_words() {
     let fixture = Fixture::new(b"guide.txt");
@@ -7718,7 +7765,8 @@ fn narrow_archive_overview_wraps_its_heading_between_words() {
                 .size()
                 .x
         };
-        narrow_width = (measure(METRICS.heading) + measure(METRICS.section)) / 2.0;
+        narrow_width =
+            (measure(typography::INSPECTOR_HEADING) + measure(typography::INSPECTOR_SECTION)) / 2.0;
     });
     measure.textures_delta.clear();
 

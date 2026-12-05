@@ -181,6 +181,23 @@ pub const METRICS: Metrics = Metrics {
     indent: 16.0,
 };
 
+// macOS utility panels use the small system font and a system-sized title.
+pub(crate) const INSPECTOR_BODY: f32 = if cfg!(target_os = "macos") {
+    METRICS.small
+} else {
+    METRICS.body
+};
+pub(crate) const INSPECTOR_HEADING: f32 = if cfg!(target_os = "macos") {
+    METRICS.section
+} else {
+    METRICS.heading
+};
+pub(crate) const INSPECTOR_SECTION: f32 = if cfg!(target_os = "macos") {
+    METRICS.small
+} else {
+    METRICS.section
+};
+
 /// How glyph coverage becomes opacity in `dark` or light text, per platform.
 /// macOS keeps raw coverage for dark text on a light surface; applying a gamma
 /// below one made the partially covered edge pixels too opaque next to
