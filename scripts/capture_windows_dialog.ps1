@@ -83,13 +83,14 @@ try {
             throw 'New Archive actions require an owned ArcForge review.'
         }
         # New Archive's titles and buttons are in Windows sentence case (#502).
-        $ReviewButtons = 'Choose destination…|Compression options…|One ZIP per input…|Add more inputs…|Cancel'
+        # Each review asks one question: its settings are behind Options….
+        $ReviewButtons = 'Choose destination…|Add more inputs…|Options…|Cancel'
         $ExpectedButtons, $ActionLabel = switch ($CreationAction) {
             'ChooseDestination' { $ReviewButtons, 'Choose destination…' }
             'Store' { 'Deflate…|Store|Cancel', 'Store' }
             'StreamOtherLevels' { 'Level 6|Other levels…|Cancel', 'Other levels…' }
             'StreamLevel0' { 'Level 0|Level 1|Other levels…|Cancel', 'Level 0' }
-            'ChooseStreamDestination' { 'Choose destination…|Compression options…|Add more inputs…|Cancel', 'Choose destination…' }
+            'ChooseStreamDestination' { $ReviewButtons, 'Choose destination…' }
             'RarSolid' { 'Not solid|Solid|Cancel', 'Solid' }
         }
         if ($Buttons -cne $ExpectedButtons) {

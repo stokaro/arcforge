@@ -908,9 +908,11 @@ impl Session {
                     // Cancel keeps the copies.
                     Scene::ChangedCopyQuestion | Scene::RecoveryAlert => AlertAnswer::Button(1),
                     // No Recovery Record, Cancel, 3%…; No Recovery Volumes,
-                    // Cancel…; Rebuild, Cancel, Rebuild into Folder…: Cancel
+                    // Cancel…; Compression…, Cancel, Password…, More
+                    // Options…; Rebuild, Cancel, Rebuild into Folder…: Cancel
                     // goes back to the review or writes nothing.
-                    Scene::NewRarRecoveryRecord
+                    Scene::NewRarOptions
+                    | Scene::NewRarRecoveryRecord
                     | Scene::NewRarRecoveryVolumes
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
                     // A report: OK comes first and is the default.
@@ -1539,6 +1541,7 @@ fn scene_metadata(
                     "actions": alert.actions,
                     "default_button": alert.default_button,
                     "kind": alert.kind,
+                    "options": creation.options,
                 });
             }
         }

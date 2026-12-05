@@ -310,7 +310,9 @@ pub(super) fn write_limit_error(error: &ArchiveError) -> String {
     let message = super::native_path::archive_error(error);
     match error {
         ArchiveError::LimitExceeded(reason) if reason.ends_with("would require ZIP64") => {
-            format!("{message}. Choose Automatic under Compression Options… to allow ZIP64.")
+            format!(
+                "{message}. In the review, choose Options…, Compression… and Automatic to allow ZIP64."
+            )
         }
         ArchiveError::LimitExceeded(_) => {
             format!("{message}. Review ZIP Write Limits… or reduce the size of the operation.")

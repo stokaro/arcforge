@@ -375,7 +375,39 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     // Only the solid question reached the screen: the capture answered the
     // review and the format and level steps before they were presented.
     assert_eq!(*asked.lock().unwrap(), cased(&["Solid Compression"]));
+    assert!(solid.options.is_empty());
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Action(1));
+    // The review Solid leads to waits for scene 93 instead of being
+    // presented in between.
+    between(&mut workspace, Scene::NewRarSolid);
+    assert_eq!(*asked.lock().unwrap(), cased(&["Solid Compression"]));
+
+    // Scene 93: the review's Options… open its settings before the review
+    // is presented, three actions besides Cancel (#502).
+    let ReadyScene::NewArchive(options) = ready(&mut workspace, Scene::NewRarOptions) else {
+        panic!("scene 93 must report the New Archive record");
+    };
+    let alert = options.alert.expect("scene 93 shows an alert");
+    assert_eq!(alert.question, platform_case("RAR Options"));
+    assert_eq!(
+        alert.actions,
+        cased(&["Compression…", "Password…", "More Options…"])
+    );
+    assert_eq!(alert.kind, "question");
+    assert!(
+        alert
+            .detail
+            .contains("RAR 4 · Normal · Solid · RAR archive\nNo password."),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        cased(&["Solid Compression", "RAR Options"])
+    );
+    // Cancel returns to the review, which scene 73 shows.
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    between(&mut workspace, Scene::NewRarOptions);
 
     let ReadyScene::NewArchive(review) = ready(&mut workspace, Scene::NewRarReview) else {
         panic!("scene 73 must report the New Archive record");
@@ -384,14 +416,12 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(alert.question, platform_case("Review New RAR Archive"));
     assert_eq!(
         alert.actions,
-        cased(&[
-            "Choose Destination…",
-            "Compression Options…",
-            "Password…",
-            "Volumes…",
-            "Recovery…",
-            "Add More Inputs…"
-        ])
+        cased(&["Choose Destination…", "Add More Inputs…", "Options…"])
+    );
+    // Every RAR setting stays behind Options….
+    assert_eq!(
+        review.options,
+        cased(&["Compression…", "Password…", "Volumes…", "Recovery…"])
     );
     assert_eq!(alert.kind, "warning");
     for text in [
@@ -428,7 +458,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert!(!directory.join("Station Log.rar").exists());
     assert_eq!(
         *asked.lock().unwrap(),
-        cased(&["Solid Compression", "Review New RAR Archive"])
+        cased(&["Solid Compression", "RAR Options", "Review New RAR Archive"])
     );
     cancel_password.store(true, Ordering::Release);
     workspace.service_native_picker(&NoNativeParent, &context);
