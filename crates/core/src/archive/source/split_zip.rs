@@ -99,7 +99,7 @@ fn tail_in_memory() -> u64 {
 #[derive(Debug)]
 enum Tail {
     Memory(Vec<u8>),
-    Spooled(Spool),
+    Spooled(Box<Spool>),
 }
 
 impl Tail {
@@ -220,7 +220,7 @@ impl TailWriter {
         self.flush()?;
         match self.spool.take() {
             None => Ok(Tail::Memory(std::mem::take(&mut self.buffer))),
-            Some(spool) => Ok(Tail::Spooled(spool.finish(identity, None)?)),
+            Some(spool) => Ok(Tail::Spooled(Box::new(spool.finish(identity, None)?))),
         }
     }
 }
