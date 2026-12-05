@@ -119,6 +119,8 @@ This comparison was made under the earlier recreation requirement. Its dimension
 | Preview | Image uses substantial inspector width and lower-pane space | Render supported real content with bounded background decoding and an aspect-preserving image view. Keep unsupported/oversized content explicit. |
 | Evidence | Owner is targeting macOS | Capture the same fixture/state on real macOS, Windows and Linux. Label client-only frames and native-chrome captures precisely; compare each dimension and leave differences open. |
 
+[System glyph fallback evidence](../../screenshots/cjk-filename-fallback/README.md) records Japanese filenames at ordinary and compact widths.
+
 Matching a few panel positions or recording a difference as an adaptation does not close it. Functional tests and successful native bundles are separate evidence from visual acceptance. Native material effects, system menus/pickers and incomplete capabilities must remain explicit gaps until implemented and exercised.
 
 ### Rejected native Mac iteration

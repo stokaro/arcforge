@@ -47,11 +47,21 @@ full-name record while its selected semibold instance is established by its
 weight coordinates. Existing egui symbol fallbacks and the regular monospace
 font remain available for their original roles.
 
-The implementation uses the already locked `skrifa 0.44.0` font parser directly;
-it does not introduce a second font parser, a system-font enumeration service,
-or an unsafe platform bridge. Regression tests check the embedded weights and
-Cyrillic glyphs, reject malformed/wrong-weight inputs, and select a semibold face
-at a nonzero TTC index without copying the collection's bytes.
+The primary font loader uses `skrifa 0.44.0`. Regression tests check the
+embedded weights and Cyrillic glyphs, reject malformed or wrong-weight inputs,
+and select a semibold face at a nonzero TTC index without copying the
+collection's bytes.
+
+The desktop enables eframe's system font provider for glyphs missing from the
+configured faces. It finds installed fonts through CoreText on macOS,
+DirectWrite on Windows, and Fontconfig on Linux and FreeBSD. It appends the
+discovered face after the configured faces, so names such as `日本語.txt`
+can use locally installed glyphs while text already covered by the primary
+faces keeps its metrics. The provider starts enumerating fonts on a background
+thread. The first lookup can wait for enumeration to finish. If the
+system has no usable face for a glyph, the renderer displays a missing-glyph
+box. [System font provider source](https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/crates/egui_system_font_provider/src/lib.rs) ·
+[Filename rendering issue](https://github.com/stokaro/arcforge/issues/534)
 
 ## Sizes and list metrics
 
@@ -98,8 +108,8 @@ fixed-pitch default is Menlo 11 and its monospaced system font defaults to the
 13-point body size. Windows uses Consolas at 13 px, close to Visual Studio's
 10-point editor default. Linux uses the first installed of Noto Sans Mono,
 DejaVu Sans Mono and Ubuntu Mono at 10 pt, GNOME's monospace default before
-GNOME 48 (11 pt since). egui's bundled Hack stays as the fallback for missing
-glyphs and when no system face is found. The fixed list columns (Modified, Size,
+GNOME 48 (11 pt since). egui's bundled Hack stays ahead of on-demand
+system fallback in the monospace family. The fixed list columns (Modified, Size,
 Kind, Ratio) grow with the body size, so a date fits at 14.67 px on Linux.
 
 On a Retina macOS display, text keeps `subpixel_binning` on and font hinting
