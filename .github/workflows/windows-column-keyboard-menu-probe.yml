@@ -1,0 +1,75 @@
+name: Windows native column keyboard menu replay
+
+on:
+  push:
+    branches: [probe/desktop-column-settings-334]
+    paths:
+      - .github/workflows/windows-column-keyboard-menu-probe.yml
+      - scripts/probe_windows_workspace_475*.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      SOURCE: 3798bda8987aff1ca40306a8814a8b8462842e4d
+      TARGET: aarch64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git diff --exit-code $env:SOURCE HEAD -- apps crates vendor Cargo.toml Cargo.lock rust-toolchain.toml
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: aarch64-pc-windows-msvc
+          save-if: false
+      - run: cargo build --locked --target $env:TARGET -p arcforge
+      - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Apply 125% through Windows Display Settings
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'column-menu-scale.json'
+          .\scripts\probe_windows_workspace_scale.ps1 -Report $path -Percent 125
+          $result = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          if ($result.status -ne 'observed-target-dpi' -or $result.after_dpi -ne 120) {
+            throw 'Windows did not apply 120 DPI.'
+          }
+          Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
+      - name: Replay the native column menu in both appearances
+        run: |
+          $env:ARCFORGE_COLUMN_FIXTURE = Join-Path $env:RUNNER_TEMP 'column-menu.zip'
+          python ./scripts/generate_column_menu_probe_fixture.py $env:ARCFORGE_COLUMN_FIXTURE
+          $application = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug/arcforge.exe"
+          ./scripts/probe_windows_workspace_475_desktop.ps1 -Application $application -Output (Join-Path $env:RUNNER_TEMP 'column-menu')
+      - name: Restore the original Windows scale
+        if: always()
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'column-menu-scale.json'
+          if (-not (Test-Path -LiteralPath $path)) { exit 0 }
+          $result = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          if ($result.before_dpi -and $result.before_dpi -ne 120) {
+            $restore = Join-Path $env:RUNNER_TEMP 'column-menu-scale-restored.json'
+            .\scripts\probe_windows_workspace_scale.ps1 -Report $restore -Percent ([int]($result.before_dpi * 100 / 96))
+            $verified = Get-Content -Raw -LiteralPath $restore | ConvertFrom-Json
+            if ($verified.after_dpi -ne $result.before_dpi) { throw 'The original scale was not restored.' }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-11-arm64-column-menu
+          path: |
+            ${{ runner.temp }}/column-menu/**/*.png
+            ${{ runner.temp }}/column-menu/**/replay.json
+            ${{ runner.temp }}/column-menu/*.log
+            ${{ runner.temp }}/column-menu-scale*.json
+          retention-days: 7
