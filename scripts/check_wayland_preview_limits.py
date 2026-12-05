@@ -51,46 +51,47 @@ def move_to(x, y):
     )
 
 
-def gnome_scroll():
-    from gi.repository import Gio, GLib
+def drag_gnome_scrollbar(frame, bounds):
+    _, top, right, _ = bounds
+    with Image.open(frame) as source:
+        image = source.convert("RGB")
+    thumb = []
+    for x in range(right + 3, right + 11):
+        matches = [y for y in range(top - 30, top + 32)
+                   if image.getpixel((x, y)) == (230, 230, 230)]
+        if len(matches) > len(thumb):
+            thumb = matches
+            thumb_x = x
+    assert len(thumb) >= 12 and thumb[-1] - thumb[0] + 1 == len(thumb), (bounds, thumb)
+    thumb_y = thumb[len(thumb) // 2]
+    move_to(thumb_x - 1, thumb_y)
+    distance = 520 if right - bounds[0] >= 500 else 160
+    subprocess.run(
+        ["xdotool", "mousedown", "1", "sleep", "0.12",
+         "mousemove", str(thumb_x), str(thumb_y + distance // 2), "sleep", "0.15",
+         "mousemove", str(thumb_x), str(thumb_y + distance), "sleep", "0.15", "mouseup", "1"],
+        check=True, timeout=7,
+    )
 
-    service = "org.gnome.Mutter.RemoteDesktop"
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    session = bus.call_sync(service, "/org/gnome/Mutter/RemoteDesktop", service, "CreateSession",
-                            None, None, Gio.DBusCallFlags.NONE, 5000).unpack()[0]
 
-    def notify(method, parameters=None):
-        bus.call_sync(service, session, service + ".Session", method, parameters,
-                      None, Gio.DBusCallFlags.NONE, 5000)
-
-    notify("Start")
-    try:
-        # Keep the native pointer over the PDF, then send real vertical scroll steps
-        # through Mutter. Nested GNOME did not forward the outer X11 wheel buttons.
-        notify("NotifyPointerMotionRelative", GLib.Variant("(dd)", (1.0, 0.0)))
-        for _ in range(50):
-            notify("NotifyPointerAxisDiscrete", GLib.Variant("(ui)", (0, 1)))
-            time.sleep(0.035)
-    finally:
-        notify("Stop")
-
-
-def scroll_at(bounds, trace, desktop):
+def scroll_at(frame, bounds, trace, desktop):
     left, top, right, bottom = bounds
     move_to((left + right) // 2, (top + bottom) // 2)
     offset = trace.stat().st_size
     if desktop == "GNOME":
-        gnome_scroll()
+        drag_gnome_scrollbar(frame, bounds)
+        pattern = rb"wl_pointer[@#]\d+\.button\(\d+, \d+, 272, 1\)"
     else:
         subprocess.run(["xdotool", "click", "--repeat", "110", "--delay", "30", "5"],
                        check=True, timeout=8)
+        pattern = rb"wl_pointer[@#]\d+\.(axis|axis_discrete|axis_value120)\("
 
-    def axis_delivered():
+    def scroll_input_delivered():
         with trace.open("rb") as events:
             events.seek(offset)
-            return re.search(rb"wl_pointer[@#]\d+\.(axis|axis_discrete|axis_value120)\(", events.read())
+            return re.search(pattern, events.read())
 
-    wait("vertical scroll delivery to ArcForge's Wayland pointer", axis_delivered)
+    wait("scrollbar drag or wheel input delivered to ArcForge", scroll_input_delivered)
 
 
 def run(args):
@@ -219,7 +220,7 @@ def run(args):
 
         select_next(PDF)
         inline = pdf_frame("04-inspector-pdf-first", PAGE_COLORS[0])
-        scroll_at(inline, trace, report["desktop"])
+        scroll_at(output / "04-inspector-pdf-first.png", inline, trace, report["desktop"])
         fourth_inline = pdf_frame("05-inspector-pdf-fourth", PAGE_COLORS[3])
         assert fourth_inline[0] >= inline[0] - 4
         report["inspector_pdf_fourth"] = fourth_inline
@@ -227,7 +228,7 @@ def run(args):
 
         report["detached_pdf"] = detached(PDF)
         separate = pdf_frame("06-detached-pdf-first", PAGE_COLORS[0], minimum_width=500)
-        scroll_at(separate, trace, report["desktop"])
+        scroll_at(output / "06-detached-pdf-first.png", separate, trace, report["desktop"])
         with Image.open(output / "06-detached-pdf-first.png") as screen:
             region = (separate[0], 0, separate[2], screen.height)
         # Exclude any exposed portion of the Inspector behind the child window.
