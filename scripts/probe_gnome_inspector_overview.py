@@ -87,13 +87,13 @@ def capture_scrolled_properties(root, output):
     observed = {}
     y = 504
     try:
-        for name, file_name in [('Entries', '02-compact-overview.png'),
-                                ('Compressed', '03-compact-compressed.png')]:
+        for name, file_name, maximum_y in [('Entries', '02-compact-overview.png', 481),
+                                          ('Compressed', '03-compact-compressed.png', 414)]:
             while y < 686:
                 node = find(root, name)
                 if node:
                     bounds = window_rect(node)
-                    if 355 <= bounds[1] <= 481:
+                    if 355 <= bounds[1] <= maximum_y:
                         observed[name] = bounds
                         snapshot(output / file_name)
                         break
