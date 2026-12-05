@@ -232,14 +232,23 @@ struct Driver {
         }
         guard let ax, CFGetTypeID(ax) == AXUIElementGetTypeID() else { throw ProbeFailure(description: "The app did not create its main window") }
         let nativeWindow = ax as! AXUIElement
-        let display = CGDisplayBounds(CGMainDisplayID())
-        var size = CGSize(width: min(1130, display.width - 30), height: min(730, display.height - 70))
+        guard let displayID = env["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init),
+              CGDisplayIsActive(displayID) != 0,
+              let screen = NSScreen.screens.first(where: {
+                  ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
+              }), screen.backingScaleFactor == 2 else {
+            throw ProbeFailure(description: "The isolated 2× AppKit display is unavailable")
+        }
+        let display = CGDisplayBounds(displayID)
+        var size = CGSize(width: 994, height: 676)
         var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
         _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
-        try require(AXUIElementSetAttributeValue(nativeWindow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!) == .success, "Could not size the app window")
         try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not center the app window")
+        try await Task.sleep(for: .milliseconds(500))
+        try require(AXUIElementSetAttributeValue(nativeWindow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!) == .success, "Could not size the app window")
         pause(0.8)
-        guard let (id, rect) = window() else { throw ProbeFailure(description: "No visible app window") }
+        guard let (id, rect) = window(), display.contains(rect),
+              rect.size == size else { throw ProbeFailure(description: "The verified app window did not move to the Retina display") }
         func state(_ label: String) -> String {
             let front = NSWorkspace.shared.frontmostApplication
             let onScreen = windowEntries(nil).map {
@@ -276,6 +285,7 @@ struct Driver {
             throw ProbeFailure(description: "ScreenCaptureKit cannot see the ArcForge probe window")
         }
         let filter = SCContentFilter(desktopIndependentWindow: capturedWindow)
+        try require(filter.pointPixelScale == 2, "ScreenCaptureKit must capture this window at 2×")
         let config = SCStreamConfiguration()
         config.width = Int((rect.width * Double(filter.pointPixelScale)).rounded())
         config.height = Int((rect.height * Double(filter.pointPixelScale)).rounded())
@@ -348,7 +358,7 @@ struct Driver {
         let report = MotionReport(appSource: env["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
                                   osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                                   backingScale: filter.pointPixelScale,
-                                  displayRefreshRate: CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0,
+                                  displayRefreshRate: CGDisplayCopyDisplayMode(displayID)?.refreshRate ?? 0,
                                   windowWidth: rect.width, windowHeight: rect.height,
                                   input: events, frames: frames)
         let encoder = JSONEncoder()
