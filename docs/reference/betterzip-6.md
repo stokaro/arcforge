@@ -1129,24 +1129,37 @@ replaced, the input's own name keeps its suffix before a stream's and stays
 the stem when the type changes, and a suffix the dialog already swapped
 gives the same name.
 
-**A typed suffix of another type (#549):** the type chosen in the panel
-decides, and a suffix typed by hand that names another type is replaced
-without a question. We looked for a native way to ask. With
-`allowedContentTypes` set, NSSavePanel asks whether to use the typed or the
-standard extension, but it compares the last path extension with a content
-type's, and no system content type has `.tar.gz` as its suffix. Its answer
-also changes only the name, not the Format pop-up, so the name and the
-reported type could disagree. `IFileSaveDialog` and the portal
-have no such question, and an alert of ArcForge's own would add a question
-no platform asks. The rule is documented in the ZIP guide instead, and the
-status line names the file written.
+**A typed suffix of another type (#502, 2026-12-05):** decided without the
+owner's answer, so it can be revised. A suffix typed for another offered
+type chooses that type, and the flow goes on as when the type is changed in
+the panel's list: that type's method and level, then its review, with the
+chosen folder and name. Until then the panel's type won and the typed
+suffix was replaced without a question (#549). We had looked for a native
+way to ask. With `allowedContentTypes` set, NSSavePanel asks whether to use
+the typed or the standard extension, but it compares the last path
+extension with a content type's, no system content type has `.tar.gz` as
+its suffix, and its answer changes only the name, not the Format pop-up.
+`IFileSaveDialog` and the portal have no such question. Following the
+typed suffix needs no question, and the review that follows names the type
+before anything is written. `SaveTypes::answer` in `crates/save-name` holds
+the rule; the macOS, Windows and GTK panels still rename when their own
+type changes. Three choices follow. A stream keeps the rule for its TAR
+twin: `Report.tar.gz` saved as a gzip file is `Report.gz`, and another
+TAR's suffix chooses that TAR. The name the panel opened with, left as it
+was, counts as not typed, because a chooser that does not rename when its
+filter changes, such as the portal's GTK backend, answers with the old
+suffix. On Windows, a default suffix the dialog adds to an unknown typed
+one (`Notes.rar.zip`) is left out: `OnFileOk` reads the name field as typed.
 
 Open gaps: the Windows and Linux observers do not read back the selected file
 type; the captured image shows it. Linux without ArcForge's GTK helper uses
-rfd's chooser, which does not report the chosen filter, so a gzip file of
-`Notes.tar` named `Notes.tar.gz` is written as a TAR with gzip there.
-Scenes 55 to 59, 66 to 68, 72, 73, 89, 90 and the new 93 (RAR Options) need
-a CI recapture.
+rfd's chooser, which does not report the chosen filter, so the name alone
+decides there: for one input `Notes.tar`, `Notes.tar.gz` is the gzip file,
+and a TAR with gzip needs `Notes.tar.tar.gz`. Whether the Windows dialog
+adds its suffix to a typed `Notes.rar` depends on the suffixes registered on
+the machine; the switch was checked by cross-compiling and unit tests, not
+in a Windows session. Scenes 55 to 59, 66 to 68, 72, 73, 89, 90 and the new
+93 (RAR Options) need a CI recapture.
 
 ### Separate Outputs as compressed files — 2026-12-05
 
