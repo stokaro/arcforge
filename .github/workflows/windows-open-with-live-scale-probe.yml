@@ -9,10 +9,37 @@ permissions:
   actions: read
 
 env:
-  ARCFORGE_PROBE_SOURCE: 0eaceb2747ccc8ce84649cf6dadb10323c42da82
+  ARCFORGE_PROBE_SOURCE: 78b7b2f5b2eebb4cbc9f678684f18e57a2546df3
+  PACKAGE_RUN: 47509422827
 
 jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - name: Wait for packages from the candidate CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN"
+          for attempt in $(seq 1 36); do
+            names=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[].name')
+            if grep -qx arcforge-x86_64-pc-windows-msvc <<<"$names" &&
+               grep -qx arcforge-aarch64-pc-windows-msvc <<<"$names"; then
+              exit 0
+            fi
+            if [[ $(gh api "$run" --jq .status) == completed ]]; then
+              echo "::error::Candidate CI completed before producing both Windows packages."
+              exit 1
+            fi
+            echo "Waiting for candidate packages (attempt $attempt of 36)"
+            sleep 45
+          done
+          echo "::error::Timed out waiting for the Windows packages."
+          exit 1
   replay:
+    needs: packages
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     strategy:
@@ -32,11 +59,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          run-id: 47506230716
+          run-id: ${{ env.PACKAGE_RUN }}
           name: arcforge-${{ matrix.target }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/arcforge-package
-      - name: Verify the clean main package
+      - name: Verify the clean candidate package
         run: |
           $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
           $bundle = "arcforge-0.1.0-dev-$env:TARGET"
