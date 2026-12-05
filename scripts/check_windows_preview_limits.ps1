@@ -46,6 +46,7 @@ public static class PreviewDesktop
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr hwnd, IntPtr order, int x, int y, int width, int height, uint flags);
@@ -326,13 +327,30 @@ try {
 
     $stage = 'copy the entire detached Text preview'
     $preview = Open-Preview 'Over 25 MiB.txt'
-    $null = Wait-For 'Text in the detached Preview' { Find-Control $preview 'Text (UTF-8)' }
+    $null = Wait-For 'verified Text in the detached Preview' {
+        (Find-Control $preview 'Text (UTF-8)') -and (Find-Control $preview "26214401 bytes $bullet CRC32 verified")
+    }
     [PreviewDesktop]::Key($preview, 0x41, 0x11)
+    $selectionFrame = Join-Path $Output 'detached-text-selected.png'
+    $null = Wait-For 'visible selection of detached Text before copying' {
+        # The same system-blue marker must occupy much of the rendered Text
+        # viewport. A small selected Preview tab cannot satisfy this width.
+        [PreviewDesktop]::CapturePage($preview, $selectionFrame, 0, 94, 204, 500)
+    }
+    $sequence = [PreviewDesktop]::GetClipboardSequenceNumber()
     [PreviewDesktop]::Key($preview, 0x43, 0x11)
+    $null = Wait-For 'a new Windows clipboard sequence after copying' {
+        [PreviewDesktop]::GetClipboardSequenceNumber() -ne $sequence
+    }
     $null = Wait-For 'all UTF-8 bytes from the original member via the Windows clipboard' {
         $clipboard = Get-Clipboard -Raw
-        $clipboard -and $clipboard.Replace("`r`n", "`n") -ceq $expected -and
-            [PreviewDesktop]::GetForegroundWindow() -eq $preview -and (Find-Control $workspace '1 selected')
+        if ($clipboard) {
+            $normalized = $clipboard.Replace("`r`n", "`n")
+            $report.observed_clipboard_bytes = [Text.Encoding]::UTF8.GetByteCount($normalized)
+            $report.clipboard_ends_with_fixture_tail = $normalized.EndsWith("Final verified caf$([char]0x00e9) line.`n")
+            $normalized -ceq $expected -and [PreviewDesktop]::GetForegroundWindow() -eq $preview -and
+                (Find-Control $workspace '1 selected')
+        }
     }
     $report.copied_bytes = [Text.Encoding]::UTF8.GetByteCount($expected)
     $report.copied_sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($expected))).ToLowerInvariant()
