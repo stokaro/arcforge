@@ -978,7 +978,9 @@ impl NewArchive {
                         // The rows show each folder as skipped; say why
                         // and how to keep it (#379).
                         if plan.skips_folders() {
-                            let _ = write!(detail, "\n\nA selected folder is skipped: each {name} file holds one file. Choose ZIP Archives in Options…, Format… to include folders.");
+                            // The button's own words, cased as it is.
+                            let zip = platform_case(separate_format_action(BatchOutput::Zip).0);
+                            let _ = write!(detail, "\n\nA selected folder is skipped: each {name} file holds one file. Choose {zip} in Options…, Format… to include folders.");
                         }
                     }
                 }
@@ -4820,9 +4822,11 @@ mod tests {
         assert!(alert.detail.contains(
             "Each XZ file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder."
         ));
-        assert!(alert.detail.contains(
-            "A selected folder is skipped: each XZ file holds one file. Choose ZIP Archives in Options…, Format… to include folders."
-        ));
+        // The sentence names the button as the button reads (#549).
+        assert!(alert.detail.contains(&format!(
+            "A selected folder is skipped: each XZ file holds one file. Choose {} in Options…, Format… to include folders.",
+            platform_case("ZIP Archives")
+        )));
         assert_eq!(
             alert
                 .details
