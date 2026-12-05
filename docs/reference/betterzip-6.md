@@ -521,10 +521,14 @@ The Name column grows to fit sampled paths. In a narrow cell it shortens
 the parent path and keeps the file name in view. Flat List shows basenames.
 Columns retain the navigable parents, and Icons shows the open folder as a
 grid. All five modes work with the same archive and selection model.
-The column menu provides Folders First and Auto Size Columns. Heading
-dividers can be dragged to set persistent manual widths. The menu also lets
-users select which
-metadata to display. The interoperable ZIP metadata remains available
+The column menu provides Folders First, Auto Size Columns, and a choice of
+metadata columns. Heading dividers can be dragged to set persistent manual
+widths. On Windows and Linux, Shift+F10 or the Menu key opens the menu for
+the focused heading. Using the menu retains the file selection and returns
+focus to the heading when it remains visible.
+[Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html) · [Column menu capture and replay](../../screenshots/column-keyboard-menu/README.md)
+
+The interoperable ZIP metadata remains available
 through ArcForge's own outline and inspector. macOS also has an independent
 large-icon list setting and a native path bar for the selected item. **Files**
 shows folders and ZIPs, progressively loading large listings as users scroll.

@@ -340,7 +340,7 @@ impl ArchiveWorkspace {
                     },
                 );
                 if enabled && let Some(first) = headings.first() {
-                    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F10)) {
+                    if consume_plain_key(ui, Key::F10) {
                         first.request_focus();
                     } else if let Some(index) = headings.iter().position(egui::Response::has_focus)
                     {

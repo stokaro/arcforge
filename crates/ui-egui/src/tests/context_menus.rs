@@ -500,6 +500,153 @@ fn escape_dismisses_the_drawn_menu_without_running_anything() {
     assert!(!workspace.toolbar_state().dirty);
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_keyboard_menu_for_a_focused_column_header_keeps_the_file_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(900.0, 660.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let file = painted_text_rect(&output, "notes.txt")
+        .expect("archive entry")
+        .0;
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        file.center(),
+        egui::PointerButton::Primary,
+        1,
+    );
+    finish_job(&mut workspace);
+    let original_selection = workspace.selected_entries.clone();
+    assert_eq!(original_selection.len(), 1);
+    context.enable_accesskit();
+    let output = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    let header = painted_text_rect(&output, "Name")
+        .expect("Name column header")
+        .0;
+    let (header_node, _) = output
+        .platform_output
+        .accesskit_update
+        .expect("accessibility tree")
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::ColumnHeader && node.label() == Some("Name")
+        })
+        .expect("accessible Name header");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        5,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: header_node,
+                data: None,
+            },
+        )],
+    );
+    let header_focus = context
+        .memory(|memory| memory.focused())
+        .expect("focused header");
+    assert_eq!(header_focus.accesskit_id(), header_node);
+    let original_columns = workspace.column_mask;
+
+    let press = |workspace: &mut ArchiveWorkspace, frame, key, modifiers| {
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            size,
+            frame,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            modifiers,
+        )
+    };
+    for (frame, key, modifiers, activate) in [
+        (9, egui::Key::F10, egui::Modifiers::SHIFT, false),
+        (11, egui::Key::Menu, egui::Modifiers::NONE, true),
+    ] {
+        press(&mut workspace, frame, key, modifiers);
+        let menu = workspace
+            .take_context_menu()
+            .expect("the column settings menu");
+        let menu_titles = titles(&menu.entries);
+        assert!(
+            menu_titles.contains(&"Auto Size Columns"),
+            "opened {menu_titles:?}"
+        );
+        assert!(!menu_titles.contains(&"Delete Selected"));
+        assert!(menu.anchor.y >= header.bottom());
+        let choice = activate.then(|| {
+            menu_titles
+                .iter()
+                .position(|title| *title == "Packed")
+                .expect("Packed column command")
+        });
+        workspace.answer_context_menu(choice, &context);
+        native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        assert_eq!(
+            context.memory(|memory| memory.focused()),
+            Some(header_focus)
+        );
+        assert_eq!(workspace.selected_entries, original_selection);
+    }
+    let packed = original_columns ^ Column::Packed.bit();
+    assert_eq!(workspace.column_mask, packed);
+
+    workspace.set_native_context_menus(false);
+    let none = egui::Modifiers::NONE;
+    let sort = workspace.list_order.sort;
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        13,
+        vec![egui::Event::PointerMoved(
+            header.left_bottom() + egui::vec2(80.0, 130.0),
+        )],
+    );
+    press(&mut workspace, 14, egui::Key::Menu, none);
+    native_workspace_frame(&context, &mut workspace, size, 15, vec![]);
+    assert_eq!(
+        workspace.drawn_menu.as_ref().expect("drawn menu").focus,
+        Some(0),
+        "the stationary pointer does not change the first keyboard target"
+    );
+    press(&mut workspace, 16, egui::Key::Escape, none);
+    assert!(workspace.drawn_menu.is_none());
+    assert_eq!(
+        context.memory(|memory| memory.focused()),
+        Some(header_focus)
+    );
+    press(&mut workspace, 17, egui::Key::Menu, none);
+    press(&mut workspace, 18, egui::Key::ArrowUp, none);
+    press(&mut workspace, 19, egui::Key::Enter, none);
+    assert!(workspace.drawn_menu.is_none());
+    assert_eq!(workspace.column_mask, packed ^ Column::Method.bit());
+    assert_eq!(
+        workspace.list_order.sort, sort,
+        "Enter activated only the menu item"
+    );
+    assert_eq!(workspace.selected_entries, original_selection);
+    assert_eq!(
+        context.memory(|memory| memory.focused()),
+        Some(header_focus)
+    );
+}
+
 #[test]
 fn a_keyboard_menu_for_a_selected_row_out_of_view_opens_at_the_top_of_the_list() {
     if cfg!(target_os = "macos") {
@@ -531,7 +678,7 @@ fn a_keyboard_menu_for_a_selected_row_out_of_view_opens_at_the_top_of_the_list()
         events: vec![menu_key],
         ..Default::default()
     });
-    workspace.keyboard_context_menu(&context);
+    workspace.keyboard_context_menu(&context, None);
     context.end_pass().textures_delta.clear();
     let menu = workspace.take_context_menu().expect("the row menu");
     assert!(titles(&menu.entries).contains(&"Delete Selected"));
