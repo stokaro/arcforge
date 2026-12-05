@@ -335,6 +335,7 @@ $archives = @(1..12 | ForEach-Object {
 })
 $fixtureHash = (Get-FileHash -LiteralPath $env:ARCFORGE_MENU_FIXTURE).Hash
 $exportName = 'Recent-01 full archive listing.csv'
+$exportStem = [IO.Path]::GetFileNameWithoutExtension($exportName)
 $destination = Join-Path $Output $exportName
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
@@ -484,8 +485,8 @@ try {
     [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
     $saveDialog = Wait-Dialog 'full archive (CSV)' 'Save'
     $suggestion = Read-Filename $saveDialog
-    if ($suggestion -cne $exportName) { throw "The native Save dialog proposed '$suggestion'." }
-    $report.steps.proposed_file_name = $suggestion
+    if ($suggestion -cnotin @($exportName, $exportStem)) { throw "The native Save dialog proposed '$suggestion'." }
+    $report.steps.native_displayed_file_name = $suggestion
     Start-Sleep -Milliseconds 350
     [ArchiveMenuDesktop]::Capture($saveDialog, (Join-Path $Output '03-native-save.png'))
     [ArchiveMenuDesktop]::Key($saveDialog, 0x1b, 0)
@@ -497,7 +498,7 @@ try {
     $null = Find-CsvMenu
     [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, 'CSV')
     $saveDialog = Wait-Dialog 'full archive (CSV)' 'Save'
-    if ((Read-Filename $saveDialog) -cne $exportName) { throw 'Pointer activation proposed a different file name.' }
+    if ((Read-Filename $saveDialog) -cne $suggestion) { throw 'Pointer activation proposed a different file name.' }
     [ArchiveMenuDesktop]::Key($saveDialog, 0x0d, 0)
     $null = Wait-For 'saved CSV and restored archive focus' {
         (Test-Path -LiteralPath $destination -PathType Leaf) -and [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
@@ -507,6 +508,7 @@ try {
     }
     $report.steps.original_archives_unchanged = $true
     $report.steps.saved_with_archive_focus = $true
+    $report.steps.saved_file_name = [IO.Path]::GetFileName($destination)
     $null = Wait-For 'settled archive frame after saving' { [ArchiveMenuDesktop]::FrameReady($workspace, $theme -eq 'dark') }
     [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '04-export-completed.png'))
     $report.status = 'passed'

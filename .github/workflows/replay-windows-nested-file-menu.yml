@@ -86,7 +86,8 @@ jobs:
           assert report["status"] == "passed" and report["source"] == os.environ["SOURCE"]
           assert report["steps"]["cancel_restored_focus_with_no_output"]
           assert report["steps"]["original_archives_unchanged"]
-          with (folder / report["steps"]["proposed_file_name"]).open(newline="", encoding="utf-8-sig") as file:
+          assert report["steps"]["saved_file_name"] == "Recent-01 full archive listing.csv"
+          with (folder / report["steps"]["saved_file_name"]).open(newline="", encoding="utf-8-sig") as file:
               rows = list(csv.reader(file))
           assert rows[1][0] == "listing" and rows[1][5] == "archive", rows[1]
           records = [row[10].rstrip("/") for row in rows[2:] if row[0] == "entry"]
