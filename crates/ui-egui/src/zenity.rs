@@ -255,8 +255,9 @@ fn command(
 
 /// Run zenity attached to `parent` where it can be. zenity exits with 255,
 /// before it shows anything, for an option it refuses, so a refused run is
-/// tried again: first in the C.UTF-8 locale, then without the attach
-/// options, for a build without --attach.
+/// tried again: without the attach options, for a build without --attach,
+/// and then in the C.UTF-8 locale, with and without them. The user's own
+/// locale is kept while zenity accepts the options in it.
 ///
 /// A locale the C library does not have, such as an `en_US.UTF-8` that was
 /// never generated, leaves GTK in the C locale, where zenity 3 and 4 refuse
@@ -274,12 +275,17 @@ fn run<T>(
             .as_ref()
             .is_ok_and(|output| status(output) == Some(255))
     };
+    let attempts: &[(bool, bool)] = if attach.is_empty() {
+        &[(false, false), (false, true)]
+    } else {
+        &[(true, false), (false, false), (true, true), (false, true)]
+    };
     let mut output = run(&attach, false);
-    if refused(&output) {
-        output = run(&attach, true);
-    }
-    if !attach.is_empty() && refused(&output) {
-        output = run(&[], true);
+    for &(attached, utf8) in &attempts[1..] {
+        if !refused(&output) {
+            break;
+        }
+        output = run(if attached { &attach } else { &[] }, utf8);
     }
     output
 }
@@ -435,25 +441,29 @@ mod attach_tests {
         (tried, code)
     }
 
-    /// A refused run is tried again in C.UTF-8 before the window is let go
-    /// of; one that zenity answered, or that failed otherwise, is not
+    /// A refused run is tried again without the window, and only then in
+    /// C.UTF-8; one that zenity answered, or that failed otherwise, is not
     /// (#238).
     #[test]
-    fn a_refused_run_is_tried_in_utf8_then_unattached() {
+    fn a_refused_run_is_tried_unattached_then_in_utf8() {
         let window = Some("x11:1a00007");
         assert_eq!(runs(window, &[0]), (vec![(true, false)], 0));
         assert_eq!(runs(window, &[1]), (vec![(true, false)], 1));
+        // A build without --attach keeps the user's locale.
         assert_eq!(
             runs(window, &[255, 0]),
-            (vec![(true, false), (true, true)], 0)
+            (vec![(true, false), (false, false)], 0)
         );
         assert_eq!(
             runs(window, &[255, 255, 1]),
-            (vec![(true, false), (true, true), (false, true)], 1)
+            (vec![(true, false), (false, false), (true, true)], 1)
         );
         assert_eq!(
-            runs(window, &[255, 255, 255]),
-            (vec![(true, false), (true, true), (false, true)], 255)
+            runs(window, &[255, 255, 255, 255]),
+            (
+                vec![(true, false), (false, false), (true, true), (false, true)],
+                255
+            )
         );
         assert_eq!(
             runs(None, &[255, 255]),
