@@ -855,7 +855,12 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         "{}",
         check.detail
     );
-    assert_eq!(check.actions, ["Rebuild", "Rebuild into Folder…"]);
+    let into = if cfg!(windows) {
+        "Rebuild into folder…"
+    } else {
+        "Rebuild into Folder…"
+    };
+    assert_eq!(check.actions, ["Rebuild", into]);
     assert_eq!(
         (check.dismiss, check.default_button.as_str()),
         ("Cancel", "Rebuild")
@@ -879,9 +884,14 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         "{}",
         repaired.detail
     );
+    let open = if cfg!(windows) {
+        "Open repaired archive"
+    } else {
+        "Open Repaired Archive"
+    };
     assert_eq!(
         repaired.actions,
-        ["Open Repaired Archive", crate::open_failure::reveal_label()]
+        [open, crate::open_failure::reveal_label()]
     );
     assert_eq!(
         (repaired.dismiss, repaired.default_button.as_str()),

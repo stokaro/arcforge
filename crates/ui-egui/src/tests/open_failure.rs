@@ -993,8 +993,11 @@ fn a_recovery_volume_says_what_it_is_and_a_missing_volume_is_still_asked_for() {
             format!("“{name}” is a RAR recovery volume, not an archive.")
         );
         assert!(!alert.detail.contains("(#83)"), "{}", alert.detail);
+        // Windows writes the command in sentence case.
         assert!(
-            alert.detail.contains("choose Rebuild Volumes…"),
+            alert
+                .detail
+                .contains(&format!("choose {}", FailureAction::RebuildVolumes.label())),
             "{}",
             alert.detail
         );
