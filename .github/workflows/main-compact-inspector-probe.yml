@@ -125,7 +125,7 @@ jobs:
           if ((Get-FileHash -LiteralPath $env:ARCFORGE_INSPECTOR_FIXTURE).Hash -ne $env:FIXTURE_SHA256) {
               throw 'The fixture bytes changed.'
           }
-          $application = Join-Path $env:GITHUB_WORKSPACE "product/target/$env:TARGET/debug/arcforge.exe"
+          $application = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug/arcforge.exe"
           ./scripts/probe_windows_workspace_475_desktop.ps1 -Application $application -Output (Join-Path $env:RUNNER_TEMP 'inspector-overview')
       - name: Restore the original Windows scale
         if: always()

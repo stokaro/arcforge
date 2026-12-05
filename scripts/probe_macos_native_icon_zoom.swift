@@ -216,7 +216,6 @@ var report: [String: Any] = [
     "product_commit": environment["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
     "platform": ProcessInfo.processInfo.operatingSystemVersionString,
     "backing_scale": screen.backingScaleFactor,
-    "zoom_in_commands": 14,
     "capture": "Composed desktop region including macOS window chrome",
 ]
 let size = CGSize(width: 900, height: 660)
@@ -250,15 +249,23 @@ do {
     }
     guard let normal = fileRows(normalLabels) else { throw ProbeError(description: "No normal fixture rows") }
     let normalIcons = try measureIcons(normalImage, rows: normal)
-    for _ in 0..<14 { press(24, flags: .maskCommand, interval: 0.220) }
     let compactImage = output.appendingPathComponent("02-compact.png")
-    // Take the first composed frame with enlarged rows. Do not wait for
-    // an icon lookup or for pixels to appear in the icon gutter.
-    let compactLabels = try waitForFrame(compactImage, frame: frame) { labels in
-        guard let rows = fileRows(labels) else { return false }
-        return rows[0].box.width / normal[0].box.width >= 2.05
+    var zoomCommands = 0
+    var compactLabels: [Label] = []
+    // Wait for redraws between groups so the runner cannot coalesce events
+    // while AppKit updates the toolbar layout.
+    for _ in 0..<4 {
+        for _ in 0..<7 { press(24, flags: .maskCommand, interval: 0.250) }
+        zoomCommands += 7
+        compactLabels = try waitForFrame(compactImage, frame: frame) { fileRows($0) != nil }
+        if let rows = fileRows(compactLabels), rows[0].box.width / normal[0].box.width >= 2.05 { break }
     }
-    guard let compact = fileRows(compactLabels) else { throw ProbeError(description: "No enlarged fixture rows") }
+    report["zoom_in_commands"] = zoomCommands
+    guard let zoomedRows = fileRows(compactLabels),
+          zoomedRows[0].box.width / normal[0].box.width >= 2.05 else {
+        throw ProbeError(description: "The enlarged archive rows did not reach the replay magnification")
+    }
+    let compact = zoomedRows
     let headingText = compactLabels
         .filter { $0.box.minX > 0.80 && (0.50...0.77).contains($0.box.midY) }
         .sorted { $0.box.midY > $1.box.midY }
