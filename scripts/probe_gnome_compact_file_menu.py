@@ -14,7 +14,7 @@ from check_wayland_window_captions import capture, key, wait, window_state
 from check_x11_archive_open_scroll import xdotool
 
 
-MENU_SHORTCUTS = {"New archive…": "Ctrl+N", "Settings…": "Ctrl+,", "Undo": "Ctrl+Z"}
+MENU_SHORTCUTS = {"New archive…": "Ctrl+N", "Settings…": "Ctrl+Comma", "Undo": "Ctrl+Z"}
 
 
 def visible(root, name):
@@ -34,6 +34,18 @@ def desktop_point(rect):
     # 1440 × 900 output, with a 35-point GNOME window caption.
     x, y, width, height = rect
     return 269 + x + width // 2, 124 + y + height // 2
+
+
+def menu_scrollbar(root, first_row):
+    row_x, row_y, row_width, row_height = first_row
+    for node in walk(root):
+        if node.getRoleName() != "scroll bar":
+            continue
+        rect = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        if (abs(rect.x - (row_x + row_width)) <= 45 and abs(rect.y - row_y) <= 35
+                and 0 < rect.width <= 40 and rect.height >= 4 * row_height):
+            return [rect.x, rect.y, rect.width, rect.height]
+    return None
 
 
 def replay(app, archive, output, appearance, report):
@@ -69,9 +81,11 @@ def replay(app, archive, output, appearance, report):
             assert visible(root, "Settings…") is None, "The test menu fits without scrolling"
             capture(output, "01-file-menu")
 
-            x, y = desktop_point(first)
-            xdotool("mousemove", str(x), str(y), "click", "--repeat", "16", "--delay", "40", "5")
-            final = wait("wheel scroll to reveal Settings", lambda: visible(root, "Settings…"))
+            bar = wait("the File popup scrollbar", lambda: menu_scrollbar(root, first))
+            report["scrollbar_window_bounds"] = bar
+            x, bottom = desktop_point([bar[0], bar[1] + bar[3] - 12, bar[2], 0])
+            click((x, bottom))
+            final = wait("the scrollbar to reveal Settings", lambda: visible(root, "Settings…"))
             capture(output, "02-pointer-revealed-settings")
             click(desktop_point(final))
             report["pointer_settings"] = wait("pointer opens focused Settings", lambda: window("ArcForge Settings"))
