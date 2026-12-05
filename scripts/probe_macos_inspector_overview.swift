@@ -195,8 +195,11 @@ do {
     }
     for _ in 0..<14 { press(27, flags: .maskCommand) }
     let restored = try waitForFrame(output.appendingPathComponent("04-selected.png"), frame: frame) { labels in
-        labels.contains { $0.box.midX > 0.67 && $0.normalized.contains("arcforgecolumnsettingsreplay") } &&
-        overviewLabels(labels) == nil
+        let inspector = labels.filter { $0.box.minX > 0.60 && $0.box.midY > 0.63 }
+        // Vision can report one line as several horizontally adjacent observations.
+        let text = inspector.map(\.normalized).joined()
+        return text.contains("arcforgecolumnsettingsreplay") && text.contains("crc32verified") &&
+            overviewLabels(labels) == nil
     }
     let unchanged = try Data(contentsOf: fixture) == before
     try require(unchanged, "The archive fixture changed")
@@ -206,7 +209,7 @@ do {
         "normal_overview": normal.map(record),
         "compact_overview": compact.map(record),
         "compact_selected": selected.filter { $0.box.midX > 0.67 }.map(record),
-        "restored_selection": restored.filter { $0.box.midX > 0.67 }.map(record),
+        "restored_selection": restored.filter { $0.box.minX > 0.60 }.map(record),
         "verified_preview": true,
         "archive_unchanged": unchanged,
     ]
