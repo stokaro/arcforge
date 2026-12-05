@@ -21,6 +21,28 @@ const SEARCH_FILES: KeyboardShortcut = KeyboardShortcut::new(
     Key::F,
 );
 
+fn pane_shortcut(macos: bool, forward: bool) -> KeyboardShortcut {
+    if macos {
+        KeyboardShortcut::new(
+            Modifiers::COMMAND | Modifiers::ALT,
+            if forward {
+                Key::ArrowRight
+            } else {
+                Key::ArrowLeft
+            },
+        )
+    } else {
+        KeyboardShortcut::new(
+            if forward {
+                Modifiers::NONE
+            } else {
+                Modifiers::SHIFT
+            },
+            Key::F6,
+        )
+    }
+}
+
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug)]
 pub(super) enum DesktopMenuTarget {
@@ -107,6 +129,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::SelectAll => (ctrl, Key::A),
         Command::FocusSearch => return Some(SEARCH_ARCHIVE),
         Command::FocusFilesSearch => return Some(SEARCH_FILES),
+        Command::FocusPreviousPane => return Some(pane_shortcut(cfg!(target_os = "macos"), false)),
+        Command::FocusNextPane => return Some(pane_shortcut(cfg!(target_os = "macos"), true)),
         Command::OpenPreviewWindow => (Modifiers::NONE, Key::Space),
         Command::ToggleFavorites => (ctrl, Key::B),
         Command::ToggleHiddenFiles if !cfg!(any(windows, target_os = "macos")) => (ctrl, Key::H),
@@ -440,6 +464,19 @@ impl ArchiveWorkspace {
     pub fn desktop_menus(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
         let mut view = view(&state, self.can_open_preview_window());
+        view.extend([
+            MenuEntry::Separator,
+            action(
+                "Focus Previous Pane",
+                state.can_cycle_panes,
+                Command::FocusPreviousPane,
+            ),
+            action(
+                "Focus Next Pane",
+                state.can_cycle_panes,
+                Command::FocusNextPane,
+            ),
+        ]);
         view.push(action(
             if self.show_desktop_toolbar {
                 "Hide toolbar"
@@ -489,7 +526,8 @@ impl ArchiveWorkspace {
             can_browse && self.selected_folder_to_open().is_some(),
             can_browse && self.folder.is_some(),
         ];
-        let another_control_has_focus = ui.ctx().egui_wants_keyboard_input();
+        let another_control_has_focus = !self.archive_receives_navigation(ui.ctx())
+            || (ui.ctx().egui_wants_keyboard_input() && !self.focus_archive_pane_anchor(ui.ctx()));
         let command = ui.input_mut(|input| {
             let mut action = None;
             input.events.retain(|event| {
@@ -1020,6 +1058,18 @@ impl ArchiveWorkspace {
             && consume_single_press(ui, SEARCH_ARCHIVE)
         {
             self.dispatch_command(Command::FocusSearch, ui.ctx());
+        }
+    }
+
+    pub(super) fn desktop_pane_focus_shortcut(&mut self, ui: &egui::Ui) {
+        let macos = ui.ctx().os().is_mac();
+        for (command, forward) in [
+            (Command::FocusPreviousPane, false),
+            (Command::FocusNextPane, true),
+        ] {
+            if consume_single_press(ui, pane_shortcut(macos, forward)) {
+                self.dispatch_command(command, ui.ctx());
+            }
         }
     }
 

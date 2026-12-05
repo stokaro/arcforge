@@ -7439,6 +7439,175 @@ fn files_search_edit_menu_is_available_before_opening_an_archive() {
 }
 
 #[test]
+fn pane_shortcuts_move_from_the_archive_to_inspector_then_files() {
+    use egui::{Event, Key, Modifiers, os::OperatingSystem};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(OperatingSystem::Windows);
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        archive_key(Key::F6, Modifiers::NONE),
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        archive_key(Key::ArrowDown, Modifiers::NONE),
+    );
+    assert_eq!(
+        workspace.selection_count(),
+        0,
+        "arrow keys in the Inspector must not change the archive selection"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        archive_key(Key::F6, Modifiers::NONE),
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        5,
+        vec![Event::Text("needle".into())],
+    );
+    assert_eq!(workspace.favorites_query, "needle");
+    assert!(workspace.query.is_empty());
+    for frame_index in [6, 7] {
+        native_workspace_frame_with(
+            &context,
+            &mut workspace,
+            size,
+            frame_index,
+            archive_key(Key::F6, Modifiers::SHIFT),
+            Modifiers::SHIFT,
+        );
+    }
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        8,
+        archive_key(Key::ArrowDown, Modifiers::NONE),
+    );
+    assert_eq!(workspace.selection_count(), 1);
+    assert_eq!(workspace.favorites_query, "needle");
+}
+
+#[test]
+fn pane_commands_in_view_follow_pane_availability() {
+    fn focus_commands(workspace: &ArchiveWorkspace) -> Vec<(String, bool)> {
+        let MenuEntry::Submenu { entries, .. } = workspace.desktop_menus().remove(2) else {
+            panic!("missing View menu");
+        };
+        entries
+            .into_iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item {
+                    title,
+                    enabled,
+                    shortcut: Some(_),
+                    ..
+                } if title.starts_with("Focus ") => Some((title, enabled)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    let mut workspace = ArchiveWorkspace::default();
+    assert_eq!(
+        focus_commands(&workspace),
+        [
+            ("Focus Previous Pane".into(), true),
+            ("Focus Next Pane".into(), true)
+        ]
+    );
+    workspace.show_inspector = false;
+    workspace.show_sidebar = false;
+    assert_eq!(
+        focus_commands(&workspace),
+        [
+            ("Focus Previous Pane".into(), false),
+            ("Focus Next Pane".into(), false)
+        ]
+    );
+}
+
+#[test]
+fn pane_focus_skips_hidden_files_and_survives_inspector_opening() {
+    use egui::{Key, Modifiers, os::OperatingSystem};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(OperatingSystem::Windows);
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = false;
+    workspace.show_inspector = false;
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &context);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        archive_key(Key::F6, Modifiers::NONE),
+    );
+    for frame_index in 3..6 {
+        native_workspace_frame(&context, &mut workspace, size, frame_index, vec![]);
+    }
+    assert!(!workspace.archive_receives_navigation(&context));
+    assert!(!workspace.show_sidebar);
+    assert!(!context.text_edit_focused());
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        6,
+        archive_key(Key::F6, Modifiers::NONE),
+    );
+    assert!(workspace.focus_archive_pane_anchor(&context));
+    assert!(!workspace.show_sidebar);
+}
+
+#[test]
+fn repeated_pane_focus_command_does_not_restart_from_the_menu_bar() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::FocusNextPane, &context);
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(!workspace.archive_receives_navigation(&context));
+    // Both the titlebar menu and its popup can take focus before dispatch.
+    context.memory_mut(|memory| memory.request_focus(egui::Id::unique("outside workspace")));
+    workspace.dispatch_command(WorkspaceCommand::FocusNextPane, &context);
+    native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![egui::Event::Text("needle".into())],
+    );
+    assert_eq!(workspace.favorites_query, "needle");
+}
+
+#[test]
 fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
     for width in [900.0, 1024.0] {
         let context = egui::Context::default();
