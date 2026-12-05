@@ -4684,10 +4684,10 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
             .expect("initial outline rows");
         let mut prepared = preview(selected);
         if selected == 1 {
-            prepared.image = Some(egui::ColorImage::new(
+            prepared.image = Some(Arc::new(egui::ColorImage::new(
                 [1, 1],
                 vec![egui::Color32::from_rgb(28, 100, 180)],
-            ));
+            )));
         }
         let (worker, incoming, _outgoing) = Worker::test_channels();
         let mut workspace = ArchiveWorkspace {
@@ -4926,7 +4926,7 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
     );
     assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
     assert_eq!(workspace.selected, Some(0));
-    workspace.select_all_visible();
+    workspace.select_all_visible(&egui::Context::default());
     assert_eq!(workspace.selection_count(), 3);
     let (worker, incoming, _outgoing) = Worker::test_channels();
     workspace.worker = Some(worker);
@@ -5233,8 +5233,8 @@ fn right_click_on_a_selected_folder_keeps_the_group_for_delete() {
         worker: Some(worker),
         ..Default::default()
     };
-    workspace.select_all_visible();
     let context = egui::Context::default();
+    workspace.select_all_visible(&context);
     let size = egui::vec2(1300.0, 780.0);
     let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let (label, _) = painted_text_rect(&output, "nested").expect("folder row");
@@ -5770,6 +5770,198 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
 }
 
 #[test]
+fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
+    use std::cell::Cell;
+
+    use egui::{Event, Key, Modifiers, PointerButton};
+
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    // A 900 × 660 desktop window leaves this many logical points at 2.4× app zoom.
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 275.0));
+    let remaining_wheel_delta = Cell::new(0.0);
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let remaining_wheel_delta = remaining_wheel_delta.take();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                if remaining_wheel_delta != 0.0 {
+                    ui.input_mut(|input| input.smooth_scroll_delta.y = remaining_wheel_delta);
+                }
+                workspace.show_desktop_menu_bar(ui);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let visible = |output: &egui::FullOutput, title| {
+        painted_text_rect(output, title)
+            .filter(|(text, clip)| screen.intersect(*clip).contains_rect(*text))
+            .map(|(text, _)| text.center())
+    };
+    render(&mut workspace, vec![]);
+    render(
+        &mut workspace,
+        vec![Event::Key {
+            key: Key::F,
+            physical_key: Some(Key::F),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        }],
+    );
+    let initial = render(&mut workspace, vec![]);
+    let pointer = visible(&initial, "New archive…").expect("first File command");
+    assert!(visible(&initial, "Settings…").is_none());
+
+    render(&mut workspace, vec![Event::PointerMoved(pointer)]);
+    render(
+        &mut workspace,
+        vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -600.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Trackpad,
+        }],
+    );
+    // Let egui apply the trackpad delta before clicking the settled row.
+    for _ in 0..12 {
+        render(&mut workspace, vec![]);
+    }
+    let scrolled = render(&mut workspace, vec![]);
+    let position = visible(&scrolled, "Settings…").expect("scrolling reveals Settings");
+    render(&mut workspace, vec![Event::PointerMoved(position)]);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![Event::PointerButton {
+                pos: position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    assert!(workspace.show_settings);
+    assert!(!egui::Popup::is_any_open(&context));
+
+    let mut workspace = ArchiveWorkspace::new(None);
+    let tap = |key| {
+        [true, false]
+            .into_iter()
+            .map(|pressed| Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            })
+            .collect()
+    };
+    // The input layer can deliver a little of the preceding wheel motion
+    // while reopening File under the stationary pointer.
+    remaining_wheel_delta.set(-4.0);
+    render(&mut workspace, tap(Key::F10));
+    let reopened = render(&mut workspace, vec![]);
+    assert!(visible(&reopened, "New archive…").is_some());
+    assert!(visible(&reopened, "Settings…").is_none());
+
+    // Up from the File heading wraps to the last enabled command and reveals it.
+    render(&mut workspace, tap(Key::ArrowUp));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
+    render(&mut workspace, tap(Key::ArrowRight));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Undo").is_some()));
+    render(&mut workspace, tap(Key::ArrowLeft));
+    render(&mut workspace, vec![]);
+    let restored = render(&mut workspace, vec![]);
+    assert!(visible(&restored, "New archive…").is_some());
+    assert!(visible(&restored, "Settings…").is_none());
+    render(&mut workspace, tap(Key::ArrowUp));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
+    render(&mut workspace, tap(Key::Enter));
+    assert!(workspace.show_settings);
+    assert!(!egui::Popup::is_any_open(&context));
+}
+
+#[test]
+fn compact_application_recent_submenu_reveals_the_keyboard_target() {
+    use egui::{Event, Key, Modifiers};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let archive_name = fixture.path.file_name().unwrap().to_str().unwrap();
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.recent_archives = (1..12)
+        .map(|index| fixture.path.with_file_name(format!("Previous {index}.zip")))
+        .chain(std::iter::once(fixture.path.clone()))
+        .collect();
+
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 245.0));
+    let render = |workspace: &mut ArchiveWorkspace, key: Option<Key>| {
+        let events = key.map_or_else(Vec::new, |key| {
+            [true, false]
+                .into_iter()
+                .map(|pressed| Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                })
+                .collect()
+        });
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.show_desktop_menu_bar(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let visible = |output: &egui::FullOutput, title| {
+        painted_text_rect(output, title)
+            .is_some_and(|(text, clip)| screen.intersect(clip).contains_rect(text))
+    };
+    render(&mut workspace, None);
+    for key in [
+        Key::F10,
+        Key::ArrowDown,
+        Key::ArrowDown,
+        Key::ArrowDown,
+        Key::ArrowRight,
+    ] {
+        render(&mut workspace, Some(key));
+        render(&mut workspace, None);
+        render(&mut workspace, None);
+    }
+    let opened = render(&mut workspace, None);
+    assert!(visible(&opened, "Previous 1.zip"));
+    assert!(!visible(&opened, archive_name));
+
+    render(&mut workspace, Some(Key::ArrowUp));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, None), archive_name)));
+    render(&mut workspace, Some(Key::Enter));
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+    assert!(!egui::Popup::is_any_open(&context));
+}
+
+#[test]
 fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     let context = egui::Context::default();
     configure_style(&context);
@@ -5801,6 +5993,21 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
         assert!((menu.center().y - caption.center().y).abs() < 2.0);
         assert!(clip.contains_rect(caption));
     }
+    let context_key = |pressed| egui::Event::Key {
+        key: egui::Key::F10,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    render(&mut workspace, 980.0, vec![context_key(true)]);
+    assert!(
+        context.input(|input| input.events.contains(&context_key(true))),
+        "Windows title bar consumed the archive context-menu shortcut"
+    );
+    assert!(context.memory(|memory| memory.focused()).is_none());
+    render(&mut workspace, 980.0, vec![context_key(false)]);
+
     render(
         &mut workspace,
         980.0,
@@ -6184,6 +6391,9 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
     let context = egui::Context::default();
     context.set_os(egui::os::OperatingSystem::Nix);
     configure_style(&context);
+    // The popup starts with a small area estimate even in a tall workspace.
+    // Its rows should fit the window, without inheriting that estimate.
+    context.global_style_mut(|style| style.spacing.default_area_size.y = 96.0);
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.show_desktop_toolbar = false;
     workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
@@ -7314,6 +7524,88 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
 }
 
 #[test]
+fn narrow_archive_overview_wraps_its_heading_between_words() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let document = workspace.document.clone().unwrap();
+    let mut narrow_width = 0.0;
+    let mut measure = context.run_ui(egui::RawInput::default(), |ui| {
+        let measure = |size| {
+            ui.painter()
+                .layout_no_wrap(
+                    "Archive".into(),
+                    typography::semibold(size),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+        };
+        narrow_width = (measure(METRICS.heading) + measure(METRICS.section)) / 2.0;
+    });
+    measure.textures_delta.clear();
+
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(narrow_width, 480.0),
+            )),
+            ..Default::default()
+        },
+        |ui| workspace.inspector_overview(ui, &document),
+    );
+    output.textures_delta.clear();
+    let rows = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Archive info" => {
+                Some(&text.galley.rows)
+            }
+            _ => None,
+        })
+        .expect("archive overview heading");
+    let words: Vec<_> = rows
+        .iter()
+        .flat_map(|row| {
+            row.text()
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(words, ["Archive", "info"]);
+}
+
+#[test]
+fn select_all_previews_the_only_visible_file_without_reloading_it() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    assert_eq!(workspace.selection_count(), 1);
+    assert_eq!(
+        workspace.selected,
+        Some(0),
+        "the Inspector must follow the only selected file"
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.preview.as_ref().is_some_and(|preview| {
+        preview.preview.entry_id == 0 && preview.preview.crc32_verified
+    }));
+    let request = workspace.request;
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    assert_eq!(
+        workspace.request, request,
+        "the current preview should be reused"
+    );
+    assert!(workspace.preview.is_some());
+}
+
+#[test]
 fn empty_inspector_keeps_words_readable_in_a_narrow_pane() {
     for (width, expected) in [
         (75.0, "No archive"),
@@ -7419,6 +7711,36 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
         workspace.filesystem.is_none(),
         "headless rendering does not discover or scan local folders"
     );
+}
+
+#[test]
+fn short_portable_startup_keeps_the_drop_hint_and_archive_actions_visible() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    // At 2.4× app zoom the toolbar, menu, status, and side panes leave
+    // approximately this much space for the startup content at 900 × 660.
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(250.0, 174.0));
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        },
+        |ui| workspace.empty_workspace(ui),
+    );
+    output.textures_delta.clear();
+    for label in [
+        "Drop an archive here to open",
+        "Open archive…",
+        "New Archive…",
+    ] {
+        let (text, clip) = painted_text_rect(&output, label)
+            .unwrap_or_else(|| panic!("{label} must be painted at compact startup"));
+        assert!(
+            screen.intersect(clip).contains_rect(text),
+            "{label} must fit in the startup area: {text:?}, {clip:?}"
+        );
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -9221,6 +9543,53 @@ fn portable_inspector_heading_opens_the_preview_window() {
     assert!(workspace.native_preview_control().is_none());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn quick_look_uses_the_rendered_png_and_respects_an_explicit_hex_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(8, 8)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let original = stored_zip_entries(&[(b"Pixels.png", png.get_ref())]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+
+    let document = workspace.document.as_ref().unwrap();
+    assert!(quick_look::eligible(
+        &document.properties,
+        document.entry(0).unwrap(),
+        document.snapshot.path()
+    ));
+    let mut entry = document.entry(0).unwrap().clone();
+    let mut properties = document.properties.clone();
+    properties.format = "zip64".into();
+    assert!(quick_look::eligible(&properties, &entry, &fixture.path));
+    let recovery = arcforge_core::archive::temporary::recovery_root().unwrap();
+    assert!(!quick_look::eligible(
+        &properties,
+        &entry,
+        &recovery.join("Copy.zip")
+    ));
+    entry.encrypted = true;
+    assert!(!quick_look::eligible(&properties, &entry, &fixture.path));
+    entry.encrypted = false;
+    properties.header_encrypted = Some(true);
+    assert!(!quick_look::eligible(&properties, &entry, &fixture.path));
+    assert_eq!(
+        workspace.quick_look_raster(0).map(|raster| raster.size),
+        Some([8, 8])
+    );
+    assert!(workspace.quick_look_raster(1).is_none());
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    assert!(workspace.quick_look_raster(0).is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn preview_window_reuses_current_payload_and_closes_on_escape_or_deselection() {
     fn key(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
@@ -9649,6 +10018,34 @@ fn the_windows_capture_window_shows_several_preview_lines_and_the_metadata_heade
     assert_eq!(layout.property_row_height, 22, "{layout:?}");
     assert!(layout.preview_height >= 100, "{layout:?}");
     assert!(layout.disclosure_in_view, "{layout:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn narrow_native_inspector_preserves_the_open_preview_control() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.can_open_preview_window());
+    workspace.inspector_width = 300.0;
+    let zoom = 2.4;
+    let size = egui::vec2(900.0, 608.0) / zoom;
+    let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    context.set_zoom_factor(zoom);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let control = workspace
+        .native_preview_control()
+        .expect("compact inspector reserves its AppKit Preview button");
+    assert!(
+        frame.contains_rect(control) && control.center().x > size.x * 0.77,
+        "{control:?} outside the Inspector in {frame:?}"
+    );
+    assert!(painted_text_rect(&output, "Open Preview Window").is_none());
 }
 
 #[cfg(target_os = "macos")]

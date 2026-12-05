@@ -202,7 +202,7 @@ fn a_stream_that_only_starts_like_a_tar_opens_as_the_stream() {
     let error = open(&path, &budget(), Some("tar-ustar")).unwrap_err();
     assert!(
         matches!(error, ArchiveError::InvalidArchive(_)),
-        "{error:?}"
+        "explicit TAR interpretation must refuse an invalid TAR header"
     );
 }
 

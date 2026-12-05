@@ -96,7 +96,7 @@ fn the_read_back_refuses_a_damaged_created_stage() {
             .unwrap_err();
             assert!(
                 matches!(error, ArchiveError::InvalidArchive(_)),
-                "{compression:?} {damage:?}: {error:?}"
+                "{compression:?} {damage:?}: read-back must refuse the damaged stage"
             );
             only(&output.0, &[]);
         }

@@ -17,6 +17,8 @@ use winit::{
 };
 
 use ahash::HashMap;
+#[cfg(feature = "accesskit")]
+use ahash::HashSet;
 use egui::{
     DeferredViewportUiCallback, FullOutput, ImmediateViewport, OrderedViewportIdMap, TexturesDelta,
     ViewportBuilder, ViewportClass, ViewportId, ViewportIdPair, ViewportIdSet, ViewportInfo,
@@ -90,9 +92,34 @@ pub struct SharedState {
     viewport_from_window: HashMap<WindowId, ViewportId>,
     focused_viewport: Option<ViewportId>,
     resized_viewport: Option<ViewportId>,
+    #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+    workspace_layout_in_motion: bool,
+    #[cfg(feature = "accesskit")]
+    accesskit_proxy: EventLoopProxy<UserEvent>,
+    #[cfg(feature = "accesskit")]
+    active_accesskit_windows: HashSet<WindowId>,
 
     /// Passed on to each [`egui_winit::State`]. See [`NativeOptions::clipboard_shortcuts`].
     clipboard_shortcuts: bool,
+}
+
+#[cfg(feature = "accesskit")]
+impl SharedState {
+    fn prune_accesskit_windows(&mut self) {
+        if self.active_accesskit_windows.is_empty() {
+            return;
+        }
+        self.active_accesskit_windows.retain(|window_id| {
+            self.viewport_from_window
+                .get(window_id)
+                .and_then(|id| self.viewports.get(id))
+                .and_then(|viewport| viewport.window.as_ref())
+                .is_some_and(|window| window.id() == *window_id)
+        });
+        if self.active_accesskit_windows.is_empty() {
+            self.egui_ctx.disable_accesskit();
+        }
+    }
 }
 
 pub type Viewports = egui::OrderedViewportIdMap<Viewport>;
@@ -165,6 +192,8 @@ impl<'app> WgpuWinitApp<'app> {
             painter,
             viewport_from_window,
             clipboard_shortcuts,
+            #[cfg(feature = "accesskit")]
+            accesskit_proxy,
             ..
         } = &mut *shared;
 
@@ -175,6 +204,8 @@ impl<'app> WgpuWinitApp<'app> {
                 viewport_from_window,
                 painter,
                 *clipboard_shortcuts,
+                #[cfg(feature = "accesskit")]
+                accesskit_proxy,
             );
         }
     }
@@ -187,6 +218,8 @@ impl<'app> WgpuWinitApp<'app> {
             viewport_from_window,
             painter,
             clipboard_shortcuts,
+            #[cfg(feature = "accesskit")]
+            accesskit_proxy,
             ..
         } = &mut *running.shared.borrow_mut();
 
@@ -204,6 +237,8 @@ impl<'app> WgpuWinitApp<'app> {
             viewport_from_window,
             painter,
             *clipboard_shortcuts,
+            #[cfg(feature = "accesskit")]
+            accesskit_proxy,
         );
     }
 
@@ -273,7 +308,6 @@ impl<'app> WgpuWinitApp<'app> {
         }
 
         let wgpu_render_state = painter.render_state();
-
         let integration = EpiIntegration::new(
             egui_ctx.clone(),
             &window,
@@ -317,10 +351,9 @@ impl<'app> WgpuWinitApp<'app> {
         egui_winit.set_clipboard_shortcuts(self.native_options.clipboard_shortcuts);
 
         #[cfg(feature = "accesskit")]
-        {
-            let event_loop_proxy = self.repaint_proxy.lock().clone();
-            egui_winit.init_accesskit(event_loop, &window, event_loop_proxy);
-        }
+        let accesskit_proxy = self.repaint_proxy.lock().clone();
+        #[cfg(feature = "accesskit")]
+        egui_winit.init_accesskit(event_loop, &window, accesskit_proxy.clone());
 
         let app_creator = core::mem::take(&mut self.app_creator)
             .expect("Single-use AppCreator has unexpectedly already been taken");
@@ -372,6 +405,12 @@ impl<'app> WgpuWinitApp<'app> {
             painter,
             focused_viewport: Some(ViewportId::ROOT),
             resized_viewport: None,
+            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+            workspace_layout_in_motion: false,
+            #[cfg(feature = "accesskit")]
+            accesskit_proxy,
+            #[cfg(feature = "accesskit")]
+            active_accesskit_windows: HashSet::default(),
             clipboard_shortcuts: self.native_options.clipboard_shortcuts,
         }));
 
@@ -552,27 +591,46 @@ impl WinitApp for WgpuWinitApp<'_> {
 
     #[cfg(feature = "accesskit")]
     fn on_accesskit_event(&mut self, event: accesskit_winit::Event) -> crate::Result<EventResult> {
-        if let Some(running) = &mut self.running {
-            let mut shared_lock = running.shared.borrow_mut();
-            let SharedState {
-                viewport_from_window,
-                viewports,
-                ..
-            } = &mut *shared_lock;
-            if let Some(viewport) = viewport_from_window
-                .get(&event.window_id)
-                .and_then(|id| viewports.get_mut(id))
-                && let Some(egui_winit) = &mut viewport.egui_winit
-            {
-                return Ok(winit_integration::on_accesskit_window_event(
-                    egui_winit,
-                    event.window_id,
-                    &event.window_event,
-                ));
-            }
+        let Some(running) = &mut self.running else {
+            return Ok(EventResult::Wait);
+        };
+        let mut shared = running.shared.borrow_mut();
+        let SharedState {
+            viewport_from_window,
+            viewports,
+            active_accesskit_windows,
+            ..
+        } = &mut *shared;
+        let Some(viewport) = viewport_from_window
+            .get(&event.window_id)
+            .and_then(|id| viewports.get_mut(id))
+        else {
+            return Ok(EventResult::Wait);
+        };
+        if viewport.window.as_ref().map(|window| window.id()) != Some(event.window_id) {
+            return Ok(EventResult::Wait);
         }
-
-        Ok(EventResult::Wait)
+        let Some(egui_winit) = &mut viewport.egui_winit else {
+            return Ok(EventResult::Wait);
+        };
+        match &event.window_event {
+            accesskit_winit::WindowEvent::InitialTreeRequested => {
+                active_accesskit_windows.insert(event.window_id);
+            }
+            accesskit_winit::WindowEvent::AccessibilityDeactivated => {
+                active_accesskit_windows.remove(&event.window_id);
+                // The egui accessibility switch is shared by the root and children.
+                if !active_accesskit_windows.is_empty() {
+                    return Ok(EventResult::Wait);
+                }
+            }
+            accesskit_winit::WindowEvent::ActionRequested(_) => {}
+        }
+        Ok(winit_integration::on_accesskit_window_event(
+            egui_winit,
+            event.window_id,
+            &event.window_event,
+        ))
     }
 }
 
@@ -776,6 +834,21 @@ impl WgpuWinitRunning<'_> {
 
         let mut shared_mut = shared.borrow_mut();
 
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        if is_visible && viewport_id == ViewportId::ROOT {
+            let moving = app.macos_workspace_layout_in_motion();
+            let was_moving = core::mem::replace(&mut shared_mut.workspace_layout_in_motion, moving);
+            let window_resizing = shared_mut.resized_viewport == Some(ViewportId::ROOT);
+            if moving || was_moving || window_resizing {
+                // set_window above may have recreated the surface. Reapply the
+                // request while it is needed and clear it when both kinds of
+                // resizing end. The upstream setter skips unchanged states.
+                shared_mut
+                    .painter
+                    .on_window_resize_state_change(ViewportId::ROOT, moving || window_resizing);
+            }
+        }
+
         let SharedState {
             egui_ctx,
             viewports,
@@ -908,6 +981,8 @@ impl WgpuWinitRunning<'_> {
         integration.maybe_autosave(app.as_mut(), window_for_autosave);
 
         sleep_if_invisible_or_minimized(window.map(|window| window.as_ref()));
+        #[cfg(feature = "accesskit")]
+        shared_mut.prune_accesskit_windows();
 
         if integration.should_close() {
             Ok(EventResult::CloseRequested)
@@ -929,6 +1004,17 @@ impl WgpuWinitRunning<'_> {
         let mut shared = shared.borrow_mut();
 
         let viewport_id = shared.viewport_from_window.get(&window_id).copied();
+        if viewport_id.is_some_and(|id| {
+            shared
+                .viewports
+                .get(&id)
+                .and_then(|viewport| viewport.window.as_ref())
+                .map(|window| window.id())
+                != Some(window_id)
+        }) {
+            // A queued native event for an old window must not reach its replacement.
+            return EventResult::Wait;
+        }
 
         // On Windows, if a window is resized by the user, it should repaint synchronously, inside the
         // event handler. If this is not done, the compositor will assume that the window does not want
@@ -960,7 +1046,14 @@ impl WgpuWinitRunning<'_> {
             && let Some(id) = viewport_id
             && shared.resized_viewport == viewport_id
         {
-            shared.painter.on_window_resize_state_change(id, false);
+            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+            let workspace_layout_in_motion =
+                id == ViewportId::ROOT && shared.workspace_layout_in_motion;
+            #[cfg(not(all(target_os = "macos", feature = "macos-transactional-present")))]
+            let workspace_layout_in_motion = false;
+            if !workspace_layout_in_motion {
+                shared.painter.on_window_resize_state_change(id, false);
+            }
             shared.resized_viewport = None;
         }
 
@@ -1117,6 +1210,7 @@ impl Viewport {
         windows_id: &mut HashMap<WindowId, ViewportId>,
         painter: &mut egui_wgpu::winit::Painter,
         clipboard_shortcuts: bool,
+        #[cfg(feature = "accesskit")] accesskit_proxy: &EventLoopProxy<UserEvent>,
     ) {
         if self.window.is_some() {
             return; // we already have one
@@ -1126,7 +1220,24 @@ impl Viewport {
 
         let viewport_id = self.ids.this;
 
-        match egui_winit::create_window(egui_ctx, event_loop, &self.builder) {
+        // Attach the adapter while hidden. On macOS, showing an existing
+        // window takes focus, so retain Winit's passive creation behavior.
+        #[cfg(feature = "accesskit")]
+        let show = self.builder.visible.unwrap_or(true);
+        #[cfg(feature = "accesskit")]
+        let prepare_hidden =
+            !cfg!(target_os = "macos") || !show || self.builder.active.unwrap_or(true);
+        #[cfg(feature = "accesskit")]
+        let hidden = self.builder.clone().with_visible(false);
+        #[cfg(feature = "accesskit")]
+        let builder = if prepare_hidden {
+            &hidden
+        } else {
+            &self.builder
+        };
+        #[cfg(not(feature = "accesskit"))]
+        let builder = &self.builder;
+        match egui_winit::create_window(egui_ctx, event_loop, builder) {
             Ok(window) => {
                 windows_id.insert(window.id(), viewport_id);
 
@@ -1147,8 +1258,16 @@ impl Viewport {
                     painter.max_texture_side(),
                 );
                 egui_winit.set_clipboard_shortcuts(clipboard_shortcuts);
+                #[cfg(feature = "accesskit")]
+                if prepare_hidden {
+                    egui_winit.init_accesskit(event_loop, &window, accesskit_proxy.clone());
+                }
                 self.egui_winit = Some(egui_winit);
 
+                #[cfg(feature = "accesskit")]
+                if prepare_hidden && show {
+                    window.set_visible(true);
+                }
                 egui_winit::update_viewport_info(&mut self.info, egui_ctx, &window, true);
                 self.window = Some(window);
             }
@@ -1220,6 +1339,8 @@ fn render_immediate_viewport(
             painter,
             viewport_from_window,
             clipboard_shortcuts,
+            #[cfg(feature = "accesskit")]
+            accesskit_proxy,
             ..
         } = &mut *shared.borrow_mut();
 
@@ -1239,6 +1360,8 @@ fn render_immediate_viewport(
                     viewport_from_window,
                     painter,
                     *clipboard_shortcuts,
+                    #[cfg(feature = "accesskit")]
+                    accesskit_proxy,
                 );
             });
         }
@@ -1325,6 +1448,8 @@ fn render_immediate_viewport(
         painter,
         viewport_from_window,
     );
+    #[cfg(feature = "accesskit")]
+    shared_mut.prune_accesskit_windows();
 }
 
 pub(crate) fn remove_viewports_not_in(

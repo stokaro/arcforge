@@ -115,7 +115,35 @@ in the same session.
 
 ## macOS
 
-Native AppKit customization, relaunch, and reset still need a replay in
-[#149](https://github.com/stokaro/arcforge/issues/149). The
-[toolbar visibility captures](../toolbar-visibility/README.md) exercise
-hiding and restoring the native toolbar from View.
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47465059481/job/145499675356)
+used the unchanged [release package](https://github.com/stokaro/arcforge/actions/runs/47454346159/artifacts/15904937330)
+from source `0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4`. Its
+[build record](macos/BUILD-INFO.json) confirms a clean ARM64 source tree.
+The hosted macOS 26.7.2 session (build 25G332) used a 1600 × 1200 display
+at 1× and the light appearance. The original, unscaled 1280 × 800 PNGs
+contain the composed application window, title bar, and AppKit palette.
+See the [display report](macos/display.json) and
+[Apple's AppKit toolbar guide](https://developer.apple.com/documentation/appkit/integrating-a-toolbar-and-touch-bar-into-your-app).
+
+| Scene | Actual input and result |
+| --- | --- |
+| [01 · Default](macos/01-default.png) | Search is present and the native View menu marks [Icons Only](macos/01-default-mode.json). |
+| [02 · Customize](macos/02-palette.png) | View > Customize Toolbar opens the AppKit palette. The [accessibility tree](macos/02-palette.json) exposes the sheet, Show pop-up, and draggable default set. |
+| [03 · Customized](macos/03-customized.png) | Drag Search out of the toolbar, choose Text Only from Show, and click Done. View marks [Text Only](macos/03-customized-mode.json). |
+| [04 · Relaunched](macos/04-restarted.png) | Quit normally and relaunch with the same settings. The visible toolbar has no Search field and View still marks [Text Only](macos/04-restarted-mode.json). |
+| [05 · Reset palette](macos/05-reset-palette.png) | Open Customize Toolbar again and drag the default set into the toolbar. Set Show to Icon Only. |
+| [06 · Reset](macos/06-restored.png) | Click Done. Search returns and View marks [Icons Only](macos/06-restored-mode.json). |
+| [07 · Relaunched after reset](macos/07-reset-relaunched.png) | A third process starts with Search and the native [Icons Only](macos/07-reset-relaunched-mode.json) mark. |
+
+The [Swift driver](macos/replay.swift) uses real Quartz input and AppKit
+accessibility from an isolated GitHub-hosted desktop. Prepare
+`workspace-demo.zip` with `scripts/generate_ui_fixture.py --images`, then pass
+the packaged `arcforge` executable, the fixture path, and the empty output
+directory to the compiled driver. The
+[workflow](https://github.com/stokaro/arcforge/blob/4521a3d1a02b181e852db6de28f9649ea12b337b/.github/workflows/macos-toolbar-autosave-149.yml)
+shows package verification, the display setup, and the exact command.
+The startup archive remained byte-for-byte unchanged. These scenes verify
+native customization and relaunch at 1× for [#149](https://github.com/stokaro/arcforge/issues/149)
+and [#474](https://github.com/stokaro/arcforge/issues/474). The separate
+[toolbar visibility replay](../toolbar-visibility/README.md) covers hiding
+and restoring the entire toolbar from View.

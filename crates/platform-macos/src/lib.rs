@@ -17,6 +17,7 @@ pub use macos::ask_password;
 pub use macos::{
     NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs, show_alert,
+    supports_native_shell,
 };
 
 /// A document alert that [`show_alert`] shows as an `NSAlert` of ArcForge:

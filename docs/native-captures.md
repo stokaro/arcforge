@@ -23,8 +23,8 @@ cargo xtask gui-capture --directory target/native-gui/local-review
 
 The output directory must be new. `--target` is optional; if supplied it must
 exactly match the native Rust host. The helper builds `arcforge` in the debug
-profile with `native-capture`, using the same production Glow backend, shared
-native window options, typography selection, UI layout and archive worker. It
+profile with `native-capture`, using the production renderer, native window
+options, typography selection, UI layout, and archive worker. It
 does not capture the separately packaged release binary.
 
 The local default directory is `target/native-gui/<target>`. CI writes to a fresh
@@ -290,9 +290,10 @@ The workspace renderer images have `capture_kind: native-client-area` and
 [`egui::Context::request_screenshot` callback](https://github.com/emilk/egui/blob/7c0b40402271e8d40cda69f87cf3c2617c2e4382/crates/egui/src/context.rs)
 receives the pixels of a real rendered native viewport.
 The pinned [Glow integration](https://github.com/emilk/egui/blob/7c0b40402271e8d40cda69f87cf3c2617c2e4382/crates/eframe/src/native/glow_integration.rs)
-reads its framebuffer after painting. This captures the actual UI rendered on that
-OS; it does not include native titlebar controls, rounded window clipping, desktop,
-or shadows drawn by the window server. PNG encoding converts egui's premultiplied
+reads its framebuffer after painting. The native macOS Metal integration reads
+the rendered texture for the same callback. These are client-area pixels, so
+the separate native capture is needed for titlebar controls, rounded window
+clipping, desktop, and window-server shadows. PNG encoding converts egui's premultiplied
 colors to PNG's straight-alpha representation without compositing a background.
 
 On macOS the native AppKit shell must attach successfully. The driver additionally
@@ -745,9 +746,10 @@ the `arcforge-*` artifact pattern used to assemble release bundles. CI uploads
 available diagnostics on failure, but a missing mandatory scene fails its job.
 Unit tests and `--version` do not establish a native GUI capture.
 
-The workflow deliberately retains the production Glow context on every OS.
-Runtime failures remain visible; a runner label, installed SDK, successful build,
-or prepared driver alone does not establish window rendering. Do not describe a
+The workflow retains the production renderer on each OS. Native macOS
+captures verify the Metal backend, and Windows and Linux captures use Glow.
+Runtime failures remain visible. Rendering evidence comes from an observed
+window and the retained captures. Do not describe a
 platform as visually verified until its actual artifacts have been downloaded
 and inspected.
 

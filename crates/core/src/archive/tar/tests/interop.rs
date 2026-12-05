@@ -372,7 +372,7 @@ fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
             &CancellationToken::new(),
             &mut |_| {},
         )
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        .unwrap_or_else(|_| panic!("{name}: failed to create the interoperable archive"));
         let created = open(&archive).unwrap();
         let id = created
             .entries

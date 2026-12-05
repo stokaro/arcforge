@@ -200,6 +200,11 @@ impl eframe::App for DesktopApp {
         visuals.panel_fill.to_normalized_gamma_f32()
     }
 
+    #[cfg(target_os = "macos")]
+    fn macos_workspace_layout_in_motion(&self) -> bool {
+        self.native_shell.pane_layout_in_motion()
+    }
+
     fn raw_input_hook(
         &mut self,
         context: &eframe::egui::Context,

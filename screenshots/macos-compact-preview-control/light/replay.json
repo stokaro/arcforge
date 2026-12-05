@@ -1,0 +1,16 @@
+{
+  "appearance" : "light",
+  "backing_scale" : 1,
+  "control" : [
+    806.55001449584961,
+    288.22501945495605
+  ],
+  "passed" : true,
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "points" : [
+    900,
+    660
+  ],
+  "product_commit" : "296995d2cf9d931c6128e69abb38d58765c6ce4e",
+  "restored_workspace_focus" : true
+}
