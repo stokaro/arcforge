@@ -1,0 +1,90 @@
+name: Replay column settings on GNOME and Plasma Wayland
+
+on:
+  push:
+    branches: [probe/desktop-column-settings-334]
+    paths:
+      - .github/workflows/wayland-column-settings-probe.yml
+      - scripts/*column_settings*
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 2e2cb1dd2ccd29550f978388e0094435d990bee1
+  MAIN: 3798bda8987aff1ca40306a8814a8b8462842e4d
+  PACKAGE_RUN: 47571573831
+
+jobs:
+  columns:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            desktop: plasma
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the source-bound development package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$SOURCE" --jq .tree.sha)" = "$(git rev-parse "$MAIN^{tree}")"
+          dist="$RUNNER_TEMP/package"
+          output="$RUNNER_TEMP/columns"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$dist" "$output"
+          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"
+          cd "$dist"
+          sha256sum -c "$bundle.tar.gz.sha256"
+          tar -xzf "$bundle.tar.gz"
+          test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
+          cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
+          printf 'WORKSPACE_APP=%s/%s/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
+      - name: Install a disposable GNOME desktop
+        if: matrix.desktop == 'gnome'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell
+      - name: Install a disposable Plasma desktop
+        if: matrix.desktop == 'plasma'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick python3-gi python3-pyatspi \
+            at-spi2-core libegl-mesa0 libgl1-mesa-dri
+      - name: Sort and resize columns in GNOME Shell at 200 percent
+        if: matrix.desktop == 'gnome'
+        run: bash scripts/run_gnome_column_settings.sh "$WORKSPACE_APP" "$RUNNER_TEMP/columns" "$SOURCE"
+      - name: Sort and resize columns in Plasma Shell
+        if: matrix.desktop == 'plasma'
+        run: bash scripts/run_plasma_column_settings.sh "$WORKSPACE_APP" "$RUNNER_TEMP/columns" "$SOURCE" light
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: column-settings-${{ matrix.desktop }}
+          path: |
+            ${{ runner.temp }}/columns/**/*.png
+            ${{ runner.temp }}/columns/**/*.log
+            ${{ runner.temp }}/columns/**/replay.json
+            ${{ runner.temp }}/columns/**/ColumnDemo.zip
+            ${{ runner.temp }}/columns/**/versions.txt
+            ${{ runner.temp }}/columns/**/wayland-info.txt
+            ${{ runner.temp }}/columns/**/display-config.txt
+            ${{ runner.temp }}/columns/build-info.json
+          retention-days: 7
