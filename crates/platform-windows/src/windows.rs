@@ -1155,6 +1155,16 @@ fn shell_opens_a_file_with_mixed_path_separators() {
     assert!(shell_item_from_file(&mixed).is_ok());
 }
 
+#[cfg(test)]
+#[test]
+fn shell_opens_a_canonicalized_file() {
+    // The Windows recovery root comes from canonicalize. Resolve an
+    // existing file the same way without running an associated app.
+    let file = std::env::current_exe().unwrap().canonicalize().unwrap();
+    let _apartment = ComApartment::enter().unwrap();
+    let _item = shell_item_from_file(&file).expect("the Shell should resolve the canonical file");
+}
+
 pub(super) fn open_with(
     file: &std::path::Path,
     listed_for: &str,
