@@ -419,23 +419,26 @@ with protocol.open("w") as log:
         keys("alt+Right")
         require_location(root, "Beta", "05-keyboard-forward")
 
+        # Gamma is a forward-history sentinel. Keep it out of the focused
+        # search results so this assertion observes navigation, not filtering.
+        query = "betamarker" if uses_mutter else "marker"
         keys("ctrl+f")
         if args.mutter_native_display:
-            keys(*"marker")
+            keys(*query)
         else:
-            subprocess.run(["xdotool", "type", "marker"], check=True)
-        wait("focused archive search", lambda: focused_search(root) == "marker")
+            subprocess.run(["xdotool", "type", query], check=True)
+        wait("focused archive search", lambda: focused_search(root) == query)
         keys("alt+Left")
         require_location(root, "Beta")
-        assert focused_search(root) == "marker", "Back shortcut changed the search field"
+        assert focused_search(root) == query, "Back shortcut changed the search field"
         # Keep the host pointer away from the Go entries during optical checks.
         pointer.move(archive_point)
         keys("alt+g")
         wait("Go opened over archive search", lambda: go_items(anchor))
         keys("Escape")
-        wait("unchanged archive search focus after closing Go", lambda: focused_search(root) == "marker")
+        wait("unchanged archive search focus after closing Go", lambda: focused_search(root) == query)
         require_location(root, "Beta", "06-focused-search")
-        results["stages"][-1]["focused_query"] = "marker"
+        results["stages"][-1]["focused_query"] = query
 
         assert hashlib.sha256(fixture.read_bytes()).digest() == digest, "The replay changed its fixture"
         wayland = protocol.read_bytes()
