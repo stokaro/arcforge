@@ -66,6 +66,7 @@ jobs:
             ${{ runner.temp }}/files-search/*.log
             ${{ runner.temp }}/files-search/versions.txt
             ${{ runner.temp }}/files-search/shot/*.png
+            ${{ runner.temp }}/files-search/shot/startup/*.png
             ${{ runner.temp }}/files-search/shot/replay.json
             ${{ runner.temp }}/files-search/shot/*.log
           retention-days: 7

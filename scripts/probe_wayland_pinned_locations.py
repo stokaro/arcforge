@@ -180,6 +180,12 @@ try:
     atlas.rename(moved)
     try:
         process, trace = restart(process, 4)
+        startup = out / "startup"
+        startup.mkdir()
+        for frame in range(16):
+            subprocess.run(["import", "-window", "root", str(startup / f"{frame:02d}.png")],
+                           check=True, timeout=5)
+            time.sleep(0.03)
         root = tree(trace)
         expect_order(root, ["Atlas"])
         assert not atlas.exists()
