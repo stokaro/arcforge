@@ -878,6 +878,71 @@ fn a_save_asks_for_the_password_again_after_a_wrong_one_and_then_saves() {
     assert_no_sentinel(&workspace, &asked);
 }
 
+/// A RAR 5 archive whose files are plain and whose comment is encrypted
+/// with `edit-sentinel-507-Пароль`, as rars wrote it for the core tests.
+fn encrypted_comment_rar() -> Fixture {
+    let mut fixture = Fixture::new(b"unused.txt");
+    fs::remove_file(&fixture.path).unwrap();
+    fixture.path = fixture.directory.join("comment.rar");
+    let hex: String = include_str!("../../../../tests/fixtures/rar-encrypted-comment.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    fs::write(&fixture.path, bytes).unwrap();
+    fixture
+}
+
+/// Only the comment is encrypted, so no file's check value refuses a wrong
+/// password when it is typed. The save refuses it when it reads the
+/// comment, naming no entry, and then asks again and saves (#507).
+#[test]
+fn a_save_asks_again_when_the_encrypted_comment_refuses_the_password() {
+    const PASSWORD: &str = "edit-sentinel-507-Пароль";
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[Some(SENTINEL), Some(PASSWORD)]);
+    let fixture = encrypted_comment_rar();
+    workspace.open(fixture.path.clone(), &context);
+    settle(&mut workspace, &context);
+    workspace.edit(
+        crate::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    settle(&mut workspace, &context);
+    assert!(workspace.has_staged_edits(), "{:?}", workspace.error);
+    let original = fs::read(&fixture.path).unwrap();
+    let output = fixture.directory.join("saved.rar");
+    workspace.start_save(SaveDestination::NewFile(output.clone()), &context);
+    settle(&mut workspace, &context);
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0].detail.starts_with("Its comment is encrypted"));
+    assert_eq!(
+        asked[1].detail,
+        Retry::Wrong(PasswordEvidence::Checksum).text()
+    );
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    let saved = arcforge_core::archive::open_archive_with_password(
+        &output,
+        &arcforge_core::archive::FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &arcforge_core::archive::CancellationToken::new(),
+        Some(&arcforge_core::archive::ArchivePassword::new(PASSWORD.into()).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(saved.entries[0].name.display, "renamed.txt");
+    assert_no_sentinel(&workspace, &asked);
+}
+
 #[test]
 fn a_canceled_password_prompt_saves_nothing_and_keeps_the_edits() {
     let context = egui::Context::default();

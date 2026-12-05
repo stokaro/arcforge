@@ -431,6 +431,19 @@ impl Purpose {
                 archive_label(path),
                 "Its list of files is encrypted. ArcForge keeps the password only while the archive is open.",
             ),
+            // Only the comment is encrypted: a save writes it again.
+            Self::Unlock { document, .. }
+                if !document
+                    .snapshot
+                    .entries
+                    .iter()
+                    .any(|entry| entry.encrypted && !entry.is_directory) =>
+            {
+                (
+                    archive_label(document.snapshot.path()),
+                    "Its comment is encrypted, and saving writes it again with the password. ArcForge keeps the password until you close the archive.",
+                )
+            }
             Self::Unlock { document, .. } => (
                 archive_label(document.snapshot.path()),
                 "Its files are encrypted. ArcForge uses the password for every file in this archive until you close it.",
@@ -1045,6 +1058,12 @@ impl ArchiveWorkspace {
             Some(Err(ArchiveError::WrongPassword {
                 entry_id: Some(_), ..
             })) => true,
+            // A save refuses a password that does not open the encrypted
+            // comment without naming an entry.
+            Some(Err(ArchiveError::WrongPassword { .. })) => self
+                .save_request
+                .as_ref()
+                .is_some_and(|(saved, ..)| *saved == ticket),
             // An encrypted entry that passed shows the password decrypts
             // this archive; the refused ones are then damaged or use
             // another password, and the session keeps it.

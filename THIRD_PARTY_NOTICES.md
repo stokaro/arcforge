@@ -122,7 +122,11 @@ Apache-2.0 license, whose full text is in
 from libarchive (BSD-2-Clause) and two from rarfile (ISC), and the README
 there lists them with their full notices.
 
-The RAR sample `tests/fixtures/rar-field-notes.hex` was made by the official
+The RAR 5 sample `tests/fixtures/rar-encrypted-comment.hex` was written by
+the pinned rars from data this project wrote: two plain files and a comment
+encrypted with the test password, as `encrypted_comment` in
+`crates/core/src/archive/rar/encrypted_edit_tests.rs` writes them. The
+RAR sample `tests/fixtures/rar-field-notes.hex` was made by the official
 RAR 6.24 from text this project wrote; `scripts/generate_rar_fixture_inputs.py`
 records how. The RAR 7 sample `tests/fixtures/rar-v70-dictionary.hex` was
 made by the official RAR 7.23 for Linux, downloaded at run time into a
