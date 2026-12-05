@@ -392,7 +392,7 @@ fn a_member_whose_item_is_not_extracted_is_not_written() {
     assert_eq!(report.files_written, 0);
     let outcome = outcome(&report, "Notes/._a.txt");
     assert_eq!(outcome.describes, "Notes/a.txt");
-    assert_eq!(skipped(outcome), AppleDoubleSkip::NotExtracted);
+    assert_eq!(skipped(outcome), not_extracted());
 }
 
 #[test]
@@ -413,10 +413,18 @@ fn a_flat_extraction_applies_file_metadata_and_leaves_folder_metadata_out() {
     .unwrap();
     assert!(report.error.is_none(), "{:?}", report.error);
     assert_eq!(outcome(&report, "Notes/._a.txt").describes, "a.txt");
-    assert_eq!(
-        skipped(outcome(&report, "._Notes")),
+    assert_eq!(skipped(outcome(&report, "._Notes")), not_extracted());
+}
+
+/// Why the system's default choice does not apply a member whose item is
+/// not extracted: macOS applies members and names that reason; Windows and
+/// Linux leave every member out.
+fn not_extracted() -> AppleDoubleSkip {
+    if cfg!(target_os = "macos") {
         AppleDoubleSkip::NotExtracted
-    );
+    } else {
+        AppleDoubleSkip::LeftOut
+    }
 }
 
 /// The folder chosen for "Directly in", and items that exist there, keep
