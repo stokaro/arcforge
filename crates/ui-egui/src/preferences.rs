@@ -24,6 +24,7 @@ use super::lifecycle::{
 };
 
 use super::jobs::ViewMode;
+use super::new_archive::platform_case;
 use super::{ArchiveWorkspace, PickerRepaint};
 
 /// How long quitting waits for a choice made just before to be written.
@@ -188,6 +189,12 @@ fn settings_path_for(
 
 pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
 
+/// The ZIP Write Limits… command as the platform's menus name it: in
+/// sentence case on Windows, where the alert it opens is too.
+pub(super) fn zip_write_limits_command() -> String {
+    platform_case(ZIP_WRITE_LIMITS)
+}
+
 #[derive(Default)]
 pub(super) struct WriteLimitsDialog {
     alert: Option<(NativeAlertFuture, Waker, [ZipWriteProfile; 2])>,
@@ -272,7 +279,7 @@ pub(super) fn write_limits_alert(
             ZipWriteProfile::LargeArchives => ("Use Large Archives", 'L'),
         };
         AlertAction {
-            label: label.into(),
+            label: platform_case(label).into(),
             access_key,
         }
     }
@@ -285,7 +292,9 @@ pub(super) fn write_limits_alert(
     ];
     (
         NativeAlert {
-            question: "ZIP Write Limits".into(),
+            // Windows writes the title and buttons in sentence case, from
+            // New Archive and from the File menu alike (#502).
+            question: platform_case("ZIP Write Limits"),
             detail: format!(
                 "Active · {}\n\n{}\n\n{}\n\nApplies to New Archive, Add and Replace, and Save.",
                 describe(current),
@@ -315,7 +324,10 @@ pub(super) fn write_limit_error(error: &ArchiveError) -> String {
             )
         }
         ArchiveError::LimitExceeded(_) => {
-            format!("{message}. Review ZIP Write Limits… or reduce the size of the operation.")
+            format!(
+                "{message}. Review {} or reduce the size of the operation.",
+                zip_write_limits_command()
+            )
         }
         _ => message,
     }

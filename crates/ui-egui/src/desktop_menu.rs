@@ -945,8 +945,9 @@ impl ArchiveWorkspace {
                 state.can_convert_filenames,
                 Command::ConvertFilenamesToUtf8,
             ),
+            // Sentence case on Windows, as the other items of this menu.
             action(
-                preferences::ZIP_WRITE_LIMITS,
+                &preferences::zip_write_limits_command(),
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
             ),

@@ -1938,7 +1938,8 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             )
             .map_err(|error| match error {
                 ArchiveError::LimitExceeded(reason) => ArchiveError::LimitExceeded(format!(
-                    "{reason}. Review ZIP Write Limits… or choose fewer inputs."
+                    "{reason}. Review {} or choose fewer inputs.",
+                    super::preferences::zip_write_limits_command()
                 )),
                 error => error,
             })?;

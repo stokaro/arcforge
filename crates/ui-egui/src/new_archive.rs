@@ -353,8 +353,8 @@ fn level_page(count: u32, offset: u32) -> (std::ops::Range<u32>, Option<u32>) {
 /// `text` in Windows sentence case: every word after the first that is
 /// capitalized as in a title, and not a name, starts in lower case. Names
 /// in capitals (ZIP, RAR, XZ, PAX) and with digits (7z, LZMA2) keep their
-/// case. New Archive's titles and buttons are in macOS and GNOME title
-/// case, which Windows writes this way (#502).
+/// case. New Archive's titles and buttons, and those of ZIP Write Limits,
+/// are in macOS and GNOME title case, which Windows writes this way (#502).
 pub(super) fn windows_case(text: &str) -> String {
     const NAMES: [&str; 3] = ["Zstandard", "Brotli", "Unix"];
     let mut words = text.split(' ');
@@ -389,7 +389,8 @@ pub(crate) enum CaptureStep {
     Compatibility,
 }
 
-/// A New Archive label in the platform's capitalization.
+/// A New Archive or ZIP Write Limits label in the platform's
+/// capitalization.
 pub(super) fn platform_case(text: &str) -> String {
     if cfg!(target_os = "windows") {
         windows_case(text)
@@ -2463,7 +2464,7 @@ mod tests {
     use arcforge_core::archive::rar::SOLID_RAR4_WARNING;
 
     use crate::{
-        WorkspaceCommand,
+        MenuCommand, MenuEntry, WorkspaceCommand,
         lifecycle::Decision,
         tests::{NoNativeParent, finish_job, finish_job_with_timeout},
     };
@@ -2745,15 +2746,8 @@ mod tests {
                 "TAR Format",
                 "Review New Compressed File",
             ] {
-                // The limits alert is shared with the File menu's ZIP Write
-                // Limits… and keeps its own text.
-                let shown = if question == "ZIP Write Limits" {
-                    question.to_owned()
-                } else {
-                    platform_case(question)
-                };
                 assert!(
-                    questions.contains(&shown),
+                    questions.contains(&platform_case(question)),
                     "the walk (scroll {scroll}) missed {question}: {questions:?}"
                 );
             }
@@ -3534,9 +3528,54 @@ mod tests {
             ("Level 6", "Level 6"),
             ("Create Archive", "Create archive"),
             ("TAR Format", "TAR format"),
+            ("ZIP Write Limits", "ZIP write limits"),
+            ("ZIP Write Limits…", "ZIP write limits…"),
+            ("Remove Limits", "Remove limits"),
+            ("Use Standard", "Use standard"),
+            ("Use Large Archives", "Use large archives"),
         ] {
             assert_eq!(windows_case(title), sentence);
         }
+
+        // ZIP Write Limits is cased the same way wherever it opens: from
+        // New Archive's options, from the File menu and in the messages
+        // that name the command.
+        for profile in ZipWriteProfile::ALL {
+            let (alert, _) = write_limits_alert(profile, Appearance::Light);
+            assert_eq!(alert.question, platform_case("ZIP Write Limits"));
+            for action in &alert.actions {
+                assert!(
+                    ["Remove Limits", "Use Standard", "Use Large Archives"]
+                        .into_iter()
+                        .any(|label| action.label == platform_case(label)),
+                    "{} is not in the platform's case",
+                    action.label
+                );
+            }
+        }
+        let menu_item = |entries: &[MenuEntry]| {
+            entries.iter().find_map(|entry| match entry {
+                MenuEntry::Item {
+                    title,
+                    command: MenuCommand::Workspace(WorkspaceCommand::ZipWriteLimits),
+                    ..
+                } => Some(title.clone()),
+                _ => None,
+            })
+        };
+        let menus = ArchiveWorkspace::default().desktop_menus();
+        let file = menus
+            .iter()
+            .find_map(|menu| match menu {
+                MenuEntry::Submenu { title, entries, .. } if title == "File" => menu_item(entries),
+                _ => None,
+            })
+            .expect("File menu item");
+        assert_eq!(file, platform_case(ZIP_WRITE_LIMITS));
+        assert_eq!(
+            crate::preferences::zip_write_limits_command(),
+            platform_case(ZIP_WRITE_LIMITS)
+        );
     }
 
     #[test]

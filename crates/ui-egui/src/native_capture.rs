@@ -2123,9 +2123,13 @@ impl ArchiveWorkspace {
             .iter()
             .map(|action| action.label.as_ref())
             .collect();
-        if alert.question != "ZIP Write Limits"
+        let expected = [
+            crate::new_archive::platform_case("Use Standard"),
+            crate::new_archive::platform_case("Use Large Archives"),
+        ];
+        if alert.question != crate::new_archive::platform_case("ZIP Write Limits")
             || !alert.detail.contains("Active · No Limits")
-            || labels != ["Use Standard", "Use Large Archives"]
+            || labels != expected
         {
             return Err("ZIP Write Limits capture has the wrong active profile or action".into());
         }

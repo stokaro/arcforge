@@ -7,7 +7,9 @@ by '|', left to right, ending with Cancel or, for a report, OK (the button
 with the IDCANCEL ID either way); the default is the unsaved-changes alert's
 Save|Don't Save|Cancel. With -PasswordPrompt the alert is ArcForge's password
 dialog: one secure edit field, and OK and Cancel with the IDOK and IDCANCEL
-IDs, which the helper cancels without typing anything.
+IDs, which the helper cancels without typing anything. With -WriteLimits the
+alert is ZIP Write Limits with No Limits active, whose buttons must be
+Use standard|Use large archives|Cancel in sentence case; the helper cancels it.
 
 Pixels come from the interactive desktop or the verified HWND's PrintWindow
 rendering, including its native frame. The actual source is recorded explicitly.
@@ -32,7 +34,8 @@ param(
     [switch]$StageChanges,
     [switch]$PasswordPrompt,
     [ValidateSet('ChooseDestination', 'Store', 'StreamOtherLevels', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
-    [string]$CreationAction
+    [string]$CreationAction,
+    [switch]$WriteLimits
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,6 +98,15 @@ try {
         }
         if ($Buttons -cne $ExpectedButtons) {
             throw 'The native New Archive action requires the exact review buttons.'
+        }
+    }
+    if ($WriteLimits) {
+        # ZIP Write Limits is in Windows sentence case too, whether New
+        # Archive or the File menu opens it (#502).
+        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
+            $Buttons -cne 'Use standard|Use large archives|Cancel' -or
+            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction) {
+            throw 'ZIP Write Limits requires the owned ArcForge alert with its sentence-case buttons.'
         }
     }
     if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($CapturePath))) {

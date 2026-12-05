@@ -2903,8 +2903,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
 
 fn validate_write_limits_state(value: &Value) -> Result<()> {
     let alert = &value["zip_write_limits"];
+    // Windows writes the title and buttons in sentence case (#502).
     if value["archive_open"] != true
-        || alert["question"] != "ZIP Write Limits"
+        || alert["question"] != case_of(value, "ZIP Write Limits")
         || !alert["detail"].as_str().is_some_and(|detail| {
             detail.contains("Active · No Limits · no entry, size, read or time limit.")
                 && detail.contains(
@@ -2915,17 +2916,18 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
                 )
                 && detail.contains("Applies to New Archive, Add and Replace, and Save.")
         })
-        || alert["actions"] != json!(["Use Standard", "Use Large Archives"])
+        || alert["actions"] != cased(value, &["Use Standard", "Use Large Archives"])
     {
         return Err("ZIP Write Limits did not present the expected native profile review".into());
     }
     Ok(())
 }
 
-/// `text` as New Archive writes it on `os`: Windows writes titles and
-/// buttons in sentence case, where every word after the first that is
-/// capitalized as in a title and not a name starts in lower case; macOS
-/// and GNOME keep title case (#502). The same rule as the application's.
+/// `text` as New Archive and ZIP Write Limits write it on `os`: Windows
+/// writes titles and buttons in sentence case, where every word after the
+/// first that is capitalized as in a title and not a name starts in lower
+/// case; macOS and GNOME keep title case (#502). The same rule as the
+/// application's.
 pub(super) fn os_case(os: &str, text: &str) -> String {
     const NAMES: [&str; 3] = ["Zstandard", "Brotli", "Unix"];
     if os != "windows" {
@@ -2953,7 +2955,7 @@ pub(super) fn os_case(os: &str, text: &str) -> String {
     sentence
 }
 
-/// New Archive's labels as the readiness record's platform writes them.
+/// Labels as the readiness record's platform writes them.
 fn cased(value: &Value, labels: &[&str]) -> Value {
     let os = value["os"].as_str().unwrap_or_default();
     json!(
@@ -2964,8 +2966,7 @@ fn cased(value: &Value, labels: &[&str]) -> Value {
     )
 }
 
-/// New Archive's label or question as the readiness record's platform
-/// writes it.
+/// A label or question as the readiness record's platform writes it.
 fn case_of(value: &Value, text: &str) -> String {
     os_case(value["os"].as_str().unwrap_or_default(), text)
 }
@@ -5604,6 +5605,22 @@ mod tests {
         assert!(validate_write_limits_state(&scene).is_ok());
         scene["zip_write_limits"]["actions"] = json!(["Use Large Archives"]);
         assert!(validate_write_limits_state(&scene).is_err());
+
+        // Windows writes the title and buttons in sentence case, and only
+        // Windows does.
+        scene["os"] = json!("windows");
+        scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
+        assert!(validate_write_limits_state(&scene).is_err());
+        scene["zip_write_limits"]["question"] = json!("ZIP write limits");
+        scene["zip_write_limits"]["actions"] = json!(["Use standard", "Use large archives"]);
+        assert!(validate_write_limits_state(&scene).is_ok());
+        for os in ["macos", "linux"] {
+            scene["os"] = json!(os);
+            assert!(validate_write_limits_state(&scene).is_err());
+        }
+
+        scene["os"] = json!("linux");
+        scene["zip_write_limits"]["question"] = json!("ZIP Write Limits");
         scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
         scene["zip_write_limits"]["detail"] = json!("Active · No Limits");
         assert!(validate_write_limits_state(&scene).is_err());
@@ -5852,6 +5869,9 @@ mod tests {
             ("Brotli Level", "Brotli level"),
             ("RAR 5…", "RAR 5…"),
             ("ZIP Write Limits…", "ZIP write limits…"),
+            ("ZIP Write Limits", "ZIP write limits"),
+            ("Use Large Archives", "Use large archives"),
+            ("Remove Limits", "Remove limits"),
             ("RAR Options", "RAR options"),
         ] {
             assert_eq!(os_case("windows", title), windows);
