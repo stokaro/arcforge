@@ -173,7 +173,16 @@ def main() -> None:
         # separate from the Rust wrapper's crate-level license.
         for pattern in ("*.xml", "*.idl"):
             for source in sorted(directory.rglob(pattern)):
-                text = source.read_text(encoding="utf-8", errors="strict")
+                raw = source.read_bytes()
+                # XML fixtures can declare a non-UTF-8 encoding, such as
+                # roxmltree's Windows-1251 specimen. Preserve notice text in
+                # that encoding instead of dropping undecodable inputs.
+                declaration = re.match(
+                    rb"""(?:\xef\xbb\xbf)?<\?xml\s+[^>]*?\bencoding\s*=\s*['"]([A-Za-z][A-Za-z0-9._-]*)['"]""",
+                    raw,
+                ) if source.suffix == ".xml" else None
+                encoding = declaration[1].decode("ascii") if declaration else "utf-8"
+                text = raw.decode(encoding)
                 fragments = re.findall(r"<(?:copyright|comment)\b[^>]*>.*?</(?:copyright|comment)>|<!--.*?-->|/\*.*?\*/", text, re.S)
                 for fragment in fragments:
                     if re.search(r"copyright|SPDX-License-Identifier", fragment, re.I):
