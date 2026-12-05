@@ -339,12 +339,15 @@ fn a_wrong_password_is_refused_before_anything_is_written() {
 fn two_passwords(path: &Path, version: rars::ArchiveVersion, first: &str, second: &str) {
     let mut builder = rars::Builder::new(version);
     for name in ["a.txt", "b.txt", "c.txt"] {
+        // A Unix mode, as ArcForge's own archives carry. Without one, rars
+        // records an MS-DOS host in RAR 4, and UnRAR for Windows then turns
+        // the password into the OEM code page, where it has no Cyrillic.
         builder
             .add_bytes(
                 name.as_bytes().to_vec(),
                 format!("the text of {name}\n").repeat(40).into_bytes(),
                 None,
-                None,
+                Some(0o100_644),
             )
             .unwrap();
     }
