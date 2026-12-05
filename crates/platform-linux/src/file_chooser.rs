@@ -4,7 +4,9 @@
 //! A save request can offer several file types: one filter each, in the
 //! portal's chooser or the helper's, and the reply says which one was
 //! chosen. ashpd does not read the chosen filter from the portal's reply,
-//! so that request talks to the FileChooser portal over D-Bus itself.
+//! so that request talks to the FileChooser portal over D-Bus itself. Once
+//! the portal has answered, its answer ends the request, even one that
+//! cannot be read.
 
 use std::{
     collections::HashMap,
@@ -50,6 +52,10 @@ pub struct ChooserFormats {
     /// its suffix without the dot: "zip", or "tar.gz" for a compressed TAR.
     pub formats: Vec<(String, String)>,
     pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one,
+    /// which keeps its own suffix before a single-file type's: a gzip file
+    /// of Notes.tar is Notes.tar.gz. The GTK helper renames by it.
+    pub input: Option<String>,
 }
 
 impl ChooserFormats {
@@ -57,12 +63,33 @@ impl ChooserFormats {
         format!("*.{extension}")
     }
 
+    /// The type of the chosen file: the filter the portal reported, else
+    /// the offered suffix that ends the file's name as typed, else the type
+    /// selected when the chooser opened. A portal that does not say which
+    /// filter was left chosen, or reports one ArcForge did not offer, never
+    /// turns a typed Notes.7z into Notes.zip (#549).
+    fn chosen_type(&self, current: Option<&PortalFilter>, path: Option<&Path>) -> usize {
+        self.index_of(current)
+            .or_else(|| {
+                let name = path?.file_name()?.to_string_lossy();
+                let extensions: Vec<&str> = self
+                    .formats
+                    .iter()
+                    .map(|(_, extension)| extension.as_str())
+                    .collect();
+                arcforge_save_name::SaveTypes {
+                    extensions: &extensions,
+                    input: None,
+                }
+                .type_of(&name)
+            })
+            .unwrap_or(self.selected)
+    }
+
     /// The index of the filter the portal reported, by its name and glob,
-    /// then by either; the selected type when it reported none.
-    fn index_of(&self, current: Option<&PortalFilter>) -> usize {
-        let Some((name, patterns)) = current else {
-            return self.selected;
-        };
+    /// then by either; None when it reported none or one not offered.
+    fn index_of(&self, current: Option<&PortalFilter>) -> Option<usize> {
+        let (name, patterns) = current?;
         let has_pattern = |extension: &str| {
             let pattern = Self::pattern(extension);
             patterns
@@ -74,7 +101,6 @@ impl ChooserFormats {
         position(&|(label, extension)| label == name && has_pattern(extension))
             .or_else(|| position(&|(label, _)| label == name))
             .or_else(|| position(&|(_, extension)| has_pattern(extension)))
-            .unwrap_or(self.selected)
     }
 }
 
@@ -235,6 +261,82 @@ fn portal_error(error: zbus::Error) -> ashpd::Error {
 /// each with kind 0 for a glob.
 type PortalFilter = (String, Vec<(u32, String)>);
 
+/// The desktop portal's well-known name.
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+
+/// The bus calls that find the desktop portal's unique name.
+trait PortalBus {
+    /// Start the portal's service if it is not running yet.
+    async fn start(&self) -> zbus::Result<()>;
+    /// The unique name that owns the portal's well-known name.
+    async fn owner(&self) -> zbus::Result<String>;
+}
+
+impl PortalBus for zbus::fdo::DBusProxy<'_> {
+    async fn start(&self) -> zbus::Result<()> {
+        self.start_service_by_name(PORTAL.try_into()?, 0).await?;
+        Ok(())
+    }
+
+    async fn owner(&self) -> zbus::Result<String> {
+        Ok(self.get_name_owner(PORTAL.try_into()?).await?.to_string())
+    }
+}
+
+/// The portal's unique name, which its Response signal comes from. The
+/// portal starts on demand, and GetNameOwner does not start it, so it is
+/// started first; otherwise the first save after login used the GTK
+/// helper, a GTK dialog even on KDE (#549). A desktop without a portal
+/// fails here, and the helper asks instead.
+async fn portal_owner(bus: &impl PortalBus) -> zbus::Result<String> {
+    bus.start().await?;
+    bus.owner().await
+}
+
+/// The text of an error in the portal's answer.
+fn unreadable(error: impl std::fmt::Display) -> String {
+    format!("The desktop portal's answer could not be read: {error}")
+}
+
+/// The selection in the portal's Response signal to a typed save. Any
+/// answer ends the request: one that cannot be read is reported and never
+/// starts a second file dialog (#549).
+fn response_selection(message: &zbus::Message, formats: &ChooserFormats) -> Selection {
+    match message
+        .body()
+        .deserialize::<(u32, HashMap<String, zbus::zvariant::OwnedValue>)>()
+    {
+        Ok((code, results)) => typed_selection(code, results, formats),
+        Err(error) => Err(unreadable(error)),
+    }
+}
+
+/// The selection in a typed save's Response: with code 0 the chosen URIs
+/// and filter; 1 is a dismissal, and GTK also reports 2 for Escape.
+fn typed_selection(
+    code: u32,
+    mut results: HashMap<String, zbus::zvariant::OwnedValue>,
+    formats: &ChooserFormats,
+) -> Selection {
+    if code != 0 {
+        return Ok(None);
+    }
+    let uris = match results.remove("uris") {
+        Some(uris) => Vec::<String>::try_from(uris).map_err(unreadable)?,
+        None => Vec::new(),
+    };
+    let current = match results.remove("current_filter") {
+        Some(filter) => Some(PortalFilter::try_from(filter).map_err(unreadable)?),
+        None => None,
+    };
+    let paths = uris
+        .iter()
+        .map(|uri| local_path(uri.as_str()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let format = formats.chosen_type(current.as_ref(), paths.first().map(PathBuf::as_path));
+    Ok(chosen(paths, Some(format)))
+}
+
 /// Ask the FileChooser portal's SaveFile with one filter per type, and read
 /// the filter the user left chosen from its response. Subscribe before the
 /// call so that an immediate response cannot be lost.
@@ -247,19 +349,15 @@ async fn save_typed_on_portal(
     use std::hash::BuildHasher;
 
     use futures_lite::StreamExt;
-    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+    use zbus::zvariant::{OwnedObjectPath, Value};
     use zbus::{MatchRule, MessageStream, Proxy};
 
-    const DESTINATION: &str = "org.freedesktop.portal.Desktop";
     const PATH: &str = "/org/freedesktop/portal/desktop";
     const REQUEST: &str = "org.freedesktop.portal.Request";
     const REQUEST_ROOT: &str = "/org/freedesktop/portal/desktop/request";
 
     let connection = zbus::Connection::session().await?;
-    let owner = zbus::fdo::DBusProxy::new(&connection)
-        .await?
-        .get_name_owner(DESTINATION.try_into()?)
-        .await?;
+    let owner = portal_owner(&zbus::fdo::DBusProxy::new(&connection).await?).await?;
     let portal = Proxy::new(
         &connection,
         owner.as_str(),
@@ -312,27 +410,8 @@ async fn save_typed_on_portal(
         {
             continue;
         }
-        let (code, mut results): (u32, HashMap<String, OwnedValue>) =
-            message.body().deserialize()?;
-        // 1 is a dismissal; GTK also reports 2 for Escape. A terminal
-        // response never starts a second file dialog.
-        if code != 0 {
-            return Ok(Ok(None));
-        }
-        let uris = match results.remove("uris") {
-            Some(uris) => Vec::<String>::try_from(uris)?,
-            None => Vec::new(),
-        };
-        let current = match results.remove("current_filter") {
-            Some(filter) => Some(PortalFilter::try_from(filter)?),
-            None => None,
-        };
-        let format = formats.index_of(current.as_ref());
-        return Ok(uris
-            .iter()
-            .map(|uri| local_path(uri.as_str()))
-            .collect::<Result<Vec<_>, _>>()
-            .map(|paths| chosen(paths, Some(format))));
+        // A terminal response never starts a second file dialog.
+        return Ok(response_selection(&message, formats));
     }
     Err(zbus::Error::InvalidReply)
 }
@@ -391,11 +470,15 @@ fn pick_with_gtk(request: &ChooserRequest, parent: Option<&str>, helper: &Path) 
 }
 
 /// The helper's filter arguments: none, one filter's name and pattern, or
-/// for a save request with types `--formats`, the selected index and each
-/// type's name and pattern.
+/// for a save request with types `--formats`, the selected index, the one
+/// input's name (empty without one) and each type's name and pattern.
 fn helper_filters(request: &ChooserRequest) -> Vec<String> {
     if let Some((_, formats)) = request.typed() {
-        let mut arguments = vec!["--formats".to_owned(), formats.selected.to_string()];
+        let mut arguments = vec![
+            "--formats".to_owned(),
+            formats.selected.to_string(),
+            formats.input.clone().unwrap_or_default(),
+        ];
         for (label, extension) in &formats.formats {
             arguments.push(label.clone());
             arguments.push(ChooserFormats::pattern(extension));
@@ -515,6 +598,7 @@ mod tests {
             .map(|(label, extension)| (label.to_owned(), extension.to_owned()))
             .to_vec(),
             selected,
+            input: None,
         }
     }
 
@@ -563,6 +647,7 @@ mod tests {
             [
                 "--formats",
                 "2",
+                "",
                 "ZIP archive (.zip)",
                 "*.zip",
                 "7z archive (.7z)",
@@ -572,6 +657,13 @@ mod tests {
                 "gzip file (.gz)",
                 "*.gz",
             ]
+        );
+        // The one input's name follows the selected index.
+        let mut formats = archive_types(3);
+        formats.input = Some("Notes.tar".into());
+        assert_eq!(
+            helper_filters(&save_request(Some(formats)))[..3],
+            ["--formats", "3", "Notes.tar"]
         );
         let mut single = save_request(None);
         single.filter = Some(("CSV archive listing".into(), "csv".into()));
@@ -589,25 +681,159 @@ mod tests {
         let filter = |name: &str, glob: &str| (name.to_owned(), vec![(0, glob.to_owned())]);
         assert_eq!(
             formats.index_of(Some(&filter("TAR archive in gzip (.tar.gz)", "*.tar.gz"))),
-            2
+            Some(2)
         );
         // A portal that renames the filter still reports its pattern, and
         // one that drops the pattern still reports its name.
-        assert_eq!(formats.index_of(Some(&filter("Gzip", "*.gz"))), 3);
+        assert_eq!(formats.index_of(Some(&filter("Gzip", "*.gz"))), Some(3));
         assert_eq!(
             formats.index_of(Some(&("7z archive (.7z)".to_owned(), Vec::new()))),
-            1
+            Some(1)
         );
-        // No filter, or an unknown one, leaves the selected type.
-        assert_eq!(archive_types(1).index_of(None), 1);
+        // No filter, or an unknown one, names no type.
+        assert_eq!(archive_types(1).index_of(None), None);
         assert_eq!(
             archive_types(1).index_of(Some(&filter("All files", "*"))),
-            1
+            None
         );
         // A MIME type is not a glob.
         assert_eq!(
             archive_types(0).index_of(Some(&("Other".to_owned(), vec![(1, "*.7z".to_owned())]))),
+            None
+        );
+    }
+
+    /// A portal that does not report the chosen filter, or reports one
+    /// ArcForge did not offer, had the selected type replace a typed
+    /// suffix: Notes.7z became Notes.zip (#549).
+    #[test]
+    fn without_a_known_filter_the_typed_suffix_names_the_type() {
+        let filter = |name: &str, glob: &str| (name.to_owned(), vec![(0, glob.to_owned())]);
+        let typed = |name: &str| PathBuf::from(format!("/tmp/{name}"));
+        let formats = archive_types(0);
+        assert_eq!(formats.chosen_type(None, Some(&typed("Notes.7z"))), 1);
+        assert_eq!(
+            formats.chosen_type(Some(&filter("All files", "*")), Some(&typed("Notes.7z"))),
+            1
+        );
+        assert_eq!(formats.chosen_type(None, Some(&typed("Notes.TAR.GZ"))), 2);
+        // A name without an offered suffix keeps the selected type.
+        assert_eq!(archive_types(1).chosen_type(None, Some(&typed("Notes"))), 1);
+        assert_eq!(archive_types(1).chosen_type(None, None), 1);
+        // A reported filter is the type; the name then takes its suffix.
+        assert_eq!(
+            formats.chosen_type(
+                Some(&filter("ZIP archive (.zip)", "*.zip")),
+                Some(&typed("Notes.7z"))
+            ),
             0
+        );
+    }
+
+    fn owned(value: zbus::zvariant::Value<'_>) -> zbus::zvariant::OwnedValue {
+        zbus::zvariant::OwnedValue::try_from(value).unwrap()
+    }
+
+    fn answer(
+        entries: Vec<(&str, zbus::zvariant::OwnedValue)>,
+    ) -> HashMap<String, zbus::zvariant::OwnedValue> {
+        entries
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect()
+    }
+
+    /// After the portal answered with code 0, an answer that could not be
+    /// read became a bus error, and the GTK helper opened a second file
+    /// dialog (#549). It is now this request's failure.
+    #[test]
+    fn a_portal_answer_that_cannot_be_read_never_opens_a_second_dialog() {
+        use zbus::zvariant::Value;
+
+        let formats = archive_types(0);
+        let uris = |uris: &[&str]| {
+            owned(Value::from(
+                uris.iter().map(|uri| (*uri).to_owned()).collect::<Vec<_>>(),
+            ))
+        };
+        // A readable answer without a filter names the typed type.
+        assert_eq!(
+            typed_selection(
+                0,
+                answer(vec![("uris", uris(&["file:///tmp/Notes.7z"]))]),
+                &formats
+            ),
+            Ok(chosen(vec![PathBuf::from("/tmp/Notes.7z")], Some(1)))
+        );
+        assert_eq!(typed_selection(1, HashMap::new(), &formats), Ok(None));
+        assert_eq!(typed_selection(2, HashMap::new(), &formats), Ok(None));
+        for broken in [
+            answer(vec![("uris", owned(Value::from(7u32)))]),
+            answer(vec![
+                ("uris", uris(&["file:///tmp/Notes.7z"])),
+                ("current_filter", owned(Value::from("ZIP archive"))),
+            ]),
+            answer(vec![("uris", uris(&["https://example.com/Notes.7z"]))]),
+        ] {
+            let selection = typed_selection(0, broken, &formats);
+            assert!(selection.is_err(), "{selection:?}");
+            assert_eq!(
+                finish(Ok(selection.clone()), || panic!("a second file dialog")),
+                selection
+            );
+        }
+        // A signal whose body is not a Response's.
+        let message = zbus::Message::signal(
+            "/org/freedesktop/portal/desktop/request/1_7/arcforge_1",
+            "org.freedesktop.portal.Request",
+            "Response",
+        )
+        .unwrap()
+        .build(&("not a response",))
+        .unwrap();
+        let selection = response_selection(&message, &formats);
+        assert!(selection.is_err(), "{selection:?}");
+        let message = zbus::Message::signal(
+            "/org/freedesktop/portal/desktop/request/1_7/arcforge_1",
+            "org.freedesktop.portal.Request",
+            "Response",
+        )
+        .unwrap()
+        .build(&(1u32, HashMap::<String, zbus::zvariant::OwnedValue>::new()))
+        .unwrap();
+        assert_eq!(response_selection(&message, &formats), Ok(None));
+    }
+
+    /// A bus whose portal runs only once it was started, as a portal that
+    /// D-Bus starts on demand does before the first request after login.
+    #[derive(Default)]
+    struct OnDemandPortal {
+        started: std::cell::Cell<bool>,
+    }
+
+    impl PortalBus for OnDemandPortal {
+        async fn start(&self) -> zbus::Result<()> {
+            self.started.set(true);
+            Ok(())
+        }
+
+        async fn owner(&self) -> zbus::Result<String> {
+            if self.started.get() {
+                Ok(":1.42".into())
+            } else {
+                Err(zbus::Error::Failure("the portal is not running".into()))
+            }
+        }
+    }
+
+    /// GetNameOwner alone failed for a portal that was not running yet, and
+    /// the save fell back to the GTK helper (#549).
+    #[test]
+    fn the_portal_is_started_before_its_owner_is_asked() {
+        let bus = OnDemandPortal::default();
+        assert_eq!(
+            async_io::block_on(portal_owner(&bus)).ok().as_deref(),
+            Some(":1.42")
         );
     }
 

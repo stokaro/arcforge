@@ -193,6 +193,10 @@ pub struct SaveDialog<'a> {
     pub types: &'a [(&'a str, &'a str)],
     /// The index in `types` of the type chosen when the dialog opens.
     pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one,
+    /// which keeps its own suffix before a single-file type's: a gzip file
+    /// of Notes.tar is Notes.tar.gz.
+    pub input: Option<&'a str>,
 }
 
 impl SaveDialog<'_> {
@@ -207,6 +211,7 @@ impl SaveDialog<'_> {
         let nul = |text: &str| text.contains('\0');
         if nul(self.title)
             || nul(self.name)
+            || self.input.is_some_and(nul)
             || self
                 .directory
                 .is_some_and(|directory| nul(&directory.to_string_lossy()))
@@ -348,11 +353,30 @@ pub fn positions(items: &[MenuItem], first: usize) -> Vec<usize> {
 
 /// The menu text for each item of one menu level, with an `&` before its
 /// access key, as Windows menus give every item one. Standard keys are
-/// placed first; any other item gets the first letter of its title that no
-/// item at its level uses. A literal `&` is doubled.
+/// placed first; any other item gets a letter of its title that no item at
+/// its level uses. The first letter of a word is preferred, so that a title
+/// in sentence case, such as "Search archive", marks the start of a word.
+/// A literal `&` is doubled.
 pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
     fn fold(letter: char) -> char {
         letter.to_lowercase().next().unwrap_or(letter)
+    }
+    /// The first letter `wanted` accepts, at the start of a word if one is.
+    fn find(title: &str, wanted: impl Fn(char) -> bool) -> Option<(usize, char)> {
+        let mut previous = None;
+        let letters: Vec<_> = title
+            .char_indices()
+            .map(|(at, letter)| {
+                let initial = previous.is_none_or(char::is_whitespace);
+                previous = Some(letter);
+                (at, letter, initial)
+            })
+            .collect();
+        letters
+            .iter()
+            .find(|(_, letter, initial)| *initial && wanted(*letter))
+            .or_else(|| letters.iter().find(|(_, letter, _)| wanted(*letter)))
+            .map(|(at, letter, _)| (*at, *letter))
     }
     let mut keys: Vec<Option<usize>> = vec![None; items.len()];
     let mut used: Vec<char> = Vec::new();
@@ -360,9 +384,7 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
         if let (Some(title), Some(key)) = (item.title(), item.access_key()) {
             let key = fold(key);
             if !used.contains(&key)
-                && let Some((at, _)) = title
-                    .char_indices()
-                    .find(|(_, letter)| fold(*letter) == key)
+                && let Some((at, _)) = find(title, |letter| fold(letter) == key)
             {
                 *slot = Some(at);
                 used.push(key);
@@ -376,10 +398,9 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
         if slot.is_some() {
             continue;
         }
-        if let Some((at, letter)) = title
-            .char_indices()
-            .find(|(_, letter)| letter.is_alphanumeric() && !used.contains(&fold(*letter)))
-        {
+        if let Some((at, letter)) = find(title, |letter| {
+            letter.is_alphanumeric() && !used.contains(&fold(letter))
+        }) {
             *slot = Some(at);
             used.push(fold(letter));
         }
@@ -904,6 +925,36 @@ mod tests {
     }
 
     #[test]
+    fn access_keys_in_sentence_case_prefer_the_start_of_a_word() {
+        // Windows writes menus in sentence case (#502): a free letter that
+        // starts a word comes before one inside a word.
+        let texts = menu_texts(&[
+            keyed("Select all", Some('a')),
+            item("Search archive"),
+            item("Open folder"),
+            item("Open preview window"),
+            keyed("Copy path", Some('p')),
+        ]);
+        let texts: Vec<_> = texts.into_iter().flatten().collect();
+        assert_eq!(
+            texts,
+            [
+                "Select &all",
+                "&Search archive",
+                "&Open folder",
+                // P is Copy path's; W starts a word.
+                "Open preview &window",
+                "Copy &path",
+            ]
+        );
+        let texts = menu_texts(&[item("Select all"), item("Search archive")]);
+        assert_eq!(
+            texts,
+            [Some("&Select all".into()), Some("Search &archive".into())]
+        );
+    }
+
+    #[test]
     fn an_alert_without_a_valid_default_button_is_refused_before_win32() {
         let mut alert = Alert {
             caption: "report.zip - ArcForge".into(),
@@ -946,6 +997,7 @@ mod tests {
             name: "Untitled.zip",
             types: &types,
             selected: 0,
+            input: None,
         };
         assert_eq!(dialog.check(), Ok(()));
         assert!(

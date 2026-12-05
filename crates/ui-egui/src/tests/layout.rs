@@ -692,10 +692,11 @@ fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
         .entries
         .iter()
         .filter_map(|entry| match entry {
-            MenuEntry::Item { title, enabled, .. } => Some((title.as_str(), *enabled)),
+            MenuEntry::Item { title, enabled, .. } => Some((title.clone(), *enabled)),
             _ => None,
         })
         .collect::<Vec<_>>();
+    // Windows writes the menu in sentence case (#502).
     assert_eq!(
         actions,
         [
@@ -706,6 +707,7 @@ fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
             ("Move Location Up", false),
             ("Move Location Down", false),
         ]
+        .map(|(title, enabled)| (crate::new_archive::platform_case(title), enabled))
     );
     workspace.answer_context_menu(Some(1), &context);
     assert!(matches!(

@@ -47,31 +47,38 @@ pub struct SaveFormats {
     pub label: String,
     pub formats: Vec<SaveFormat>,
     pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one:
+    /// that name with a type's suffix keeps it, as `Notes.tar.gz` for a
+    /// gzip file of `Notes.tar`. See [`arcforge_save_name::SaveTypes`].
+    pub input: Option<String>,
 }
 
 impl SaveFormats {
-    /// `name` with the suffix of the format at `chosen`. The longest suffix
-    /// of another offered format that ends the name is replaced, compared
-    /// without case, and a name with none gets the suffix added, so a panel
-    /// that leaves the name alone when the type changes, or a name typed
-    /// with another suffix, still ends in the type the panel showed.
+    /// `name` with the suffix of the format at `chosen`, by the rule every
+    /// platform's panel follows when its type changes
+    /// ([`arcforge_save_name::SaveTypes::name_for`]): the longest known
+    /// suffix that ends the name is replaced, and a name with none gets the
+    /// chosen one. A panel that leaves the name alone when the type
+    /// changes, or a name typed with another suffix, still ends in the type
+    /// the panel showed.
     pub fn name_with_suffix(&self, name: &str, chosen: usize) -> String {
-        let Some(format) = self.formats.get(chosen) else {
-            return name.to_owned();
-        };
-        let lower = name.to_lowercase();
-        if lower.ends_with(&format!(".{}", format.extension.to_lowercase())) {
-            return name.to_owned();
-        }
-        let stem = self
-            .formats
+        let extensions = self.extensions();
+        self.types(&extensions).name_for(name, None, chosen)
+    }
+
+    /// Each format's suffix, for [`arcforge_save_name::SaveTypes`].
+    pub fn extensions(&self) -> Vec<&str> {
+        self.formats
             .iter()
-            .map(|other| format!(".{}", other.extension.to_lowercase()))
-            .filter(|suffix| lower.len() > suffix.len() && lower.ends_with(suffix.as_str()))
-            .max_by_key(String::len)
-            .and_then(|suffix| name.get(..name.len() - suffix.len()))
-            .unwrap_or(name);
-        format!("{stem}.{}", format.extension)
+            .map(|format| format.extension.as_str())
+            .collect()
+    }
+
+    fn types<'a>(&'a self, extensions: &'a [&'a str]) -> arcforge_save_name::SaveTypes<'a> {
+        arcforge_save_name::SaveTypes {
+            extensions,
+            input: self.input.as_deref(),
+        }
     }
 }
 
@@ -159,18 +166,18 @@ impl FilePickerRequest {
 
 impl SaveFormats {
     /// The format whose suffix ends `path`'s name, the longest first, or
-    /// the selected one.
+    /// the selected one. rfd does not report the filter the user chose, so
+    /// a gzip file of `Notes.tar`, named `Notes.tar.gz`, reads as a TAR with
+    /// gzip here; the platform panels report their type and keep it.
     fn suffix_of(&self, path: &std::path::Path) -> usize {
         let name = path
             .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
+            .map(|name| name.to_string_lossy())
             .unwrap_or_default();
-        self.formats
-            .iter()
-            .enumerate()
-            .filter(|(_, format)| name.ends_with(&format!(".{}", format.extension.to_lowercase())))
-            .max_by_key(|(_, format)| format.extension.len())
-            .map_or(self.selected, |(index, _)| index)
+        let extensions = self.extensions();
+        self.types(&extensions)
+            .type_of(&name)
+            .unwrap_or(self.selected)
     }
 }
 

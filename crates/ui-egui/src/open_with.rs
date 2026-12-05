@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{CancellationToken, EntryId};
 
+use super::new_archive::platform_case;
 use super::row_menu::{MenuCommand, MenuEntry};
 use super::{AlertParent, PickerRepaint};
 
@@ -283,12 +284,9 @@ fn order(applications: &mut Vec<Application>) {
     }
 }
 
-/// The submenu's title in the platform's words.
-pub(super) const TITLE: &str = if cfg!(windows) {
-    "Open with"
-} else {
-    "Open With"
-};
+/// The submenu's title, which Windows writes in sentence case, Open with,
+/// as Explorer does (#502).
+pub(super) const TITLE: &str = "Open With";
 
 /// The chooser item in the platform's words: Finder's, Explorer's, and
 /// GTK's application chooser button's.
@@ -320,8 +318,10 @@ pub(super) fn entries(entry: EntryId, listing: &Listing, chooser: bool) -> Vec<M
     };
     let mut lines = Vec::new();
     match listing {
+        // Windows writes the submenu's own lines in sentence case (#502);
+        // application names stay as they are.
         Listing::Looking => lines.push(line(
-            "Looking for Applications…".into(),
+            platform_case("Looking for Applications…"),
             false,
             MenuCommand::OpenWithOther(entry),
         )),
@@ -357,11 +357,15 @@ pub(super) fn entries(entry: EntryId, listing: &Listing, chooser: bool) -> Vec<M
         if !lines.is_empty() {
             lines.push(MenuEntry::Separator);
         }
-        lines.push(line(OTHER.into(), true, MenuCommand::OpenWithOther(entry)));
+        lines.push(line(
+            platform_case(OTHER),
+            true,
+            MenuCommand::OpenWithOther(entry),
+        ));
     } else if lines.is_empty() {
         // A submenu is never empty: say why there is nothing to choose.
         lines.push(line(
-            NONE_FOUND.into(),
+            platform_case(NONE_FOUND),
             false,
             MenuCommand::OpenWithOther(entry),
         ));
@@ -565,12 +569,12 @@ mod tests {
         ));
         assert!(matches!(
             &entries(entry, &Listing::Found(Vec::new()), true)[..],
-            [MenuEntry::Item { title, enabled: true, .. }] if title == OTHER
+            [MenuEntry::Item { title, enabled: true, .. }] if *title == platform_case(OTHER)
         ));
         let none = entries(entry, &Listing::Found(Vec::new()), false);
         assert!(matches!(
             &none[..],
-            [MenuEntry::Item { title, enabled: false, .. }] if title == NONE_FOUND
+            [MenuEntry::Item { title, enabled: false, .. }] if *title == platform_case(NONE_FOUND)
         ));
         assert_eq!(submenu_entry(&none), Some(entry));
     }

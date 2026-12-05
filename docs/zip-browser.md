@@ -129,7 +129,7 @@ Right-click a row in the archive contents, or Control-click on macOS, to open it
 
 Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the **Menu** key opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
 
-The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
+The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Windows writes every menu item and submenu title in sentence case, as Explorer and its own menus do, in the menu bar, the row, folder, column header and Files menus alike: **Open in default app**, **Extract selected…**, **Update from disk**, **Total size**, **Pin folder to sidebar**. Names keep their case: a file's or an application's, File Explorer, the Recycle Bin, ZIP, CRC-32. macOS and Linux keep the names this guide uses. An item without a standard access key gets the first free letter that starts a word, and a free letter inside a word only when no initial is free. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
 ArcForge extracts just the clicked entry into a new folder of its private session folder (see [Temporary copies and recovery](#temporary-copies-and-recovery)), preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, free space and CRC32 before sending the file to the desktop. This uses the extraction defaults, which have no size limit, so files larger than the built-in preview limit open too. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
 
@@ -695,6 +695,33 @@ Destination opens the panel again with the name and type filled in. Cancel
 in those alerts keeps the previous type. On Windows the New Archive
 titles and buttons use sentence case, such as Choose destination…; macOS and
 GNOME use title case.
+
+The name follows one rule on every platform, when the type changes in the
+panel and again when ArcForge reads the panel's answer (#549). The longest
+known suffix that ends the name is replaced by the chosen type's: each
+offered suffix is known, and the last part of a two-part one, such as `.gz`
+of `.tar.gz`. A name without a known suffix gets the chosen one added. A
+single-file type never keeps a compressed TAR's suffix, so
+`notes.txt.tar.gz` becomes `notes.txt.gz` as a gzip file, with one
+exception: the input's own name, so a gzip file of `Notes.tar` is
+`Notes.tar.gz`. When the type changes in the panel, a name made of the
+input's name and a known suffix keeps the input's name before the new
+suffix, so the same file as a TAR with gzip is `Notes.tar.tar.gz`; a name
+typed with the chosen suffix is kept when the panel answers. Windows may
+change the suffix itself before it reports the new type; the name comes out
+the same either way.
+
+The type chosen in the panel decides. A suffix typed by hand that names
+another type, such as `Notes.rar` with ZIP selected, is replaced by the
+chosen type's suffix (`Notes.zip`) without a question; the status line names
+the file written. On Linux, a portal that does not report the chosen filter,
+or reports one ArcForge did not offer, leaves the type to the typed suffix;
+the type selected when the panel opened applies only to a name without one.
+Without ArcForge's GTK helper, Linux falls back to rfd's chooser, which does
+not report the chosen filter either. There the type is read from the suffix,
+the longest first, so one file named `Notes.tar` saved with the gzip file
+filter is written as a TAR with gzip named `Notes.tar.gz`; the portal and
+the helper report the filter and write the gzip file.
 
 No New Archive alert has more than three buttons besides Cancel (#502). The
 first alert offers Add Files…, Add Folders… and Review Contents…. The review

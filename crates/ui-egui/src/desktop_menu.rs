@@ -4,6 +4,7 @@ use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::ListView;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
+use super::new_archive::platform_case;
 use super::{
     Appearance, ArchiveWorkspace, FilesAction, HelpItem, ListingFormat, ListingScope, MenuCommand,
     MenuEntry, ToolbarState, WorkspaceCommand as Command, appearance, entry_views, native_path,
@@ -75,7 +76,7 @@ fn action(title: &str, enabled: bool, command: Command) -> MenuEntry {
 
 fn marked(title: &str, enabled: bool, checked: bool, radio: bool, command: Command) -> MenuEntry {
     MenuEntry::Item {
-        title: title.into(),
+        title: platform_case(title),
         enabled,
         checked,
         radio,
@@ -121,7 +122,7 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
 
 fn submenu(title: &str, enabled: bool, entries: Vec<MenuEntry>) -> MenuEntry {
     MenuEntry::Submenu {
-        title: title.into(),
+        title: platform_case(title),
         enabled,
         entries,
     }
@@ -860,7 +861,7 @@ impl ArchiveWorkspace {
             .recent_archives
             .iter()
             .map(|path| {
-                super::row_menu::item(
+                super::row_menu::named_item(
                     &native_path::bounded(std::path::Path::new(
                         path.file_name().unwrap_or(path.as_os_str()),
                     )),
@@ -978,9 +979,8 @@ impl ArchiveWorkspace {
                 state.can_convert_filenames,
                 Command::ConvertFilenamesToUtf8,
             ),
-            // Sentence case on Windows, as the other items of this menu.
             action(
-                &preferences::zip_write_limits_command(),
+                preferences::ZIP_WRITE_LIMITS,
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
             ),
@@ -1045,10 +1045,12 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Select all", state.can_select_all, Command::SelectAll),
             action("Search archive", state.can_search, Command::FocusSearch),
-            action(
+            // Files is the pane's name and keeps its case, as in Files pane.
+            super::row_menu::named_item(
                 "Search in Files",
                 state.can_search_files,
-                Command::FocusFilesSearch,
+                shortcut(&Command::FocusFilesSearch),
+                MenuCommand::Workspace(Command::FocusFilesSearch),
             ),
         ]
     }

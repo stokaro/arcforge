@@ -189,3 +189,11 @@ still need separate native interaction replays.
 
 Run `cargo xtask gui-capture --directory target/native-gui/context-menus` in a
 [supported desktop session](../../docs/native-captures.md).
+
+## Pending recapture for #502 menus
+
+The Windows menus are now in sentence case, as Windows menus are: Open in
+default app, Extract selected…, New folder, Delete selected, Extract all…,
+Select all, as outline and as list. The Windows images above still show the
+title case, until the next Windows capture of scenes 11, 39 and 40 replaces
+them. macOS and Linux are unchanged.

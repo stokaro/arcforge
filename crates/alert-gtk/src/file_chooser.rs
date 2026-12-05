@@ -2,8 +2,9 @@
 //!
 //! The arguments are the mode, the parent's identifier, the title, the
 //! folder and the suggested name, then the filters: none, one filter's name
-//! and pattern, or `--formats`, the index of the selected one and each file
-//! type's name and pattern. The helper prints each chosen path followed by a
+//! and pattern, or `--formats`, the index of the selected one, the name of
+//! the one input a single-file type compresses (empty when there is none)
+//! and each file type's name and pattern. The helper prints each chosen path followed by a
 //! NUL byte; with `--formats` a last `format=N` record, also followed by a
 //! NUL byte, gives the index of the type the user left chosen. A dismissal
 //! prints nothing.
@@ -37,6 +38,8 @@ struct Filters<'a> {
     filters: Vec<(&'a str, &'a str)>,
     selected: usize,
     typed: bool,
+    /// The one input's name, which keeps its suffix before a stream's.
+    input: Option<&'a str>,
 }
 
 fn filters(arguments: &[OsString]) -> Result<Filters<'_>, String> {
@@ -46,7 +49,7 @@ fn filters(arguments: &[OsString]) -> Result<Filters<'_>, String> {
             filters: vec![(text(label)?, text(pattern)?)],
             ..Filters::default()
         }),
-        [marker, selected, types @ ..] if marker == "--formats" => {
+        [marker, selected, input, types @ ..] if marker == "--formats" => {
             if types.is_empty() || !types.len().is_multiple_of(2) {
                 return Err("Invalid file chooser filter".into());
             }
@@ -59,10 +62,12 @@ fn filters(arguments: &[OsString]) -> Result<Filters<'_>, String> {
                 .ok()
                 .filter(|selected| *selected < filters.len())
                 .ok_or("Invalid selected file type")?;
+            let input = text(input)?;
             Ok(Filters {
                 filters,
                 selected,
                 typed: true,
+                input: (!input.is_empty()).then_some(input),
             })
         }
         _ => Err("Invalid file chooser filter".into()),
@@ -76,23 +81,24 @@ fn suffix(pattern: &str) -> Option<&str> {
         .filter(|suffix| !suffix.is_empty() && !suffix.contains(['*', '?', '[', '/']))
 }
 
-/// `name` with the suffix of the type the user chose, as GNOME apps change
-/// it with the file type: the longest offered suffix that ends the name,
-/// compared without ASCII case, is replaced. A name that ends in none of
-/// them is left as typed.
-fn with_suffix(name: &str, offered: &[&str], chosen: &str) -> Option<String> {
-    offered
-        .iter()
-        .filter(|suffix| {
-            let dotted = suffix.len() + 1;
-            name.len() > dotted
-                && name.is_char_boundary(name.len() - dotted)
-                && name[name.len() - dotted..]
-                    .strip_prefix('.')
-                    .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
-        })
-        .max_by_key(|suffix| suffix.len())
-        .map(|suffix| format!("{}.{chosen}", &name[..name.len() - suffix.len() - 1]))
+/// `name` with the suffix of the type the user chose after the one shown
+/// before, as GNOME apps change it with the file type, by the rule every
+/// platform's save panel follows
+/// ([`arcforge_save_name::SaveTypes::name_for`]); `None` when it stays.
+fn with_suffix(
+    name: &str,
+    offered: &[&str],
+    input: Option<&str>,
+    previous: &str,
+    chosen: &str,
+) -> Option<String> {
+    let position = |wanted: &str| offered.iter().position(|suffix| *suffix == wanted);
+    let renamed = arcforge_save_name::SaveTypes {
+        extensions: offered,
+        input,
+    }
+    .name_for(name, position(previous), position(chosen)?);
+    (renamed != name).then_some(renamed)
 }
 
 type Answer = (Vec<PathBuf>, Option<usize>);
@@ -175,16 +181,25 @@ fn choose(args: Vec<OsString>) -> Result<Answer, String> {
             .map(|(_, pattern)| (*pattern).to_owned())
             .collect();
         let shown_index = shown_index.clone();
+        let input = filters.input.map(str::to_owned);
+        // The type shown before the filter changed.
+        let previous = std::cell::Cell::new(filters.selected);
         dialog.connect_filter_notify(move |dialog| {
-            let Some(chosen) = shown_index(dialog).and_then(|index| suffix(&patterns[index]))
-            else {
+            let Some(index) = shown_index(dialog) else {
+                return;
+            };
+            let before = previous.replace(index);
+            let (Some(chosen), Some(before)) = (
+                suffix(&patterns[index]),
+                patterns.get(before).and_then(|pattern| suffix(pattern)),
+            ) else {
                 return;
             };
             let Some(current) = dialog.current_name() else {
                 return;
             };
             let offered: Vec<&str> = suffixes.iter().map(String::as_str).collect();
-            if let Some(renamed) = with_suffix(&current, &offered, chosen)
+            if let Some(renamed) = with_suffix(&current, &offered, input.as_deref(), before, chosen)
                 && renamed != current.as_str()
             {
                 dialog.set_current_name(&renamed);
@@ -281,11 +296,13 @@ mod tests {
                 filters: vec![("CSV archive listing", "*.csv")],
                 selected: 0,
                 typed: false,
+                input: None,
             })
         );
         let typed = arguments(&[
             "--formats",
             "1",
+            "",
             "ZIP archive (.zip)",
             "*.zip",
             "TAR archive in gzip (.tar.gz)",
@@ -300,14 +317,21 @@ mod tests {
                 ],
                 selected: 1,
                 typed: true,
+                input: None,
             })
+        );
+        let one_file = arguments(&["--formats", "0", "Notes.tar", "gzip file (.gz)", "*.gz"]);
+        assert_eq!(
+            filters(&one_file).map(|filters| filters.input),
+            Ok(Some("Notes.tar"))
         );
         for invalid in [
             &["only a name"][..],
-            &["--formats", "1", "ZIP archive (.zip)", "*.zip"],
-            &["--formats", "x", "ZIP archive (.zip)", "*.zip"],
-            &["--formats", "0", "ZIP archive (.zip)"],
-            &["--formats", "0", "ZIP archive (.zip)", "*.zip", "7z"],
+            &["--formats", "1", "", "ZIP archive (.zip)", "*.zip"],
+            &["--formats", "x", "", "ZIP archive (.zip)", "*.zip"],
+            &["--formats", "0", "", "ZIP archive (.zip)"],
+            &["--formats", "0", "", "ZIP archive (.zip)", "*.zip", "7z"],
+            &["--formats", "0", "ZIP archive (.zip)", "*.zip"],
             &["a", "*.a", "b"],
         ] {
             assert!(filters(&arguments(invalid)).is_err(), "{invalid:?}");
@@ -315,33 +339,50 @@ mod tests {
     }
 
     #[test]
-    fn a_new_type_replaces_the_longest_offered_suffix() {
+    fn a_new_type_replaces_the_longest_known_suffix() {
         let offered = ["zip", "7z", "tar", "tar.gz", "gz"];
+        let change = |name: &str, chosen: &str| with_suffix(name, &offered, None, "zip", chosen);
         assert_eq!(
-            with_suffix("Untitled.tar.gz", &offered, "7z").as_deref(),
+            change("Untitled.tar.gz", "7z").as_deref(),
             Some("Untitled.7z")
         );
         assert_eq!(
-            with_suffix("Untitled.zip", &offered, "tar.gz").as_deref(),
+            change("Untitled.zip", "tar.gz").as_deref(),
             Some("Untitled.tar.gz")
         );
+        assert_eq!(change("Notes.TAR.GZ", "zip").as_deref(), Some("Notes.zip"));
         assert_eq!(
-            with_suffix("Notes.TAR.GZ", &offered, "zip").as_deref(),
-            Some("Notes.zip")
-        );
-        assert_eq!(
-            with_suffix("Agenda.txt.gz", &offered, "zip").as_deref(),
+            change("Agenda.txt.gz", "zip").as_deref(),
             Some("Agenda.txt.zip")
         );
+        assert_eq!(change("Résumé.ZIP", "7z").as_deref(), Some("Résumé.7z"));
+        // The chosen suffix stays; a name with no known suffix gets it.
+        assert_eq!(change("Notes.ZIP", "zip"), None);
+        assert_eq!(change("Report", "zip").as_deref(), Some("Report.zip"));
         assert_eq!(
-            with_suffix("Résumé.ZIP", &offered, "7z").as_deref(),
-            Some("Résumé.7z")
+            change("Report.txt", "zip").as_deref(),
+            Some("Report.txt.zip")
         );
-        // A name with no offered suffix, or only the suffix, is left alone.
-        assert_eq!(with_suffix("Report", &offered, "zip"), None);
-        assert_eq!(with_suffix("Report.txt", &offered, "zip"), None);
-        assert_eq!(with_suffix(".zip", &offered, "7z"), None);
-        assert_eq!(with_suffix("ü", &offered, "7z"), None);
+        assert_eq!(change("ü", "7z").as_deref(), Some("ü.7z"));
+        assert_eq!(change("Report.zip", "lz"), None);
+        // A gzip file never keeps the compressed TAR's suffix, unless it is
+        // the input's own name with the gzip suffix (#549).
+        assert_eq!(
+            change("notes.txt.tar.gz", "gz").as_deref(),
+            Some("notes.txt.gz")
+        );
+        let notes_tar = |name: &str, previous: &str, chosen: &str| {
+            with_suffix(name, &offered, Some("Notes.tar"), previous, chosen)
+        };
+        assert_eq!(notes_tar("Notes.tar.gz", "zip", "gz"), None);
+        assert_eq!(
+            notes_tar("Notes.tar.gz", "gz", "tar.gz").as_deref(),
+            Some("Notes.tar.tar.gz")
+        );
+        assert_eq!(
+            notes_tar("Notes.tar.tar.gz", "tar.gz", "gz").as_deref(),
+            Some("Notes.tar.gz")
+        );
         assert_eq!(suffix("*.tar.gz"), Some("tar.gz"));
         assert_eq!(suffix("*"), None);
         assert_eq!(suffix("*.*"), None);

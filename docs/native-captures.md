@@ -384,6 +384,11 @@ opens the menu once that frame ends. `xtask` then captures the menu window:
   window's class in `occlusion_check`. `xtask` requires the same item titles, in order, as the
   application's ready record.
 
+The row and folder commands each scene requires are written in title case
+for macOS and Linux. On Windows `xtask` expects them in sentence case, as
+Windows menus write them: Open in default app, Extract selected…, New
+folder, Delete selected, Extract all…, Select all, as outline (#502).
+
 For Windows scene 11, the observer hovers over Open with when ArcForge owns
 the foreground and the menu is unobstructed. It matches the new popup to the
 parent item's native submenu handle. The `open_with` record names the Shell

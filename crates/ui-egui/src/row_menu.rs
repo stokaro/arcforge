@@ -9,6 +9,7 @@ use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
 
 #[cfg(any(windows, test))]
 use super::desktop_menu::DesktopMenuTarget;
+use super::new_archive::platform_case;
 use super::{
     ArchiveWorkspace, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
     jobs::PreparedDocument,
@@ -230,7 +231,20 @@ fn command_shift() -> egui::Modifiers {
     egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
 }
 
+/// A menu item that names a command. Windows writes it in sentence case,
+/// as its menus do; macOS and Linux keep the title as it is (#502).
 pub(super) fn item(
+    title: &str,
+    enabled: bool,
+    shortcut: Option<egui::KeyboardShortcut>,
+    command: MenuCommand,
+) -> MenuEntry {
+    named_item(&platform_case(title), enabled, shortcut, command)
+}
+
+/// A menu item whose title is a name, such as a file's or the Recycle
+/// Bin's, kept as it is on every platform.
+pub(super) fn named_item(
     title: &str,
     enabled: bool,
     shortcut: Option<egui::KeyboardShortcut>,
@@ -554,10 +568,12 @@ impl ArchiveWorkspace {
         } else {
             "Show in File Manager"
         };
-        let mut entries = vec![action(
+        // File Explorer is a name.
+        let mut entries = vec![named_item(
             reveal_title,
             self.help.desktop.is_some(),
-            Action::Reveal(path.clone()),
+            None,
+            MenuCommand::Files(Action::Reveal(path.clone())),
         )];
         match row.kind {
             FavoritesRowKind::Directory { expanded, .. } => {
@@ -639,7 +655,7 @@ impl ArchiveWorkspace {
                                 super::MoveTarget::Rename,
                             )),
                         ),
-                        item(
+                        named_item(
                             super::MOVE_TO_TRASH,
                             self.can_trash_archive(),
                             None,
@@ -967,7 +983,7 @@ impl ArchiveWorkspace {
                 // Finder and Explorer put Open With right below Open.
                 if self.open_with.is_some() {
                     entries.push(MenuEntry::Submenu {
-                        title: super::open_with::TITLE.into(),
+                        title: platform_case(super::open_with::TITLE),
                         enabled: can_open,
                         // Filled from the platform's list when the menu
                         // opens; see `refresh_open_with`.
@@ -1104,7 +1120,7 @@ impl ArchiveWorkspace {
         ]);
         entries.extend(
             super::entry_views::VIEWS.map(|(mode, title, key, command)| MenuEntry::Item {
-                title: format!("as {title}"),
+                title: platform_case(&format!("as {title}")),
                 enabled: state.can_change_view,
                 checked: state.archive_view == mode,
                 radio: true,
@@ -1654,7 +1670,7 @@ fn add_entries() -> [MenuEntry; 3] {
             WorkspaceCommand::AddFolder(UpdateMode::AddReplace),
         ),
         MenuEntry::Submenu {
-            title: "Update from Disk".into(),
+            title: platform_case("Update from Disk"),
             enabled: true,
             entries: vec![
                 command(

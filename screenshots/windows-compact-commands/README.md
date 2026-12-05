@@ -42,3 +42,9 @@ confirmation. Click Extract and View in the command strip, reading each
 owned popup through UI Automation. Repeat in dark appearance. The test
 confirmed the fixture was unchanged and restored the original 96 DPI and
 1024 × 768 display mode. [Normalized replay and PNG hashes](replay.json)
+
+## Pending recapture for #502 menus
+
+The View menu's Open Preview Window is now Open preview window, in
+sentence case as the rest of the Windows menus. The View images above still
+show the title case, until the next Windows capture replaces them.
