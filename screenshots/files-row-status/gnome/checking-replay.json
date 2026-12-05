@@ -1,0 +1,57 @@
+{
+  "status": "passed",
+  "source_commit": "9d9447a92d28a51d8da782acfbda4c131a339d29",
+  "desktop": "GNOME Wayland",
+  "frames": [
+    "00-pinning-Atlas.png",
+    "00-pinning-Birch.png",
+    "01-pinned.png",
+    "02-reordered.png",
+    "03-after-relaunch.png",
+    "04-unpinned.png",
+    "05-unavailable.png"
+  ],
+  "order": [
+    [
+      "Atlas"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Atlas",
+      "Birch"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Birch",
+      "Atlas"
+    ],
+    [
+      "Atlas"
+    ],
+    [
+      "Atlas"
+    ],
+    [
+      "Atlas"
+    ]
+  ],
+  "last_stage": "visible pinned Atlas",
+  "watch_gate_released": true,
+  "observed_status": "Location is unavail...",
+  "pinned_path_unavailable": true,
+  "fixture_preserved": true
+}
