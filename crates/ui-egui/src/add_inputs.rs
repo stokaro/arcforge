@@ -366,6 +366,7 @@ impl AddReview {
             close_requested: None,
             loses_data: false,
             destructive: None,
+            document_close: false,
             kind: if summary.deleted != 0 || summary.problems != 0 {
                 AlertKind::Warning
             } else {

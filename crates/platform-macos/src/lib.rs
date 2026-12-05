@@ -39,6 +39,9 @@ pub struct Alert<'a> {
     /// The warning style instead of the informational one. Both show the
     /// application icon.
     pub warning: bool,
+    /// The action that deletes data, drawn in red as AppKit's own alerts
+    /// draw Delete (#503).
+    pub destructive: Option<usize>,
     /// View > Appearance, for an alert without a window to follow.
     pub appearance: Appearance,
     /// Setting it ends the alert as dismissed.
@@ -70,6 +73,19 @@ pub(crate) fn alert_buttons(actions: usize, dismiss_is_default: bool) -> Vec<Ale
         .chain(std::iter::once(AlertButton::Dismiss))
         .chain((leading..actions).map(AlertButton::Action))
         .collect()
+}
+
+/// The position among `buttons`, as they are added to an `NSAlert`, of the
+/// `destructive` action, if it has a button.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn destructive_button(
+    buttons: &[AlertButton],
+    destructive: Option<usize>,
+) -> Option<usize> {
+    let action = destructive?;
+    buttons
+        .iter()
+        .position(|button| *button == AlertButton::Action(action))
 }
 
 /// The action that `response` from an `NSAlert` with `buttons` stands
@@ -700,7 +716,7 @@ pub struct FilePanelInfo {
 
 #[cfg(test)]
 mod alert_tests {
-    use super::{AlertButton, alert_answer, alert_buttons};
+    use super::{AlertButton, alert_answer, alert_buttons, destructive_button};
     use AlertButton::{Action, Dismiss};
 
     /// NSAlertFirstButtonReturn.
@@ -718,6 +734,24 @@ mod alert_tests {
         assert_eq!(alert_buttons(1, false), [Action(0), Dismiss]);
         // Nothing but Cancel.
         assert_eq!(alert_buttons(0, false), [Dismiss]);
+    }
+
+    #[test]
+    fn the_destructive_action_marks_its_own_button_wherever_it_sits() {
+        // Recover…, Cancel, Discard: Discard is the third button added.
+        let recovery = alert_buttons(2, false);
+        assert_eq!(destructive_button(&recovery, Some(1)), Some(2));
+        // Cancel, Delete: Cancel takes Return and Delete follows it.
+        let delete = alert_buttons(1, true);
+        assert_eq!(destructive_button(&delete, Some(0)), Some(1));
+        // Discard and Revert with Cancel first, an action that has no
+        // button, and none at all.
+        assert_eq!(
+            destructive_button(&alert_buttons(1, true), Some(0)),
+            Some(1)
+        );
+        assert_eq!(destructive_button(&recovery, Some(5)), None);
+        assert_eq!(destructive_button(&recovery, None), None);
     }
 
     #[test]
@@ -854,6 +888,7 @@ mod tests {
                 dismiss: "Cancel",
                 dismiss_is_default: false,
                 warning: false,
+                destructive: None,
                 appearance: Appearance::System,
                 close_requested: None,
             };

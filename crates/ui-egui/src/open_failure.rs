@@ -284,6 +284,7 @@ impl OpenFailed {
             close_requested: None,
             loses_data: false,
             destructive: None,
+            document_close: false,
             kind,
             dismiss: Dismiss::Cancel,
             appearance,

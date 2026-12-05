@@ -78,6 +78,13 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   creation and scheduling, the appearance-name constants for an alert
   without a window, and the monitor removal.
   [abortModal](https://developer.apple.com/documentation/appkit/nsapplication/abortmodal())
+  The action that deletes data, such as Discard, Delete, Revert or Replace
+  File, gets `hasDestructiveAction` (macOS 11 and later, checked with
+  `respondsToSelector:`), which AppKit draws in red, as its own alerts draw
+  Delete (#503). Don't Save in the document close alert stays as AppKit's
+  close alert draws it; Return keeps choosing Cancel wherever the choice
+  loses data.
+  [hasDestructiveAction](https://developer.apple.com/documentation/appkit/nsbutton/hasdestructiveaction)
 - Capture-only Escape builds one key-down event for the verified attached
   alert sheet's window number and passes it to `NSApplication`'s
   `sendEvent:`, the path a real key press takes; it posts nothing to the

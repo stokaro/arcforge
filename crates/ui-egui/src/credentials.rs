@@ -167,6 +167,7 @@ fn forget_all_alert(
         close_requested: None,
         loses_data: true,
         destructive: Some(0),
+        document_close: false,
         kind: AlertKind::Warning,
         dismiss: Dismiss::Cancel,
         appearance,

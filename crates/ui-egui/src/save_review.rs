@@ -254,6 +254,7 @@ impl Review {
             actions,
             loses_data: true,
             destructive: Some(0),
+            document_close: false,
             kind: AlertKind::Warning,
             dismiss: Dismiss::Cancel,
             appearance,

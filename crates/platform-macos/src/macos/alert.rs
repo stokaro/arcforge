@@ -15,12 +15,12 @@ use objc2_app_kit::{
     NSAppearanceNameDarkAqua, NSApplication, NSEvent, NSModalPanelRunLoopMode, NSWindow,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSDefaultRunLoopMode, NSObject, NSRunLoop, NSRunLoopCommonModes, NSString,
-    NSTimer,
+    MainThreadMarker, NSDefaultRunLoopMode, NSObject, NSObjectProtocol, NSRunLoop,
+    NSRunLoopCommonModes, NSString, NSTimer,
 };
 use raw_window_handle::RawWindowHandle;
 
-use crate::{Alert, AlertButton, Appearance, alert_answer, alert_buttons};
+use crate::{Alert, AlertButton, Appearance, alert_answer, alert_buttons, destructive_button};
 
 /// Show `alert` as a sheet on the window that holds the `parent` view, or
 /// modal to the application when there is no such window, and call
@@ -43,6 +43,7 @@ pub fn show_alert(
     let buttons = alert_buttons(alert.actions.len(), alert.dismiss_is_default);
     let shown = new_alert(mtm, alert.question, alert.detail, alert.warning);
     add_buttons(&shown, &buttons, alert.actions, alert.dismiss);
+    mark_destructive(&shown, &buttons, alert.destructive);
     match parent.and_then(|parent| owning_window(mtm, parent)) {
         Some(window) => begin_sheet(window, shown, buttons, alert.close_requested, answer),
         None => run_app_modal(
@@ -105,6 +106,26 @@ pub(super) fn add_buttons(
             AlertButton::Dismiss => dismiss,
         };
         alert.addButtonWithTitle(&NSString::from_str(title));
+    }
+}
+
+/// Draw the `destructive` action's button in red, as AppKit's own alerts
+/// draw Delete. `hasDestructiveAction` is new in macOS 11; an older system
+/// draws the button as it is.
+pub(super) fn mark_destructive(
+    alert: &NSAlert,
+    buttons: &[AlertButton],
+    destructive: Option<usize>,
+) {
+    let Some(position) = destructive_button(buttons, destructive) else {
+        return;
+    };
+    let shown = alert.buttons();
+    if position < shown.count() {
+        let button = shown.objectAtIndex(position);
+        if button.respondsToSelector(sel!(setHasDestructiveAction:)) {
+            button.setHasDestructiveAction(true);
+        }
     }
 }
 

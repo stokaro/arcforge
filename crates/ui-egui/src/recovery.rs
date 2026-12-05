@@ -216,6 +216,7 @@ impl Finding {
                 close_requested: None,
                 loses_data: false,
                 destructive: None,
+                document_close: false,
                 kind,
                 dismiss,
                 appearance,

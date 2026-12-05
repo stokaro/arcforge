@@ -95,6 +95,7 @@ impl Review {
             close_requested: None,
             loses_data: false,
             destructive: None,
+            document_close: false,
             kind: AlertKind::Question,
             dismiss: Dismiss::Cancel,
             appearance,

@@ -494,6 +494,7 @@ mod tests {
             close_requested: None,
             loses_data: false,
             destructive: None,
+            document_close: false,
             kind: crate::AlertKind::Error,
             dismiss: crate::Dismiss::Ok,
             appearance: Appearance::System,

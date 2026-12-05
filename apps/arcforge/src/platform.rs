@@ -79,6 +79,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
                     // Cancel when the choice loses data, OK after a report.
                     dismiss_is_default: alert.default_action().is_none(),
                     warning: alert.kind != AlertKind::Question,
+                    destructive: alert.macos_destructive(),
                     appearance: mac_appearance(alert.appearance),
                     close_requested: alert.close_requested,
                 },
