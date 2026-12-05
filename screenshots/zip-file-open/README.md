@@ -68,3 +68,39 @@ the copy on normal exit. The runner restored the original input desktop.
 This replay uses a short local path and the installed Notepad association.
 [Windows x64 report](https://github.com/stokaro/arcforge/actions/runs/47195985202/artifacts/15770712837) ·
 [Windows ARM64 report](https://github.com/stokaro/arcforge/actions/runs/47195985202/artifacts/15770817510)
+
+### Packaged app after a live Windows scale change
+
+The [packaged baseline](https://github.com/stokaro/arcforge/actions/runs/47508562665)
+showed the system Notepad icon on both Windows architectures at 96 DPI.
+Clicking it failed with `0x80070057` because the default temporary session
+provided a verbatim Windows path. A separate
+[Shell control](https://github.com/stokaro/arcforge/actions/runs/47508948385)
+resolved the same files using ordinary drive paths.
+
+The [fixed replay](https://github.com/stokaro/arcforge/actions/runs/47510690859)
+uses a clean package of `78b7b2f5` from
+`cargo xtask package --target <target>` in
+[desktop CI](https://github.com/stokaro/arcforge/actions/runs/47509422827).
+The [replay script](https://github.com/stokaro/arcforge/blob/e7e4bc78bd22776c3f8522865cfee6d5083b972d/scripts/probe_windows_handoff.ps1)
+generates a two-file synthetic ZIP and writes an Internet-zone mark to it.
+Open the ZIP in the light appearance, right-click `Guide.txt`, hover over
+**Open with**, and click **Notepad**. Change Windows display scale from 100% to
+125% with ArcForge still open. Expand the long Unicode folder and repeat the
+same action on `Guide-Long.txt`.
+
+The PNGs capture the unobscured Win32 submenu from the screen. ArcForge was
+maximized on an isolated interactive desktop. The replay verifies the same
+ArcForge window and process at both scales, the native Notepad bitmap, the
+document text via UI Automation, and the temporary file bytes and zone mark.
+It verifies the source ZIP and its mark after both handoffs and checks that
+both copies disappear after ArcForge exits normally. The runner restores the
+original desktop and 100% scale.
+
+| Platform | 100%, 127-character path | 125%, 294-character path | Replay report |
+| --- | --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [205 × 59 PNG](windows-x64-live/01-dpi-96-submenu.png) | [249 × 71 PNG](windows-x64-live/02-dpi-120-long-submenu.png) | [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/47510690859/artifacts/15928807006) |
+| Windows 11 ARM64, build 26200 | [205 × 59 PNG](windows-arm64-live/01-dpi-96-submenu.png) | [249 × 71 PNG](windows-arm64-live/02-dpi-120-long-submenu.png) | [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/47510690859/artifacts/15929165592) |
+
+The two runs cover a live Windows Display Settings change and local drive
+paths. UNC paths and movement between physical monitors are unverified.

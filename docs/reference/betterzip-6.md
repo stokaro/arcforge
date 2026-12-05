@@ -564,8 +564,12 @@ Component. [Shell association icon locations](https://learn.microsoft.com/en-us/
 Open with requests icons at the Windows display scale. Its icon bitmaps are 16 physical pixels at 100%,
 20 at 125%, and 32 at 200%. The worker caches each file type at the requested size
 so moving the window between monitors can refresh the icons. ArcForge's
-interface zoom has no effect on the Windows menu. The graphical executable
-and CLI use the Windows GUI and console subsystems, respectively. Linux’s
+interface zoom has no effect on the Windows menu.
+[Packaged Open With replay](../../screenshots/zip-file-open/README.md#packaged-app-after-a-live-windows-scale-change)
+records the system icon and the selected Notepad handler on local drive paths
+before and after changing display scale with the archive window open.
+The graphical executable and CLI use the Windows GUI and console subsystems,
+respectively. Linux’s
 eframe X11 and Wayland surfaces use a client menu. System dialogs use the
 desktop portals or the current GTK helper.
 
