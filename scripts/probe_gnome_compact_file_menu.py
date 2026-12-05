@@ -70,6 +70,15 @@ def replay(app, archive, output, appearance, report):
                 return next((data for name, data in window_state(trace).items()
                              if expected == name and data["keyboard_focus"]), None)
 
+            wait("the mapped ArcForge workspace", lambda: any(
+                visible(app_node, "File") for app_node in desktop
+            ) and title in window_state(trace))
+            if not window(title):
+                # The nested shell can be in Activities after starting the
+                # first window. Select its centered preview in the title area.
+                # At normal size this still lands on blank window chrome.
+                click((720, 130))
+                report["selected_workspace_preview"] = True
             wait("focused archive workspace", lambda: window(title))
             if archive:
                 xdotool("key", "--clearmodifiers", "--delay", "250", "Down", "Down", "Down", "Right", "Down")
