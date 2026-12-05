@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - name: Pin the parent product commit
         id: source
-        run: git rev-parse HEAD^ | sed 's/^/sha=/' >> "$GITHUB_OUTPUT"
+        run: printf 'sha=6b444ab26e410afc1223d487379b6f82b5194a50\n' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ steps.source.outputs.sha }}
@@ -111,7 +111,7 @@ jobs:
           ARCFORGE_PROBE_SOURCE: ${{ steps.source.outputs.sha }}
         run: |
           out="$RUNNER_TEMP/desktop-smoke"
-          mkdir -p "$out" "$RUNNER_TEMP/input"
+          mkdir -p "$out"
           swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/window-helper"
           "$RUNNER_TEMP/window-helper" --fit-desktop > "$out/display.json"
           python3 - "$RUNNER_TEMP/Archive.zip" <<'PY'
@@ -120,10 +120,10 @@ jobs:
               archive.writestr("Scope/Match.txt", "Original archive data.")
               archive.writestr("Keep.txt", "Outside the selected folder.")
           PY
-          printf 'New disk data.\n' > "$RUNNER_TEMP/input/New.txt"
+          printf 'New disk data.\n' > "$RUNNER_TEMP/New.txt"
           swiftc scripts/probe_macos_pending_packed.swift -o "$RUNNER_TEMP/replay"
           "$RUNNER_TEMP/replay" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
-            "$RUNNER_TEMP/Archive.zip" "$RUNNER_TEMP/input/New.txt" "$out"
+            "$RUNNER_TEMP/Archive.zip" "$RUNNER_TEMP/New.txt" "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

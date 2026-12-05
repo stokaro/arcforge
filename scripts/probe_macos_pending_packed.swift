@@ -129,15 +129,6 @@ func click(_ label: Label, in frame: CGRect) {
     }
 }
 
-func type(_ text: String) {
-    let units = Array(text.utf16)
-    for isDown in [true, false] {
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: isDown)
-        event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-        event?.post(tap: .cghidEventTap)
-    }
-}
-
 func label(_ text: String, in labels: [Label]) -> Label? {
     labels.first { $0.normalized == text }
 }
@@ -149,7 +140,8 @@ try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && 
 try require(CommandLine.arguments.count == 5, "Pass binary, archive, disk input and output")
 let executable = URL(fileURLWithPath: CommandLine.arguments[1])
 let fixture = URL(fileURLWithPath: CommandLine.arguments[2])
-let diskInput = CommandLine.arguments[3]
+let diskName = URL(fileURLWithPath: CommandLine.arguments[3]).lastPathComponent
+    .lowercased().filter { $0.isLetter || $0.isNumber }
 let output = URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true)
 let before = try Data(contentsOf: fixture)
 NSApplication.shared.setActivationPolicy(.accessory)
@@ -180,13 +172,11 @@ let original = try waitForFrame(output.appendingPathComponent("01-original.png")
 let scope = original.first { $0.normalized == "scope" && $0.box.minX < 0.6 }!
 click(scope, in: frame)
 press(2, flags: .maskCommand)
-_ = try waitForFrame(output.appendingPathComponent("02-picker.png"), frame: frame) {
-    label("cancel", in: $0) != nil
+let picker = try waitForFrame(output.appendingPathComponent("02-picker.png"), frame: frame) {
+    label("cancel", in: $0) != nil && label(diskName, in: $0) != nil && label("open", in: $0) != nil
 }
-press(5, flags: [.maskCommand, .maskShift])
-type(diskInput)
-press(36)
-press(36)
+click(label(diskName, in: picker)!, in: frame)
+click(label("open", in: picker)!, in: frame)
 let review = try waitForFrame(output.appendingPathComponent("03-review.png"), frame: frame) {
     label("stagechanges", in: $0) != nil
 }

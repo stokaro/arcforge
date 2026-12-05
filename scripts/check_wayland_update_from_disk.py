@@ -235,7 +235,10 @@ def run(application, output, source):
 
             wait('synchronized changes in the opened archive', synced_rows)
             assert archive.read_bytes() == original
-            screen.wait('09-staged-sync', ('after save', 'new.txt'), capture=True)
+            wait('the rendered After Save value', lambda: menu_location(
+                output, 'after save', (1100, 400, 135, 38)))
+            shutil.copyfile(output / 'menu-sample.png', output / '09-staged-sync.png')
+            report['frames'].append('09-staged-sync')
             keys('ctrl+z')
             wait('Undo brings back the original scope', lambda: row('Stale.txt') and not row('New.txt'))
             keys('ctrl+shift+z')

@@ -163,7 +163,7 @@ public static class PreviewDesktop
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
 [IO.File]::WriteAllText((Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'),
-    '{"appearance":"light","window":{"width":920,"height":610}}')
+    '{"appearance":"light","window":{"width":980,"height":610},"pane_sizes":{"favorites":170,"inspector":290}}')
 
 $fixture = Join-Path $Output 'Disk update.zip'
 $target = Join-Path $Output 'Disk update edited.zip'
