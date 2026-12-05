@@ -69,3 +69,10 @@ normal zoom, then use Zoom In fourteen times. Verify Archive and info remain
 whole words. With the archive workspace focused, use Select All and wait for
 the verified preview. Restore the original zoom and confirm that the selected
 file and preview remain visible.
+
+## Release package replay
+
+The [packaged main replay](packaged-main/README.md) verifies the archive overview
+with native window chrome on AppKit, Windows, GNOME, and Plasma in both
+appearances. It includes the merged heading and property changes and records the
+remaining mid-word wrap in the AppKit property card.
