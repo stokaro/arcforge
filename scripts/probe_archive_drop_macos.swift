@@ -250,13 +250,16 @@ do {
     if let region = env["ARCFORGE_DROP_REGION"] {
         let x = region == "files" ? frame.minX + 90 : frame.midX
         try choice("01-choice.png", CGPoint(x: x, y: frame.midY), nil)
-        press(36)
-        _ = try waitForElement(ax, named: "Replacement.txt")
-        try capture(output.appendingPathComponent("02-opened-incoming.png"), frame: frame)
+        let open = try waitForElement(ax, named: "Open Archive")
+        click(try point(open))
+        _ = try waitForFrame(output.appendingPathComponent("02-opened-incoming.png"), frame: frame) { labels in
+            let text = labels.map(\.normalized).joined()
+            return text.contains("incomingzip") && text.contains("replacement") && !text.contains("addtoarchive")
+        }
         try require(try Data(contentsOf: original) == originalBytes && Data(contentsOf: incoming) == incomingBytes, "A ZIP changed on disk")
         report["status"] = "passed"
         report["region"] = region
-        report["actions"] = ["return-opens-incoming"]
+        report["actions"] = ["click-opens-incoming"]
     } else {
     try choice("01-drop-over-inspector.png", CGPoint(x: frame.maxX - 100, y: frame.midY), nil)
     press(53)
