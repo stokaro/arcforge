@@ -1,15 +1,15 @@
-name: Compact Inspector properties on the native desktops
+name: File icon zoom scenes on Windows and GNOME
 
 on:
   push:
-    branches: [probe/compact-inspector-properties]
+    branches: [probe/native-file-icon-zoom-portable]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: 5af03c6ac043fc578eee73fded2178da3a908b38
+  SOURCE: 6c0f75fbd1c7798e41a91129f6323686275f45e3
   FIXTURE_SHA256: 38c77a5c71c197182c75acdd03c6dbfef78084bab1aa48c8687fc33ff75becfd
 
 jobs:
@@ -47,13 +47,13 @@ jobs:
           mkdir -p "$output"
           test "$(git rev-parse HEAD)" = "$SOURCE"
           test -z "$(git status --porcelain)"
-          cargo build --locked -p arcforge
+          cargo build --locked -p arcforge -p arcforge-alert-gtk
           digest=$(sha256sum target/debug/arcforge | cut -d' ' -f1)
           jq -n --arg source "$SOURCE" --arg digest "$digest" \
             '{source_commit:$source, source_dirty:false, profile:"debug", binary_sha256:$digest}' \
             > "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/target/debug/arcforge\n' "$PWD" >> "$GITHUB_ENV"
-      - name: Replay the compact Inspector on GNOME Wayland
+      - name: Replay file icon zoom on GNOME Wayland
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -65,7 +65,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: gnome-shell-inspector-overview
+          name: gnome-shell-native-icon-zoom
           path: |
             ${{ runner.temp }}/gnome-workspace/**/*.png
             ${{ runner.temp }}/gnome-workspace/**/replay.json
@@ -121,7 +121,7 @@ jobs:
             throw 'Windows did not apply 120 DPI.'
           }
           Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
-      - name: Replay the compact Inspector in both appearances
+      - name: Replay file icon zoom in both appearances
         run: |
           $env:ARCFORGE_INSPECTOR_FIXTURE = Join-Path $env:RUNNER_TEMP 'property-demo.zip'
           python ./scripts/generate_inspector_probe_fixture.py $env:ARCFORGE_INSPECTOR_FIXTURE
@@ -146,78 +146,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-11-arm64-inspector-overview
+          name: windows-11-arm64-native-icon-zoom
           path: |
             ${{ runner.temp }}/inspector-overview/**/*.png
             ${{ runner.temp }}/inspector-overview/**/replay.json
             ${{ runner.temp }}/inspector-overview/*.log
             ${{ runner.temp }}/inspector-overview-scale*.json
-          retention-days: 7
-
-  macos:
-    runs-on: macos-26
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        appearance: [light, dark]
-    env:
-      TARGET: aarch64-apple-darwin
-      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
-      ARCFORGE_PROBE_APPEARANCE: ${{ matrix.appearance }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.SOURCE }}
-          path: product
-          persist-credentials: false
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          workspaces: product
-          key: aarch64-apple-darwin
-          save-if: false
-      - name: Build the verified product package
-        working-directory: product
-        run: |
-          test "$(git rev-parse HEAD)" = "$SOURCE"
-          test -z "$(git status --porcelain)"
-          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
-          export SDKROOT
-          cargo xtask package --target "$TARGET"
-      - name: Replay the property card reflow in the owned AppKit window
-        env:
-          ARCFORGE_PROBE_SOURCE: ${{ env.SOURCE }}
-        run: |
-          out="$RUNNER_TEMP/inspector-overview"
-          dist="$PWD/product/dist"
-          bundle="arcforge-0.1.0-dev-$TARGET"
-          mkdir -p "$out"
-          (
-            cd "$dist"
-            shasum -c "$bundle.zip.sha256"
-            ditto -x -k "$bundle.zip" .
-          )
-          build="$dist/$bundle/BUILD-INFO.json"
-          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
-            '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
-          cp "$build" "$out/build-info.json"
-          binary="$dist/$bundle/ArcForge.app/Contents/MacOS/arcforge"
-          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
-          "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$out/display.json"
-          swiftc scripts/probe_macos_inspector_overview.swift -o "$RUNNER_TEMP/arcforge-inspector-probe"
-          fixture="$RUNNER_TEMP/property-demo.zip"
-          python3 scripts/generate_inspector_probe_fixture.py "$fixture"
-          printf '%s  %s\n' "$FIXTURE_SHA256" "$fixture" | shasum -a 256 -c
-          "$RUNNER_TEMP/arcforge-inspector-probe" "$binary" "$fixture" "$out"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && !cancelled()
-        with:
-          name: macos-inspector-overview-${{ matrix.appearance }}
-          path: |
-            ${{ runner.temp }}/inspector-overview/*.png
-            ${{ runner.temp }}/inspector-overview/*.json
           retention-days: 7

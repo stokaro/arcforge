@@ -175,23 +175,12 @@ function Find-Control([IntPtr]$Window, [string]$Name) {
     }
 }
 
-function Find-EntriesRow([IntPtr]$Window, [bool]$Stacked) {
-    $label = Find-Control $Window 'Entries'
-    $value = Find-Control $Window '3'
-    if (-not $label -or -not $value) { return }
-    $name = $label.Current.BoundingRectangle
-    $count = $value.Current.BoundingRectangle
-    if ($name -isnot [System.Windows.Rect] -or $count -isnot [System.Windows.Rect]) { return }
-    $matches = if ($Stacked) {
-        [Math]::Abs($name.Left - $count.Left) -lt 4 -and $name.Bottom -le $count.Top + 1
-    } else {
-        [Math]::Abs($name.Top - $count.Top) -lt 4 -and $name.Right -lt $count.Left
-    }
-    if ($matches) {
-        return @{
-            label = @($name.Left, $name.Top, $name.Width, $name.Height)
-            value = @($count.Left, $count.Top, $count.Width, $count.Height)
-        }
+function Guide-Bounds([IntPtr]$Window) {
+    $item = Find-Control $Window 'Guide.txt'
+    if (-not $item) { return }
+    $bounds = $item.Current.BoundingRectangle
+    if ($bounds -is [System.Windows.Rect] -and -not $bounds.IsEmpty) {
+        return @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
     }
 }
 
@@ -225,10 +214,9 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         if ($Case.dpi -ne 120) { throw "ArcForge reported $($Case.dpi) DPI instead of 120." }
         $Case.stage = 'normal archive overview'
         $initial = Wait-For 'archive table header' { Find-Control $window 'Name' }
-        $null = Wait-For 'archive overview before zoom' { Find-Control $window 'Archive info' }
-        $Case.normal_entries_row = Wait-For 'side-by-side Entries and count' { Find-EntriesRow $window $false }
+        $Case.normal_guide_bounds = Wait-For 'Guide.txt at ordinary zoom' { Guide-Bounds $window }
         $initialHeight = $initial.Current.BoundingRectangle.Height
-        [WorkspaceReplay]::Capture($window, (Join-Path $folder '01-overview.png'))
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '01-normal.png'))
         $Case.stage = 'compact archive overview'
         for ($step = 0; $step -lt 14; $step++) {
             [WorkspaceReplay]::Press($window, 0xBB, 0x11)
@@ -239,14 +227,8 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
             if ($element -and $element.Current.BoundingRectangle.Height / $initialHeight -gt 2.2) { $element }
         }
         $Case.header_height_ratio = $header.Current.BoundingRectangle.Height / $initialHeight
-        $overview = Wait-For 'accessible archive overview after zoom' { Find-Control $window 'Archive info' }
-        $bounds = $overview.Current.BoundingRectangle
-        $Case.overview_bounds = @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
-        $Case.stacked_entries_row = Wait-For 'Entries above the count' { Find-EntriesRow $window $true }
-        $compressed = Wait-For 'Compressed label' { Find-Control $window 'Compressed' }
-        $bounds = $compressed.Current.BoundingRectangle
-        $Case.compressed_bounds = @($bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height)
-        [WorkspaceReplay]::Capture($window, (Join-Path $folder '02-compact-overview.png'))
+        $Case.compact_guide_bounds = Wait-For 'Guide.txt at compact zoom' { Guide-Bounds $window }
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '02-compact.png'))
         $Case.stage = 'restore the original app zoom'
         for ($step = 0; $step -lt 14; $step++) {
             [WorkspaceReplay]::Press($window, 0xBD, 0x11)
@@ -256,8 +238,8 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
             $element = Find-Control $window 'Name'
             if ($element -and [Math]::Abs($element.Current.BoundingRectangle.Height / $initialHeight - 1.0) -lt 0.1) { $element }
         }
-        $Case.restored_entries_row = Wait-For 'restored side-by-side Entries and count' { Find-EntriesRow $window $false }
-        [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-restored-overview.png'))
+        $Case.restored_guide_bounds = Wait-For 'Guide.txt at restored zoom' { Guide-Bounds $window }
+        [WorkspaceReplay]::Capture($window, (Join-Path $folder '03-restored.png'))
         $Case.archive_unchanged = $before -eq (Get-FileHash -LiteralPath $env:ARCFORGE_INSPECTOR_FIXTURE).Hash
         if (-not $Case.archive_unchanged) { throw 'The ZIP fixture changed.' }
     } catch {

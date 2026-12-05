@@ -1,4 +1,4 @@
-"""Exercise the compact Inspector on GNOME Wayland using real keys and AT-SPI."""
+"""Capture the archive file icons at ordinary and compact app zoom on GNOME."""
 
 import argparse
 import hashlib
@@ -60,20 +60,6 @@ def window_rect(node):
     return [rect.x, rect.y, rect.width, rect.height]
 
 
-def inspector_row(root, stacked):
-    label = find(root, 'Entries')
-    value = find(root, '3')
-    if not label or not value:
-        return None
-    name = window_rect(label)
-    count = window_rect(value)
-    if stacked:
-        matches = abs(name[0] - count[0]) <= 3 and name[1] + name[3] <= count[1] + 1
-    else:
-        matches = abs(name[1] - count[1]) <= 3 and count[0] > name[0] + name[2]
-    return {'label': name, 'value': count} if matches else None
-
-
 def snapshot(path):
     shell('import', '-window', 'root', str(path))
 
@@ -117,23 +103,21 @@ def main():
                 report['selected_workspace_preview'] = True
             report['wayland_focus_before'] = wait('Wayland keyboard focus', lambda: native_window() if native_window()['keyboard_focus'] else None)
             root = wait('ArcForge accessibility tree', lambda: next((app for app in desktop if find(app, 'Name')), None))
-            overview = lambda: find(root, 'Archive info')
-            normal = wait('normal archive overview', overview)
-            report['normal_overview_bounds'] = window_rect(normal)
-            report['normal_entries_row'] = wait('side-by-side Entries and count', lambda: inspector_row(root, False))
-            snapshot(args.output / '01-overview.png')
+            guide = lambda: find(root, 'Guide.txt')
+            normal = wait('Guide.txt at ordinary zoom', guide)
+            report['normal_guide_bounds'] = window_rect(normal)
+            xdotool('mousemove', '1280', '510')
+            snapshot(args.output / '01-normal.png')
             xdotool('key', '--clearmodifiers', '--repeat', '14', '--delay', '100', 'ctrl+equal')
             heading = wait('scaled Name header', lambda: next((node for node in walk(root) if node.name == 'Name' and window_rect(node)[3] >= 55), None))
             report['table_header'] = window_rect(heading)
-            report['compact_overview_bounds'] = window_rect(wait('compact archive overview', overview))
-            report['stacked_entries_row'] = wait('Entries above the count', lambda: inspector_row(root, True))
-            report['compressed_label'] = window_rect(wait('Compressed label', lambda: find(root, 'Compressed')))
-            snapshot(args.output / '02-compact-overview.png')
+            report['compact_guide_bounds'] = window_rect(wait('Guide.txt at compact zoom', guide))
+            snapshot(args.output / '02-compact.png')
             xdotool('key', '--clearmodifiers', '--repeat', '14', '--delay', '100', 'ctrl+minus')
             wait('normal table heading', lambda: next((node for node in walk(root) if node.name == 'Name' and 0 < window_rect(node)[3] < 32), None))
             assert native_window()['keyboard_focus'], 'The native workspace lost keyboard focus'
-            report['restored_entries_row'] = wait('restored side-by-side Entries and count', lambda: inspector_row(root, False))
-            snapshot(args.output / '03-restored-overview.png')
+            report['restored_guide_bounds'] = window_rect(wait('Guide.txt at restored zoom', guide))
+            snapshot(args.output / '03-restored.png')
             report['passed'] = True
         except BaseException:
             report['accessibility_names'] = sorted({node.name for node in walk(desktop) if node.name})
