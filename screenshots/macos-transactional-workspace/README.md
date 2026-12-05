@@ -51,3 +51,37 @@ file during the drag. The Hex window retains readable monospaced text
 and both preview tabs. This recording covers live divider motion at 1×.
 The pane-toggle animation gate, Retina visuals, and older macOS builds
 have separate acceptance checks.
+
+## Physical Retina pane toggles
+
+The light workspace ran on an ARM64 Mac with macOS 27.2.1 at Retina 2×.
+Source `b6ec8d10190c2c371185622a7c38123a45af507e` was clean. Build with
+`cargo build --locked --offline --release -p arcforge --bin arcforge --features native-capture`
+and generate `workspace-demo.zip` with `scripts/generate_ui_fixture.py --images`.
+Start the built executable with `--capture-native <new-client-directory> -- <fixture>`.
+After each `.ready` file for `01-text-preview`, `61-compact-toolbar`, and
+`62-zoomed-workspace` appears, acknowledge it with the matching `.continue`
+file. Read `63-pane-motion.json` before advancing to subsequent scenarios.
+
+Scene 63 uses the AppKit toolbar and View menu and exercises the Command-B
+reversal. The driver requires archive focus, the original Guide.txt preview with
+verified CRC32, and restoration of both pane widths. The stable frame is
+2560 × 1600 client pixels at 1280 × 800 window points. The existing macOS
+motion setting allowed animation and stayed unchanged. The fixture ZIP was
+byte-identical after all four attempts.
+
+| Measured outcome | Completed attempt 3 | Completed attempt 4 |
+| --- | ---: | ---: |
+| Intermediate updates per full transition | 28–44 | 29–49 |
+| Full transition duration | 250.93–257.24 ms | 251.23–260.10 ms |
+| Longest interval between changed workspace frames | 21.51 ms | 23.52 ms |
+| Inspector closing, longest interval | 16.73 ms | 16.53 ms |
+
+The first attempt reached the zoomed workspace and stopped in Scene 63
+when the capture reported lost archive focus. The second stopped in the same
+scene because no intermediate update was observed while Inspector closed.
+Neither failure yielded a timing trace. Their causes remain unverified. The timings above
+come from changed workspace frames recorded by the renderer. Compositor
+presentation intervals and held-drag seam alignment on the physical display
+remain open. The client images include the local Files pane and stay on the
+physical Mac. [Measured traces and all four outcomes](physical-retina-pane-toggles.json)
