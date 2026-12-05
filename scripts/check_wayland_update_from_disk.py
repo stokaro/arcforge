@@ -183,7 +183,7 @@ def run(application, output, source, mode):
                     # Breeze uses a directory dialog whose editable location is
                     # above OK. Its file dialog's Alt+N is a different control.
                     confirm = wait('Breeze folder picker OK', lambda: menu_location(
-                        output, 'ok', (1016, 679, 74, 31)))
+                        output, 'ok', (1000, 650, 200, 150)))
                     click((confirm[0] - 184, confirm[1] - 38))
                     keys('ctrl+a')
                     xdotool('type', '--clearmodifiers', '--delay', '12', str(path))
@@ -246,8 +246,10 @@ def run(application, output, source, mode):
             steps['row_picker'] = wait('folder chooser from the row menu', lambda: dialog(chooser_title))
             choose(disk)
             review('06-row-review', required)
-            click(wait('the rendered Stage Changes button', lambda: menu_location(
-                output, 'stage changes', (410, 155, 640, 685))))
+            stage = wait('the rendered Stage Changes button', lambda: menu_location(
+                output, 'stage changes', (410, 155, 740, 685)))
+            shutil.copyfile(output / 'menu-sample.png', output / '06-row-review.png')
+            click(stage)
 
             def changed_rows():
                 item = row('Match.txt')

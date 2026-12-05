@@ -313,6 +313,9 @@ function Submit-FileDialog([IntPtr]$Dialog, [string]$Action, [string]$Path) {
         [PreviewDesktop]::Key($Dialog, 0x41, 0x11)
         [PreviewDesktop]::Key($Dialog, 0x43, 0x11)
         if ((Get-Clipboard -Raw) -cne $Path) { throw 'The Folder edit did not retain the fixture path.' }
+        # Moving focus closes Explorer's path suggestions, which can cover the
+        # Select Folder button while the edit remains focused.
+        [PreviewDesktop]::Key($Dialog, 0x09, 0)
         $accept = Wait-For 'Select Folder in the native chooser' { Find-Control $Dialog $Action }
         Click-Center $Dialog $accept
     } else {

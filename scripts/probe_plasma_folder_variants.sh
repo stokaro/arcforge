@@ -2,6 +2,7 @@
 set -euo pipefail
 
 mode=${ARCFORGE_UPDATE_MODE:?Choose update or freshen}
+mode+="${ARCFORGE_REPLAY_TAG:+-$ARCFORGE_REPLAY_TAG}"
 out="/home/replay/evidence-folder-$mode"
 bundle=/opt/arcforge-0.1.0-dev-aarch64-unknown-linux-gnu
 export DISPLAY=:92 XDG_SESSION_TYPE=wayland LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1
