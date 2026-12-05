@@ -66,6 +66,25 @@ jobs:
           git restore --source HEAD -- Cargo.toml Cargo.lock
           cargo build --locked --target "$TARGET" -p arcforge --features native-capture
           bash scripts/run_cjk_wayland.sh "$app" "$fixture" "$RUNNER_TEMP/cjk/fixed"
+      - name: Verify the same archive with no usable CJK font in Fontconfig
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$CARGO_TARGET_DIR/$TARGET/debug/arcforge"
+          fixture="$RUNNER_TEMP/cjk/Scoped.zip"
+          export FONTCONFIG_FILE="$RUNNER_TEMP/cjk/latin-only.conf"
+          cat > "$FONTCONFIG_FILE" <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <dir>/usr/share/fonts/truetype/dejavu</dir>
+            <cachedir prefix="xdg">fontconfig</cachedir>
+          </fontconfig>
+          EOF
+          test -z "$(fc-list :charset=65e5 --format '%{family}')"
+          bash scripts/run_cjk_wayland.sh "$app" "$fixture" "$RUNNER_TEMP/cjk/no-cjk"
+          python scripts/replay_cjk_fonts.py verify-missing "$RUNNER_TEMP/cjk/fixed" "$RUNNER_TEMP/cjk/no-cjk"
       - name: Render baseline and candidate on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -74,12 +93,13 @@ jobs:
           $app = Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug/arcforge.exe"
           $out = Join-Path $env:RUNNER_TEMP "cjk"
           $fixture = Join-Path $out "Scoped.zip"
-          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' |
-            Select-Object -ExpandProperty PSObject |
-            Select-Object -ExpandProperty Properties |
+          $fontRegistry = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts'
+          $fonts = @($fontRegistry.PSObject.Properties |
             Where-Object Name -Match 'Gothic|Meiryo|Noto|Japanese' |
-            Select-Object Name, Value |
-            ConvertTo-Json | Out-File (Join-Path $out 'installed-fonts.json') -Encoding utf8
+            Select-Object Name, Value)
+          ConvertTo-Json -InputObject $fonts | Out-File (Join-Path $out 'installed-fonts.json') -Encoding utf8
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture |
+            ConvertTo-Json | Out-File (Join-Path $out 'os.json') -Encoding utf8
           python ./scripts/replay_cjk_fonts.py capture $app $fixture (Join-Path $out 'baseline')
           if ($LASTEXITCODE -ne 0) { throw 'Baseline render failed.' }
           git restore --source HEAD -- Cargo.toml Cargo.lock

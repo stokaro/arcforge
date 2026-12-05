@@ -74,6 +74,28 @@ def compare(baseline, fixed, minimum_names):
     print(json.dumps(report, indent=2))
 
 
+def verify_missing(fixed, missing):
+    assert (fixed / "source.json").read_bytes() == (missing / "source.json").read_bytes()
+    report = {}
+    for size in WIDTHS:
+        for theme in THEMES:
+            path = Path(size) / f"arcforge-{theme}.json"
+            with_font, without_font = (
+                json.loads((root / path).read_text(encoding="utf-8"))
+                for root in (fixed, missing)
+            )
+            previous, current = (r["glyph_coverage"] for r in (with_font, without_font))
+            assert with_font["label"] == without_font["label"] == NAME, path
+            assert previous["regular"] and previous["semibold"], (path, previous)
+            assert not current["regular"] and not current["semibold"], (path, current)
+            assert previous["ascii_width_points"] == current["ascii_width_points"], (path, previous, current)
+            assert len([shape for shape in without_font["painted_names"] if shape["fully_visible"]]) == 3, (
+                path, without_font["painted_names"]
+            )
+            report[f"{size}/{theme}"] = current
+    (missing / "without-fallback.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_subparsers(dest="mode", required=True)
 run = modes.add_parser("capture")
@@ -83,8 +105,13 @@ verify = modes.add_parser("compare")
 verify.add_argument("baseline", type=Path)
 verify.add_argument("fixed", type=Path)
 verify.add_argument("--minimum-names", type=int, default=3)
+negative = modes.add_parser("verify-missing")
+negative.add_argument("fixed", type=Path)
+negative.add_argument("missing", type=Path)
 args = parser.parse_args()
 if args.mode == "capture":
     capture(args.binary.resolve(), args.archive.resolve(), args.output.resolve())
-else:
+elif args.mode == "compare":
     compare(args.baseline, args.fixed, args.minimum_names)
+else:
+    verify_missing(args.fixed, args.missing)
