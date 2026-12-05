@@ -55,7 +55,7 @@ with zipfile.ZipFile(fixture, "x") as archive:
 digest = hashlib.sha256(fixture.read_bytes()).digest()
 
 protocol = out / "wayland-client.log"
-pointer_events = re.compile(rb"wl_pointer[@#]\d+\.button\(\d+,\s*\d+,\s*(\d+),\s*([01])\)")
+pointer_events = re.compile(rb"wl_pointer[@#](\d+)\.button\((\d+),\s*(\d+),\s*(\d+),\s*([01])\)")
 desktop_name = os.environ["XDG_CURRENT_DESKTOP"]
 results = {"status": "failed", "desktop": desktop_name, "appearance": args.appearance, "stages": []}
 
@@ -251,7 +251,7 @@ class MutterPointer:
 def pointer_observation(offset, codes, down):
     with protocol.open("rb") as trace:
         trace.seek(offset)
-        return next((int(button) for button, state in pointer_events.findall(trace.read())
+        return next((int(button) for _, _, _, button, state in pointer_events.findall(trace.read())
                      if int(button) in codes and int(state) == down), None)
 
 
@@ -294,10 +294,16 @@ def replay_side_button(root, send, button, codes, origin, destination, frame):
     require_location(root, destination, frame)
     with protocol.open("rb") as trace:
         trace.seek(offset)
-        events = [(int(code), int(state)) for code, state in pointer_events.findall(trace.read())]
-    assert events == [(observed, 1), (observed, 0)], events
+        notifications = [tuple(map(int, match)) for match in pointer_events.findall(trace.read())]
+    # One seat event can be announced on multiple wl_pointer objects. Check
+    # for duplicates within each object, then compare distinct seat events.
+    assert len(notifications) == len(set(notifications)), notifications
+    event_identities = list(dict.fromkeys(event[1:] for event in notifications))
+    assert [event[2:] for event in event_identities] == [(observed, 1), (observed, 0)], notifications
+    resource_count = len({event[0] for event in notifications})
     results["stages"][-1].update({"input_button": button, "wl_pointer_button": observed,
-                                  "origin_preserved_on_press": True, "observed_stable_seconds": 0.6})
+                                  "origin_preserved_on_press": True, "observed_stable_seconds": 0.6,
+                                  "wayland_events": len(event_identities), "pointer_resources": resource_count})
 
 
 def go_items(anchor):
