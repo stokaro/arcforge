@@ -265,13 +265,25 @@ do {
     _ = try waitForElement(view, named: "Focus Next Pane")
     try capture(output.appendingPathComponent("04-view-menu.png"),
         frame: CGRect(x: display.minX, y: display.minY, width: display.width, height: min(660, display.height)))
-    click(try point(previous))
-    guard let returnFocus = attribute(ax, "AXFocusedUIElement"),
-          CFGetTypeID(returnFocus) == AXUIElementGetTypeID() else {
-        throw ProbeError(description: "View did not return focus to the workspace")
+    let pressResult = AXUIElementPerformAction(previous, kAXPressAction as CFString)
+    if pressResult != .success {
+        click(try point(previous))
     }
-    try require(attribute(returnFocus as! AXUIElement, "AXDescription") as? String == "Search Files",
-        "Focus Previous Pane did not focus Files")
+    let deadline = Date().addingTimeInterval(6)
+    var menuFocus: String?
+    repeat {
+        if let returnFocus = attribute(ax, "AXFocusedUIElement"),
+           CFGetTypeID(returnFocus) == AXUIElementGetTypeID() {
+            menuFocus = attribute(returnFocus as! AXUIElement, "AXDescription") as? String
+        }
+        if menuFocus == "Search Files" { break }
+        pause(0.10)
+    } while Date() < deadline
+    try capture(output.appendingPathComponent("05-menu-result.png"), frame: frame)
+    report["menu_press_result"] = pressResult.rawValue
+    if let menuFocus { report["menu_result_focus"] = menuFocus }
+    try require(menuFocus == "Search Files",
+        "Focus Previous Pane did not focus Files. Focused element: \(menuFocus ?? "unknown")")
     report["view_menu"] = "previous-pane-focuses-files"
     try require(try Data(contentsOf: fixture) == reference, "Fixture changed")
     report["query"] = "needle"

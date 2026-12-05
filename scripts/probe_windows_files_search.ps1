@@ -5,6 +5,13 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated hosted
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @'
+using System.Runtime.InteropServices;
+public static class ProbePointer {
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
+}
+'@
 $settings = Join-Path $Output 'settings'
 New-Item -ItemType Directory -Force $settings | Out-Null
 Set-Content (Join-Path $settings 'settings.json') '{"appearance":"light","favorites_visible":true,"inspector_visible":true,"window":{"width":880,"height":600}}'
@@ -76,11 +83,23 @@ try {
     $menu = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File "$PSScriptRoot/capture_windows_menu.ps1" -AppProcessId $app.Id -Output (Join-Path $Output '04-view-menu.png')
     if ($LASTEXITCODE -ne 0) { throw 'Could not capture the native View popup' }
     $menu | Set-Content (Join-Path $Output 'menu.json')
-    $entries = ($menu | ConvertFrom-Json).menu_items -join ' '
+    $snapshot = $menu | ConvertFrom-Json
+    $entries = $snapshot.menu_items -join ' '
     if ($entries -notmatch 'Focus Previous Pane' -or $entries -notmatch 'Focus Next Pane') {
         throw 'The View popup did not offer both pane commands'
     }
-    Desktop-Keys '{END}{UP}{UP}{ENTER}'
+    $popup = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][Int64]$snapshot.window_id)
+    $type = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)
+    $item = $popup.FindAll([Windows.Automation.TreeScope]::Descendants, $type) |
+        Where-Object { $_.Current.Name -like 'Focus Previous Pane*' } | Select-Object -First 1
+    if (-not $item) { throw 'Could not resolve the pane menu item bounds.' }
+    $bounds = $item.Current.BoundingRectangle
+    if (-not [ProbePointer]::SetCursorPos([int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))) {
+        throw 'Could not move the pointer to Focus Previous Pane.'
+    }
+    [ProbePointer]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero)
+    [ProbePointer]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
     $null = Wait-For 'Files focus after the View command' {
         (Query-Name $root 'Search Files').Current.HasKeyboardFocus
     }

@@ -84,8 +84,10 @@ with (out / "app.log").open("w") as log:
             for node in walk(root)))
         capture("03-archive.png")
         keys("alt+v")
-        previous = wait("View > Focus Previous Pane", lambda: search(root, "Focus Previous Pane"))
-        assert search(root, "Focus Next Pane")
+        previous = wait("View > Focus Previous Pane", lambda: next((
+            node for node in walk(root) if (node.name or "").startswith("Focus Previous Pane")
+        ), None))
+        assert any((node.name or "").startswith("Focus Next Pane") for node in walk(root))
         capture("04-view-menu.png")
         previous.queryAction().doAction(0)
         wait("Files focus after the View command", lambda: any(
