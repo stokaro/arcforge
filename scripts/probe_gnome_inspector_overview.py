@@ -78,6 +78,21 @@ def snapshot(path):
     shell('import', '-window', 'root', str(path))
 
 
+def reveal_property(root, name, maximum_y):
+    # The 900 × 660 ArcForge client is centered in this 1440 × 900
+    # nested GNOME output. Scroll inside the right pane.
+    xdotool('mousemove', '1080', '620')
+    for _ in range(10):
+        node = find(root, name)
+        if node:
+            bounds = window_rect(node)
+            if 350 <= bounds[1] <= maximum_y:
+                return bounds
+        xdotool('click', '5')
+        time.sleep(0.20)
+    raise AssertionError(f'Could not reveal {name!r} in the Inspector viewport')
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -121,19 +136,23 @@ def main():
             normal = wait('normal archive overview', overview)
             report['normal_overview_bounds'] = window_rect(normal)
             report['normal_entries_row'] = wait('side-by-side Entries and count', lambda: inspector_row(root, False))
+            xdotool('mousemove', '1280', '510')
             snapshot(args.output / '01-overview.png')
             xdotool('key', '--clearmodifiers', '--repeat', '14', '--delay', '100', 'ctrl+equal')
             heading = wait('scaled Name header', lambda: next((node for node in walk(root) if node.name == 'Name' and window_rect(node)[3] >= 55), None))
             report['table_header'] = window_rect(heading)
             report['compact_overview_bounds'] = window_rect(wait('compact archive overview', overview))
             report['stacked_entries_row'] = wait('Entries above the count', lambda: inspector_row(root, True))
-            report['compressed_label'] = window_rect(wait('Compressed label', lambda: find(root, 'Compressed')))
+            report['revealed_entries_label'] = reveal_property(root, 'Entries', 490)
             snapshot(args.output / '02-compact-overview.png')
+            report['revealed_compressed_label'] = reveal_property(root, 'Compressed', 490)
+            snapshot(args.output / '03-compact-compressed.png')
+            xdotool('mousemove', '1280', '510')
             xdotool('key', '--clearmodifiers', '--repeat', '14', '--delay', '100', 'ctrl+minus')
             wait('normal table heading', lambda: next((node for node in walk(root) if node.name == 'Name' and 0 < window_rect(node)[3] < 32), None))
             assert native_window()['keyboard_focus'], 'The native workspace lost keyboard focus'
             report['restored_entries_row'] = wait('restored side-by-side Entries and count', lambda: inspector_row(root, False))
-            snapshot(args.output / '03-restored-overview.png')
+            snapshot(args.output / '04-restored-overview.png')
             report['passed'] = True
         except BaseException:
             report['accessibility_names'] = sorted({node.name for node in walk(desktop) if node.name})
