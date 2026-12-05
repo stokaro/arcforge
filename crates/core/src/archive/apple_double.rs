@@ -50,6 +50,63 @@ const MAX_NAME_BYTES: usize = 127;
 pub(crate) const FINDER_INFO_NAME: &str = "com.apple.FinderInfo";
 pub(crate) const RESOURCE_FORK_NAME: &str = "com.apple.ResourceFork";
 
+/// What extraction does with the AppleDouble members it selects (#494).
+/// A `._` file that holds more than metadata is not a member and is an
+/// ordinary file whatever the choice.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppleDoubleChoice {
+    /// Apply each member as the metadata of the item it describes, and
+    /// write no `._` file. Only macOS stores this metadata.
+    Apply,
+    /// Write each member as an ordinary `._` file with its exact bytes,
+    /// under the checks, conflict choices and placement of any other file.
+    Keep,
+    /// Neither apply nor write the members.
+    Skip,
+}
+
+impl AppleDoubleChoice {
+    /// The choices this system offers: Apply only on macOS, which stores
+    /// the metadata.
+    #[cfg(target_os = "macos")]
+    pub const AVAILABLE: &'static [Self] = &[Self::Apply, Self::Keep, Self::Skip];
+    #[cfg(not(target_os = "macos"))]
+    pub const AVAILABLE: &'static [Self] = &[Self::Keep, Self::Skip];
+
+    /// Whether this system offers the choice.
+    pub fn is_available(self) -> bool {
+        Self::AVAILABLE.contains(&self)
+    }
+
+    /// The name in settings, the command line and JSON.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Apply => "apply",
+            Self::Keep => "keep",
+            Self::Skip => "skip",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Apply, Self::Keep, Self::Skip]
+            .into_iter()
+            .find(|choice| choice.key() == key)
+    }
+}
+
+impl Default for AppleDoubleChoice {
+    /// Apply on macOS, as macOS tar and Finder's Archive Utility do; leave
+    /// out elsewhere, where the metadata has no place.
+    fn default() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Apply
+        } else {
+            Self::Skip
+        }
+    }
+}
+
 /// What an AppleDouble member describes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "entry_id")]
@@ -74,23 +131,31 @@ pub struct AppleDoubleItem {
     pub action: AppleDoubleAction,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AppleDoubleAction {
     /// Apply the member as the extended attributes, Finder info and
     /// resource fork of the item it describes (macOS).
     Apply,
-    /// Leave the member out. It is never written as a file.
+    /// Write the member as an ordinary file at `written`, its output path.
+    Keep { written: String },
+    /// Neither apply nor write the member.
     Skip { reason: AppleDoubleSkip },
 }
 
-/// Why an AppleDouble member was not applied. It is never written as a
-/// file either way.
+/// Why an AppleDouble member was neither applied nor written as a file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppleDoubleSkip {
-    /// This system does not store macOS metadata.
-    NotStored,
+    /// Leave Out was chosen for the members.
+    LeftOut,
+    /// Keep as `._` Files was chosen, but the member is `._.`, a name that
+    /// ends in a dot, which the path policy refuses for any file.
+    TrailingDot,
+    /// Keep as `._` Files was chosen, but its file was not written: it was
+    /// skipped because of what exists, left out by the layout, or the
+    /// extraction stopped first.
+    FileNotWritten,
     /// The item it describes is not part of this extraction: not selected,
     /// left out by the layout, or itself a member that is not written.
     NotExtracted,
@@ -115,7 +180,9 @@ impl AppleDoubleSkip {
     /// A clause for a report line.
     pub fn label(self) -> &'static str {
         match self {
-            Self::NotStored => "this system does not store macOS metadata",
+            Self::LeftOut => "Leave Out is chosen for macOS metadata",
+            Self::TrailingDot => "a name that ends in a dot cannot be written",
+            Self::FileNotWritten => "its ._ file was not written",
             Self::NotExtracted => "the item it describes is not extracted",
             Self::NotAFileOrFolder => "the item it describes is a link or special file",
             Self::NotWritten => "the item it describes was not written",
@@ -147,6 +214,10 @@ pub enum AppleDoubleResult {
     Applied {
         applied: Vec<String>,
         not_applied: Vec<NotAppliedMetadata>,
+    },
+    /// The member was written as an ordinary file at `written`.
+    Kept {
+        written: String,
     },
     Skipped {
         reason: AppleDoubleSkip,

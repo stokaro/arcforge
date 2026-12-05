@@ -18,20 +18,20 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
-    ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
-    IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits, ListingRequest,
-    ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
-    MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
-    PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
-    SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits, TraversalBudget,
-    TraversalLimits, UpdateMode, archive_properties, builtin_registry, container_listing,
-    diagnose_open, entry_properties, escape_display, export_entry, export_listing_with_progress,
-    extract_archive_with, parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder,
-    plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
+    ArchiveSnapshot, CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits,
+    ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan,
+    InputRequest, IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits,
+    ListingRequest, ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction,
+    MetadataPolicy, MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest,
+    OutputAction, PasswordStatus, Placement, PlanSummary, Publication, RenameTarget,
+    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
+    TraversalBudget, TraversalLimits, UpdateMode, archive_properties, builtin_registry,
+    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
+    export_listing_with_progress, extract_archive_with, parse_checksum_list, plan_copy,
+    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction, scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -201,6 +201,12 @@ Options:
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
   --preserve-metadata        Restore supported UTC times and safe permissions (extract)
+  --apple-double CHOICE      AppleDouble members of a TAR from macOS tar (._name, the
+                             macOS metadata of name): apply sets it on the extracted
+                             item and writes no ._ file (macOS only; the default
+                             there), keep writes each as an ordinary file with its
+                             bytes, skip writes and applies nothing (the default on
+                             Windows and Linux) (extract)
   --overwrite                With --output, replace that archive atomically if it exists,
                              or create it, for ordinary edit commands
   --expect-rewrite ID        Require the rewrite review ID from the targeted dry run
@@ -861,6 +867,7 @@ fn archive_options(
                     | "--if-exists"
                     | "--folders"
                     | "--choice"
+                    | "--apple-double"
                     | "--mode"
                     | "--open-as"
                     | "--inner"
@@ -1005,6 +1012,7 @@ fn archive_options(
                         );
                     }
                 }
+                "--apple-double" => extraction.apple_double = apple_double_choice(value)?,
                 "--folders" => {
                     extraction.folders = conflict_choice(value)?;
                     if !extraction.folders.applies_to_folders() {
@@ -1393,6 +1401,7 @@ fn archive_options(
         "--flat",
         "--skip-empty-folders",
         "--preserve-metadata",
+        "--apple-double",
     ];
     if operation != ArchiveOperation::Extract
         && let Some(option) = extraction_options
@@ -1766,6 +1775,17 @@ fn summary_text(summary: &PlanSummary) -> String {
     }
     text.push('.');
     text
+}
+
+/// `--apple-double`: apply, which only macOS can, keep or skip.
+fn apple_double_choice(value: &str) -> Result<AppleDoubleChoice, String> {
+    match AppleDoubleChoice::from_key(value) {
+        Some(choice) if choice.is_available() => Ok(choice),
+        Some(_) => Err(
+            "--apple-double apply needs macOS, which stores this metadata; use keep or skip".into(),
+        ),
+        None => Err("--apple-double must be apply (macOS only), keep or skip".into()),
+    }
 }
 
 fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
@@ -2621,8 +2641,11 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     }
     for item in &preview.apple_double {
         use arcforge_core::archive::AppleDoubleAction;
-        let action = match item.action {
+        let action = match &item.action {
             AppleDoubleAction::Apply => format!("apply to {}", described(&item.describes)),
+            AppleDoubleAction::Keep { written } => {
+                format!("keep as file {}", escape_display(written))
+            }
             AppleDoubleAction::Skip { reason } => format!("leave out ({})", reason.label()),
         };
         let _ = writeln!(
@@ -2881,8 +2904,8 @@ fn described(path: &str) -> String {
     }
 }
 
-/// One line for each AppleDouble member: what was applied to which item, or
-/// why it was left out. None is written as a file.
+/// One line for each AppleDouble member: what was applied to which item,
+/// the file it was kept as, or why it was left out.
 fn apple_double_lines(outcomes: &[arcforge_core::archive::AppleDoubleOutcome]) -> String {
     use arcforge_core::archive::AppleDoubleResult;
     use std::fmt::Write;
@@ -2917,6 +2940,13 @@ fn apple_double_lines(outcomes: &[arcforge_core::archive::AppleDoubleOutcome]) -
                     let _ = write!(text, "; not applied: {rest}");
                 }
                 text.push('\n');
+            }
+            AppleDoubleResult::Kept { written } => {
+                let _ = writeln!(
+                    text,
+                    "macOS metadata {path}: kept as file {}",
+                    escape_display(written)
+                );
             }
             AppleDoubleResult::Skipped { reason } => {
                 let _ = writeln!(text, "macOS metadata {path}: left out ({})", reason.label());

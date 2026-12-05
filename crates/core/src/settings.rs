@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::archive::StreamLimits;
+use crate::archive::{AppleDoubleChoice, StreamLimits};
 
 /// Most bytes read from a settings file. Settings are a handful of keys.
 pub const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
@@ -32,6 +32,7 @@ pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
+const TAR_APPLE_DOUBLE: &str = "tar_apple_double";
 const WINDOW: &str = "window";
 const SCHEMA_VERSION: &str = "schema_version";
 const FAVORITE_PLACES: &str = "favorite_places";
@@ -425,6 +426,25 @@ impl Settings {
             .insert(ZIP_WRITE_PROFILE.into(), Value::from(profile.key()));
     }
 
+    /// What extracting a TAR does with its AppleDouble members, the macOS
+    /// metadata choice. Only a choice the user makes writes it, and Reset
+    /// Settings removes it. No saved value, a value this version does not
+    /// know, or one this system does not offer, such as Apply in settings
+    /// that a Mac shares, is the system's default.
+    pub fn tar_apple_double(&self) -> AppleDoubleChoice {
+        self.values
+            .get(TAR_APPLE_DOUBLE)
+            .and_then(Value::as_str)
+            .and_then(AppleDoubleChoice::from_key)
+            .filter(|choice| choice.is_available())
+            .unwrap_or_default()
+    }
+
+    pub fn set_tar_apple_double(&mut self, choice: AppleDoubleChoice) {
+        self.values
+            .insert(TAR_APPLE_DOUBLE.into(), Value::from(choice.key()));
+    }
+
     pub fn appearance(&self) -> Appearance {
         self.values
             .get(APPEARANCE)
@@ -655,6 +675,7 @@ impl Settings {
             ARCHIVE_COLUMN_WIDTHS,
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
+            TAR_APPLE_DOUBLE,
             WINDOW,
             FAVORITE_PLACES,
             PANE_SIZES,
@@ -987,6 +1008,38 @@ mod tests {
         assert_eq!(reset.zip_write_profile(), ZipWriteProfile::NoLimits);
         let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(values.get("zip_write_profile").is_none());
+    }
+
+    #[test]
+    fn the_tar_macos_metadata_choice_is_kept_and_defaults_to_the_system() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let fresh = Settings::load(&path).unwrap();
+        assert_eq!(fresh.tar_apple_double(), AppleDoubleChoice::default());
+        for &choice in AppleDoubleChoice::AVAILABLE {
+            let saved = update(&path, |settings| settings.set_tar_apple_double(choice)).unwrap();
+            assert_eq!(saved.tar_apple_double(), choice);
+            assert_eq!(Settings::load(&path).unwrap().tar_apple_double(), choice);
+        }
+        let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(values["tar_apple_double"], "skip");
+        // A newer version's value, or Apply from a Mac on another system,
+        // is the default here and stays in the file.
+        for saved in ["future", "apply"] {
+            fs::write(&path, format!(r#"{{"tar_apple_double":"{saved}"}}"#)).unwrap();
+            let settings =
+                update(&path, |settings| settings.set_appearance(Appearance::Dark)).unwrap();
+            let expected = AppleDoubleChoice::from_key(saved)
+                .filter(|choice| choice.is_available())
+                .unwrap_or_default();
+            assert_eq!(settings.tar_apple_double(), expected);
+            let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(values["tar_apple_double"], saved);
+        }
+        let reset = update(&path, Settings::reset_owned).unwrap();
+        assert_eq!(reset.tar_apple_double(), AppleDoubleChoice::default());
+        let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(values.get("tar_apple_double").is_none());
     }
 
     #[test]

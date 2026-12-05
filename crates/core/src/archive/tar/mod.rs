@@ -177,30 +177,31 @@ const TAR_EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
 };
 
 /// AppleDouble members (`._name` beside `name`) carry macOS metadata.
-/// macOS applies them to what the extraction writes; other systems leave
-/// them out. Neither writes them as files.
+/// The extraction's choice decides what happens to them: macOS applies
+/// them by default, and every system can keep them as `._` files or leave
+/// them out, the default elsewhere.
 #[cfg(target_os = "macos")]
 const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
     field: MetadataField::ExtendedAttributesAndResourceForks,
     action: MetadataAction::Transform,
-    description: "AppleDouble members (._name beside name, and ._. for the archive's folder) are applied as the extended attributes, Finder info and resource fork of the file or folder the extraction writes, not written as files. The quarantine attribute, ACLs and attributes the system manages are not applied, and an item that existed before keeps its own. Extended attributes in PAX records stay in the archive.",
+    description: "AppleDouble members (._name beside name, and ._. for the archive's folder) follow the macOS metadata choice. Apply to Files, the default, sets each as the extended attributes, Finder info and resource fork of the file or folder the extraction writes and writes no ._ file; the quarantine attribute, ACLs and attributes the system manages are not applied, and an item that existed before keeps its own. Keep as ._ Files writes each as an ordinary file with its bytes, and Leave Out writes nothing. Extended attributes in PAX records stay in the archive.",
 };
 #[cfg(not(target_os = "macos"))]
 const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
     field: MetadataField::ExtendedAttributesAndResourceForks,
     action: MetadataAction::Unsupported,
-    description: "Extended attributes stay in the archive. AppleDouble members (._name beside name, and ._. for the archive's folder) hold macOS metadata this system does not store: they are listed and left out, not written as files.",
+    description: "Extended attributes stay in the archive. AppleDouble members (._name beside name, and ._. for the archive's folder) hold macOS metadata this system does not store: Leave Out, the default, lists them and writes nothing, and Keep as ._ Files writes each as an ordinary file with its bytes.",
 };
 
 #[cfg(target_os = "macos")]
-const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. AppleDouble members are applied as macOS metadata, not written as files. Owners, ACLs, other extended attributes and devices stay in the archive.";
+const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Owners, ACLs, other extended attributes and devices stay in the archive.";
 #[cfg(not(target_os = "macos"))]
-const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. Owners, ACLs, extended attributes and devices stay in the archive, and AppleDouble members are left out, not written as files.";
+const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. Owners, ACLs, extended attributes and devices stay in the archive, and AppleDouble members are left out or kept as ._ files, as chosen.";
 
 #[cfg(target_os = "macos")]
-const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. AppleDouble members are applied as macOS metadata, not written as files. Setuid, setgid and sticky bits, owners, ACLs, other extended attributes and devices are never applied.";
+const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Setuid, setgid and sticky bits, owners, ACLs, other extended attributes and devices are never applied.";
 #[cfg(not(target_os = "macos"))]
-const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. Setuid, setgid and sticky bits, owners, ACLs, extended attributes and devices are never applied, and AppleDouble members are left out, not written as files.";
+const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. Setuid, setgid and sticky bits, owners, ACLs, extended attributes and devices are never applied, and AppleDouble members are left out or kept as ._ files, as chosen.";
 
 pub(super) const TAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,

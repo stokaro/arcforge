@@ -104,11 +104,12 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, ConflictChoice,
-    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
-    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId,
-    NameProvenance, NameState, Placement, UpdateMode, escape_display,
+    AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
+    ConflictChoice, DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits,
+    ExtractionOptions, ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat,
+    ListingScope, NameCandidateId, NameProvenance, NameState, Placement, UpdateMode,
+    escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -160,6 +161,9 @@ pub enum WorkspaceCommand {
     },
     ResetWorkspaceSettings,
     ZipWriteLimits,
+    /// File > macOS Metadata in TAR…: what extracting a TAR does with its
+    /// AppleDouble members (#494).
+    TarMetadata,
     CloseArchive,
     CloseWindow,
     DeleteSelected,
@@ -273,6 +277,7 @@ pub struct ToolbarState {
     pub can_open: bool,
     pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
+    pub can_choose_tar_metadata: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
@@ -626,6 +631,9 @@ pub struct ArchiveWorkspace {
     show_desktop_toolbar: bool,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
+    /// What extracting a TAR does with its AppleDouble members.
+    tar_apple_double: AppleDoubleChoice,
+    tar_metadata_dialog: Option<preferences::TarMetadataDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
     #[cfg(windows)]
@@ -980,6 +988,8 @@ impl ArchiveWorkspace {
             show_desktop_toolbar: true,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
             write_limits_dialog: None,
+            tar_apple_double: AppleDoubleChoice::default(),
+            tar_metadata_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
             #[cfg(windows)]
@@ -1229,6 +1239,7 @@ impl ArchiveWorkspace {
             can_open: idle,
             can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
+            can_choose_tar_metadata: self.can_choose_write_limits(),
             can_close: has_archive && idle,
             can_extract_all: can_extract
                 && self
@@ -1759,6 +1770,7 @@ impl ArchiveWorkspace {
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if self.write_limits_dialog.is_some()
+            || self.tar_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.modal_archive_alert_pending()
         {
@@ -1839,6 +1851,10 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ZipWriteLimits if self.can_choose_write_limits() => {
                 self.write_limits_dialog = Some(preferences::WriteLimitsDialog::default());
+                context.request_repaint();
+            }
+            WorkspaceCommand::TarMetadata if self.can_choose_write_limits() => {
+                self.tar_metadata_dialog = Some(preferences::TarMetadataDialog::default());
                 context.request_repaint();
             }
             WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(context),
@@ -2134,6 +2150,7 @@ impl ArchiveWorkspace {
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
         self.service_write_limits(parent, context);
+        self.service_tar_metadata(parent, context);
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
         self.service_temporary_work(parent, context);
@@ -4631,6 +4648,7 @@ impl ArchiveWorkspace {
             && self.extraction.metadata_review.is_none()
             && self.new_archive.is_none()
             && self.write_limits_dialog.is_none()
+            && self.tar_metadata_dialog.is_none()
             && self.reset_settings_dialog.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
@@ -4638,6 +4656,7 @@ impl ArchiveWorkspace {
 
     fn reject_during_file_job(&mut self) -> bool {
         if self.write_limits_dialog.is_some()
+            || self.tar_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.save_review.is_some()
@@ -4773,6 +4792,7 @@ impl ArchiveWorkspace {
             self.selected_folders.hash(&mut hasher);
         }
         self.extraction_defaults.flatten.hash(&mut hasher);
+        self.tar_apple_double.hash(&mut hasher);
         hasher.finish()
     }
 
@@ -4822,14 +4842,15 @@ impl ArchiveWorkspace {
         let entries = self
             .selected_entries
             .iter()
-            .filter(|id| document.snapshot.apple_double(**id).is_none())
             .filter_map(|id| document.entry(*id))
+            .filter(|entry| extract_into::is_output(document, entry, self.tar_apple_double))
             .map(|entry| entry.name.display.as_str());
         let folders = self.selected_folders.iter().map(String::as_str);
         extract_into::top_level(
             document,
             entries.chain(folders),
             scope == ExtractionScope::All,
+            self.tar_apple_double,
         )
     }
 
@@ -4886,8 +4907,16 @@ impl ArchiveWorkspace {
             return;
         }
         self.error = None;
-        let options = self.extraction_defaults.options(self.extraction.placement);
+        let options = self
+            .extraction_defaults
+            .options(self.extraction.placement, self.tar_apple_double);
         let policy = options.metadata_policy(&document.snapshot);
+        // A TAR from macOS tar: say what happens to its `._` members and
+        // where that is chosen.
+        let apple_double = document
+            .snapshot
+            .has_apple_double()
+            .then(|| preferences::tar_metadata_line(self.tar_apple_double));
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
@@ -4898,7 +4927,8 @@ impl ArchiveWorkspace {
         if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
         } else {
-            self.extraction.metadata_review = Some(extraction_metadata::Review::choose(policy));
+            self.extraction.metadata_review =
+                Some(extraction_metadata::Review::choose(policy, apple_double));
             context.request_repaint();
         }
     }
@@ -6131,6 +6161,16 @@ impl ArchiveWorkspace {
             ui.close();
         }
         if ui
+            .add_enabled(
+                self.can_choose_write_limits(),
+                egui::Button::new(preferences::TAR_METADATA),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::TarMetadata, ui.ctx());
+            ui.close();
+        }
+        if ui
             .add_enabled(idle, egui::Button::new("Settings…"))
             .clicked()
         {
@@ -6379,7 +6419,10 @@ impl ArchiveWorkspace {
 
     /// Rectangle reserved by Files for the native search and refresh controls.
     pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
-        if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
+        if self.write_limits_dialog.is_some()
+            || self.tar_metadata_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
+        {
             return None;
         }
         let bounds = self.native_files_controls?;

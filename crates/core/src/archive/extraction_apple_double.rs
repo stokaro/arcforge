@@ -1,17 +1,20 @@
 //! AppleDouble members in extraction: macOS metadata stored as `._name`
 //! beside `name`, and `._.` for the folder the archive was made from.
 //!
-//! A member is never written as a file. On macOS it is applied as the
-//! extended attributes, Finder info and resource fork of the item it
-//! describes, but only to an item this extraction wrote: a file or folder
-//! that existed before keeps its own metadata. Each member is read where it
-//! is in the archive, so a compressed TAR is still decoded in one pass. macOS
-//! tar stores it just before its item, so its bytes wait in memory until
-//! the item is written and are applied through the open file. A member
-//! stored after its item is applied to the item written earlier, which is
-//! reopened without following links and checked to be the same object.
+//! [`AppleDoubleChoice`](super::AppleDoubleChoice) decides what happens to
+//! them. Keep makes each member an ordinary file of the plan, which this
+//! module only reports on; Skip leaves them all out. Apply, on macOS, sets
+//! a member as the extended attributes, Finder info and resource fork of
+//! the item it describes, but only on an item this extraction wrote: a
+//! file or folder that existed before keeps its own metadata, and no `._`
+//! file is written. Each member to apply is read where it is in the
+//! archive, so a compressed TAR is still decoded in one pass. macOS tar
+//! stores it just before its item, so its bytes wait in memory until the
+//! item is written and are applied through the open file. A member stored
+//! after its item is applied to the item written earlier, which is reopened
+//! without following links and checked to be the same object.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 
 use cap_std::fs::{Dir, File};
@@ -20,8 +23,8 @@ use super::super::apple_double::{self as format, NotAppliedMetadata};
 use super::links::Identity;
 use super::{
     AppleDoubleAction, AppleDoubleItem, AppleDoubleOutcome, AppleDoubleSkip, ArchiveError, EntryId,
-    EntryStream, ExtractionPlan, Output, OutputAction, Placement, PreviewItem, open_path,
-    split_path,
+    EntryStream, ExtractionPlan, ExtractionReport, Output, OutputAction, Placement, PreviewItem,
+    open_path, split_path,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -271,27 +274,93 @@ impl<'p> AppleDoubles<'p> {
     }
 
     /// The outcome of every selected member, in archive order. A member to
-    /// apply whose item was never reached is reported as not written.
-    pub(super) fn finish(mut self, plan: &ExtractionPlan) -> Vec<AppleDoubleOutcome> {
+    /// apply whose item was never reached is reported as not written. A
+    /// member kept as a file is kept when `report` has its file written,
+    /// under the name it was written at.
+    pub(super) fn finish(
+        mut self,
+        plan: &ExtractionPlan,
+        report: &ExtractionReport,
+    ) -> Vec<AppleDoubleOutcome> {
+        let kept = plan
+            .apple_double
+            .iter()
+            .any(|item| matches!(item.action, AppleDoubleAction::Keep { .. }));
+        let (done, skipped): (HashSet<EntryId>, HashSet<EntryId>) = if kept {
+            (
+                report.completed_entries.iter().copied().collect(),
+                report
+                    .skipped
+                    .iter()
+                    .filter_map(|output| output.entry_id)
+                    .collect(),
+            )
+        } else {
+            Default::default()
+        };
+        let renamed = || {
+            report
+                .kept_both
+                .iter()
+                .map(|output| (output.path.as_str(), output.written.as_str()))
+        };
         plan.apple_double
             .iter()
             .map(|item| {
-                self.outcomes
-                    .remove(&item.entry_id)
-                    .unwrap_or_else(|| AppleDoubleOutcome {
-                        entry_id: item.entry_id,
-                        path: item.path.clone(),
-                        describes: item.describes.clone(),
-                        result: AppleDoubleResult::Skipped {
-                            reason: match item.action {
-                                AppleDoubleAction::Skip { reason } => reason,
-                                AppleDoubleAction::Apply => AppleDoubleSkip::NotWritten,
-                            },
-                        },
-                    })
+                if let Some(outcome) = self.outcomes.remove(&item.entry_id) {
+                    return outcome;
+                }
+                let result = match &item.action {
+                    AppleDoubleAction::Skip { reason } => {
+                        AppleDoubleResult::Skipped { reason: *reason }
+                    }
+                    AppleDoubleAction::Apply => AppleDoubleResult::Skipped {
+                        reason: AppleDoubleSkip::NotWritten,
+                    },
+                    AppleDoubleAction::Keep { written }
+                        if done.contains(&item.entry_id) && !skipped.contains(&item.entry_id) =>
+                    {
+                        AppleDoubleResult::Kept {
+                            written: moved(written, renamed(), true)
+                                .unwrap_or_else(|| written.clone()),
+                        }
+                    }
+                    AppleDoubleAction::Keep { .. } => AppleDoubleResult::Skipped {
+                        reason: AppleDoubleSkip::FileNotWritten,
+                    },
+                };
+                AppleDoubleOutcome {
+                    entry_id: item.entry_id,
+                    path: item.path.clone(),
+                    describes: item.describes.clone(),
+                    result,
+                }
             })
             .collect()
     }
+}
+
+/// Where `path` went when Keep Both wrote it, or a folder above it, under
+/// another name: the nearest of `renamed`, pairs of the path that existed
+/// and the path written instead. `itself` counts `path` as its own nearest
+/// folder.
+fn moved<'a>(
+    path: &str,
+    renamed: impl Iterator<Item = (&'a str, &'a str)>,
+    itself: bool,
+) -> Option<String> {
+    renamed
+        .filter_map(|(existed, written)| {
+            let rest = path.strip_prefix(existed)?;
+            if rest.is_empty() && itself {
+                Some((existed.len(), written.to_owned()))
+            } else {
+                rest.starts_with('/')
+                    .then(|| (existed.len(), format!("{written}{rest}")))
+            }
+        })
+        .max_by_key(|(length, _)| *length)
+        .map(|(_, path)| path)
 }
 
 /// The names applied and the pieces left out.
@@ -474,7 +543,9 @@ fn set_on<T>(_target: &T, bytes: &[u8], folder: bool) -> Option<Applied> {
 
 /// The members of a preview, checked against what exists: a member whose
 /// item is skipped or merged into an existing folder is not applied, and
-/// one whose item is kept under a new name describes that name.
+/// one whose item is kept under a new name describes that name. A member
+/// kept as a file whose path is skipped is not written, and one kept under
+/// a new name, or in a folder kept under one, is written there.
 pub(super) fn review(
     plan: &ExtractionPlan,
     items: &[PreviewItem],
@@ -487,25 +558,42 @@ pub(super) fn review(
         .iter()
         .map(|item| (item.path.as_str(), &item.action))
         .collect();
+    let renamed = || {
+        items.iter().filter_map(|item| match &item.action {
+            OutputAction::KeepBoth { written } => Some((item.path.as_str(), written.as_str())),
+            _ => None,
+        })
+    };
     let skip = |reason| AppleDoubleAction::Skip { reason };
     plan.apple_double
         .iter()
         .map(|item| {
             let mut item = item.clone();
-            if item.action != AppleDoubleAction::Apply {
-                return item;
-            }
-            if item.describes.is_empty() {
-                if placement == Placement::ExistingDirectory {
-                    item.action = skip(AppleDoubleSkip::Existed);
+            match &mut item.action {
+                AppleDoubleAction::Skip { .. } => {}
+                AppleDoubleAction::Keep { written } => {
+                    if let Some(OutputAction::Skip { .. }) = actions.get(written.as_str()) {
+                        item.action = skip(AppleDoubleSkip::FileNotWritten);
+                    } else if let Some(path) = moved(written, renamed(), true) {
+                        *written = path;
+                    }
                 }
-                return item;
-            }
-            match actions.get(item.describes.as_str()) {
-                Some(OutputAction::Skip { .. }) => item.action = skip(AppleDoubleSkip::NotWritten),
-                Some(OutputAction::Merge) => item.action = skip(AppleDoubleSkip::Existed),
-                Some(OutputAction::KeepBoth { written }) => item.describes = written.clone(),
-                _ => {}
+                AppleDoubleAction::Apply if item.describes.is_empty() => {
+                    if placement == Placement::ExistingDirectory {
+                        item.action = skip(AppleDoubleSkip::Existed);
+                    }
+                }
+                AppleDoubleAction::Apply => match actions.get(item.describes.as_str()) {
+                    Some(OutputAction::Skip { .. }) => {
+                        item.action = skip(AppleDoubleSkip::NotWritten);
+                    }
+                    Some(OutputAction::Merge) => item.action = skip(AppleDoubleSkip::Existed),
+                    _ => {
+                        if let Some(path) = moved(&item.describes, renamed(), true) {
+                            item.describes = path;
+                        }
+                    }
+                },
             }
             item
         })

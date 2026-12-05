@@ -31,11 +31,11 @@ use super::placement::{
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
-    AppleDoubleAction, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome, AppleDoubleSkip,
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken,
-    DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink, EntryStream, MetadataOperation,
-    MetadataPolicy, ModifiedTime, NameState, StreamLimits, StreamProgress, StreamedEntry,
-    begin_stream,
+    AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
+    AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot,
+    CancellationToken, DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink, EntryStream,
+    MetadataOperation, MetadataPolicy, ModifiedTime, NameState, StreamLimits, StreamProgress,
+    StreamedEntry, begin_stream,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -126,8 +126,8 @@ pub struct ExtractionPlan {
     /// a wrapper folder, as Archive Utility and Explorer do.
     pub single_top_level: Option<String>,
     /// Selected AppleDouble members: macOS metadata stored as `._name`
-    /// beside `name`. None of them is written as a file; on macOS each is
-    /// applied to the item it describes.
+    /// beside `name`, and what [`ExtractionOptions::apple_double`] does
+    /// with each. A member kept as a `._` file is in `entries` too.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apple_double: Vec<AppleDoubleItem>,
     /// Every output path, files and folders, parents before children.
@@ -234,8 +234,8 @@ pub struct ExtractionReport {
     pub metadata_policy: Option<MetadataPolicy>,
     /// Problems that did not stop the extraction, as sentences.
     pub warnings: Vec<String>,
-    /// What happened to each selected AppleDouble member, which is never
-    /// written as a file.
+    /// What happened to each selected AppleDouble member: applied, kept
+    /// as a `._` file, or neither and why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apple_double: Vec<AppleDoubleOutcome>,
 }
@@ -272,6 +272,10 @@ pub struct ExtractionOptions {
     /// Choices for single output paths, as the preview lists them. They
     /// override `files` and `folders`.
     pub choices: BTreeMap<String, ConflictChoice>,
+    /// What to do with AppleDouble members, the macOS metadata in a TAR
+    /// from macOS tar. The default comes from the system; Apply is refused
+    /// where macOS metadata cannot be stored.
+    pub apple_double: AppleDoubleChoice,
 }
 
 impl Default for ExtractionOptions {
@@ -284,6 +288,7 @@ impl Default for ExtractionOptions {
             files: ConflictChoice::Stop,
             folders: ConflictChoice::Merge,
             choices: BTreeMap::new(),
+            apple_double: AppleDoubleChoice::default(),
         }
     }
 }
@@ -769,6 +774,8 @@ struct Layout {
     /// Resolves two entries with the same flat name: Skip keeps the first,
     /// Keep Both renames the later ones, anything else refuses.
     duplicates: ConflictChoice,
+    /// Keep makes AppleDouble members outputs.
+    apple_double: AppleDoubleChoice,
 }
 
 impl From<&ExtractionOptions> for Layout {
@@ -777,6 +784,7 @@ impl From<&ExtractionOptions> for Layout {
             flatten: options.flatten,
             skip_empty_folders: options.skip_empty_folders,
             duplicates: options.files,
+            apple_double: options.apple_double,
         }
     }
 }
@@ -791,6 +799,11 @@ fn prepare_plan(
 ) -> Result<ExtractionPlan, ArchiveError> {
     check_job(started, limits, cancel)?;
     snapshot.require(ArchiveCapability::Extract)?;
+    if !layout.apple_double.is_available() {
+        return Err(ArchiveError::Unsupported(
+            "only macOS can apply AppleDouble members as metadata; keep them as ._ files or leave them out".into(),
+        ));
+    }
     let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
     let mut unresolved = Vec::new();
     for &id in &ids {
@@ -837,13 +850,19 @@ fn prepare_plan(
             });
             continue;
         }
-        // macOS metadata is never written as a file. Its name passes the
-        // path policy like any other, except for the trailing dot of
-        // `._.`, the name for a folder's own metadata.
+        // macOS metadata is applied or left out, or kept as an ordinary
+        // `._` file, which goes on below like any other file. Its name
+        // passes the path policy like any other, except for the trailing
+        // dot of `._.`, the name for a folder's own metadata, which is
+        // never written.
         if let Some(of) = snapshot.session.apple_double(id) {
-            validated_apple_double_path(entry, limits)?;
             apple_double.push((id, of));
-            continue;
+            if layout.apple_double != AppleDoubleChoice::Keep
+                || folder_metadata(&entry.name.display)
+            {
+                validated_apple_double_path(entry, limits)?;
+                continue;
+            }
         }
         // A link is extracted only when the provider says what it refers
         // to; its target is checked when it is created.
@@ -981,7 +1000,7 @@ fn prepare_plan(
     if layout.skip_empty_folders && !layout.flatten {
         drop_empty_folders(&mut plan, &mut nodes, started, limits, cancel)?;
     }
-    plan.apple_double = apple_double_items(snapshot, &plan, apple_double)?;
+    plan.apple_double = apple_double_items(snapshot, &plan, apple_double, layout.apple_double)?;
     plan.output_paths = nodes.len() as u64;
     plan.outputs = nodes
         .into_values()
@@ -1103,13 +1122,20 @@ fn validated_apple_double_path(
     }
 }
 
-/// What extraction does with the selected AppleDouble members: apply each
-/// on macOS to the planned file or folder it describes, and otherwise leave
-/// it out.
+/// Whether `path` names a folder's own AppleDouble member, `._.`, a name
+/// that is never written.
+fn folder_metadata(path: &str) -> bool {
+    path == "._." || path.ends_with("/._.")
+}
+
+/// What extraction does with the selected AppleDouble members, as `choice`
+/// says: apply each to the planned file or folder it describes, keep it as
+/// the planned `._` file, or leave it out.
 fn apple_double_items(
     snapshot: &ArchiveSnapshot,
     plan: &ExtractionPlan,
     members: Vec<(EntryId, AppleDoubleOf)>,
+    choice: AppleDoubleChoice,
 ) -> Result<Vec<AppleDoubleItem>, ArchiveError> {
     if members.is_empty() {
         return Ok(Vec::new());
@@ -1119,30 +1145,24 @@ fn apple_double_items(
         .iter()
         .map(|entry| (entry.entry_id, entry))
         .collect();
-    let stored = if cfg!(target_os = "macos") {
-        AppleDoubleAction::Apply
-    } else {
-        AppleDoubleAction::Skip {
-            reason: AppleDoubleSkip::NotStored,
-        }
-    };
     let skip = |reason| AppleDoubleAction::Skip { reason };
     members
         .into_iter()
         .map(|(id, of)| {
-            let (describes, action) = match of {
-                AppleDoubleOf::Root => (String::new(), stored),
+            let path = entry_by_id(snapshot, id)?.name.display.clone();
+            let (describes, applies) = match of {
+                AppleDoubleOf::Root => (String::new(), Ok(())),
                 AppleDoubleOf::Entry(partner) => match planned.get(&partner) {
                     Some(item) => {
                         let plain = item.kind == EntryKind::Directory
                             || (item.kind == EntryKind::File
                                 && entry_by_id(snapshot, partner)?.link.is_none());
-                        let action = if plain {
-                            stored
+                        let applies = if plain {
+                            Ok(())
                         } else {
-                            skip(AppleDoubleSkip::NotAFileOrFolder)
+                            Err(AppleDoubleSkip::NotAFileOrFolder)
                         };
-                        (item.path.clone(), action)
+                        (item.path.clone(), applies)
                     }
                     None => (
                         entry_by_id(snapshot, partner)?
@@ -1150,13 +1170,30 @@ fn apple_double_items(
                             .display
                             .trim_end_matches('/')
                             .to_owned(),
-                        skip(AppleDoubleSkip::NotExtracted),
+                        Err(AppleDoubleSkip::NotExtracted),
                     ),
+                },
+            };
+            let action = match choice {
+                AppleDoubleChoice::Apply => {
+                    applies.map_or_else(skip, |()| AppleDoubleAction::Apply)
+                }
+                AppleDoubleChoice::Skip => skip(AppleDoubleSkip::LeftOut),
+                AppleDoubleChoice::Keep if folder_metadata(&path) => {
+                    skip(AppleDoubleSkip::TrailingDot)
+                }
+                // A flat extraction may leave a second file of the same
+                // name out.
+                AppleDoubleChoice::Keep => match planned.get(&id) {
+                    Some(item) => AppleDoubleAction::Keep {
+                        written: item.path.clone(),
+                    },
+                    None => skip(AppleDoubleSkip::FileNotWritten),
                 },
             };
             Ok(AppleDoubleItem {
                 entry_id: id,
-                path: entry_by_id(snapshot, id)?.name.display.clone(),
+                path,
                 describes,
                 action,
             })
@@ -2245,7 +2282,7 @@ fn extract_impl(
         Ok(())
     })();
     report.warnings.extend(placer.homes.take_warnings());
-    report.apple_double = apple.finish(&plan);
+    report.apple_double = apple.finish(&plan, &report);
     if mark.is_some() {
         report.download_mark = if marker.not_stored {
             report.warnings.push(EXTRACTED_MARK_NOT_KEPT.into());

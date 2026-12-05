@@ -1,6 +1,7 @@
 //! Choices the user makes in menus, kept in the settings file between
 //! launches: the appearance, whether Favorites show hidden files, which
-//! panes are shown, the list view, ZIP write limits and, outside macOS, the window size.
+//! panes are shown, the list view, ZIP write limits, the macOS metadata in
+//! TARs and, outside macOS, the window size.
 //!
 //! The file is read once at startup, before the first frame. Later changes
 //! are written on a thread of their own, so the UI never waits for the disk.
@@ -11,7 +12,7 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::{ArchiveError, escape_display};
+use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, escape_display};
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
     WindowSize, ZipWriteProfile,
@@ -48,6 +49,7 @@ pub(super) enum Change {
     },
     FoldersFirst(bool),
     ZipWriteProfile(ZipWriteProfile),
+    TarAppleDouble(AppleDoubleChoice),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
     PaneSizes(PaneSizes),
@@ -80,6 +82,7 @@ impl Change {
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
+            Self::TarAppleDouble(choice) => settings.set_tar_apple_double(*choice),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
             Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
@@ -99,6 +102,7 @@ impl Change {
             Self::ArchiveColumns { .. } => "archive columns",
             Self::FoldersFirst(_) => "folder ordering",
             Self::ZipWriteProfile(_) => "ZIP write limits",
+            Self::TarAppleDouble(_) => "choice for macOS metadata in TAR",
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
             Self::PaneSizes(_) => "pane sizes",
@@ -198,6 +202,111 @@ pub(super) fn zip_write_limits_command() -> String {
 #[derive(Default)]
 pub(super) struct WriteLimitsDialog {
     alert: Option<(NativeAlertFuture, Waker, [ZipWriteProfile; 2])>,
+}
+
+pub(super) const TAR_METADATA: &str = "macOS Metadata in TAR…";
+
+/// The macOS Metadata in TAR… command as the platform's menus name it, in
+/// sentence case on Windows as ZIP Write Limits… is.
+pub(super) fn tar_metadata_command() -> String {
+    platform_case(TAR_METADATA)
+}
+
+/// The alert's title: the command without its ellipsis.
+fn tar_metadata_title() -> String {
+    platform_case("macOS Metadata in TAR")
+}
+
+#[derive(Default)]
+pub(super) struct TarMetadataDialog {
+    alert: Option<(NativeAlertFuture, Waker, Vec<AppleDoubleChoice>)>,
+}
+
+/// A choice for macOS metadata in TAR as the alert's button names it.
+pub(super) fn tar_metadata_name(choice: AppleDoubleChoice) -> String {
+    platform_case(match choice {
+        AppleDoubleChoice::Apply => "Apply to Files",
+        AppleDoubleChoice::Keep => "Keep as ._ Files",
+        AppleDoubleChoice::Skip => "Leave Out",
+    })
+}
+
+/// The macOS Metadata in TAR alert for the `current` choice: one action
+/// for each choice this system offers, the current one first so that it is
+/// the default button, and the choices in the order of the actions. macOS
+/// has three; Windows and Linux, which cannot apply the metadata, two.
+pub(super) fn tar_metadata_alert(
+    current: AppleDoubleChoice,
+    appearance: Appearance,
+) -> (NativeAlert, Vec<AppleDoubleChoice>) {
+    fn describe(choice: AppleDoubleChoice) -> String {
+        let effect = match choice {
+            AppleDoubleChoice::Apply => {
+                "set as the extended attributes, Finder info and resource fork of the extracted file or folder; no ._ file is written."
+            }
+            AppleDoubleChoice::Keep => {
+                "each written as an ordinary file with its exact bytes, like any other file."
+            }
+            AppleDoubleChoice::Skip => "neither applied nor written.",
+        };
+        format!("{} · {effect}", tar_metadata_name(choice))
+    }
+    let choices: Vec<AppleDoubleChoice> = std::iter::once(current)
+        .chain(
+            AppleDoubleChoice::AVAILABLE
+                .iter()
+                .copied()
+                .filter(|choice| *choice != current),
+        )
+        .collect();
+    let mut detail = String::from(
+        "A TAR made by macOS tar holds the metadata of its files and folders in ._ files (AppleDouble).",
+    );
+    for (index, choice) in choices.iter().enumerate() {
+        detail.push_str("\n\n");
+        if index == 0 {
+            detail.push_str("Active · ");
+        }
+        detail.push_str(&describe(*choice));
+    }
+    detail.push_str("\n\nApplies to Extract. A ._ file that holds more than metadata is always an ordinary file.");
+    let actions = choices
+        .iter()
+        .map(|choice| AlertAction {
+            label: tar_metadata_name(*choice).into(),
+            access_key: match choice {
+                AppleDoubleChoice::Apply => 'A',
+                AppleDoubleChoice::Keep => 'K',
+                AppleDoubleChoice::Skip => 'L',
+            },
+        })
+        .collect();
+    (
+        NativeAlert {
+            question: tar_metadata_title(),
+            detail,
+            details: None,
+            actions,
+            close_requested: None,
+            loses_data: false,
+            destructive: None,
+            document_close: false,
+            kind: AlertKind::Question,
+            dismiss: Dismiss::Cancel,
+            appearance,
+        },
+        choices,
+    )
+}
+
+/// The line of an extraction review of a TAR with AppleDouble members:
+/// which choice applies, and the command that changes it.
+pub(super) fn tar_metadata_line(choice: AppleDoubleChoice) -> String {
+    format!(
+        "macOS metadata in ._ files: {}. Change it with {}",
+        tar_metadata_name(choice),
+        tar_metadata_command()
+    )
 }
 
 #[derive(Default)]
@@ -414,6 +523,66 @@ impl ArchiveWorkspace {
         }
     }
 
+    pub(super) fn set_tar_apple_double(
+        &mut self,
+        choice: AppleDoubleChoice,
+        context: &egui::Context,
+    ) {
+        self.tar_apple_double = choice;
+        self.save_setting(Change::TarAppleDouble(choice), context);
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_tar_metadata_alert(&self) -> Option<NativeAlert> {
+        self.tar_metadata_dialog.as_ref()?.alert.as_ref()?;
+        Some(tar_metadata_alert(self.tar_apple_double, self.appearance).0)
+    }
+
+    pub(super) fn service_tar_metadata<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(dialog) = &mut self.tar_metadata_dialog else {
+            return;
+        };
+        if dialog.alert.is_none() {
+            let (alert, choices) = tar_metadata_alert(self.tar_apple_double, self.appearance);
+            dialog.alert = present_alert(&mut self.native_alerts, alert, parent).map(|future| {
+                (
+                    future,
+                    Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                    choices,
+                )
+            });
+            if dialog.alert.is_none() {
+                self.tar_metadata_dialog = None;
+                self.error = Some(format!("Could not show {}.", tar_metadata_title()));
+                return;
+            }
+        }
+        let (future, waker, choices) = dialog.alert.as_mut().expect("alert was presented");
+        if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            let choices = std::mem::take(choices);
+            self.tar_metadata_dialog = None;
+            match answer {
+                NativeAlertAnswer::Action(index) if index < choices.len() => {
+                    let chosen = choices[index];
+                    self.status = format!("macOS metadata in TAR · {}", tar_metadata_name(chosen));
+                    self.set_tar_apple_double(chosen, context);
+                }
+                NativeAlertAnswer::Unavailable(reason) => {
+                    self.error = Some(escape_display(&format!(
+                        "Could not show {}: {reason}",
+                        tar_metadata_title()
+                    )));
+                }
+                _ => {}
+            }
+            context.request_repaint();
+        }
+    }
+
     pub(super) fn service_reset_settings<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
         &mut self,
         parent: &W,
@@ -462,6 +631,7 @@ impl ArchiveWorkspace {
         self.appearance = Appearance::System;
         super::appearance::apply(context, self.appearance);
         self.zip_write_profile = ZipWriteProfile::default();
+        self.tar_apple_double = AppleDoubleChoice::default();
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
         self.show_inspector = true;
@@ -535,6 +705,7 @@ impl ArchiveWorkspace {
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
                 self.appearance = settings.appearance();
                 self.zip_write_profile = settings.zip_write_profile();
+                self.tar_apple_double = settings.tar_apple_double();
                 self.set_hidden_files_shown(settings.show_hidden_files());
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();

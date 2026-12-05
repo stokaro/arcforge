@@ -9459,6 +9459,123 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     );
 }
 
+/// File > macOS Metadata in TAR… (#494) asks with a native alert that has
+/// a button for each choice this system offers besides Cancel: three on
+/// macOS, two on Windows and Linux, which cannot apply the metadata. The
+/// current choice is stated and is the default button, and a choice is
+/// saved like the ZIP write limits.
+#[test]
+fn the_tar_metadata_choice_is_asked_natively_and_persists() {
+    use super::new_archive::platform_case;
+    use super::preferences::{tar_metadata_command, tar_metadata_name};
+    use arcforge_core::settings::Settings;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let available = AppleDoubleChoice::AVAILABLE;
+    let default = AppleDoubleChoice::default();
+    let names = |alert: &NativeAlert| -> Vec<String> {
+        alert
+            .actions
+            .iter()
+            .map(|action| action.label.to_string())
+            .collect()
+    };
+
+    // The second button chooses the first other choice.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(1));
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.tar_apple_double, default);
+    assert!(workspace.toolbar_state().can_choose_tar_metadata);
+    workspace.dispatch_command(WorkspaceCommand::TarMetadata, &context);
+    assert!(workspace.hold_window_close());
+    assert!(!workspace.toolbar_state().can_choose_tar_metadata);
+    workspace.service_tar_metadata(&NoNativeParent, &context);
+    let chosen = *available.iter().find(|choice| **choice != default).unwrap();
+    assert_eq!(workspace.tar_apple_double, chosen);
+    assert_eq!(
+        workspace.status,
+        format!("macOS metadata in TAR · {}", tar_metadata_name(chosen))
+    );
+    let alerts = asked.lock().unwrap();
+    let alert = &alerts[0];
+    assert_eq!(alert.question, platform_case("macOS Metadata in TAR"));
+    assert_eq!(alert.actions.len(), available.len());
+    assert_eq!(
+        alert.actions.len(),
+        if cfg!(target_os = "macos") { 3 } else { 2 }
+    );
+    assert_eq!(alert.dismiss, Dismiss::Cancel);
+    assert!(!alert.loses_data);
+    assert_eq!(alert.default_label(), tar_metadata_name(default));
+    let mut expected: Vec<String> = vec![tar_metadata_name(default)];
+    expected.extend(
+        available
+            .iter()
+            .filter(|choice| **choice != default)
+            .map(|choice| tar_metadata_name(*choice)),
+    );
+    assert_eq!(names(alert), expected);
+    assert!(
+        alert
+            .detail
+            .contains(&format!("Active · {} · ", tar_metadata_name(default))),
+        "{}",
+        alert.detail
+    );
+    // Apply to Files exists only where the metadata can be stored.
+    assert_eq!(
+        names(alert).contains(&platform_case("Apply to Files")),
+        cfg!(target_os = "macos")
+    );
+    drop(alerts);
+    drop(workspace);
+    assert_eq!(Settings::load(&path).unwrap().tar_apple_double(), chosen);
+
+    // After a restart the saved choice is current, stated first and the
+    // default button; Cancel keeps it.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Cancel);
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.tar_apple_double, chosen);
+    workspace.dispatch_command(WorkspaceCommand::TarMetadata, &context);
+    workspace.service_tar_metadata(&NoNativeParent, &context);
+    assert!(workspace.tar_metadata_dialog.is_none());
+    assert_eq!(workspace.tar_apple_double, chosen);
+    let alert = asked.lock().unwrap()[0].clone();
+    assert_eq!(alert.default_label(), tar_metadata_name(chosen));
+    assert!(
+        alert
+            .detail
+            .contains(&format!("Active · {}", tar_metadata_name(chosen)))
+    );
+    drop(workspace);
+    assert_eq!(Settings::load(&path).unwrap().tar_apple_double(), chosen);
+
+    // The command is in the File menu, cased as the platform writes it.
+    let file = ArchiveWorkspace::default()
+        .desktop_menus()
+        .into_iter()
+        .find_map(|menu| match menu {
+            MenuEntry::Submenu { title, entries, .. } if title == "File" => {
+                entries.into_iter().find_map(|entry| match entry {
+                    MenuEntry::Item {
+                        title,
+                        command: MenuCommand::Workspace(WorkspaceCommand::TarMetadata),
+                        ..
+                    } => Some(title),
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .expect("File menu item");
+    assert_eq!(file, tar_metadata_command());
+    assert_eq!(file, platform_case("macOS Metadata in TAR…"));
+}
+
 #[test]
 fn custom_favorites_add_rename_reorder_remove_and_restore_without_parsing_labels() {
     use arcforge_core::settings::Settings;
