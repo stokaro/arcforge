@@ -129,6 +129,44 @@ metadata when both panes are open at this width.
 [Pane motion](../desktop-pane-motion/README.md#windows-11-arm64) ·
 [Full artifact](https://github.com/stokaro/arcforge/actions/runs/47193558813/artifacts/15769640366)
 
+### Windows 11 ARM64 replay on `3798bda8`
+
+The [main CI trace](https://github.com/stokaro/arcforge/actions/runs/47575587513)
+recorded the ARM64 input observer as blocked because ArcForge could not get a
+usable foreground frame. The [isolated replay](https://github.com/stokaro/arcforge/actions/runs/47581107901)
+used the checksum-verified [bundle from that same run](https://github.com/stokaro/arcforge/actions/runs/47575587513/artifacts/15957532322),
+clean source `3798bda8987aff1ca40306a8814a8b8462842e4d` and tree
+`a6e97d8c351e39b98b40797b98c90297d8498647`. Windows 11 build 26200 used
+light appearance, 96 DPI, pinned software OpenGL, and a 902 × 541 composed
+window. The observer saw 16 rows at the start of the replay.
+
+The [probe](https://github.com/stokaro/arcforge/tree/efb3208e3840d6d2867e59c54834c430cc291c31)
+runs the existing Win32 observer in a temporary input desktop. The runner
+reported CloudExperienceHost as its initial foreground window. The probe
+restored that desktop afterward. It generated the same 320-entry
+`marquee-demo.zip` and checked that both the source and its copied fixture
+kept their bytes.
+
+| Drag direction | Selected in list | Selected while held outside | After outside release and settling |
+| --- | ---: | ---: | --- |
+| Down, below the window | 7 | 82 | [88 selected, first visible row 74](windows-11-arm64-main/down-03-released.png) |
+| Up, above the window | 5 | 33 | [40 selected, first visible row 46](windows-11-arm64-main/up-03-released.png) |
+
+The observer required 800 ms of stable selection and first visible row
+after each release, with more rows available to scroll. Both captures keep
+the numbered file names, selection count, menu labels, and archive summary
+readable. The Name, Modified, Size, and Kind columns remain visible, with
+Ratio beyond the right edge at this width.
+
+All twelve toolbar transitions passed with the archive still open. Each
+pane closed and reopened with system animations disabled, enabled, and
+disabled again. The system preference started enabled and was restored.
+See the [Inspector during closing](windows-11-arm64-main/enabled-inspector-close-intermediate.png),
+the [measurements](windows-11-arm64-main/marquee.json), and the
+[original replay artifact](https://github.com/stokaro/arcforge/actions/runs/47581107901/artifacts/15957848897).
+See [the empty workspace replay](../sidebar-resize/README.md#windows-11-arm64)
+for held divider reversal and initial-width restoration.
+
 ## macOS 26 ARM64
 
 The [native run](https://github.com/stokaro/arcforge/actions/runs/46881715244) launched the shipping ARM64 development bundle with a fresh portable settings directory in light appearance. The AppKit window measures 944 × 628 points at 1× on macOS 26.7.2 (25G332). The bundle source `b81fa90bc651cede78e69fa760d271ec1bf52bfc` has the same tree as main `ebe4ae3106ba18976e2de0f4a99bc0b5cc1009c3`. The [Quartz harness](https://github.com/stokaro/arcforge/blob/866beb1e0dbc4248b19fc0405153f44fb807e075/scripts/check_macos_marquee.swift) ran from a separate revision. The run generated the 100-entry ZIP with `python3 scripts/generate_ui_fixture.py marquee-demo.zip --long-outline` and checked that its SHA-256 stayed `75e4b65a7d2c9844fc4df4702ce951a3b9731d57d2f2258881edccfb24331aaa`.
