@@ -523,6 +523,53 @@ fn members_apply_when_metadata_is_restored_too() {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[test]
+fn extraction_restores_tar_times_and_safe_modes_without_claiming_payload_crc() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    for (name, bytes) in [("notes.tar", macos_tar()), ("notes.tar.gz", macos_tar_gz())] {
+        let folder = Folder::new();
+        let archive = folder.write(name, &bytes);
+        let snapshot = open(&archive).unwrap();
+        let output = folder.path("out");
+        fs::create_dir(&output).unwrap();
+        let options = ExtractionOptions {
+            preserve_metadata: true,
+            placement: Placement::ExistingDirectory,
+            ..ExtractionOptions::default()
+        };
+        let report = extract(&snapshot, ExtractionSelection::All, &output, &options).unwrap();
+        assert!(report.error.is_none(), "{name}: {report:?}");
+        assert!(!report.crc32_verified, "{name}: TAR has no member CRC");
+        let metadata = report.metadata.expect("metadata restoration report");
+        assert_eq!(
+            metadata.modification_times_restored, 4,
+            "{name}: {metadata:?}"
+        );
+        assert_eq!(
+            metadata.permissions_restored,
+            if cfg!(unix) { 4 } else { 0 }
+        );
+        let time = UNIX_EPOCH + Duration::from_secs(1_796_122_800);
+        for path in ["Notes", "Notes/a.txt"] {
+            let actual = fs::metadata(output.join(path)).unwrap();
+            assert_eq!(actual.modified().unwrap(), time, "{name}: {path}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let expected_mode = if path == "Notes" { 0o755 } else { 0o644 };
+                assert_eq!(
+                    actual.permissions().mode() & 0o7777,
+                    expected_mode,
+                    "{name}: {path}"
+                );
+            }
+        }
+        assert_eq!(fs::read(&archive).unwrap(), bytes);
+    }
+}
+
 /// A member over the size ArcForge reads as macOS metadata is not read as
 /// metadata: it is an ordinary file, written with its bytes.
 #[test]

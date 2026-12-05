@@ -1713,6 +1713,8 @@ fn scene_metadata(
         ReadyScene::AppleDoubleReport(report) => {
             value["appledouble_report"] = json!({
                 "files_written": report.files_written,
+                "modification_times_restored": report.modification_times_restored,
+                "permissions_restored": report.permissions_restored,
                 "members": report.members,
                 "summary": report.summary,
             });

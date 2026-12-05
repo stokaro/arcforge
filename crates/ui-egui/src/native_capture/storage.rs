@@ -26,6 +26,8 @@ pub struct ReadySplitZip {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyAppleDoubleReport {
     pub files_written: u64,
+    pub modification_times_restored: u64,
+    pub permissions_restored: u64,
     pub members: usize,
     pub summary: String,
 }
@@ -122,9 +124,15 @@ impl ArchiveWorkspace {
             }
             let summary = crate::extract_into::report_apple_double(report)
                 .ok_or("the extraction report has no AppleDouble members")?;
+            let metadata = report
+                .metadata
+                .as_ref()
+                .ok_or("the report has no restored metadata counts")?;
             return Ok(Some(ReadyScene::AppleDoubleReport(
                 ReadyAppleDoubleReport {
                     files_written: report.files_written,
+                    modification_times_restored: metadata.modification_times_restored,
+                    permissions_restored: metadata.permissions_restored,
                     members: report.apple_double.len(),
                     summary,
                 },

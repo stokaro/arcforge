@@ -246,7 +246,10 @@ pub(super) fn validate_apple_double_review(value: &Value) -> Result<()> {
 
 pub(super) fn validate_apple_double_report(value: &Value) -> Result<()> {
     let report = &value["appledouble_report"];
+    let expected_permissions = if value["os"] == "windows" { 0 } else { 4 };
     if report["files_written"] == 3
+        && report["modification_times_restored"] == 4
+        && report["permissions_restored"] == expected_permissions
         && report["members"] == 5
         && report["summary"].as_str().is_some_and(|summary| {
             summary.starts_with("AppleDouble members (._ files)")
@@ -277,11 +280,16 @@ mod tests {
             let mut ready = json!({"os": os});
             ready["appledouble_report"] = json!({
                 "files_written": 3,
+                "modification_times_restored": 4,
+                "permissions_restored": if os == "windows" { 0 } else { 4 },
                 "members": 5,
                 "summary": format!("AppleDouble members (._ files) are not written as files: {}", apple_double_summary(&ready)),
             });
             assert!(validate_apple_double_report(&ready).is_ok());
-            ready["appledouble_report"]["members"] = json!(4);
+            let mut fewer = ready.clone();
+            fewer["appledouble_report"]["members"] = json!(4);
+            assert!(validate_apple_double_report(&fewer).is_err());
+            ready["appledouble_report"]["modification_times_restored"] = json!(0);
             assert!(validate_apple_double_report(&ready).is_err());
         }
     }
