@@ -112,19 +112,23 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
 }
 
 
-func entriesRow(_ labels: [Label], stacked: Bool) -> [Label]? {
-    let inspector = labels.filter { $0.box.minX > 0.60 && (0.17...0.80).contains($0.box.midY) }
-    guard let label = inspector.first(where: { $0.normalized == "entries" }),
-          let value = inspector.first(where: { $0.normalized == "3" }) else { return nil }
-    let aligned = stacked
-        ? abs(label.box.minX - value.box.minX) < 0.025 && label.box.midY > value.box.midY
-        : abs(label.box.midY - value.box.midY) < 0.030 && label.box.maxX < value.box.minX
-    return aligned ? [label, value] : nil
+func sizeRow(_ labels: [Label], stacked: Bool) -> [Label]? {
+    let left = stacked ? 0.79 : 0.60
+    let inspector = labels.filter { $0.box.minX > left && (0.055...0.80).contains($0.box.midY) }
+    guard let label = inspector.first(where: { $0.normalized == "size" }),
+          let value = inspector.first(where: { candidate in
+              guard candidate.normalized == "96bytes" else { return false }
+              let distance = label.box.midY - candidate.box.midY
+              return stacked
+                  ? abs(label.box.minX - candidate.box.minX) < 0.025 && (0.015...0.10).contains(distance)
+                  : abs(distance) < 0.025 && label.box.maxX < candidate.box.minX
+          }) else { return nil }
+    return [label, value]
 }
 
 func overview(_ image: URL, frame: CGRect, stacked: Bool) throws -> [Label] {
-    let recognized = try waitForFrame(image, frame: frame) { entriesRow($0, stacked: stacked) != nil }
-    return entriesRow(recognized, stacked: stacked) ?? []
+    let recognized = try waitForFrame(image, frame: frame) { sizeRow($0, stacked: stacked) != nil }
+    return sizeRow(recognized, stacked: stacked) ?? []
 }
 
 func record(_ label: Label) -> [String: Any] {
@@ -193,9 +197,9 @@ do {
     report[appearance] = [
         "points": [frame.width, frame.height],
         "label_height_ratio": ratio,
-        "normal_entries_row": normal.map(record),
-        "stacked_entries_row": compact.map(record),
-        "restored_entries_row": restored.map(record),
+        "normal_size_row": normal.map(record),
+        "stacked_size_row": compact.map(record),
+        "restored_size_row": restored.map(record),
         "archive_unchanged": unchanged,
     ]
 } catch {
