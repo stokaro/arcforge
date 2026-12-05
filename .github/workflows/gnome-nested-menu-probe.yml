@@ -60,6 +60,25 @@ jobs:
           printf '%s  %s\n' "$(jq -r '.archive_sha256' "$evidence")" "$dist/$bundle.tar.gz" | sha256sum -c
           tar -xf "$dist/$bundle.tar.gz" -C "$dist"
           cp "$evidence" "$output/packaging.json"
+          # The product worker captures helper stderr when the chooser fails.
+          # Log it at the helper boundary without rebuilding either binary.
+          helper="$dist/$bundle/arcforge-alert-gtk"
+          mv "$helper" "$helper-original"
+          cat > "$helper" <<'SH'
+          #!/bin/sh
+          if [ "$1" = "--open-path" ]; then
+              echo 'open-path request' >> "$ARCFORGE_PROBE_HELPER_LOG"
+              unset WAYLAND_DEBUG
+              "$0-original" "$@" 2>> "$ARCFORGE_PROBE_HELPER_LOG"
+              status=$?
+              printf 'open-path exit=%s\n' "$status" >> "$ARCFORGE_PROBE_HELPER_LOG"
+              exit "$status"
+          fi
+          exec "$0-original" "$@"
+          SH
+          chmod +x "$helper"
+          export ARCFORGE_PROBE_HELPER_LOG="$output/path-helper.log"
+          export ARCFORGE_PROBE_OPEN_PATH_CYCLES=4
           python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
           bash scripts/probe_gnome_nested_menu.sh "$dist/$bundle/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
       - name: Upload the native menus and measured results

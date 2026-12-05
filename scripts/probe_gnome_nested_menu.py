@@ -120,7 +120,10 @@ def run(app, fixture, output, source, appearance):
                 return None
 
             report["native_path_fallbacks"] = []
-            for previous, following in zip(archives, archives[1:]):
+            cycles = int(os.environ.get("ARCFORGE_PROBE_OPEN_PATH_CYCLES", "1"))
+            history = archives * cycles
+            report["path_requests"] = len(history) - 1
+            for previous, following in zip(history, history[1:]):
                 key("alt+f")
                 field = wait("the Open by path command", lambda: visible(root, "Open by path…"))
                 click_row(field)
