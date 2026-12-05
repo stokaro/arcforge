@@ -1,0 +1,77 @@
+name: GNOME native path owner from an opaque Wayland handle
+
+on:
+  push:
+    branches: [probe/gnome-wayland-parent-colon]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: a30ec9bffb771f196d4f6bbe024feac4dd69062d
+  PACKAGE_RUN: 47513753631
+  TARGET: aarch64-unknown-linux-gnu
+
+jobs:
+  gnome-shell:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install an isolated GNOME Wayland desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell libadwaita-1-0 \
+            xdg-desktop-portal xdg-desktop-portal-gtk zenity
+      - name: Wait for the matching Linux package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN"
+          for attempt in {1..48}; do
+            names=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[].name')
+            if grep -Fxq "arcforge-$TARGET" <<< "$names"; then exit 0; fi
+            if [[ $(gh api "$run" --jq .status) == completed ]]; then break; fi
+            sleep 30
+          done
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: ${{ env.PACKAGE_RUN }}
+          name: arcforge-${{ env.TARGET }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/arcforge-package
+      - name: Verify the exact clean binary and exercise the native path dialog
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/arcforge-package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          output="$RUNNER_TEMP/gnome-colon-owner"
+          mkdir -p "$output"
+          evidence="$dist/$bundle.evidence.json"
+          jq -e --arg source "$SOURCE" --arg target "$TARGET" \
+            '.build.source_commit == $source and .build.target == $target and (.build.source_dirty | not)' "$evidence"
+          printf '%s  %s\n' "$(jq -r '.archive_sha256' "$evidence")" "$dist/$bundle.tar.gz" | sha256sum -c
+          tar -xf "$dist/$bundle.tar.gz" -C "$dist"
+          cp "$evidence" "$output/packaging.json"
+          python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
+          bash scripts/probe_gnome_colon_owner.sh "$dist/$bundle/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$output" "$SOURCE"
+      - name: Upload the native path dialog and measured results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gnome-wayland-parent-colon
+          path: |
+            ${{ runner.temp }}/gnome-colon-owner/**/*.png
+            ${{ runner.temp }}/gnome-colon-owner/**/replay.json
+            ${{ runner.temp }}/gnome-colon-owner/**/*.log
+            ${{ runner.temp }}/gnome-colon-owner/packaging.json
+            ${{ runner.temp }}/gnome-colon-owner/versions.txt
+            ${{ runner.temp }}/gnome-colon-owner/wayland-info.txt
+          retention-days: 7
