@@ -13,8 +13,8 @@ import zipfile
 import pyatspi
 
 from check_wayland_archive_close import Observation, active_helper, click, keys
-from check_wayland_archive_go import wait, walk
-from check_wayland_window_captions import capture, window_state
+from check_wayland_archive_go import snapshot, wait, walk
+from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 
 
@@ -46,6 +46,10 @@ def fixture(output):
         item.write_bytes(SYNCED[f'Scope/{name}'])
         os.utime(item, (1737000000, 1737000000))
     return archive_path, disk
+
+
+def capture(output, name):
+    snapshot(output / f'{name}.png')
 
 
 def menu_location(output, label, region):
@@ -123,9 +127,19 @@ def run(application, output, source):
         try:
             loaded = wait('the archive workspace receives keyboard focus', state)
             scene = screen.wait('00-original-scope', ('scope', 'keep.txt'), capture=True)
-            click(screen.label('scope', scene, (325, 210, 800, 500)))
-            wait('Scope becomes the selected folder', lambda: row('Scope') and
-                 row('Scope').getState().contains(pyatspi.STATE_SELECTED))
+
+            def selected(name):
+                item = row(name)
+                return item is not None and item.getState().contains(pyatspi.STATE_SELECTED)
+
+            if env['XDG_CURRENT_DESKTOP'] == 'KDE':
+                keys('Down')
+                wait('initial keyboard selection', lambda: selected('Keep.txt') or selected('Scope'))
+                if selected('Keep.txt'):
+                    keys('Down')
+            else:
+                click(screen.label('scope', scene, (325, 210, 800, 500)))
+            wait('Scope becomes the selected folder', lambda: selected('Scope'))
             keys('Right')
             wait('Scope expands and shows its original entries', lambda: row('Match.txt') and row('Stale.txt'))
 
@@ -142,6 +156,17 @@ def run(application, output, source):
                 steps[scene_name] = wait(f'native chooser {title}', lambda: dialog(title))
 
             def choose(path):
+                if path.is_dir() and env['XDG_CURRENT_DESKTOP'] == 'KDE':
+                    # Breeze uses a directory dialog whose editable location is
+                    # above OK. Its file dialog's Alt+N is a different control.
+                    confirm = wait('Breeze folder picker OK', lambda: menu_location(
+                        output, 'ok', (1016, 679, 74, 31)))
+                    click((confirm[0] - 184, confirm[1] - 38))
+                    keys('ctrl+a')
+                    xdotool('type', '--clearmodifiers', '--delay', '12', str(path))
+                    capture(output, 'folder-path-entered')
+                    click(confirm)
+                    return
                 keys('alt+n' if env['XDG_CURRENT_DESKTOP'] == 'KDE' else 'ctrl+l')
                 xdotool('type', '--clearmodifiers', '--delay', '12', str(path))
                 keys('Return')
