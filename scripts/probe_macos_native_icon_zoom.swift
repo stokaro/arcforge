@@ -250,7 +250,7 @@ do {
     }
     guard let normal = fileRows(normalLabels) else { throw ProbeError(description: "No normal fixture rows") }
     let normalIcons = try measureIcons(normalImage, rows: normal)
-    for _ in 0..<14 { press(24, flags: .maskCommand, interval: 0.018) }
+    for _ in 0..<14 { press(24, flags: .maskCommand, interval: 0.050) }
     let compactImage = output.appendingPathComponent("02-compact.png")
     // Take the first composed frame with enlarged rows. Do not wait for
     // an icon lookup or for pixels to appear in the icon gutter.
@@ -260,11 +260,11 @@ do {
     }
     guard let compact = fileRows(compactLabels) else { throw ProbeError(description: "No enlarged fixture rows") }
     let compactIcons = try measureIcons(compactImage, rows: compact)
-    for _ in 0..<14 { press(27, flags: .maskCommand, interval: 0.018) }
+    press(29, flags: .maskCommand, interval: 0.075)
     let restoredImage = output.appendingPathComponent("03-restored.png")
     let restoredLabels = try waitForFrame(restoredImage, frame: frame) { labels in
         guard let rows = fileRows(labels) else { return false }
-        return abs(rows[0].box.width / normal[0].box.width - 1.0) < 0.15
+        return abs(rows[0].box.width / normal[0].box.width - 1.0) < 0.06
     }
     guard let restored = fileRows(restoredLabels) else { throw ProbeError(description: "No restored fixture rows") }
     let restoredIcons = try measureIcons(restoredImage, rows: restored)
@@ -273,6 +273,7 @@ do {
     report[appearance] = [
         "points": [frame.width, frame.height],
         "label_width_ratio": compact[0].box.width / normal[0].box.width,
+        "restored_label_width_ratio": restored[0].box.width / normal[0].box.width,
         "normal_icons": try reportIcons(normalIcons),
         "compact_icons": try reportIcons(compactIcons),
         "restored_icons": try reportIcons(restoredIcons),
