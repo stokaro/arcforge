@@ -1111,6 +1111,63 @@ mod terminal {
         }
     }
 
+    /// An edit of a RAR whose headers are readable asks for the password
+    /// its save writes the encrypted file with, and asks again after a
+    /// wrong one (#507).
+    #[test]
+    fn an_edit_asks_for_the_password_its_save_needs() {
+        become_cli();
+        let fixture = Fixture::new();
+        let path = vendored("rar50/password_aes.rar", &fixture);
+        let listed: Value =
+            serde_json::from_slice(&cli("list", &path, &["--json"]).stdout).unwrap();
+        let entry = listed["data"]["entries"][0]["id"].to_string();
+        let output_path = fixture.0.join("renamed.rar");
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::an_edit_asks_for_the_password_its_save_needs",
+            &pty.slave,
+            &[
+                "rename".as_ref(),
+                "--entry".as_ref(),
+                entry.as_ref(),
+                "--name".as_ref(),
+                "renamed.txt".as_ref(),
+                "--output".as_ref(),
+                output_path.as_os_str(),
+                "--ask-password".as_ref(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for “password_aes.rar”: ");
+        pty.master.write_all(b"wrong-typed\r").unwrap();
+        pty.wait_for("is not correct");
+        pty.wait_for("Password for");
+        pty.master.write_all(b"password\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let listed: Value =
+            serde_json::from_slice(&cli("list", &output_path, &["--json"]).stdout).unwrap();
+        assert_eq!(
+            listed["data"]["entries"][0]["name"]["display"],
+            "renamed.txt"
+        );
+        let tested = archive_command(
+            "test",
+            &output_path,
+            &["--json", "--password-stdin"],
+            "password\n",
+        );
+        assert!(tested.status.success(), "{}", text(&tested));
+        assert!(!pty.transcript().contains("wrong-typed"));
+    }
+
     #[test]
     fn create_asks_twice_and_refuses_a_mismatch() {
         become_cli();
