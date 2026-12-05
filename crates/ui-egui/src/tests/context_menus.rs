@@ -1514,7 +1514,10 @@ fn every_windows_menu_is_in_sentence_case() {
         "Show in File Explorer",
         "Show in File Manager",
         "Reveal in Finder",
+        // Files is the pane's name.
+        "Search in Files",
     ];
+    assert!(titles.contains(&"Search in Files"), "{titles:?}");
     for title in titles {
         if !names.contains(&title) {
             assert_eq!(

@@ -1045,10 +1045,12 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Select all", state.can_select_all, Command::SelectAll),
             action("Search archive", state.can_search, Command::FocusSearch),
-            action(
+            // Files is the pane's name and keeps its case, as in Files pane.
+            super::row_menu::named_item(
                 "Search in Files",
                 state.can_search_files,
-                Command::FocusFilesSearch,
+                shortcut(&Command::FocusFilesSearch),
+                MenuCommand::Workspace(Command::FocusFilesSearch),
             ),
         ]
     }
