@@ -682,7 +682,7 @@ macro_rules! tar {
                     O::List,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled, and a large member index and large sparse maps move to a private folder of the session. PAX headers of any size are read as they stream in. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, with no decoded copy on disk. A TAR damaged after its first member lists the members before the damage, with a warning and editing off. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
+                    "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled, and a large member index and large sparse maps move to a private folder of the session. PAX headers of any size are read as they stream in. A raw TAR is listed by its headers alone, apart from `._` members that start like AppleDouble, which are read to check that they hold only macOS metadata; a compressed TAR is decoded once, start to end, with no decoded copy on disk. A TAR damaged after its first member lists the members before the damage, with a warning and editing off. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
                 ),
                 offered(
                     O::Metadata,

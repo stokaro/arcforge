@@ -356,7 +356,7 @@ impl<'p> Output<'_, 'p> {
             let bytes = sink.0;
             if let Err(reason) = format::parse(&bytes) {
                 self.report.warnings.push(format!(
-                    "{:?} is not valid AppleDouble data ({reason}), so it was neither applied nor written.",
+                    "{:?} no longer reads as AppleDouble metadata ({reason}): it changed after the archive was opened, so it was neither applied nor written.",
                     item.path
                 ));
                 self.apple

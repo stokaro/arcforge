@@ -8,6 +8,12 @@
 //! The extended attributes follow the 32 bytes of Finder info, under the
 //! `ATTR` header that Apple's copyfile writes. Every count, offset and
 //! length comes from the member, so each is checked before it is used.
+//!
+//! A member counts as metadata only when every byte in it is accounted
+//! for: no data fork or unknown record, no records that overlap, nothing
+//! but zero padding between and after the records or inside the Finder
+//! info record. Anything else may be a user's file that happens to start
+//! like AppleDouble, so it is extracted as an ordinary file, never dropped.
 
 use std::collections::BTreeSet;
 
@@ -18,9 +24,8 @@ use super::EntryId;
 /// The first bytes of an AppleDouble version 2 file: magic and version.
 pub(crate) const HEADER: [u8; 8] = [0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00];
 
-/// The largest member extraction reads into memory to apply. A resource
-/// fork holds at most 16 MiB; a member over this size is reported and
-/// skipped.
+/// The largest member read as macOS metadata. A resource fork holds at most
+/// 16 MiB; a larger `._` file is an ordinary file.
 pub(crate) const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The magic and version, the 16-byte filler and the record count.
@@ -98,10 +103,11 @@ pub enum AppleDoubleSkip {
     /// The folder it describes existed before the extraction and keeps its
     /// own metadata.
     Existed,
-    /// The member is not valid AppleDouble data. A warning gives the reason.
+    /// The member no longer reads as AppleDouble metadata, though it did
+    /// when the archive was listed. A warning gives the reason.
     Malformed,
-    /// The member is over the size extraction reads for macOS metadata, or
-    /// the metadata that waits for later items is.
+    /// The metadata that waits for items stored later in the archive is
+    /// over the size extraction holds in memory.
     TooLarge,
 }
 
@@ -114,8 +120,8 @@ impl AppleDoubleSkip {
             Self::NotAFileOrFolder => "the item it describes is a link or special file",
             Self::NotWritten => "the item it describes was not written",
             Self::Existed => "the folder it describes existed before and keeps its own metadata",
-            Self::Malformed => "it is not valid AppleDouble data",
-            Self::TooLarge => "it is larger than ArcForge reads for macOS metadata",
+            Self::Malformed => "it changed after the archive was opened",
+            Self::TooLarge => "more macOS metadata waits for later items than ArcForge holds",
         }
     }
 }
@@ -181,6 +187,37 @@ pub(crate) fn has_header(data: &[u8]) -> bool {
     data.starts_with(&HEADER)
 }
 
+/// Whether the record ID names metadata: RFC 1740's IDs other than the
+/// data fork (1), which only AppleSingle uses, and the unassigned 7.
+fn metadata_id(id: u32) -> bool {
+    matches!(id, 2..=6 | 8..=15)
+}
+
+/// Check that `ranges`, sorted, do not overlap and that every byte of
+/// `data[from..to]` outside them is zero padding.
+fn only_padding_besides(
+    data: &[u8],
+    from: usize,
+    to: usize,
+    ranges: &mut [(usize, usize)],
+) -> Result<(), &'static str> {
+    ranges.sort_unstable();
+    let mut covered = from;
+    for &(start, end) in ranges.iter() {
+        if start < covered {
+            return Err("two of its parts overlap");
+        }
+        if data[covered..start].iter().any(|&byte| byte != 0) {
+            return Err("it holds bytes outside its records that are not padding");
+        }
+        covered = end;
+    }
+    if data[covered..to].iter().any(|&byte| byte != 0) {
+        return Err("it holds bytes outside its records that are not padding");
+    }
+    Ok(())
+}
+
 /// The metadata an AppleDouble member holds, borrowed from its bytes.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Metadata<'a> {
@@ -219,8 +256,8 @@ fn range(offset: u32, length: u32, limit: usize) -> Option<(usize, usize)> {
     (end <= limit).then_some((start, end))
 }
 
-/// Read an AppleDouble member. The error is a clause that says what is
-/// wrong, for a warning.
+/// Read an AppleDouble member that holds only metadata. The error is a
+/// clause that says what is wrong or what else the member holds.
 pub(crate) fn parse(data: &[u8]) -> Result<Metadata<'_>, &'static str> {
     if data.get(..4) != Some(&HEADER[..4]) {
         return Err("the AppleDouble header is missing");
@@ -229,6 +266,9 @@ pub(crate) fn parse(data: &[u8]) -> Result<Metadata<'_>, &'static str> {
         return Err("only AppleDouble version 2 is read");
     }
     let count = usize::from(be16(data, 24).ok_or("the record table is missing")?);
+    if count == 0 {
+        return Err("the record table is empty");
+    }
     if count > MAX_RECORDS {
         return Err("the record table has too many records");
     }
@@ -239,6 +279,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Metadata<'_>, &'static str> {
     let mut metadata = Metadata::default();
     let mut ids = BTreeSet::new();
     let mut finder = None;
+    let mut ranges = Vec::with_capacity(count);
     for record in table.as_chunks::<RECORD_BYTES>().0 {
         let id = be32(record, 0).ok_or("the record table is damaged")?;
         let offset = be32(record, 4).ok_or("the record table is damaged")?;
@@ -251,9 +292,16 @@ pub(crate) fn parse(data: &[u8]) -> Result<Metadata<'_>, &'static str> {
         if id == 0 {
             return Err("a record has the invalid ID 0");
         }
+        if id == 1 {
+            return Err("it holds a data fork");
+        }
+        if !metadata_id(id) {
+            return Err("it holds a record of unknown kind");
+        }
         if !ids.insert(id) {
             return Err("a record appears twice");
         }
+        ranges.push((start, end));
         match id {
             FINDER_INFO => finder = Some((start, end)),
             RESOURCE_FORK => metadata.resource_fork = (end > start).then(|| &data[start..end]),
@@ -262,6 +310,12 @@ pub(crate) fn parse(data: &[u8]) -> Result<Metadata<'_>, &'static str> {
     }
     if let Some((start, end)) = finder {
         finder_info(data, start, end, &mut metadata)?;
+    }
+    only_padding_besides(data, table_end, data.len(), &mut ranges)?;
+    // The portable cleanup's test, which the checks above imply: a member
+    // that passes one passes the other.
+    if metadata_only_records(data).is_none() {
+        return Err("it holds more than metadata");
     }
     Ok(metadata)
 }
@@ -295,6 +349,9 @@ fn finder_info<'a>(
     let attributes = be16(data, header + ATTR_HEADER_BYTES - 2).ok_or("damaged")?;
     let mut cursor = header + ATTR_HEADER_BYTES;
     let mut names = BTreeSet::new();
+    // The parts of the record the attributes account for, past the Finder
+    // info and its padding.
+    let mut parts = vec![(header, header + ATTR_HEADER_BYTES)];
     for _ in 0..attributes {
         let fixed = data
             .get(cursor..cursor + ATTR_ENTRY_BYTES)
@@ -325,6 +382,11 @@ fn finder_info<'a>(
         }
         let (value_start, value_end) = range(offset, length, data.len())
             .ok_or("an extended attribute value lies outside the member")?;
+        if value_start < header + ATTR_HEADER_BYTES || value_end > end {
+            return Err("an extended attribute value lies outside the Finder info record");
+        }
+        parts.push((cursor, name_end));
+        parts.push((value_start, value_end));
         metadata.attributes.push(Attribute {
             name,
             value: &data[value_start..value_end],
@@ -332,7 +394,9 @@ fn finder_info<'a>(
         // Entries are aligned to four bytes.
         cursor = (name_end + 3) & !3;
     }
-    Ok(())
+    // Nothing else may hide in the record: the attribute entries and
+    // values must not overlap, and the rest is zero padding.
+    only_padding_besides(data, start + FINDER_INFO_BYTES, end, &mut parts)
 }
 
 /// The record IDs of a member that holds only metadata, for the portable
@@ -519,6 +583,54 @@ pub(crate) fn build(
     }
     data.extend_from_slice(resource_fork);
     data
+}
+
+/// Members that start like AppleDouble and hold more than metadata, with
+/// what `parse` says about each.
+#[cfg(test)]
+pub(crate) fn more_than_metadata() -> Vec<(Vec<u8>, &'static str)> {
+    let mut info = [0; FINDER_INFO_BYTES];
+    info[..4].copy_from_slice(b"TEXT");
+    let good = build(info, &[("com.example.a", b"one")], b"fork");
+    // Record 2, the resource fork, is the second in the table.
+    let fork_id = TABLE_START + RECORD_BYTES;
+    let fork_offset = fork_id + 4;
+    let with = |at: usize, bytes: &[u8]| {
+        let mut data = good.clone();
+        data[at..at + bytes.len()].copy_from_slice(bytes);
+        data
+    };
+    let mut trailing = good.clone();
+    trailing.extend_from_slice(&b"USER PAYLOAD ".repeat(1000));
+    let mut between = good.clone();
+    // Move the resource fork 4 bytes on and put data in the gap.
+    let fork_at = u32::from_be_bytes(between[fork_offset..fork_offset + 4].try_into().unwrap());
+    between[fork_offset..fork_offset + 4].copy_from_slice(&(fork_at + 4).to_be_bytes());
+    between.splice(fork_at as usize..fork_at as usize, *b"DATA");
+    let finder_start = u32::from_be_bytes(good[30..34].try_into().unwrap());
+    // The Finder info record grows by 8 bytes that hold data, after the
+    // attribute values; the resource fork moves after them.
+    let mut inside = good.clone();
+    let finder_length = u32::from_be_bytes(inside[34..38].try_into().unwrap());
+    inside[34..38].copy_from_slice(&(finder_length + 8).to_be_bytes());
+    inside[fork_offset..fork_offset + 4].copy_from_slice(&(fork_at + 8).to_be_bytes());
+    inside.splice(fork_at as usize..fork_at as usize, *b"HIDDEN!!");
+    let mut empty = good[..TABLE_START].to_vec();
+    empty[24..26].copy_from_slice(&[0, 0]);
+    vec![
+        (trailing, "not padding"),
+        (between, "not padding"),
+        (inside, "not padding"),
+        (with(fork_id, &1_u32.to_be_bytes()), "data fork"),
+        (with(fork_id, &7_u32.to_be_bytes()), "unknown kind"),
+        (with(fork_id, &16_u32.to_be_bytes()), "unknown kind"),
+        // The resource fork starts inside the Finder info.
+        (
+            with(fork_offset, &(finder_start + 4).to_be_bytes()),
+            "overlap",
+        ),
+        (empty, "record table is empty"),
+    ]
 }
 
 #[cfg(test)]

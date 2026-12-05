@@ -57,7 +57,9 @@ open progress, as ZIP and RAR do: while the headers are read, the members
 found and how far into the file the reading has come (compressed bytes for
 a compressed TAR); then the names, while the listing is built. Stop cancels
 it between members. A raw TAR is listed from its headers, seeking past each
-member's data. A compressed TAR is decoded once, start to end, keeping only
+member's data, apart from `._` members that start like AppleDouble, which
+are read to check that they hold only macOS metadata
+([AppleDouble](#macos-metadata-appledouble)). A compressed TAR is decoded once, start to end, keeping only
 the member index and nothing decoded on disk. Explicit limits, as the CLI's
 limit flags or a test set them, still apply.
 
@@ -168,9 +170,17 @@ leave them out.
 
 A member is AppleDouble when it is a regular file whose name is `._` and
 the name of another member in the same folder, or `._.` (`folder/._.` for
-`folder`), and whose data starts with the AppleDouble version 2 header,
-which is checked when the archive is listed. Anything else named `._…` is
-an ordinary file and is extracted as one.
+`folder`), and whose data, at most 32 MiB, is AppleDouble version 2 that
+holds only metadata. The listing reads each `._` member that starts with
+the AppleDouble header to check this, with the test that
+[portable cleanup](zip-browser.md#portable-cleanup) uses and one more: no
+data fork and no record of unknown kind, no records that overlap, nothing
+but zero padding between or after the records, and inside the Finder info
+record nothing that its attributes do not account for. Anything else named
+`._…` may be a user's file that starts like AppleDouble: it is an ordinary
+file on every system and is extracted with every byte, or, as `._.`, is
+refused by the path policy like any name that ends in a dot. A member is
+never applied in part and its other bytes dropped.
 
 An AppleDouble member is never written as a file, and it is not an output:
 it takes no part in the placement, the name collision checks or the list of
@@ -196,11 +206,12 @@ each one is listed in the review and in the report:
   member of a link or special file is `not_a_file_or_folder`.
 - On Windows and Linux the members macOS would apply are left out as
   `not_stored`, unread.
-- A member that is not valid AppleDouble data (a record outside the data,
-  overlapping records, a damaged attribute table, an attribute name without
-  its end) is left out as `malformed` with a warning, and the extraction
-  goes on. A member over 32 MiB, or one that would make the members waiting
-  for their items exceed 64 MiB, is left out as `too_large`.
+- Records macOS keeps no attribute for, such as a comment or file dates,
+  are listed as not applied. A member that would make the members waiting
+  for their items exceed 64 MiB is left out as `too_large`. A member that
+  no longer reads as metadata when it is extracted, because the archive
+  changed after it was opened, is left out as `malformed` with a warning,
+  and the extraction goes on.
 
 `extract --dry-run` prints `macOS metadata PATH: apply to ITEM` or
 `leave out (REASON)` for each member, and the report prints what was applied

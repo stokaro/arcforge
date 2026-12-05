@@ -240,7 +240,7 @@ fn a_raw_tar_from_macos_tar_extracts_with_its_metadata() {
 
 /// A TAR built here, the same on every system: members in macOS tar's
 /// order, a member stored after its file, members that are not metadata
-/// and a damaged one.
+/// and a damaged one, which is an ordinary file.
 fn synthetic() -> Vec<u8> {
     Raw::default()
         .file(
@@ -296,7 +296,7 @@ fn members_are_applied_or_left_out_and_never_written_as_files() {
     assert_eq!(snapshot.apple_double(id(&snapshot, "Notes/._plain")), None);
     assert_eq!(
         snapshot.apple_double(id(&snapshot, "Notes/._damaged")),
-        Some(AppleDoubleOf::Entry(id(&snapshot, "Notes/damaged")))
+        None
     );
     let output = folder.path("out");
     let report = extract(
@@ -312,6 +312,7 @@ fn members_are_applied_or_left_out_and_never_written_as_files() {
         names,
         [
             "Notes/",
+            "Notes/._damaged",
             "Notes/._lonely",
             "Notes/._plain",
             "Notes/a.txt",
@@ -320,7 +321,7 @@ fn members_are_applied_or_left_out_and_never_written_as_files() {
             "Notes/plain",
         ]
     );
-    assert_eq!(report.apple_double.len(), 5);
+    assert_eq!(report.apple_double.len(), 4);
     #[cfg(target_os = "macos")]
     {
         assert_eq!(
@@ -341,19 +342,6 @@ fn members_are_applied_or_left_out_and_never_written_as_files() {
             b"later"
         );
         assert_eq!(attribute(&output, "com.example.root").unwrap(), b"root");
-        assert_eq!(
-            skipped(outcome(&report, "Notes/._damaged")),
-            AppleDoubleSkip::Malformed
-        );
-        assert!(
-            report
-                .warnings
-                .iter()
-                .any(|warning| warning.contains("Notes/._damaged")
-                    && warning.contains("not valid AppleDouble data")),
-            "{:?}",
-            report.warnings
-        );
         assert_eq!(
             attribute(&output.join("Notes/damaged"), "com.example.d"),
             None
@@ -535,10 +523,10 @@ fn members_apply_when_metadata_is_restored_too() {
     }
 }
 
-/// A member over the size ArcForge reads for macOS metadata is left out
-/// unread, and its file is still written.
+/// A member over the size ArcForge reads as macOS metadata is not read as
+/// metadata: it is an ordinary file, written with its bytes.
 #[test]
-fn an_oversized_member_is_left_out() {
+fn an_oversized_member_is_an_ordinary_file() {
     let folder = Folder::new();
     let mut member = build([0; 32], &[("com.example.big", b"big")], b"");
     member.resize(32 * 1024 * 1024 + 1, 0);
@@ -548,6 +536,7 @@ fn an_oversized_member_is_left_out() {
         .end();
     let archive = folder.write("big.tar", &tar);
     let snapshot = open(&archive).unwrap();
+    assert_eq!(snapshot.apple_double(id(&snapshot, "._big.txt")), None);
     let output = folder.path("out");
     let report = extract(
         &snapshot,
@@ -557,16 +546,109 @@ fn an_oversized_member_is_left_out() {
     )
     .unwrap();
     assert!(report.error.is_none(), "{:?}", report.error);
-    assert_eq!(
-        tree(&output),
-        vec![("big.txt".to_owned(), b"payload".to_vec())]
+    let names: Vec<String> = tree(&output).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["._big.txt", "big.txt"]);
+    // Compared without printing 32 MiB on a failure.
+    assert!(fs::read(output.join("._big.txt")).unwrap() == member);
+    assert!(report.apple_double.is_empty());
+}
+
+/// A `._name` file beside `name` that starts like AppleDouble but holds
+/// more than metadata (a data fork, a record of unknown kind, overlapping
+/// records, bytes outside its records) may be a user's file. It is an
+/// ordinary file on every system, written with every byte, never applied
+/// or dropped (#494 review).
+#[test]
+fn members_that_hold_more_than_metadata_are_ordinary_files() {
+    let cases = super::super::super::apple_double::more_than_metadata();
+    let mut raw = Raw::default();
+    for (index, (data, _)) in cases.iter().enumerate() {
+        raw.file(Magic::Ustar, &format!("._{index}.txt"), data)
+            .file(Magic::Ustar, &format!("{index}.txt"), b"item");
+    }
+    // One member that holds only metadata, beside them.
+    let tar = raw
+        .file(
+            Magic::Ustar,
+            "._meta.txt",
+            &build([0; 32], &[("com.example.m", b"m")], b""),
+        )
+        .file(Magic::Ustar, "meta.txt", b"meta")
+        .end();
+    let folder = Folder::new();
+    let archive = folder.write("payload.tar", &tar);
+    let snapshot = open(&archive).unwrap();
+    for index in 0..cases.len() {
+        let member = format!("._{index}.txt");
+        assert_eq!(
+            snapshot.apple_double(id(&snapshot, &member)),
+            None,
+            "{member}"
+        );
+    }
+    let plan = plan_extraction(
+        &snapshot,
+        &ExtractionSelection::All,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(plan.apple_double.len(), 1);
+    assert_eq!(plan.apple_double[0].path, "._meta.txt");
+
+    let output = folder.path("out");
+    let report = extract(
+        &snapshot,
+        ExtractionSelection::All,
+        &output,
+        &ExtractionOptions::default(),
+    )
+    .unwrap();
+    assert!(report.error.is_none(), "{:?}", report.error);
+    for (index, (data, expected)) in cases.iter().enumerate() {
+        let written = fs::read(output.join(format!("._{index}.txt"))).unwrap();
+        assert!(
+            written == *data,
+            "._{index}.txt ({expected}) keeps its bytes"
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            attribute(&output.join(format!("{index}.txt")), "com.example.a"),
+            None,
+            "{expected}"
+        );
+    }
+    assert!(!output.join("._meta.txt").exists());
+    assert_eq!(report.apple_double.len(), 1);
+    let meta = outcome(&report, "._meta.txt");
+    #[cfg(target_os = "macos")]
+    assert_eq!(applied(meta), ["com.example.m"]);
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(skipped(meta), AppleDoubleSkip::NotStored);
+
+    // `._.` that holds more than metadata is a file named `._.`, which the
+    // path policy refuses, as before: nothing is written.
+    let (payload, _) = &cases[0];
+    let root = Raw::default()
+        .file(Magic::Ustar, "./._.", payload)
+        .directory(Magic::Ustar, "./")
+        .file(Magic::Ustar, "./a.txt", b"alpha")
+        .end();
+    let archive = folder.write("root.tar", &root);
+    let snapshot = open(&archive).unwrap();
+    assert_eq!(snapshot.apple_double(id(&snapshot, "._.")), None);
+    let error = extract(
+        &snapshot,
+        ExtractionSelection::All,
+        &folder.path("root"),
+        &ExtractionOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("trailing dot")),
+        "{error:?}"
     );
-    let expected = if cfg!(target_os = "macos") {
-        AppleDoubleSkip::TooLarge
-    } else {
-        AppleDoubleSkip::NotStored
-    };
-    assert_eq!(skipped(outcome(&report, "._big.txt")), expected);
+    assert!(!folder.path("root").exists());
 }
 
 /// Only the trailing dot of `._.` is accepted, as the name of a folder's
