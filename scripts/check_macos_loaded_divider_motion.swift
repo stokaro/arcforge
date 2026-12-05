@@ -31,43 +31,149 @@ struct Input: Codable {
     let pane: String
 }
 
+struct Callback: Codable {
+    let status: Int
+    let complete: Bool
+    let presentationSeconds: Double?
+    let receivedSeconds: Double
+    let workSeconds: Double
+}
+
+func uptime() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+func bodyRows(height: Int, scale: Double) -> [Double] {
+    Array(stride(from: 385.0, through: Double(height) / scale - 28, by: 3))
+}
+func pixelRow(_ y: Double, scale: Double, height: Int) -> Int {
+    min(max(Int((y * scale).rounded()), 0), height - 1)
+}
+
+// Keep only the rows the existing detector reads. No CVPixelBuffer is held
+// by this mode after returning the sample to the capture stream.
+struct RowSample {
+    let bytes: Data
+    let rowOffsets: [Int: Int]
+    let pixelWidth: Int
+    let pixelHeight: Int
+    let presentation: Double
+    let received: Double
+}
+
 final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
     private let lock = NSLock()
     private var frames = [Frame]()
     private let widthInPoints: Double
     private let evidence: URL
+    private let deferAnalysis: Bool
+    private var samples = [RowSample]()
+    private var callbacks = [Callback]()
+    private var droppedSamples = 0
     private var referenceOffsetByPane: [String: Double] = [:]
     private var worstByPane: [String: (gap: Double, buffer: CVPixelBuffer)] = [:]
 
-    init(widthInPoints: Double, evidence: URL) {
+    init(widthInPoints: Double, evidence: URL, deferAnalysis: Bool) {
         self.widthInPoints = widthInPoints
         self.evidence = evidence
+        self.deferAnalysis = deferAnalysis
     }
 
     var snapshot: [Frame] {
         lock.withLock { frames }
     }
+    var callbackSnapshot: [Callback] { lock.withLock { callbacks } }
+    var dropped: Int { lock.withLock { droppedSamples } }
+    var ready: Bool {
+        func hasAllEdges(_ frame: Frame) -> Bool {
+            frame.filesBodyEdge != nil && frame.inspectorBodyEdge != nil && frame.inspectorTabLeadingEdge != nil
+        }
+        if deferAnalysis {
+            return lock.withLock { samples.last }.map { hasAllEdges(measure($0)) } ?? false
+        }
+        return lock.withLock { frames.contains(where: hasAllEdges) }
+    }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let status = attachments.first?[.status] as? Int,
-              status == SCFrameStatus.complete.rawValue,
+              let status = attachments.first?[.status] as? Int else { return }
+        let received = uptime()
+        let presentation = sample.presentationTimeStamp.seconds
+        let complete = status == SCFrameStatus.complete.rawValue
+        defer {
+            let work = uptime() - received
+            lock.withLock {
+                callbacks.append(Callback(status: status, complete: complete,
+                                          presentationSeconds: presentation.isFinite ? presentation : nil,
+                                          receivedSeconds: received, workSeconds: work))
+            }
+        }
+        guard presentation.isFinite, complete,
               let buffer = sample.imageBuffer,
               CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
-        let received = Double(DispatchTime.now().uptimeNanoseconds) / 1e9
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let data = CVPixelBufferGetBaseAddress(buffer) else { return }
-        let scale = Double(CVPixelBufferGetWidth(buffer)) / widthInPoints
         let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
-        let bytes = data.assumingMemoryBound(to: UInt8.self)
         let pixelWidth = CVPixelBufferGetWidth(buffer)
         let pixelHeight = CVPixelBufferGetHeight(buffer)
-        func color(_ x: Int, _ y: Double) -> (blue: Int, green: Int, red: Int) {
-            let row = min(max(Int((y * scale).rounded()), 0), pixelHeight - 1)
-            let offset = bytesPerRow * row + 4 * x
+        let scale = Double(pixelWidth) / widthInPoints
+        if deferAnalysis {
+            guard lock.withLock({ samples.count < 600 }) else {
+                lock.withLock { droppedSamples += 1 }
+                return
+            }
+            let coordinates = bodyRows(height: pixelHeight, scale: scale)
+                + [4, 8, 12, 16, 40, 44, 47, 50, 405, 430, 456, 478, 503]
+                + Array(stride(from: 52.0, through: 108.0, by: 2))
+            let rows = Set(coordinates.map { pixelRow($0, scale: scale, height: pixelHeight) }).sorted()
+            let rowSize = pixelWidth * 4
+            var packed = Data(count: rows.count * rowSize)
+            packed.withUnsafeMutableBytes { destination in
+                guard let target = destination.baseAddress else { return }
+                for (index, row) in rows.enumerated() {
+                    target.advanced(by: index * rowSize).copyMemory(from: data.advanced(by: row * bytesPerRow), byteCount: rowSize)
+                }
+            }
+            let offsets = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($0.element, $0.offset * rowSize) })
+            lock.withLock {
+                samples.append(RowSample(bytes: packed, rowOffsets: offsets, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+                                         presentation: presentation, received: received))
+            }
+            return
+        }
+        let frame = measure(pixelWidth: pixelWidth, pixelHeight: pixelHeight, presentation: presentation, received: received) { x, y in
+            let offset = bytesPerRow * pixelRow(y, scale: scale, height: pixelHeight) + 4 * x
+            let bytes = data.assumingMemoryBound(to: UInt8.self)
             return (Int(bytes[offset]), Int(bytes[offset + 1]), Int(bytes[offset + 2]))
         }
+        lock.withLock { frames.append(frame) }
+        retainLargestGap(frame, buffer: buffer)
+    }
+
+    func finishDeferredAnalysis() {
+        let captured = lock.withLock {
+            let taken = samples
+            samples = []
+            return taken
+        }
+        let measured = captured.map { measure($0) }
+        lock.withLock { frames.append(contentsOf: measured) }
+    }
+
+    private func measure(_ sample: RowSample) -> Frame {
+        let scale = Double(sample.pixelWidth) / widthInPoints
+        return sample.bytes.withUnsafeBytes { bytes in
+            let data = bytes.bindMemory(to: UInt8.self)
+            return measure(pixelWidth: sample.pixelWidth, pixelHeight: sample.pixelHeight,
+                           presentation: sample.presentation, received: sample.received) { x, y in
+                let row = pixelRow(y, scale: scale, height: sample.pixelHeight)
+                let offset = sample.rowOffsets[row]! + 4 * x
+                return (Int(data[offset]), Int(data[offset + 1]), Int(data[offset + 2]))
+            }
+        }
+    }
+
+    private func measure(pixelWidth: Int, pixelHeight: Int, presentation: Double, received: Double,
+                         color: (Int, Double) -> (blue: Int, green: Int, red: Int)) -> Frame {
+        let scale = Double(pixelWidth) / widthInPoints
         func intensity(_ x: Int, _ y: Double) -> Double {
             let c = color(x, y)
             return Double(c.blue + c.green + c.red) / 3.0
@@ -79,7 +185,7 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         let files = pixels(158, 310)
         let inspector = pixels(widthInPoints - 465, widthInPoints - 282)
-        let bodyRows = stride(from: 385.0, through: Double(pixelHeight) / scale - 28, by: 3).map { $0 }
+        let bodyRows = bodyRows(height: pixelHeight, scale: scale)
         func hasStripes(_ x: Int) -> Bool {
             guard !bodyRows.isEmpty else { return false }
             let values = bodyRows.map { intensity(x, $0) }.sorted()
@@ -158,18 +264,17 @@ final class FrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
         let filesHeader = filesHeaderHairline()
         let tabs = inspectorTab()
         let material = seams(inspector, rows: [405, 430, 456, 478, 503], threshold: 9)
-        let presented = sample.presentationTimeStamp.seconds
-        guard presented.isFinite else { return }
-        lock.withLock {
-            frames.append(Frame(presentationSeconds: presented, receivedSeconds: received,
-                                filesBodyEdge: filesBody, filesHeaderEdge: filesHeader,
-                                inspectorBodyEdge: inspectorBody, inspectorTabLeadingEdge: tabs,
-                                inspectorVerticalSeams: material))
-        }
+        return Frame(presentationSeconds: presentation, receivedSeconds: received,
+                     filesBodyEdge: filesBody, filesHeaderEdge: filesHeader,
+                     inspectorBodyEdge: inspectorBody, inspectorTabLeadingEdge: tabs,
+                     inspectorVerticalSeams: material)
+    }
+
+    private func retainLargestGap(_ frame: Frame, buffer: CVPixelBuffer) {
         // Preserve the actual window image of the most extreme measured
         // disagreement for visual inspection of both the detector and UI.
-        for (pane, delta) in [("files", filesHeader.flatMap { h in filesBody.map { h - $0 } }),
-                              ("inspector", tabs.flatMap { t in inspectorBody.map { t - $0 } })] {
+        for (pane, delta) in [("files", frame.filesHeaderEdge.flatMap { h in frame.filesBodyEdge.map { h - $0 } }),
+                              ("inspector", frame.inspectorTabLeadingEdge.flatMap { t in frame.inspectorBodyEdge.map { t - $0 } })] {
             lock.withLock {
                 if let delta {
                     let reference = referenceOffsetByPane[pane] ?? delta
@@ -204,6 +309,9 @@ struct MotionReport: Codable {
     let displayRefreshRate: Double
     let windowWidth: Double
     let windowHeight: Double
+    let observer: String
+    let observerDroppedSamples: Int
+    let observerCallbacks: [Callback]
     let input: [Input]
     let frames: [Frame]
 }
@@ -313,12 +421,14 @@ struct Driver {
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        let recorder = FrameRecorder(widthInPoints: rect.width, evidence: out)
+        let deferred = env["ARCFORGE_PROBE_OBSERVER"] == "deferred"
+        let recorder = FrameRecorder(widthInPoints: rect.width, evidence: out, deferAnalysis: deferred)
         let stream = SCStream(filter: filter, configuration: config, delegate: nil)
-        try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: DispatchQueue(label: "ArcForge divider samples"))
+        let sampleQueue = DispatchQueue(label: "ArcForge divider samples")
+        try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: sampleQueue)
         try await stream.startCapture()
         for _ in 0..<20 {
-            if recorder.snapshot.contains(where: { $0.filesBodyEdge != nil && $0.inspectorBodyEdge != nil && $0.inspectorTabLeadingEdge != nil }) { break }
+            if recorder.ready { break }
             try await Task.sleep(for: .milliseconds(50))
         }
         diagnostic(state("after capture start"))
@@ -338,7 +448,7 @@ struct Driver {
         }
         diagnostic(state("before drag"))
         try checkFrame("before drag")
-        try require(!recorder.snapshot.isEmpty, "ScreenCaptureKit did not record the loaded window")
+        try require(recorder.ready, "ScreenCaptureKit did not record the loaded window")
 
         var events = [Input]()
         for (pane, start, travel) in [("files", 230.0, -56.0), ("inspector", rect.width - 360, 65.0)] {
@@ -372,6 +482,9 @@ struct Driver {
             try await Task.sleep(for: .milliseconds(350))
         }
         try await stream.stopCapture()
+        // Drain callbacks enqueued before stop before analyzing their row data.
+        sampleQueue.sync {}
+        recorder.finishDeferredAnalysis()
         recorder.saveObservedExtremes()
         let frames = recorder.snapshot
         let report = MotionReport(appSource: env["ARCFORGE_PROBE_SOURCE"] ?? "unknown",
@@ -379,10 +492,14 @@ struct Driver {
                                   backingScale: filter.pointPixelScale,
                                   displayRefreshRate: CGDisplayCopyDisplayMode(displayID)?.refreshRate ?? 0,
                                   windowWidth: rect.width, windowHeight: rect.height,
+                                  observer: deferred ? "deferred" : "inline",
+                                  observerDroppedSamples: recorder.dropped,
+                                  observerCallbacks: recorder.callbackSnapshot,
                                   input: events, frames: frames)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: out.appendingPathComponent("motion.json"))
+        try require(recorder.dropped == 0, "The deferred observer exceeded its frame storage budget")
         diagnostic(state("after drag"))
         try checkFrame("after drag")
         if env["ARCFORGE_PROBE_AUXILIARY_WINDOWS"] == "1" {
