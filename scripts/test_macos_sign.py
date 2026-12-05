@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import stat
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -48,19 +49,33 @@ class SigningTests(unittest.TestCase):
         self.original_keychains = ["/Users/runner/Library/Keychains/login.keychain-db", "/Users/runner/Library/Keychains/path with spaces.keychain-db"]
         self.keychains = self.original_keychains.copy()
         self.cleanup_failure = None
-        self.notary_inputs = []
+        self.notary_operations = []
+        self.import_key_path = None
 
     def run_apple_tool(self, args, **kwargs):
         self.commands.append(args)
         self.assertFalse(set(kwargs["env"]) & set(macos_sign.SECRETS))
+        self.assertEqual(kwargs.get("stdin"), subprocess.DEVNULL)
+        if args[0] == "security" and self.import_key_path is not None:
+            self.assertFalse(self.import_key_path.exists())
         if args[:2] == ["xcrun", "notarytool"]:
-            self.notary_inputs.append(kwargs.get("input"))
-            self.assertEqual(args[args.index("--key") + 1], "/dev/stdin")
-            self.assertEqual(kwargs.get("input"), self.values["APPLE_API_KEY"])
+            self.notary_operations.append(args[2])
             self.assertNotIn(self.values["APPLE_API_KEY"], args)
-            for path in self.root.rglob("*"):
-                if path.is_file():
-                    self.assertNotIn(self.values["APPLE_API_KEY"].encode(), path.read_bytes(), str(path))
+            if args[2] == "store-credentials":
+                path = Path(args[args.index("--key") + 1])
+                self.import_key_path = path
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+                self.assertEqual(path.read_text(), self.values["APPLE_API_KEY"])
+                self.assertIn(args[args.index("--keychain") + 1], self.keychains)
+            else:
+                self.assertEqual(args[args.index("--keychain-profile") + 1], "arcforge-notary")
+                self.assertNotIn("--key", args)
+                self.assertIsNotNone(self.import_key_path)
+                self.assertFalse(self.import_key_path.exists())
+                for path in self.root.rglob("*"):
+                    if path.is_file():
+                        self.assertNotIn(self.values["APPLE_API_KEY"].encode(), path.read_bytes(), str(path))
         operation = args[1]
         if args[0] == "xcrun":
             operation = args[2]
@@ -123,7 +138,7 @@ class SigningTests(unittest.TestCase):
         self.assert_credentials_removed()
 
     def test_failures_never_leave_success_evidence_and_always_remove_private_files(self):
-        for failure in ("import", "submit", "wait", "rejected", "staple", "--assess"):
+        for failure in ("import", "store-credentials", "submit", "wait", "rejected", "staple", "--assess"):
             with self.subTest(failure=failure):
                 self.failure = failure
                 self.commands = []
@@ -145,10 +160,34 @@ class SigningTests(unittest.TestCase):
                 macos_sign.sign(self.staging, self.diagnostics)
         run.assert_not_called()
 
-    def test_api_key_is_piped_for_each_notary_operation_without_plaintext_files(self):
+    def test_api_key_is_private_only_during_import_and_absent_during_notarization(self):
         with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
             macos_sign.sign(self.staging, self.diagnostics)
-        self.assertEqual(self.notary_inputs, [self.values["APPLE_API_KEY"]] * 3)
+        self.assertEqual(self.notary_operations, ["store-credentials", "submit", "wait", "log"])
+        self.assertFalse(self.import_key_path.exists())
+        self.assert_credentials_removed()
+
+    def test_credential_import_failure_removes_plaintext_key_before_keychain_cleanup(self):
+        self.failure = "store-credentials"
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            with self.assertRaises(RuntimeError):
+                macos_sign.sign(self.staging, self.diagnostics)
+        self.assertFalse(self.import_key_path.exists())
+        self.assertEqual(self.notary_operations, ["store-credentials"])
+        self.assert_credentials_removed()
+
+    def test_handled_termination_during_import_removes_plaintext_key(self):
+        def terminate_during_import(args, **kwargs):
+            result = self.run_apple_tool(args, **kwargs)
+            if args[:3] == ["xcrun", "notarytool", "store-credentials"]:
+                # The CLI's SIGTERM handler raises SystemExit(143).
+                raise SystemExit(143)
+            return result
+        with patch.object(subprocess, "run", side_effect=terminate_during_import):
+            with self.assertRaises(SystemExit) as caught:
+                macos_sign.sign(self.staging, self.diagnostics)
+        self.assertEqual(caught.exception.code, 143)
+        self.assertFalse(self.import_key_path.exists())
         self.assert_credentials_removed()
 
     def test_keychain_cleanup_attempts_all_steps_even_when_restore_or_delete_fails(self):

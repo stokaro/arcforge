@@ -91,10 +91,22 @@ secrets explicitly: `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`,
 and `APPLE_API_ISSUER_ID`. The certificate is a password-protected PKCS#12
 identity encoded in Base64; the API key is the raw `.p8` text of an App Store
-Connect team key. The helper supplies the API key to each `notarytool`
-invocation through standard input (`--key /dev/stdin`), without writing an
-unencrypted `.p8` file. The expected V-Media team is `G663WAP3L2`. Neither secret
+Connect team key. The helper imports the API key with `notarytool
+store-credentials --keychain` into the encrypted temporary keychain, then uses
+that keychain profile for upload, polling and logs. Apple's loader requires a
+regular key file: the import creates it atomically with mode `0600` inside a
+private `0700` temporary directory and removes it immediately after import,
+including failed imports and handled termination. Standard input is disabled
+so an unexpected credential prompt cannot hang the job. The expected V-Media
+team is `G663WAP3L2`. Neither secret
 values nor a persistent credential keychain belong in the repository.
+
+The API key is plaintext during this short import window. This design trusts
+the signing runner's user account and runs only on trusted, ephemeral
+GitHub-hosted macOS runners. The key is absent during the potentially long
+Apple wait and is never included in diagnostic artifacts. Static analysis of
+the temporary plaintext write requires review of these permissions, lifetime
+and runner restrictions; no scanner exclusion or suppression is applied.
 
 `cargo xtask package --target aarch64-apple-darwin --sign-macos` finishes the
 normal bundle layout, then runs `scripts/macos_sign.py`. The helper creates a
@@ -157,6 +169,7 @@ retained for diagnosis, and no success is claimed for `In Progress`.
 
 References: [Apple distribution signing](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/),
 [custom notarization workflows and stapling limitations](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/),
+[Apple's credential and keychain workflow](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool),
 [GitHub macOS certificate installation](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications).
 
 ## Debian 13 KDE companion
