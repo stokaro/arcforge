@@ -1,0 +1,92 @@
+[
+  {
+    "source": "9a723e80b87aa3bb1855ca0480f29af518c8944e",
+    "appearance": "light",
+    "client_points": [
+      900,
+      660
+    ],
+    "requested_app_zoom": 2.4,
+    "results": {
+      "recent": "passed",
+      "export": {
+        "export_listing": [
+          36,
+          583,
+          482,
+          48
+        ],
+        "full_archive": [
+          557,
+          464,
+          270,
+          48
+        ],
+        "csv": [
+          414,
+          464,
+          104,
+          48
+        ],
+        "save_dialog": "Recent-01 full archive listing.csv",
+        "cancel_preserved_archive": true,
+        "exported_entries": 14,
+        "source_order_matches": true
+      }
+    },
+    "native_path_fallbacks": [],
+    "recent_seeded": 12,
+    "recent_last_row": [
+      557,
+      594,
+      228,
+      48
+    ],
+    "source_archives_unchanged": true
+  },
+  {
+    "source": "9a723e80b87aa3bb1855ca0480f29af518c8944e",
+    "appearance": "dark",
+    "client_points": [
+      900,
+      660
+    ],
+    "requested_app_zoom": 2.4,
+    "results": {
+      "recent": "passed",
+      "export": {
+        "export_listing": [
+          36,
+          583,
+          482,
+          48
+        ],
+        "full_archive": [
+          557,
+          464,
+          270,
+          48
+        ],
+        "csv": [
+          414,
+          464,
+          104,
+          48
+        ],
+        "save_dialog": "Recent-01 full archive listing.csv",
+        "cancel_preserved_archive": true,
+        "exported_entries": 14,
+        "source_order_matches": true
+      }
+    },
+    "native_path_fallbacks": [],
+    "recent_seeded": 12,
+    "recent_last_row": [
+      557,
+      594,
+      228,
+      48
+    ],
+    "source_archives_unchanged": true
+  }
+]

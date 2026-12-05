@@ -893,6 +893,9 @@ opens at its first command after dismissal or after switching from a
 different heading. The scroll track and arrow keys reach Settings, and
 dismissing Settings returns focus to the workspace.
 [Compact File menu replay on GNOME Wayland](../../screenshots/linux-compact-file-menu/README.md)
+The same compact workspace can open the oldest of twelve recent archives
+by keyboard and reach CSV through the three-level export menu.
+[Recent archive and CSV replay](../../screenshots/linux-compact-file-menu/README.md#nested-file-menus-on-gnome-wayland)
 
 #### Linux archive row accessibility
 
