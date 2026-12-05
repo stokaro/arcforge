@@ -39,6 +39,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Windows workspace contrast](windows-contrast-workspace/README.md) | Live system theme transition, selected row, preview and ordinary appearance restoration on Windows 11 ARM64 and Server 2025 x64 |
 | [Toolbar settings](toolbar-settings/README.md) | Windows 11 ARM64, Windows Server 2025 x64, Linux X11, Mutter Wayland, and Plasma Wayland customization, restart, and Restore defaults |
 | [Windows compact command strip](windows-compact-commands/README.md) | Nine toolbar controls and native View and Extract popups on Windows 11 ARM64 at 120 DPI |
+| [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Toolbar visibility](toolbar-visibility/README.md) | Command-strip visibility on Windows, Openbox X11, GNOME Shell, and Plasma, with restart and Search focus on Wayland. AppKit visibility on macOS |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64 and ARM64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
