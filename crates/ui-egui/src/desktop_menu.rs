@@ -222,8 +222,12 @@ impl DesktopHeading<'_> {
     }
 
     fn open(&self, context: &egui::Context) {
+        let popup = self.popup_id();
+        if !egui::Popup::is_id_open(context, popup) {
+            context.data_mut(|data| data.insert_temp(popup.with("opening"), ()));
+        }
         self.response.request_focus();
-        egui::Popup::open_id(context, self.popup_id());
+        egui::Popup::open_id(context, popup);
         context.request_repaint();
     }
 }
@@ -602,7 +606,6 @@ impl ArchiveWorkspace {
         let mut active = headings
             .iter()
             .position(|heading| Popup::is_id_open(context, heading.popup_id()));
-        let previous = active;
         if active.is_none() {
             context.data_mut(|data| data.remove::<MenuReturnFocus>(return_focus));
         }
@@ -656,12 +659,15 @@ impl ArchiveWorkspace {
         };
         let heading = &headings[current];
         let menu_height = context.content_rect().bottom() - heading.response.rect.bottom();
+        let opening = context.data_mut(|data| {
+            data.remove_temp::<()>(heading.popup_id().with("opening"))
+                .is_some()
+        });
         let next = Popup::menu(&heading.response)
             .open_memory(None)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                let item =
-                    self.desktop_menu_lines(ui, heading.entries, menu_height, previous != active);
+                let item = self.desktop_menu_lines(ui, heading.entries, menu_height, opening);
                 if !keyboard_available
                     || (!heading.response.has_focus() && item == MenuItemFocus::None)
                 {
@@ -755,10 +761,14 @@ impl ArchiveWorkspace {
                     use egui::containers::menu::{MenuState, SubMenu, SubMenuButton};
                     let id = SubMenu::id_from_widget_id(ui.next_auto_id());
                     let open = MenuState::from_ui(ui, |state, _| state.open_item == Some(id));
-                    let button = egui::Button::new(title)
-                        .right_text(SubMenuButton::arrow_atom(None))
-                        .selected(open);
+                    let inactive = ui.visuals().widgets.inactive;
+                    if open {
+                        ui.visuals_mut().widgets.inactive = ui.visuals().widgets.open;
+                    }
+                    let button =
+                        egui::Button::new(title).right_text(SubMenuButton::arrow_atom(None));
                     let response = ui.add_enabled(*enabled, button);
+                    ui.visuals_mut().widgets.inactive = inactive;
                     if response.interact_rect.is_positive() {
                         // Keep the focusable row, but anchor its child to the portion inside the
                         // scroll viewport so a clipped row cannot open an offscreen submenu.
