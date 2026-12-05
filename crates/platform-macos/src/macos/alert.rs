@@ -1,0 +1,307 @@
+//! Document alerts: an `NSAlert` of ArcForge, a sheet on the archive window
+//! or modal to the application when there is no window. See
+//! ../../README.md.
+
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSAlert, NSAlertStyle, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSApplication, NSEvent, NSModalPanelRunLoopMode, NSWindow,
+};
+use objc2_foundation::{
+    MainThreadMarker, NSDefaultRunLoopMode, NSObject, NSRunLoop, NSRunLoopCommonModes, NSString,
+    NSTimer,
+};
+use raw_window_handle::RawWindowHandle;
+
+use crate::{Alert, AlertButton, Appearance, alert_answer, alert_buttons};
+
+/// Show `alert` as a sheet on the window that holds the `parent` view, or
+/// modal to the application when there is no such window, and call
+/// `answer` once it ends: with the index of the chosen action, or None for
+/// Cancel or OK, Escape and a close request.
+pub fn show_alert(
+    parent: Option<RawWindowHandle>,
+    alert: Alert<'_>,
+    answer: impl FnOnce(Option<usize>) + 'static,
+) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("an alert requires the main thread")?;
+    if alert
+        .close_requested
+        .as_ref()
+        .is_some_and(|closed| closed.load(Ordering::Acquire))
+    {
+        answer(None);
+        return Ok(());
+    }
+    let buttons = alert_buttons(alert.actions.len(), alert.dismiss_is_default);
+    let shown = new_alert(mtm, alert.question, alert.detail, alert.warning);
+    add_buttons(&shown, &buttons, alert.actions, alert.dismiss);
+    match parent.and_then(|parent| owning_window(mtm, parent)) {
+        Some(window) => begin_sheet(window, shown, buttons, alert.close_requested, answer),
+        None => run_app_modal(
+            mtm,
+            ModalAlert {
+                alert: shown,
+                buttons,
+                close_requested: alert.close_requested,
+                answer: Cell::new(Some(Box::new(answer))),
+            },
+            alert.appearance,
+        ),
+    }
+    Ok(())
+}
+
+/// The window whose content holds the `parent` view.
+pub(super) fn owning_window(
+    mtm: MainThreadMarker,
+    parent: RawWindowHandle,
+) -> Option<Retained<NSWindow>> {
+    let RawWindowHandle::AppKit(handle) = parent else {
+        return None;
+    };
+    NSApplication::sharedApplication(mtm)
+        .windows()
+        .into_iter()
+        .find(|window| super::window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
+}
+
+/// An alert with its message, informative text and style; the application
+/// icon in each style.
+pub(super) fn new_alert(
+    mtm: MainThreadMarker,
+    message: &str,
+    informative: &str,
+    warning: bool,
+) -> Retained<NSAlert> {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(message));
+    alert.setInformativeText(&NSString::from_str(informative));
+    alert.setAlertStyle(if warning {
+        NSAlertStyle::Warning
+    } else {
+        NSAlertStyle::Informational
+    });
+    alert
+}
+
+/// Add the buttons in the order from [`alert_buttons`].
+pub(super) fn add_buttons(
+    alert: &NSAlert,
+    buttons: &[AlertButton],
+    actions: &[&str],
+    dismiss: &str,
+) {
+    for button in buttons {
+        let title = match *button {
+            AlertButton::Action(index) => actions[index],
+            AlertButton::Dismiss => dismiss,
+        };
+        alert.addButtonWithTitle(&NSString::from_str(title));
+    }
+}
+
+/// AppKit gives Return to the first button and Escape to a button titled
+/// Cancel. A Cancel added first gets only Escape, which leaves the alert
+/// without a default button (#434). Give it Return, which makes it the
+/// window's default button with the accent fill, and keep Escape and
+/// Command-period on it with a key monitor, as the save panel's replace
+/// confirmation does. The caller removes the returned monitor when the
+/// alert ends.
+fn default_cancel(alert: &NSAlert) -> Option<Retained<AnyObject>> {
+    alert
+        .buttons()
+        .firstObject()
+        .filter(|first| first.keyEquivalent().to_string() == super::ESCAPE)
+        .and_then(|cancel| {
+            cancel.setKeyEquivalent(&NSString::from_str("\r"));
+            super::monitor_cancel_keys(&alert.window(), &cancel)
+        })
+}
+
+/// Show `alert`, whose buttons are `buttons`, as a sheet on `window`.
+pub(super) fn begin_sheet(
+    window: Retained<NSWindow>,
+    alert: Retained<NSAlert>,
+    buttons: Vec<AlertButton>,
+    close_requested: Option<Arc<AtomicBool>>,
+    answer: impl FnOnce(Option<usize>) + 'static,
+) {
+    let mtm = window.mtm();
+    let cancel_keys = Cell::new(default_cancel(&alert));
+    let answer = RefCell::new(Some(answer));
+    let held = alert.clone();
+    let dismissal = close_requested.map(|requested| {
+        super::sheet_dismissal_timer(mtm, window.clone(), alert.window(), requested)
+    });
+    let stop = dismissal.clone();
+    let handler = RcBlock::new(move |response: isize| {
+        // AppKit retains the block until it ends the sheet. Keep the alert
+        // and its accessory controls alive through the response.
+        let _held = &held;
+        if let Some(monitor) = cancel_keys.take() {
+            // SAFETY: The token from the matching registration, removed
+            // once: take() leaves None for any later call.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+        if let Some(timer) = &stop {
+            timer.invalidate();
+        }
+        if let Some(answer) = answer.borrow_mut().take() {
+            answer(alert_answer(&buttons, response));
+        }
+    });
+    alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
+    if let Some(timer) = dismissal {
+        // SAFETY: Scheduled only on the AppKit main thread in the common modes.
+        unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+    }
+}
+
+/// Called once with the chosen action, or None.
+type Answer = Box<dyn FnOnce(Option<usize>)>;
+
+struct ModalAlert {
+    alert: Retained<NSAlert>,
+    buttons: Vec<AlertButton>,
+    close_requested: Option<Arc<AtomicBool>>,
+    /// Taken once, when the alert runs or is dismissed before it runs.
+    answer: Cell<Option<Answer>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclass invariants. State stays on the main thread.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ModalAlert]
+    struct ModalAlertTarget;
+
+    impl ModalAlertTarget {
+        // SAFETY: NSTimer sends this selector with itself as the sole argument.
+        #[unsafe(method(runModalAlert:))]
+        fn run_modal_alert(&self, _timer: &NSTimer) {
+            self.run();
+        }
+
+        // SAFETY: NSTimer sends this selector with itself as the sole argument.
+        #[unsafe(method(pollModalDismissal:))]
+        fn poll_modal_dismissal(&self, timer: &NSTimer) {
+            let state = self.ivars();
+            if !state
+                .close_requested
+                .as_ref()
+                .is_some_and(|requested| requested.load(Ordering::Acquire))
+            {
+                return;
+            }
+            // End this alert's modal loop only: another alert in front of
+            // it runs a loop of its own, and this one waits for it.
+            let application = NSApplication::sharedApplication(self.mtm());
+            let window = state.alert.window();
+            if application
+                .modalWindow()
+                .is_some_and(|modal| std::ptr::eq(&*modal, &*window))
+            {
+                timer.invalidate();
+                // abortModal, not stopModal: this timer is no event of the
+                // modal loop. runModal then returns NSModalResponseAbort.
+                application.abortModal();
+            }
+        }
+    }
+);
+
+impl ModalAlertTarget {
+    /// Run the alert's modal loop and answer once it ends.
+    fn run(&self) {
+        let state = self.ivars();
+        let Some(answer) = state.answer.take() else {
+            return;
+        };
+        if state
+            .close_requested
+            .as_ref()
+            .is_some_and(|requested| requested.load(Ordering::Acquire))
+        {
+            answer(None);
+            return;
+        }
+        let cancel_keys = default_cancel(&state.alert);
+        let poll = state.close_requested.is_some().then(|| {
+            // SAFETY: The timer retains this target and calls its
+            // one-argument NSTimer selector above. It is created and
+            // scheduled on the main thread only.
+            let timer = unsafe {
+                NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+                    0.05,
+                    self,
+                    sel!(pollModalDismissal:),
+                    None,
+                    true,
+                )
+            };
+            // SAFETY: Scheduled on the main thread in the mode that
+            // runModal's loop runs in.
+            unsafe {
+                NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSModalPanelRunLoopMode)
+            };
+            timer
+        });
+        let response = state.alert.runModal();
+        if let Some(timer) = poll {
+            timer.invalidate();
+        }
+        if let Some(monitor) = cancel_keys {
+            // SAFETY: The token from the matching registration, removed
+            // once, after the modal loop has ended.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+        answer(alert_answer(&state.buttons, response));
+    }
+}
+
+/// Run `modal` as an alert modal to the application. Without a window the
+/// alert follows View > Appearance itself, since there is no window to take
+/// it from. The modal loop starts from the run loop once the current event
+/// has been handled: never inside winit's event handler, which must not be
+/// entered again, nor inside menu tracking or another modal loop.
+fn run_app_modal(mtm: MainThreadMarker, modal: ModalAlert, appearance: Appearance) {
+    // SAFETY: AppKit's appearance names are immutable NSString constants.
+    let name = unsafe {
+        match appearance {
+            Appearance::System => None,
+            Appearance::Light => Some(NSAppearanceNameAqua),
+            Appearance::Dark => Some(NSAppearanceNameDarkAqua),
+        }
+    };
+    if let Some(name) = name {
+        modal
+            .alert
+            .window()
+            .setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    }
+    let allocated = ModalAlertTarget::alloc(mtm).set_ivars(modal);
+    // SAFETY: NSObject's initializer takes no arguments and preserves the subclass.
+    let target: Retained<ModalAlertTarget> = unsafe { msg_send![super(allocated), init] };
+    // SAFETY: The timer retains the target until it has fired once, and
+    // calls its one-argument NSTimer selector above. It is created and
+    // scheduled on the main thread only.
+    let timer = unsafe {
+        NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+            0.0,
+            &target,
+            sel!(runModalAlert:),
+            None,
+            false,
+        )
+    };
+    // SAFETY: Scheduled on the main thread in the default mode only.
+    unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSDefaultRunLoopMode) };
+}

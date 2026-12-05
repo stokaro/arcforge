@@ -5,8 +5,6 @@
 
 mod binding;
 
-use std::mem::size_of;
-
 pub(in crate::archive) use binding::{ReviewBinding, review_id};
 
 use super::super::super::RewriteFileMetadata;
@@ -113,8 +111,10 @@ impl ReviewedMetadata {
         let existing = plan.existing.as_ref();
         let file =
             FileReview::capture((source.identity.as_file(), &source.path), target, existing)?;
+        // A row for each entry the save changes: the rows grow with the
+        // opened listing, and only the write profile's entry limit bounds
+        // them.
         let mut entries = Vec::new();
-        let mut bytes = 0;
         let edits = request.edits;
         for id in
             edits
@@ -151,7 +151,7 @@ impl ReviewedMetadata {
                 false,
                 edits.files.replaced.get(id),
             )? {
-                add_row(&mut entries, &mut bytes, row)?;
+                entries.push(row);
             }
         }
         for &(name, index) in &plan.copies {
@@ -168,7 +168,7 @@ impl ReviewedMetadata {
                 true,
                 None,
             )? {
-                add_row(&mut entries, &mut bytes, row)?;
+                entries.push(row);
             }
         }
         entries.sort_unstable_by(|left, right| {
@@ -191,6 +191,7 @@ impl ReviewedMetadata {
                 },
                 archive_comment: comment_change(&source.footer.comment, plan.footer_comment),
                 entries,
+                stream: None,
                 file_metadata: file.metadata(),
             },
             file,
@@ -222,28 +223,6 @@ impl ReviewedMetadata {
         self.file
             .verify((source.identity.as_file(), &source.path), target, existing)
     }
-}
-
-fn add_row(
-    rows: &mut Vec<RewriteEntryMetadata>,
-    bytes: &mut usize,
-    row: RewriteEntryMetadata,
-) -> Result<(), ArchiveError> {
-    let size = size_of::<RewriteEntryMetadata>()
-        + row.output_path.len()
-        + (row.local.removed_extra_fields.len() + row.central.removed_extra_fields.len())
-            * size_of::<u16>()
-        + row.replacement.as_ref().map_or(0, |replacement| {
-            (replacement.output.discarded_local_extra_fields.len()
-                + replacement.output.discarded_central_extra_fields.len())
-                * size_of::<u16>()
-        });
-    *bytes = bytes
-        .checked_add(size)
-        .filter(|&bytes| bytes as u64 <= ArchiveLimits::default().max_metadata_bytes)
-        .ok_or_else(|| ArchiveError::LimitExceeded("ZIP rewrite review metadata".into()))?;
-    rows.push(row);
-    Ok(())
 }
 
 fn entry_change(

@@ -29,7 +29,7 @@ fn select_docs(workspace: &mut ArchiveWorkspace) {
         .iter()
         .position(|row| {
             row.folder
-                .is_some_and(|folder| document.folders[folder] == "Docs/")
+                .is_some_and(|folder| &document.folders[folder] == "Docs/")
         })
         .expect("Docs folder");
     workspace.select_row(index, egui::Modifiers::NONE);
@@ -48,6 +48,7 @@ fn desktop_large_replacement_can_be_saved_after_a_standard_limit_failure() {
     fs::File::create(&source).unwrap().set_len(size).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_zip_write_profile(ZipWriteProfile::Standard, &context);
     let command = WorkspaceCommand::AddFiles(UpdateMode::AddReplace);
     choose_inputs(
         &mut workspace,
@@ -242,7 +243,7 @@ fn pending_disk_files_hide_packed_totals_until_saved() {
     assert_eq!(document.totals.known_size(), Some(24));
     assert_eq!(document.totals.known_packed(), None, "archive packed size");
     for (name, packed) in [("Root/", None), ("Root/Nested/", None), ("Other/", Some(5))] {
-        let folder = document.folders.binary_search(&name.to_owned()).unwrap();
+        let folder = document.folders.binary_search(name).unwrap();
         let totals = document.folder_totals[folder];
         let row = ViewRow {
             entry: None,
@@ -355,7 +356,7 @@ fn an_added_empty_disk_folder_has_a_row_in_both_views_and_the_change_filter() {
                 .unwrap();
             assert!(rows.iter().any(|row| {
                 row.folder
-                    .is_some_and(|folder| document.folders[folder] == "Empty disk folder/")
+                    .is_some_and(|folder| &document.folders[folder] == "Empty disk folder/")
             }));
         }
     }

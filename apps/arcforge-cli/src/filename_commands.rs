@@ -7,7 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, FilenameDecisionLimits,
     FilenameDecisionScope, FilenameEncoding, FilenameProfile, FilenameProfileError, NameState,
-    escape_display, plan_utf8_conversion, preview_filename_policy, write_filename_profile,
+    escape_display, plan_utf8_conversion_with, preview_filename_policy_with_progress,
+    write_filename_profile,
 };
 
 use super::{
@@ -37,7 +38,16 @@ pub(super) fn preview(
         }
         policy
     };
-    let result = preview_filename_policy(
+    // The user ran the command: the review has no entry, size, read or time
+    // limit unless a script sets one.
+    let limits = FilenameDecisionLimits {
+        max_entries: usize::try_from(options.limits.max_entries).unwrap_or(usize::MAX),
+        max_read_bytes: options.limits.max_read_bytes,
+        operation_timeout: options.limits.operation_timeout,
+        ..FilenameDecisionLimits::user_started()
+    };
+    let progress = super::work_progress::WorkLine::new("Checking filenames");
+    let result = preview_filename_policy_with_progress(
         &source,
         ArchiveEdits {
             removed: &BTreeSet::new(),
@@ -49,15 +59,17 @@ pub(super) fn preview(
         },
         &scope,
         &policy,
-        &FilenameDecisionLimits::default(),
+        &limits,
         cancel,
+        progress.sink(),
     );
+    progress.clear();
     let preview = match result {
         Ok(preview) => preview,
         Err(error) => return operation_error(&source, error, options.json),
     };
     if options.json {
-        return json_output(&serde_json::json!({"kind":"filename_preview","data":preview}));
+        return super::tagged_json("filename_preview", &preview);
     }
     let mut text = format!(
         "Snapshot: {}\nMetadata revision: {}\nFilename policy can apply: {}\nPaths ready for placement: {}\n",
@@ -161,13 +173,20 @@ pub(super) fn convert(
         new_folders: &arcforge_core::archive::NewFolders::new(),
         files: &arcforge_core::archive::NO_STAGED_FILES,
     };
-    let plan = match plan_utf8_conversion(
+    // The user ran the command: the check has no entry, size, read or time
+    // limit unless a script sets one.
+    let progress = super::work_progress::WorkLine::new("Checking names for UTF-8");
+    let planned = plan_utf8_conversion_with(
         snapshot,
         no_edits,
         &options.entries.iter().copied().collect(),
         options.comment_choice,
+        &options.limits,
         cancel,
-    ) {
+        progress.sink(),
+    );
+    progress.clear();
+    let plan = match planned {
         Ok(plan) => plan,
         Err(error) => return operation_error(snapshot, error, options.json),
     };

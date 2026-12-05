@@ -40,6 +40,7 @@ fn approval_rechecks_disk_evidence_while_an_ordinary_save_keeps_its_input_contra
         &limits,
         &cancel,
         review.review_id.as_deref().unwrap(),
+        &WorkProgressSink::default(),
     );
     assert!(matches!(
         rejected,

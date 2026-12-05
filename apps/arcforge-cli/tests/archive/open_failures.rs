@@ -217,3 +217,45 @@ fn windows_download_marks_are_checked_before_review_and_extraction() {
         assert_eq!(fs::read(archive).unwrap(), original);
     }
 }
+
+/// A FIFO given as the archive fails at once, with the reason, rather
+/// than waiting for a writer while it says why the open failed (#84).
+#[cfg(unix)]
+#[test]
+fn a_fifo_given_as_the_archive_fails_without_waiting() {
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new();
+    let fifo = fixture.0.join("archive.zip");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("list")
+        .arg(&fifo)
+        .arg("--json")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("the CLI waited on the FIFO");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+    assert!(!status.success(), "{stderr}");
+    let value: Value = serde_json::from_str(&stderr).expect("structured failure");
+    assert!(value["data"]["error"].is_object(), "{value}");
+}

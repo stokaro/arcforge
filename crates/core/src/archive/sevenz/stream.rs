@@ -9,6 +9,7 @@ use lzma_rust2::filter::{bcj::BcjReader, delta::DeltaReader};
 use lzma_rust2::{Lzma2Reader, LzmaReader};
 use sevenz_rust2::ArchiveEntry as SevenZipEntry;
 
+use super::super::source::SourceWindow;
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, DownloadMark,
     EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
@@ -20,6 +21,9 @@ use super::{
 };
 
 const CHUNK_BYTES: usize = 64 * 1024;
+/// Decoded bytes a BCJ filter may read past the end of an entry before it
+/// returns the entry's last bytes. The preview budget charges them.
+const FILTER_LOOKAHEAD: u64 = 16;
 
 impl Session {
     fn open_reader(
@@ -35,7 +39,13 @@ impl Session {
         {
             return Err(ArchiveError::SourceChanged);
         }
-        let mut reader = BudgetReader::new(file, self.stamp.size, limits, cancel);
+        let mut reader = BudgetReader::windowed(
+            file,
+            SourceWindow::new(0, self.stamp.size)?,
+            None,
+            limits,
+            cancel,
+        );
         self.verify(&mut reader, binding)?;
         Ok(reader)
     }
@@ -151,6 +161,56 @@ impl ArchiveSession for Session {
             .map(drop)
     }
 
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
+    fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
+        if !self.recheck_within(limits) {
+            return false;
+        }
+        let Ok((index, record)) = self.entry(id) else {
+            return true;
+        };
+        let Some(layout) =
+            self.archive.stream_map.file_block_index[index].map(|block| &self.blocks[block])
+        else {
+            return true;
+        };
+        // A solid entry decodes every entry before it in its block, and a
+        // BCJ filter reads a little ahead. The preview's size limit holds
+        // all of it.
+        let prefix = self
+            .archive
+            .files
+            .get(layout.first_entry..index)
+            .unwrap_or_default()
+            .iter()
+            .fold(0_u64, |total, file| total.saturating_add(file.size));
+        let lookahead = match layout.decoder.as_ref().ok().and_then(|spec| spec.filter) {
+            Some(Filter::X86 | Filter::Arm64) => FILTER_LOOKAHEAD,
+            _ => 0,
+        };
+        let decoded = prefix.saturating_add(record.size).saturating_add(lookahead);
+        if decoded > limits.max_preview_bytes {
+            return false;
+        }
+        // The packed bytes to the entry's end, in proportion to the block,
+        // with one read chunk of slack: the packed limit and the read limit
+        // hold them, and the read limit also the header read again.
+        let packed = if layout.size == 0 {
+            layout.packed_size
+        } else {
+            let share = u128::from(layout.packed_size) * u128::from(decoded.min(layout.size))
+                / u128::from(layout.size);
+            (share as u64)
+                .saturating_add(CHUNK_BYTES as u64)
+                .min(layout.packed_size)
+        };
+        packed <= limits.max_preview_compressed_bytes
+            && self.opened_read.saturating_add(packed) <= limits.max_read_bytes
+    }
+
     fn preview(
         &self,
         id: EntryId,
@@ -159,6 +219,13 @@ impl ArchiveSession for Session {
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
         self.check_entry(EntryAccess::Preview, id)?;
+        // A preview reads the header again; work the user did not start
+        // keeps the entry and metadata budgets of its limits for that.
+        if !self.recheck_within(limits) {
+            return Err(ArchiveError::LimitExceeded(
+                "snapshot exceeds operation metadata limits".into(),
+            ));
+        }
         let (_, record) = self.entry(id)?;
         let preview_limits = StreamLimits {
             max_entries: 1,
@@ -462,17 +529,32 @@ impl Entries<'_> {
                 Some(cursor) if cursor.block == block && cursor.next_entry <= index => cursor,
                 _ => Cursor::start(block, layout, &self.input, &self.decoded_remaining)?,
             };
-            for previous in cursor.next_entry..index {
-                self.read_member(
-                    &mut cursor,
-                    &self.session.archive.files[previous],
-                    |_, _| Ok(()),
-                )?;
+            // The members before the entry in its solid block are decoded
+            // and discarded. They have no cap beyond the decoded budget, so
+            // report them as they go, and keep the count when a member fails.
+            let session = self.session;
+            for previous in &session.archive.files[cursor.next_entry..index] {
+                let discarded = Cell::new(self.totals.bytes_discarded);
+                let read = self.read_member(&mut cursor, previous, |chunk, _| {
+                    discarded.set(discarded.get().saturating_add(chunk.len() as u64));
+                    progress(StreamProgress {
+                        entry_id: id,
+                        bytes_discarded: discarded.get(),
+                        entry_bytes_written: 0,
+                        total_bytes_written: before,
+                        entry_size: entry.size,
+                    });
+                    Ok(())
+                });
+                self.totals.bytes_discarded = discarded.get();
+                read?;
             }
+            let discarded = self.totals.bytes_discarded;
             self.read_member(&mut cursor, entry, |chunk, total| {
                 write_output(sink, chunk, total, |total| {
                     progress(StreamProgress {
                         entry_id: id,
+                        bytes_discarded: discarded,
                         entry_bytes_written: total - before,
                         total_bytes_written: total,
                         entry_size: entry.size,

@@ -559,6 +559,22 @@ fn open(path: &Path) -> Result<super::super::ArchiveSnapshot, ArchiveError> {
 }
 
 #[test]
+fn a_stream_open_says_how_many_bytes_it_read() {
+    let corpus = corpus();
+    let folder = Folder::new();
+    let bytes = &corpus.get("xz/two-streams.xz").bytes;
+    let snapshot = open(&folder.write("data.xz", bytes)).unwrap();
+    // The head, the start decoded once to see whether it holds a TAR, and
+    // the index walked back from the end, not the data again.
+    let read = snapshot.bytes_read_opening().unwrap();
+    assert!(
+        read > 0 && read <= bytes.len() as u64 * 3,
+        "{read} of {}",
+        bytes.len()
+    );
+}
+
+#[test]
 fn a_stream_opens_as_one_file_named_after_the_compressed_file() {
     let corpus = corpus();
     let folder = Folder::new();
@@ -635,7 +651,7 @@ fn info_shows_the_facts_each_format_records() {
         [
             "Stored name: text.txt",
             "Stored time: 2023-11-14 22:13:20 UTC",
-            "Check: CRC-32 and size of each member"
+            "Check: CRC-32 and size of each gzip member"
         ]
     );
     // lzip shrinks the dictionary to the smallest size that covers the
@@ -643,7 +659,7 @@ fn info_shows_the_facts_each_format_records() {
     assert_eq!(
         details("lzip/two-members.lz", "b.lz"),
         [
-            "Check: CRC-32 and sizes of each member",
+            "Check: CRC-32 and sizes of each lzip member",
             "Dictionary: 11 KiB",
             "Members: 2"
         ]

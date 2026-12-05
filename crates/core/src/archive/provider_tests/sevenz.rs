@@ -141,3 +141,410 @@ fn consecutive_solid_members_share_one_decoded_prefix() {
     assert_eq!(total.bytes_written, 60);
     assert_eq!(total.entries, 2);
 }
+
+/// The entries of [`many_entries`].
+const MANY: u32 = 6_000;
+
+/// A 7z of [`MANY`] empty files with long names, whose decoded header is
+/// over the 2 MiB a background open allows. Made once for the tests.
+fn many_entries() -> &'static [u8] {
+    static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    BYTES.get_or_init(|| {
+        let mut writer =
+            sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+        for index in 0..MANY {
+            let name = format!("{}/{index:05}-{}.txt", "a".repeat(100), "b".repeat(120));
+            writer
+                .push_archive_entry::<std::io::Empty>(
+                    sevenz_rust2::ArchiveEntry::new_file(&name),
+                    None,
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    })
+}
+
+/// The open progress a sink passed on, in order.
+fn recording() -> (
+    OpenProgressSink,
+    std::sync::Arc<std::sync::Mutex<Vec<OpenProgress>>>,
+) {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = std::sync::Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    (sink, seen)
+}
+
+/// An open the user started has no metadata budget, so a 7z whose header
+/// is over the background allowance opens, with progress (#454).
+#[test]
+fn a_header_over_the_background_budget_opens_when_the_user_starts_it() {
+    let file = TempArchive::new(many_entries());
+    let count = MANY;
+    assert!(matches!(
+        open_with_limits(&file.path, &ArchiveLimits::default()),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+
+    let (sink, seen) = recording();
+    let snapshot = open_archive_with_progress(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(snapshot.capabilities().format.id, "7z");
+    assert_eq!(snapshot.entries.len(), count as usize);
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().any(|sample| sample.phase == OpenPhase::Reading));
+    assert_eq!(
+        seen.last(),
+        Some(&OpenProgress::entries(
+            OpenPhase::Listing,
+            u64::from(count),
+            Some(u64::from(count))
+        ))
+    );
+}
+
+#[test]
+fn canceling_an_open_stops_it_in_every_phase_and_leaves_nothing() {
+    let file = TempArchive::new(many_entries());
+    for phase in [OpenPhase::Reading, OpenPhase::Listing] {
+        let cancel = CancellationToken::new();
+        let sink = {
+            let cancel = cancel.clone();
+            OpenProgressSink::new(move |sample| {
+                if sample.phase == phase {
+                    cancel.cancel();
+                }
+            })
+        };
+        let opened = open_archive_with_progress(
+            &file.path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &cancel,
+            None,
+            &sink,
+        );
+        assert!(
+            matches!(opened, Err(ArchiveError::Cancelled)),
+            "{phase:?}: {opened:?}"
+        );
+    }
+    let left: Vec<_> = fs::read_dir(&file.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [std::ffi::OsString::from("fixture.zip")]);
+}
+
+/// An automatic preview asks `preview_within` first. It answers with the
+/// budgets the preview reads under: the earlier members a solid entry
+/// decodes, and the header it reads again, which a background open could
+/// not hold for an archive the user opened without limits.
+#[test]
+fn an_automatic_preview_is_held_back_when_its_prefix_or_header_is_over_budget() {
+    let source = solid_fixture();
+    let snapshot = source.open();
+    let cancel = CancellationToken::new();
+    let defaults = ArchiveLimits::default();
+    assert!(snapshot.preview_within(3, &defaults));
+    assert!(snapshot.preview_within(4, &defaults));
+    // README.txt decodes Docs/Guide.txt first: 60 bytes in all.
+    let small = ArchiveLimits {
+        max_preview_bytes: 45,
+        ..defaults.clone()
+    };
+    assert!(snapshot.preview_within(3, &small));
+    assert!(!snapshot.preview_within(4, &small));
+    assert!(matches!(
+        preview_entry_payload(&snapshot, 4, &small, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let few = ArchiveLimits {
+        max_entries: 1,
+        ..defaults
+    };
+    assert!(!snapshot.preview_within(3, &few));
+    assert!(matches!(
+        preview_entry_payload(&snapshot, 3, &few, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+
+    let file = TempArchive::new(many_entries());
+    let large = open_with_limits(&file.path, &ArchiveLimits::user_started()).unwrap();
+    assert!(!large.preview_within(0, &ArchiveLimits::default()));
+    assert!(large.preview_within(0, &ArchiveLimits::user_started()));
+}
+
+/// A script's read limit is one budget for the open and the work after it,
+/// so a 7z open says how many bytes of the file it read.
+#[test]
+fn an_open_says_how_many_bytes_it_read() {
+    let source = solid_fixture();
+    let snapshot = source.open();
+    let opened = snapshot.bytes_read_opening().unwrap();
+    // The open reads the start header and the header after the packed
+    // data, never the packed data itself. An open through detection also
+    // counts what detection read.
+    let length = fs::metadata(&source.path).unwrap().len();
+    let headers = length - snapshot.compressed_size;
+    assert!(opened >= headers, "{opened} of {length}");
+    let limited = open_with_limits(
+        &source.path,
+        &ArchiveLimits {
+            max_read_bytes: headers - 1,
+            ..ArchiveLimits::user_started()
+        },
+    );
+    assert!(
+        matches!(limited, Err(ArchiveError::LimitExceeded(_))),
+        "{limited:?}"
+    );
+}
+
+/// The members before an entry in its solid block are decoded and thrown
+/// away. A nested open charges them, so the stream reports them as they
+/// go and counts them once for consecutive entries.
+#[test]
+fn the_solid_prefix_is_reported_and_counted_as_discarded() {
+    let source = solid_fixture();
+    let snapshot = source.open();
+    let limits = StreamLimits::user_started();
+    let cancel = CancellationToken::new();
+    let alone = |id| {
+        let mut reports = Vec::new();
+        let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+        let copied = stream
+            .copy_entry(id, &mut std::io::sink(), &mut |report| reports.push(report))
+            .unwrap();
+        (copied.bytes_written, reports, stream.finish().unwrap())
+    };
+    let (third_size, _, third) = alone(3);
+    let (_, reports, fourth) = alone(4);
+    assert!(fourth.bytes_discarded > 0);
+    assert_eq!(fourth.bytes_discarded, third.bytes_discarded + third_size);
+    let first_written = reports
+        .iter()
+        .position(|report| report.entry_bytes_written > 0)
+        .unwrap();
+    assert!(first_written > 0, "the prefix is reported first");
+    assert!(
+        reports[..first_written]
+            .iter()
+            .all(|report| report.bytes_discarded > 0)
+    );
+    assert_eq!(
+        reports.last().unwrap().bytes_discarded,
+        fourth.bytes_discarded
+    );
+
+    let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+    for id in [3, 4] {
+        stream
+            .copy_entry(id, &mut std::io::sink(), &mut |_| {})
+            .unwrap();
+    }
+    assert_eq!(
+        stream.finish().unwrap().bytes_discarded,
+        third.bytes_discarded
+    );
+}
+
+/// A 7z of `entries`, solid with LZMA2, as the bundled writer makes it.
+pub(super) fn sevenz_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    let files = entries
+        .iter()
+        .map(|(name, _)| sevenz_rust2::ArchiveEntry::new_file(name))
+        .collect();
+    let readers = entries
+        .iter()
+        .map(|(_, bytes)| sevenz_rust2::SourceReader::new(*bytes))
+        .collect();
+    writer.push_archive_entries(files, readers).unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+/// A nested open of `entry` of `parent` with `choice`, as `--inner` does.
+fn nested(
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    budget: &TraversalBudget,
+    choice: Option<&str>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let mut request = OpenRequest::new(&policy, &limits, budget);
+    request.open_as = choice;
+    builtin_registry().open_nested(parent, entry, &request)
+}
+
+/// A 7z opens from an entry of a ZIP through a private copy, named by its
+/// format or not at all, and a ZIP opens from a member of a solid 7z: the
+/// members before it in the block are decoded, discarded and charged to
+/// the traversal.
+#[test]
+fn a_7z_opens_inside_a_zip_and_a_zip_inside_a_solid_7z() {
+    let inner = sevenz_of(&[("Docs/Guide.txt", b"nested 7z\n")]);
+    let outer = zip_fixture(&[EntryFixture::stored(b"inner.7z", &inner)], b"");
+    let file = TempArchive::new(&outer.bytes);
+    let parent = file.open();
+    for choice in [None, Some("7z"), Some("7Z")] {
+        let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+        let child = nested(&parent, 0, &budget, choice).unwrap();
+        assert_eq!(child.capabilities().format.id, "7z", "{choice:?}");
+        assert!(child.location.as_ref().unwrap().is_nested());
+        assert_eq!(child.entries[0].name.display, "Docs/Guide.txt");
+        assert_eq!(preview(&child, 0).bytes, b"nested 7z\n");
+    }
+
+    let padding = vec![b'p'; 100_000];
+    let zip = zip_fixture(&[EntryFixture::stored(b"a.txt", b"alpha\n")], b"");
+    let outer = sevenz_of(&[("padding.bin", &padding), ("inner.zip", &zip.bytes)]);
+    let file = TempArchive::new(&outer);
+    let parent = file.open();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let child = nested(&parent, 1, &budget, None).unwrap();
+    assert_eq!(child.capabilities().format.id, "zip");
+    assert_eq!(child.entries[0].name.display, "a.txt");
+    assert!(
+        budget.usage().decoded_bytes >= (padding.len() + zip.bytes.len()) as u64,
+        "{:?}",
+        budget.usage()
+    );
+}
+
+/// A failed 7z attempt is charged what it read, not one pass of its file,
+/// so under a script's read limit the rest of the budget is left (#458):
+/// a stored 7z of 2 MiB whose header is damaged reads its start header
+/// and its header at the end, and nothing between them.
+#[test]
+fn a_failed_7z_attempt_is_charged_what_it_read() {
+    let payload: Vec<u8> = (0..2_u32 << 20)
+        .map(|index| (index.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![sevenz_rust2::EncoderConfiguration::new(
+        sevenz_rust2::EncoderMethod::COPY,
+    )]);
+    writer
+        .push_archive_entry(
+            sevenz_rust2::ArchiveEntry::new_file("payload.bin"),
+            Some(payload.as_slice()),
+        )
+        .unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    let file = TempArchive::new(&bytes);
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 10_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    assert!(
+        builtin_registry()
+            .open_request(&file.path, &request)
+            .is_err()
+    );
+    let read = budget.usage().read_bytes;
+    assert!(read < 256 * 1024, "{read}");
+}
+
+/// 7-Zip writes a volume set as numbered byte splits of one archive,
+/// name.7z.001 on, so such a split opens from any part as the 7z its parts
+/// make, and its members read as they do from the joined archive (#84).
+#[test]
+fn a_7z_split_into_numbered_parts_opens_from_any_part() {
+    let padding = vec![b'p'; 40_000];
+    let bytes = sevenz_of(&[("padding.bin", &padding), ("Docs/Guide.txt", b"split 7z\n")]);
+    let source = TempArchive::new(&bytes);
+    let folder = source.directory.join("parts");
+    std::fs::create_dir(&folder).unwrap();
+    let cancel = CancellationToken::new();
+    let report = split_file(
+        &source.path,
+        &folder.join("Notes.7z"),
+        (bytes.len() as u64).div_ceil(3),
+        &cancel,
+        &crate::archive::WorkProgressSink::default(),
+    )
+    .unwrap();
+    let parts: Vec<std::path::PathBuf> = report.written.iter().map(Into::into).collect();
+    let names: Vec<_> = parts
+        .iter()
+        .map(|part| part.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["Notes.7z.001", "Notes.7z.002", "Notes.7z.003"]);
+    for part in &parts {
+        let joined = open_archive(
+            part,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(joined.capabilities().format.id, "7z", "{}", part.display());
+        let listed: Vec<_> = joined
+            .entries
+            .iter()
+            .map(|entry| entry.name.display.as_str())
+            .collect();
+        assert_eq!(
+            listed,
+            ["padding.bin", "Docs/Guide.txt"],
+            "{}",
+            part.display()
+        );
+        assert_eq!(preview(&joined, 1).bytes, b"split 7z\n");
+    }
+}
+
+/// A 7z session reopens its archive for a preview without waiting on a
+/// FIFO put at its path: the preview is refused as a changed source at
+/// once (#84).
+#[cfg(unix)]
+#[test]
+fn a_fifo_put_at_the_archive_path_is_never_waited_on() {
+    let file = solid_fixture();
+    let snapshot = file.open();
+    std::fs::remove_file(&file.path).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&file.path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let preview = preview_entry_payload(
+            &snapshot,
+            3,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        let _ = sender.send(preview.map(|_| ()));
+    });
+    let preview = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the preview waited on the FIFO");
+    assert!(
+        matches!(preview, Err(ArchiveError::SourceChanged)),
+        "{preview:?}"
+    );
+}

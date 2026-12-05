@@ -1,5 +1,5 @@
-//! Native selection, review, and publication of a new ZIP or RAR document,
-//! or of one file compressed on its own as a single-file stream.
+//! Native selection, review, and publication of a new ZIP, RAR or TAR
+//! document, or of one file compressed on its own as a single-file stream.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -7,13 +7,14 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::rar::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RarVersion,
-    RarWriteOptions,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
+    RAR_VOLUME_SIZES, RarVersion, RarWriteOptions,
 };
 use arcforge_core::archive::sevenz::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SevenZipWriteOptions,
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
+use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
     CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, MetadataPolicy,
@@ -60,6 +61,16 @@ enum Step {
     RarSolid(RarVersion, u8),
     /// Whether the RAR archive takes a password, and for its names too.
     RarPassword,
+    /// PAX, GNU or USTAR.
+    TarFormat,
+    /// The compression around a TAR, three choices at a time from this
+    /// index.
+    TarCompression(TarVariant, usize),
+    /// The levels of a TAR's compression, three at a time from this offset.
+    TarLevel(TarVariant, StreamFormat, u32),
+    /// One file, or a volume set of a preset size, three sizes at a time
+    /// from this index (#84).
+    RarVolumes(usize),
     /// The platform's password prompt for the new archive, with a second
     /// field to confirm it; `names` encrypts the list of entries as well.
     Password {
@@ -208,6 +219,20 @@ const STREAM_CHOICES: [(StreamFormat, char); 7] = [
     (StreamFormat::Zlib, 'z'),
 ];
 
+/// The compression around a new TAR, the most widely read first. `None`
+/// leaves the TAR uncompressed. The access keys follow the same rule as in
+/// [`STREAM_CHOICES`].
+const TAR_COMPRESSION: [(Option<StreamFormat>, char); 8] = [
+    (Some(StreamFormat::Gzip), 'g'),
+    (Some(StreamFormat::Xz), 'X'),
+    (None, 'N'),
+    (Some(StreamFormat::Zstd), 'Z'),
+    (Some(StreamFormat::Bzip2), 'b'),
+    (Some(StreamFormat::Lzip), 'l'),
+    (Some(StreamFormat::Brotli), 'r'),
+    (Some(StreamFormat::Zlib), 'z'),
+];
+
 const STREAM_LEVELS: [&str; 12] = [
     "Level 0", "Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6", "Level 7",
     "Level 8", "Level 9", "Level 10", "Level 11",
@@ -281,6 +306,13 @@ impl NewArchive {
         }
     }
 
+    fn tar(&self) -> Option<TarWriteOptions> {
+        match self.options.format {
+            CreateFormat::Tar(tar) => Some(tar),
+            _ => None,
+        }
+    }
+
     /// The format and suggested name for the save panel of a new stream:
     /// the selected file's name with the format's suffix.
     pub(super) fn stream_destination(&self) -> Option<(StreamFormat, String)> {
@@ -318,6 +350,17 @@ impl NewArchive {
                 "Untitled.7z".into(),
             );
         }
+        // The panel's filter takes one suffix, so a compressed TAR is
+        // filtered by its outer one and keeps .tar in the suggested name.
+        if let Some(tar) = self.tar() {
+            return (
+                "Create TAR Archive".into(),
+                "TAR archive",
+                tar.compression
+                    .map_or("tar", |compression| compression.format.extension()),
+                format!("Untitled.{}", tar.extension()),
+            );
+        }
         (
             "Create ZIP Archive".into(),
             "ZIP archive",
@@ -333,6 +376,7 @@ impl NewArchive {
             CreateFormat::Stream(stream) => stream.format.name(),
             CreateFormat::Rar(_) => "RAR archive",
             CreateFormat::SevenZip(_) => "7z archive",
+            CreateFormat::Tar(_) => "TAR archive",
         }
     }
 
@@ -354,8 +398,8 @@ impl NewArchive {
 
     fn offer(&self, appearance: Appearance, scroll: bool) -> Option<(NativeAlert, Vec<Choice>)> {
         if self.step == Step::WriteLimits {
-            let (alert, alternative) = write_limits_alert(self.write_profile, appearance);
-            return Some((alert, vec![Choice::UseLimits(alternative)]));
+            let (alert, alternatives) = write_limits_alert(self.write_profile, appearance);
+            return Some((alert, alternatives.map(Choice::UseLimits).into()));
         }
         let mut details = None;
         let mut warning = false;
@@ -398,10 +442,21 @@ impl NewArchive {
                 let stream = self.stream();
                 let rar = self.rar();
                 let sevenz = self.sevenz();
+                let tar = self.tar();
                 let (compression, size) = match self.options.format {
                     CreateFormat::Stream(stream) => (format!("{} level {}", stream.format.name(), stream.level), "One file, without a ZIP"),
-                    CreateFormat::Rar(rar) => (rar.summary(), "RAR archive"),
+                    CreateFormat::Rar(rar) => (
+                        rar.summary(),
+                        if rar.volume_size.is_some() { "RAR volume set" } else { "RAR archive" },
+                    ),
                     CreateFormat::SevenZip(sevenz) => (sevenz.summary(), "7z archive"),
+                    CreateFormat::Tar(tar) => (
+                        tar.compression.map_or_else(
+                            || "Not compressed".to_owned(),
+                            |compression| format!("{} level {}", compression.format.name(), compression.level),
+                        ),
+                        tar.variant.label(),
+                    ),
                     CreateFormat::Zip => {
                         let compression = match self.options.compression {
                             CreateCompression::Stored => "Store".to_owned(),
@@ -443,8 +498,19 @@ impl NewArchive {
                         warning = true;
                         let _ = write!(detail, "\n\n{text}");
                     }
+                    // A refused check says the same as its problem below.
+                    if let Some(text) = rar.encryption_problem(self.encryption.is_some())
+                        && self.problem.is_none()
+                    {
+                        warning = true;
+                        let _ = write!(detail, "\n\n{text}");
+                    }
                 } else if sevenz.is_some() {
-                    let _ = write!(detail, "\n\n{}", SEVENZ_CREATE_POLICY.summary);
+                    // Nor to a 7z archive.
+                    let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", SEVENZ_CREATE_POLICY.summary);
+                } else if let Some(tar) = tar {
+                    // Nor to a TAR; each variant says what it holds.
+                    let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", tar.variant.create_policy().summary);
                 } else {
                     let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
                     if let Some(policy) = plan.metadata_policy() {
@@ -487,6 +553,7 @@ impl NewArchive {
                 // Only a RAR archive is written with a password.
                 if can_choose_destination && rar.is_some() {
                     actions.push(("Password…", 'P', Choice::RarPasswords));
+                    actions.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
                 }
                 // A stream holds one file and One ZIP per Input writes ZIPs;
                 // Compression Options leads back to a ZIP.
@@ -511,6 +578,7 @@ impl NewArchive {
                         CreateFormat::Stream(_) => "Review New Compressed File",
                         CreateFormat::Rar(_) => "Review New RAR Archive",
                         CreateFormat::SevenZip(_) => "Review New 7z Archive",
+                        CreateFormat::Tar(_) => "Review New TAR Archive",
                     }
                 };
                 (title, detail, actions)
@@ -541,9 +609,10 @@ impl NewArchive {
                 let mut actions = vec![("Deflate…", 'D', Choice::Levels(0)), ("Store", 'S', Choice::Store)];
                 // One ZIP per Input writes ZIPs only.
                 if !self.separate {
-                    detail.push_str(" A RAR archive usually compresses smaller and opens in RAR, 7-Zip and most archive managers.");
+                    detail.push_str(" A RAR archive usually compresses smaller and opens in RAR, 7-Zip and most archive managers. A TAR archive keeps Unix permissions and times, and opens on every Unix system.");
                     actions.push(("RAR Archive…", 'R', Choice::RarFormats));
                     actions.push(("7z Archive…", '7', Choice::SevenZipCompression));
+                    actions.push(("TAR Archive…", 'T', Choice::TarFormats));
                 }
                 if self.single_file().is_some() {
                     detail.push_str(" One file can also be compressed on its own, without a ZIP, as gzip, XZ or another format.");
@@ -660,7 +729,13 @@ impl NewArchive {
             }
             Step::RarSolid(version, level) => {
                 let mut detail = "A solid archive compresses the files together, so similar files take less space. Opening or extracting one file then decodes the files before it.".to_owned();
-                if let Some(text) = (RarWriteOptions { version, level, solid: true }).warning() {
+                if let Some(text) = (RarWriteOptions {
+                    version,
+                    level,
+                    solid: true,
+                    volume_size: None,
+                })
+                .warning() {
                     warning = true;
                     let _ = write!(detail, "\n\n{text}");
                 }
@@ -673,6 +748,33 @@ impl NewArchive {
                     ],
                 )
             }
+            Step::RarVolumes(first) => {
+                let mut actions = vec![("One File", 'O', Choice::RarVolumeSize(None))];
+                actions.extend(RAR_VOLUME_SIZES.iter().skip(first).take(3).map(|&(size, label)| {
+                    let key = match size {
+                        100_000_000 => '1',
+                        700_000_000 => '7',
+                        1_000_000_000 => 'G',
+                        4_700_000_000 => 'D',
+                        25_000_000_000 => 'B',
+                        _ => '4',
+                    };
+                    (label, key, Choice::RarVolumeSize(Some(size)))
+                }));
+                let next = if first + 3 >= RAR_VOLUME_SIZES.len() { 0 } else { first + 3 };
+                actions.push(("Other Sizes…", 'S', Choice::RarVolumeSizes(next)));
+                let names = match self.rar().map(|rar| rar.version) {
+                    Some(RarVersion::Rar4) => "Archive.rar, Archive.r00, Archive.r01 and on",
+                    _ => "Archive.part01.rar, Archive.part02.rar and on",
+                };
+                (
+                    "Volumes",
+                    format!(
+                        "A volume set splits the archive into files of at most the chosen size, named {names}. Extracting needs every volume. ArcForge writes and checks the whole set before any volume appears in the folder; if that fails or you cancel, no volume is left, and a file that is already there is not replaced."
+                    ),
+                    actions,
+                )
+            }
             Step::RarPassword => (
                 "Password Protection",
                 "A password encrypts the files' contents. Encrypting the names as well hides the list of files, so the archive opens only with the password. ArcForge does not keep the password, and a forgotten one cannot be recovered.".into(),
@@ -682,6 +784,58 @@ impl NewArchive {
                     ("Encrypt Files and Names…", 'a', Choice::RarPassword(Some(true))),
                 ],
             ),
+            Step::TarFormat => (
+                "TAR Format",
+                "PAX keeps long names, times to the nanosecond and extended attributes; GNU tar, bsdtar and 7-Zip read it. GNU suits older GNU tar. USTAR is the oldest common format: names up to 255 bytes and files up to 8 GiB.".into(),
+                [TarVariant::Pax, TarVariant::Gnu, TarVariant::Ustar]
+                    .into_iter()
+                    .map(|variant| {
+                        let (label, key) = match variant {
+                            TarVariant::Pax => ("PAX…", 'P'),
+                            TarVariant::Gnu => ("GNU…", 'G'),
+                            TarVariant::Ustar => ("USTAR…", 'U'),
+                        };
+                        (label, key, Choice::TarVariant(variant))
+                    })
+                    .collect(),
+            ),
+            Step::TarCompression(variant, first) => {
+                let mut actions: Vec<_> = TAR_COMPRESSION
+                    .iter()
+                    .cycle()
+                    .skip(first)
+                    .take(3)
+                    .map(|&(format, key)| {
+                        let label = format.map_or("Not Compressed", StreamFormat::name);
+                        (label, key, Choice::TarCompression(variant, format))
+                    })
+                    .collect();
+                actions.push(("Other Compression…", 'O', Choice::TarCompressions(variant, (first + 3) % TAR_COMPRESSION.len())));
+                (
+                    "TAR Compression",
+                    "The whole TAR is compressed as one stream, so files compress together. gzip opens almost everywhere; XZ and Zstandard give smaller files.".into(),
+                    actions,
+                )
+            }
+            Step::TarLevel(variant, format, offset) => {
+                let levels = format.levels()?;
+                let count = levels.end() - levels.start() + 1;
+                let mut actions: Vec<_> = (offset..count.min(offset + 3))
+                    .map(|index| {
+                        let level = levels.start() + index;
+                        (
+                            STREAM_LEVELS[level as usize],
+                            char::from_digit(level % 10, 10).unwrap_or('0'),
+                            Choice::TarLevel(variant, format, level),
+                        )
+                    })
+                    .collect();
+                if count > 3 {
+                    let next = if offset + 3 >= count { 0 } else { offset + 3 };
+                    actions.push(("Other Levels…", 'O', Choice::TarLevels(variant, format, next)));
+                }
+                ("Compression Level", stream_level_detail(format), actions)
+            }
             Step::Level(first) => {
                 let mut actions: Vec<_> = levels[first..first + 3]
                     .iter().enumerate().map(|(offset, &label)| {
@@ -708,7 +862,7 @@ impl NewArchive {
                 actions: actions
                     .iter()
                     .map(|(label, access_key, _)| AlertAction {
-                        label,
+                        label: (*label).into(),
                         access_key: *access_key,
                     })
                     .collect(),
@@ -758,6 +912,16 @@ enum Choice {
     RarPasswords,
     /// No password, or one for the files and, when `true`, their names.
     RarPassword(Option<bool>),
+    TarFormats,
+    TarVariant(TarVariant),
+    TarCompressions(TarVariant, usize),
+    TarCompression(TarVariant, Option<StreamFormat>),
+    TarLevels(TarVariant, StreamFormat, u32),
+    TarLevel(TarVariant, StreamFormat, u32),
+    /// Volumes, from the review of a RAR archive: the sizes from this index.
+    RarVolumeSizes(usize),
+    /// One file, or volumes of at most this many bytes.
+    RarVolumeSize(Option<u64>),
     Destination,
 }
 
@@ -1029,6 +1193,10 @@ impl ArchiveWorkspace {
                     | Step::RarLevel(..)
                     | Step::RarSolid(..)
                     | Step::RarPassword
+                    | Step::TarFormat
+                    | Step::TarCompression(..)
+                    | Step::TarLevel(..)
+                    | Step::RarVolumes(_)
             );
             if creation.step == Step::WriteLimits {
                 creation.step = Step::Sources;
@@ -1129,6 +1297,7 @@ impl ArchiveWorkspace {
                     version,
                     level: 0,
                     solid: false,
+                    volume_size: creation.rar().and_then(|rar| rar.volume_size),
                 });
                 creation.problem = None;
                 creation.step = Step::Review;
@@ -1139,17 +1308,63 @@ impl ArchiveWorkspace {
                     version,
                     level,
                     solid,
+                    volume_size: creation.rar().and_then(|rar| rar.volume_size),
                 });
                 creation.problem = None;
                 creation.step = Step::Review;
             }
             Choice::RarPasswords => creation.step = Step::RarPassword,
+            Choice::RarVolumeSizes(first) => creation.step = Step::RarVolumes(first),
+            Choice::RarVolumeSize(size) => {
+                if let CreateFormat::Rar(rar) = &mut creation.options.format {
+                    rar.volume_size = size;
+                }
+                creation.problem = None;
+                creation.step = Step::Review;
+            }
             Choice::RarPassword(None) => {
                 creation.encryption = None;
                 creation.step = Step::Review;
             }
             Choice::RarPassword(Some(names)) => {
                 creation.step = Step::Password { names, retry: None };
+            }
+            Choice::TarFormats => creation.step = Step::TarFormat,
+            Choice::TarVariant(variant) => creation.step = Step::TarCompression(variant, 0),
+            Choice::TarCompressions(variant, first) => {
+                creation.step = Step::TarCompression(variant, first);
+            }
+            Choice::TarCompression(variant, format) => {
+                let levels = format.and_then(StreamFormat::levels);
+                match (format, levels) {
+                    (Some(format), Some(levels)) if levels.start() != levels.end() => {
+                        // The default level comes first, as in the RAR levels.
+                        let default = format.default_level().unwrap_or(*levels.start());
+                        creation.step = Step::TarLevel(variant, format, default - levels.start());
+                    }
+                    _ => {
+                        creation.options.format = CreateFormat::Tar(TarWriteOptions {
+                            variant,
+                            compression: format.map(|format| StreamWriteOptions {
+                                format,
+                                level: format.default_level().unwrap_or(0),
+                            }),
+                        });
+                        creation.problem = None;
+                        creation.step = Step::Review;
+                    }
+                }
+            }
+            Choice::TarLevels(variant, format, offset) => {
+                creation.step = Step::TarLevel(variant, format, offset);
+            }
+            Choice::TarLevel(variant, format, level) => {
+                creation.options.format = CreateFormat::Tar(TarWriteOptions {
+                    variant,
+                    compression: Some(StreamWriteOptions { format, level }),
+                });
+                creation.problem = None;
+                creation.step = Step::Review;
             }
             // A plan made for the ZIP write limits can leave out files a RAR
             // archive takes, and the other way round.
@@ -1164,13 +1379,15 @@ impl ArchiveWorkspace {
                 let task = Task::CheckCreation {
                     inputs: inputs.clone(),
                     options: creation.options.clone(),
+                    encrypted: creation.encryption.is_some(),
                 };
                 creation.step = Step::Checking;
                 let previous = self.current;
                 let message = match creation.options.format {
                     CreateFormat::SevenZip(_) => "Checking 7z settings…",
                     CreateFormat::Rar(_) => "Checking RAR settings…",
-                    _ => "Checking ZIP settings…",
+                    CreateFormat::Tar(_) => "Checking TAR settings…",
+                    CreateFormat::Zip | CreateFormat::Stream(_) => "Checking ZIP settings…",
                 };
                 self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
@@ -1264,7 +1481,8 @@ impl ArchiveWorkspace {
         if matches!(error, ArchiveError::LimitExceeded(_))
             && let Some(creation) = &mut self.new_archive
         {
-            let problem = if creation.sevenz().is_some() {
+            // The ZIP write limits are not what holds back a 7z or TAR.
+            let problem = if creation.sevenz().is_some() || creation.tar().is_some() {
                 native_path::archive_error(error)
             } else {
                 write_limit_error(error)
@@ -1282,7 +1500,10 @@ impl ArchiveWorkspace {
 
     pub(super) fn review_creation_problem(&mut self, error: &ArchiveError) {
         if let Some(creation) = &mut self.new_archive {
-            let problem = if matches!(creation.options.format, CreateFormat::SevenZip(_)) {
+            let problem = if matches!(
+                creation.options.format,
+                CreateFormat::SevenZip(_) | CreateFormat::Tar(_)
+            ) {
                 native_path::archive_error(error)
             } else {
                 write_limit_error(error)
@@ -1319,6 +1540,7 @@ impl ArchiveWorkspace {
             CreateFormat::Stream(_) => "Compressing file…",
             CreateFormat::Rar(_) => "Creating RAR archive…",
             CreateFormat::SevenZip(_) => "Creating 7z archive…",
+            CreateFormat::Tar(_) => "Creating TAR archive…",
             CreateFormat::Zip => "Creating ZIP archive…",
         };
         let previous = self.current;
@@ -1504,9 +1726,21 @@ impl ArchiveWorkspace {
             }
             Ok(_) => {}
         }
+        let created = if report.volumes.len() > 1 {
+            format!(
+                "{} and {}",
+                super::archive_label(path),
+                super::counted(
+                    report.volumes.len() as u64 - 1,
+                    "more volume",
+                    "more volumes"
+                )
+            )
+        } else {
+            super::archive_label(path)
+        };
         self.status = format!(
-            "Created {} · {} · {}",
-            super::archive_label(path),
+            "Created {created} · {} · {}",
             super::counted((report.files + report.folders) as u64, "entry", "entries"),
             super::format_bytes(report.bytes_written)
         );
@@ -1639,7 +1873,7 @@ mod tests {
             .unwrap()
             .offer(workspace.appearance, true)
             .unwrap();
-        assert!(alert.detail.contains("Standard · 1 GiB per entry"));
+        assert!(alert.detail.contains("ZIP write limits · No Limits"));
         assert!(
             alert
                 .actions
@@ -1661,6 +1895,9 @@ mod tests {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
         workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        // Standard, chosen explicitly, skips an input over 1 GiB.
+        choose(&mut workspace, &context, "ZIP Write Limits…");
+        choose(&mut workspace, &context, "Use Standard");
         choose(&mut workspace, &context, "Add Files…");
         workspace.native_picker_request.take().unwrap();
         workspace.creation_sources_picked(Some(vec![source]));
@@ -1791,7 +2028,7 @@ mod tests {
             alert
                 .actions
                 .iter()
-                .map(|action| action.label)
+                .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -1832,7 +2069,11 @@ mod tests {
         // A stream stores no time or permissions, so the row shows neither,
         // and a stream has no per-input layout.
         assert_eq!(review.details.as_deref(), Some("notes.txt"));
-        assert!(!names(&workspace).contains(&"One ZIP per Input…"));
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| name == "One ZIP per Input…")
+        );
         assert_eq!(
             creation.stream_destination(),
             Some((StreamFormat::Xz, "notes.txt.xz".into()))
@@ -1883,7 +2124,11 @@ mod tests {
         assert!(!creation.planned_unlimited);
         assert!(creation.step == Step::Review);
         choose(&mut workspace, &context, "Compression Options…");
-        assert!(!names(&workspace).contains(&"Single-File Formats…"));
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| name == "Single-File Formats…")
+        );
     }
 
     #[test]
@@ -1941,7 +2186,7 @@ mod tests {
             alert
                 .actions
                 .iter()
-                .map(|action| action.label)
+                .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
         workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
@@ -1969,7 +2214,13 @@ mod tests {
         // Several inputs cannot become a stream, but they can become a RAR.
         assert_eq!(
             names(&workspace),
-            ["Deflate…", "Store", "RAR Archive…", "7z Archive…"]
+            [
+                "Deflate…",
+                "Store",
+                "RAR Archive…",
+                "7z Archive…",
+                "TAR Archive…"
+            ]
         );
         choose(&mut workspace, &context, "RAR Archive…");
         assert_eq!(names(&workspace), ["RAR 5…", "RAR 4…"]);
@@ -2018,7 +2269,11 @@ mod tests {
         );
         assert!(review.detail.contains(RAR_CREATE_POLICY.summary));
         assert!(matches!(review.kind, AlertKind::Warning));
-        assert!(!names(&workspace).contains(&"One ZIP per Input…"));
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| name == "One ZIP per Input…")
+        );
         assert_eq!(
             creation.destination_panel(),
             (
@@ -2082,6 +2337,301 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_can_become_a_compressed_tar_through_native_dialogs() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("readings.csv"), b"time,depth\n".repeat(300)).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let offer = |workspace: &ArchiveWorkspace| {
+            workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, true)
+                .unwrap()
+                .0
+        };
+        let names = |workspace: &ArchiveWorkspace| {
+            offer(workspace)
+                .actions
+                .iter()
+                .map(|action| action.label.to_string())
+                .collect::<Vec<_>>()
+        };
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source.clone()]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        // Cancel in each TAR dialog goes back to the review.
+        for path in [
+            &["TAR Archive…"][..],
+            &["TAR Archive…", "PAX…"],
+            &["TAR Archive…", "PAX…", "gzip"],
+        ] {
+            choose(&mut workspace, &context, "Compression Options…");
+            for label in path {
+                choose(&mut workspace, &context, label);
+            }
+            workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+            let creation = workspace.new_archive.as_ref().expect("still planned");
+            assert!(creation.step == Step::Review, "{path:?}");
+        }
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "TAR Archive…");
+        assert_eq!(offer(&workspace).question, "TAR Format");
+        assert_eq!(names(&workspace), ["PAX…", "GNU…", "USTAR…"]);
+        choose(&mut workspace, &context, "PAX…");
+        assert_eq!(offer(&workspace).question, "TAR Compression");
+        assert_eq!(
+            names(&workspace),
+            ["gzip", "XZ", "Not Compressed", "Other Compression…"]
+        );
+        choose(&mut workspace, &context, "Other Compression…");
+        assert_eq!(
+            names(&workspace),
+            ["Zstandard", "bzip2", "lzip", "Other Compression…"]
+        );
+        choose(&mut workspace, &context, "Other Compression…");
+        choose(&mut workspace, &context, "Other Compression…");
+        choose(&mut workspace, &context, "XZ");
+        // The default level comes first.
+        assert_eq!(names(&workspace), ["Level 6", "Other Levels…"]);
+        choose(&mut workspace, &context, "Other Levels…");
+        assert_eq!(
+            names(&workspace),
+            ["Level 0", "Level 1", "Level 2", "Other Levels…"]
+        );
+        choose(&mut workspace, &context, "Level 2");
+        // A TAR has no write limits, so the inputs are planned again.
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.planned_unlimited);
+        let review = offer(&workspace);
+        assert_eq!(review.question, "Review New TAR Archive");
+        assert!(
+            review
+                .detail
+                .contains("XZ level 2 · TAR (PAX)\nEncryption is unavailable."),
+            "{}",
+            review.detail
+        );
+        assert!(
+            review
+                .detail
+                .contains(TarVariant::Pax.create_policy().summary)
+        );
+        assert!(!names(&workspace).iter().any(|name| name == "Password…"));
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| name == "One ZIP per Input…")
+        );
+        assert_eq!(
+            creation.destination_panel(),
+            (
+                "Create TAR Archive".into(),
+                "TAR archive",
+                "xz",
+                "Untitled.tar.xz".into()
+            )
+        );
+
+        choose_destination(&mut workspace, &context);
+        let destination = folder.path().join("Field Notes.tar.xz");
+        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(
+            workspace
+                .status
+                .starts_with("Created Field Notes.tar.xz · 3 entries"),
+            "{}",
+            workspace.status
+        );
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.capabilities().format.id, "tar-pax");
+        assert_eq!(snapshot.entries.len(), 3);
+
+        // Not Compressed skips the levels and suggests a plain .tar.
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "TAR Archive…");
+        choose(&mut workspace, &context, "USTAR…");
+        choose(&mut workspace, &context, "Not Compressed");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        let review = offer(&workspace);
+        assert!(
+            review.detail.contains("Not compressed · TAR (USTAR)"),
+            "{}",
+            review.detail
+        );
+        assert_eq!(creation.destination_panel().2, "tar");
+        assert_eq!(creation.destination_panel().3, "Untitled.tar");
+    }
+
+    #[test]
+    fn a_rar_archive_can_be_written_as_a_volume_set_from_the_review() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let offer = |workspace: &ArchiveWorkspace| {
+            workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, true)
+                .unwrap()
+                .0
+        };
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source.clone()]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "RAR Archive…");
+        choose(&mut workspace, &context, "RAR 5…");
+        choose(&mut workspace, &context, "Normal");
+        choose(&mut workspace, &context, "Not Solid");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Volumes…");
+        let volumes = offer(&workspace);
+        assert_eq!(volumes.question, "Volumes");
+        assert!(
+            volumes.detail.contains("Archive.part01.rar"),
+            "{}",
+            volumes.detail
+        );
+        let labels: Vec<_> = volumes
+            .actions
+            .iter()
+            .map(|action| action.label.as_ref())
+            .collect();
+        assert_eq!(
+            labels,
+            ["One File", "100 MB", "700 MB (CD)", "1 GB", "Other Sizes…"]
+        );
+        // Cancel goes back to the review and keeps one file.
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "Other Sizes…");
+        let sizes = offer(&workspace);
+        let labels: Vec<_> = sizes
+            .actions
+            .iter()
+            .map(|action| action.label.as_ref())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "One File",
+                "4 GB (FAT32)",
+                "4.7 GB (DVD)",
+                "25 GB (Blu-ray)",
+                "Other Sizes…"
+            ]
+        );
+        choose(&mut workspace, &context, "4 GB (FAT32)");
+        let review = offer(&workspace);
+        assert!(
+            review
+                .detail
+                .contains("RAR 5 · Normal · Volumes of 4 GB (FAT32) · RAR volume set"),
+            "{}",
+            review.detail
+        );
+        // A set this small has one volume, named as the first of a set.
+        choose_destination(&mut workspace, &context);
+        let destination = folder.path().join("Field Notes.rar");
+        workspace.creation_destination_picked(Some(destination), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let first = folder.path().join("Field Notes.part01.rar");
+        assert!(first.is_file());
+        assert!(!folder.path().join("Field Notes.rar").exists());
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), first);
+        assert!(
+            workspace
+                .status
+                .starts_with("Created Field Notes.part01.rar · "),
+            "{}",
+            workspace.status
+        );
+    }
+
+    /// RAR 4 sets are not written with a password: the review says so as
+    /// soon as both are chosen, and the check refuses a destination (#84).
+    #[test]
+    fn an_encrypted_rar4_volume_set_is_refused_in_the_review() {
+        use crate::{PasswordAnswer, Zeroizing};
+        use arcforge_core::archive::rar::RAR4_ENCRYPTED_VOLUMES;
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_native_password_prompt(Box::new(|_, _| {
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: Zeroizing::new("sentinel-new".into()),
+                confirmation: Some(Zeroizing::new("sentinel-new".into())),
+            }))
+        }));
+        let review = |workspace: &ArchiveWorkspace| {
+            workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, true)
+                .unwrap()
+                .0
+                .detail
+                .to_string()
+        };
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "RAR Archive…");
+        choose(&mut workspace, &context, "RAR 4…");
+        choose(&mut workspace, &context, "Normal");
+        choose(&mut workspace, &context, "Not Solid");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "Volumes…");
+        choose(&mut workspace, &context, "100 MB");
+        assert!(!review(&workspace).contains(RAR4_ENCRYPTED_VOLUMES));
+        choose(&mut workspace, &context, "Password…");
+        choose(&mut workspace, &context, "Encrypt Files…");
+        workspace.service_creation_alert(&NoNativeParent, &context);
+        let detail = review(&workspace);
+        assert!(detail.contains(RAR4_ENCRYPTED_VOLUMES), "{detail}");
+        choose(&mut workspace, &context, "Choose Destination…");
+        finish_job(&mut workspace);
+        assert_eq!(workspace.native_picker_request, None);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.step == Step::Review);
+        let problem = creation.problem.as_deref().unwrap_or_default();
+        assert!(problem.contains(RAR4_ENCRYPTED_VOLUMES), "{problem}");
+        assert_eq!(
+            review(&workspace).matches(RAR4_ENCRYPTED_VOLUMES).count(),
+            1
+        );
+    }
+
+    #[test]
     fn a_new_rar_archive_takes_a_password_typed_twice_in_the_native_prompt() {
         use crate::{PasswordAnswer, PasswordRequest, Zeroizing};
         use arcforge_core::archive::{
@@ -2128,10 +2678,10 @@ mod tests {
             alert
                 .actions
                 .iter()
-                .map(|action| action.label)
+                .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
-        assert!(!names(&workspace).contains(&"Password…"));
+        assert!(!names(&workspace).iter().any(|name| name == "Password…"));
         choose(&mut workspace, &context, "Compression Options…");
         choose(&mut workspace, &context, "RAR Archive…");
         choose(&mut workspace, &context, "RAR 5…");
@@ -2144,6 +2694,7 @@ mod tests {
                 "Choose Destination…",
                 "Compression Options…",
                 "Password…",
+                "Volumes…",
                 "Add More Inputs…"
             ]
         );

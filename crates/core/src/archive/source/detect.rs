@@ -1,0 +1,670 @@
+//! Bounded structural detection (#53).
+//!
+//! Detection reads a source's first bytes and, when they are not an
+//! archive, a bounded amount more to find archives inside it. It returns
+//! every valid interpretation with its evidence, in a deterministic order,
+//! and which one opens by default.
+//!
+//! The rules:
+//!
+//! - A signature at the start of the source decides its interpretation.
+//!   Nothing found inside such a source can replace it: an archive whose
+//!   data holds another format's magic is still that archive.
+//! - A format without a signature is recognized by name only when no
+//!   signature matches.
+//! - A compressed stream whose start decodes to another format's
+//!   signature, such as a TAR inside gzip, opens as that format by
+//!   default, and the stream itself stays an alternative.
+//! - Inside a program (a self-extracting archive) or other content, an
+//!   archive counts only when its structure checks out: a ZIP end record
+//!   that ends the file and agrees with its central directory and first
+//!   local header, or a RAR archive whose headers pass their checksums.
+//!   Magic bytes alone, as a program holds them as constants, are never
+//!   an interpretation.
+//! - A program with exactly one such archive opens it by default, as a
+//!   self-extracting archive. With more than one, the user chooses; with
+//!   other content, such as an image with a ZIP appended, the archive is
+//!   offered only through Open As.
+
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use super::super::diagnosis::program_kind;
+use super::super::registry::{ProgramArchive, ProviderRegistry};
+use super::super::{ArchiveError, ArchiveLimits};
+use super::{ReadSource, SourceCursor, TraversalBudget};
+
+/// Bytes read from the start of a source to recognize it.
+pub(in crate::archive) const PROBE_BYTES: usize = 512;
+/// A ZIP end record is in the last 22 bytes plus at most a 64 KiB comment.
+const ZIP_TAIL: u64 = 22 + u16::MAX as u64;
+/// End-record candidates checked before the tail is taken for no ZIP.
+const ZIP_CANDIDATES: usize = 16;
+/// The most a search after a program may hold in memory at once.
+const PROGRAM_SCAN_MEMORY: u64 = 8 << 20;
+
+/// How an interpretation was established.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Confidence {
+    /// The format's signature at the start of the source.
+    Signature,
+    /// No signature matched; the provider recognized the name, as for a
+    /// Brotli stream.
+    Name,
+    /// An archive inside the source whose structure was checked.
+    Structure,
+    /// A compressed stream recognized by its signature or name, whose
+    /// first decoded bytes are this format's signature: a TAR inside gzip.
+    Payload,
+}
+
+/// How the registry hands an interpretation to its provider.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(in crate::archive) enum Route {
+    /// Open the bytes `offset..offset + length`.
+    #[default]
+    Window,
+    /// The provider finds the archive after the program itself, as it does
+    /// for a self-extracting RAR whose position needs its password.
+    AfterProgram,
+}
+
+/// One valid way to read a source.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Interpretation {
+    /// Stable for the same bytes: the format and where it starts, such as
+    /// `zip@0` or `rar@73728`. `--open-as` and Open As name it.
+    pub id: String,
+    /// The format ID, as in the support records.
+    pub format: String,
+    /// The format's name for people.
+    pub label: String,
+    pub provider: String,
+    /// Where the archive starts in the source.
+    pub offset: u64,
+    /// How many bytes it occupies.
+    pub length: u64,
+    pub confidence: Confidence,
+    /// What was found, in words.
+    pub evidence: String,
+    #[serde(skip)]
+    pub(in crate::archive) route: Route,
+}
+
+impl Interpretation {
+    /// Whether the interpretation reads the whole source from its start.
+    pub fn is_whole(&self, source_length: u64) -> bool {
+        self.offset == 0 && self.length == source_length
+    }
+
+    /// A short phrase for menus and alerts: "ZIP archive after the
+    /// program".
+    /// The format family the ID starts with: the part before the first `-`
+    /// or `@`, such as `tar` for `tar-pax@0` and `zip` for `zip@4096`.
+    pub fn family(&self) -> &str {
+        self.id.split(['-', '@']).next().unwrap_or(self.id.as_str())
+    }
+
+    pub fn description(&self) -> String {
+        self.described_as(&self.label)
+    }
+
+    /// [`Self::description`] with another format name, such as the TAR
+    /// variant the whole archive turned out to use where its first header
+    /// suggested another.
+    pub fn described_as(&self, label: &str) -> String {
+        match self.confidence {
+            Confidence::Signature | Confidence::Name | Confidence::Payload => {
+                format!("{label} archive")
+            }
+            Confidence::Structure if self.offset == 0 => {
+                format!("{label} archive inside the file")
+            }
+            Confidence::Structure => {
+                format!("{label} archive at byte {}", group_digits(self.offset))
+            }
+        }
+    }
+}
+
+/// Everything detection found in one source.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Detection {
+    pub length: u64,
+    /// What the start of the source is when it is a program.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<&'static str>,
+    /// Every valid interpretation: by offset, then by how it was found,
+    /// then by ID.
+    pub interpretations: Vec<Interpretation>,
+    /// The index of the interpretation that opens when none is chosen.
+    pub default: Option<usize>,
+}
+
+impl Detection {
+    /// The interpretation `choice` names, ignoring case: its ID, or a format
+    /// ID, label or provider ID that names exactly one interpretation, or,
+    /// when none of those match, a format family (`tar` for `tar-pax@0`)
+    /// that names exactly one. Several matches list those to choose from.
+    pub fn find(&self, choice: &str) -> Result<&Interpretation, ArchiveError> {
+        if let Some(found) = self
+            .interpretations
+            .iter()
+            .find(|item| item.id.eq_ignore_ascii_case(choice))
+        {
+            return Ok(found);
+        }
+        let mut matching: Vec<_> = self
+            .interpretations
+            .iter()
+            .filter(|item| {
+                item.format.eq_ignore_ascii_case(choice)
+                    || item.label.eq_ignore_ascii_case(choice)
+                    || item.provider.eq_ignore_ascii_case(choice)
+            })
+            .collect();
+        if matching.is_empty() {
+            matching = self
+                .interpretations
+                .iter()
+                .filter(|item| item.family().eq_ignore_ascii_case(choice))
+                .collect();
+        }
+        match matching.as_slice() {
+            [one] => Ok(one),
+            [] if self.interpretations.is_empty() => Err(ArchiveError::Unsupported(format!(
+                "“{choice}” does not name a way to read this file; ArcForge found no archive in it"
+            ))),
+            [] => Err(ArchiveError::InterpretationRequired {
+                interpretations: self.interpretations.clone(),
+                choice: Some(choice.to_owned()),
+            }),
+            _ => Err(ArchiveError::InterpretationRequired {
+                interpretations: matching.into_iter().cloned().collect(),
+                choice: Some(choice.to_owned()),
+            }),
+        }
+    }
+
+    /// The interpretations other than `chosen`.
+    pub fn alternatives(&self, chosen: &Interpretation) -> Vec<Interpretation> {
+        self.interpretations
+            .iter()
+            .filter(|item| item.id != chosen.id)
+            .cloned()
+            .collect()
+    }
+}
+
+/// Detect the interpretations of `source`, whose file name is `name`,
+/// reading through `budget`. Reads at most 512 bytes at the start, the
+/// last 64 KiB and a few headers; and, after a program, what each
+/// provider's search reads within its limits.
+pub fn detect(
+    registry: &ProviderRegistry,
+    source: &Arc<dyn ReadSource>,
+    name: &str,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+) -> Result<Detection, ArchiveError> {
+    budget.check()?;
+    let length = source.len();
+    let mut cursor = SourceCursor::new(Arc::clone(source), budget);
+    let _memory = budget.reserve_memory(PROBE_BYTES as u64)?;
+    let mut prefix = vec![0; PROBE_BYTES.min(usize::try_from(length).unwrap_or(PROBE_BYTES))];
+    cursor.read_exact(&mut prefix)?;
+    let mut interpretations = Vec::new();
+    for provider in registry.providers() {
+        if provider.adapter.recognizes(&prefix) {
+            interpretations.push(whole(
+                provider,
+                name,
+                &prefix,
+                length,
+                Confidence::Signature,
+                "its signature at the start of the file",
+            ));
+        }
+    }
+    if interpretations.is_empty() {
+        for provider in registry.providers() {
+            if provider.adapter.recognizes_name(name, &prefix) {
+                interpretations.push(whole(
+                    provider,
+                    name,
+                    &prefix,
+                    length,
+                    Confidence::Name,
+                    "its name, as the format has no signature",
+                ));
+            }
+        }
+    }
+    payloads(
+        registry,
+        source,
+        name,
+        &prefix,
+        length,
+        budget,
+        limits,
+        &mut interpretations,
+    )?;
+    let program = program_kind(&prefix);
+    // An archive at the start of the file decides it: nothing found inside
+    // replaces that interpretation.
+    if !interpretations
+        .iter()
+        .any(|item| item.confidence == Confidence::Signature)
+    {
+        if let Some(found) = zip_inside(registry, &mut cursor, length, program, budget)? {
+            interpretations.push(found);
+        }
+        if let Some(kind) = program {
+            programs(
+                registry,
+                source,
+                &prefix,
+                kind,
+                length,
+                budget,
+                limits,
+                &mut interpretations,
+            )?;
+        }
+    }
+    // More than one signature or name match opens nothing without a
+    // choice, as before, and the error now lists the choices.
+    interpretations.sort_by(|left, right| {
+        (left.offset, left.confidence, &left.id).cmp(&(right.offset, right.confidence, &right.id))
+    });
+    interpretations.dedup_by(|later, earlier| later.id == earlier.id);
+    let count = |confidence| {
+        interpretations
+            .iter()
+            .filter(|item| item.confidence == confidence)
+            .count()
+    };
+    let position = |confidence| {
+        interpretations
+            .iter()
+            .position(|item| item.confidence == confidence)
+    };
+    let default = match (
+        count(Confidence::Signature),
+        count(Confidence::Name),
+        count(Confidence::Structure),
+    ) {
+        // What the one compressed stream holds, rather than the stream.
+        (1, _, _) | (0, 1, _) if count(Confidence::Payload) == 1 => position(Confidence::Payload),
+        (1, _, _) => position(Confidence::Signature),
+        (0, 1, _) => position(Confidence::Name),
+        (0, 0, 1) if program.is_some() => position(Confidence::Structure),
+        _ => None,
+    };
+    budget.check()?;
+    Ok(Detection {
+        length,
+        program,
+        interpretations,
+        default,
+    })
+}
+
+fn whole(
+    provider: &super::super::registry::RegisteredProvider,
+    name: &str,
+    prefix: &[u8],
+    length: u64,
+    confidence: Confidence,
+    evidence: &str,
+) -> Interpretation {
+    let (format, label) = provider.format_of(name, prefix);
+    Interpretation {
+        id: format!("{format}@0"),
+        format,
+        label,
+        provider: provider.descriptor.id.clone(),
+        offset: 0,
+        length,
+        confidence,
+        evidence: format!("Recognized by {evidence}."),
+        route: Route::Window,
+    }
+}
+
+/// What the one compressed stream the source was recognized as holds, by
+/// its signature or name, when exactly one other provider recognizes its
+/// first decoded bytes. Decoding reads the start of the source through the
+/// budget.
+#[allow(clippy::too_many_arguments)]
+fn payloads(
+    registry: &ProviderRegistry,
+    source: &Arc<dyn ReadSource>,
+    name: &str,
+    prefix: &[u8],
+    length: u64,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+    interpretations: &mut Vec<Interpretation>,
+) -> Result<(), ArchiveError> {
+    let [outer] = interpretations.as_slice() else {
+        return Ok(());
+    };
+    if !matches!(outer.confidence, Confidence::Signature | Confidence::Name) {
+        return Ok(());
+    }
+    let Some(stream) = registry.provider(&outer.provider) else {
+        return Ok(());
+    };
+    let _memory = budget.reserve_memory(PROBE_BYTES as u64)?;
+    let mut cursor = SourceCursor::new(Arc::clone(source), budget);
+    let granted = budget.provider_limits(limits)?;
+    let Some(decoded) = stream.adapter.decoded_prefix(
+        name,
+        prefix,
+        &mut cursor,
+        PROBE_BYTES,
+        &granted,
+        budget.cancellation(),
+    )?
+    else {
+        return Ok(());
+    };
+    let inner: Vec<_> = registry
+        .providers()
+        .filter(|other| {
+            other.descriptor.id != stream.descriptor.id
+                && other.adapter.recognizes_payload(&decoded)
+        })
+        .collect();
+    let [inner] = inner.as_slice() else {
+        return Ok(());
+    };
+    let evidence = format!("the first block its {} stream decodes to", outer.label);
+    interpretations.push(whole(
+        inner,
+        name,
+        &decoded,
+        length,
+        Confidence::Payload,
+        &evidence,
+    ));
+    Ok(())
+}
+
+/// The archives providers find after a program, each by its own bounded
+/// search under the traversal's remaining limits.
+#[allow(clippy::too_many_arguments)]
+fn programs(
+    registry: &ProviderRegistry,
+    source: &Arc<dyn ReadSource>,
+    prefix: &[u8],
+    kind: &str,
+    length: u64,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+    interpretations: &mut Vec<Interpretation>,
+) -> Result<(), ArchiveError> {
+    for provider in registry.providers() {
+        if !provider.adapter.recognizes_after_program(prefix) {
+            continue;
+        }
+        let Some(host) = source.host_window() else {
+            continue;
+        };
+        let host = host?;
+        // A provider searches a whole file; a window of one is read as
+        // the file it is only when it is the whole file.
+        if host.window.start() != 0 || host.window.len() != length {
+            continue;
+        }
+        let _memory = budget.reserve_memory(PROGRAM_SCAN_MEMORY.min(length))?;
+        let granted = budget.provider_limits(limits)?;
+        let found =
+            provider
+                .adapter
+                .locate_after_program(&host.file, &granted, budget.cancellation());
+        let found = match found {
+            Ok(found) => found,
+            Err(error) => {
+                // The search cannot say what it read: charge all it could.
+                budget.charge_read(granted.max_read_bytes)?;
+                return Err(error);
+            }
+        };
+        budget.charge_read(found.bytes_read)?;
+        let (format, label) = provider.format_of("", &[]);
+        let (id, offset, evidence) = match found.archive {
+            ProgramArchive::None => continue,
+            ProgramArchive::At(start) => (
+                format!("{format}@{start}"),
+                start,
+                format!(
+                    "{} archive whose headers check out at byte {} after {kind}.",
+                    label,
+                    group_digits(start)
+                ),
+            ),
+            ProgramArchive::Encrypted => (
+                format!("{format}@program"),
+                0,
+                format!(
+                    "{label} archive after {kind}; its headers are encrypted, so where it starts shows once it is opened with its password."
+                ),
+            ),
+        };
+        interpretations.push(Interpretation {
+            id,
+            format,
+            label,
+            provider: provider.descriptor.id.clone(),
+            offset,
+            length: length.saturating_sub(offset),
+            confidence: Confidence::Structure,
+            evidence,
+            route: Route::AfterProgram,
+        });
+    }
+    Ok(())
+}
+
+/// A ZIP inside the source: an end record that ends the source, whose
+/// central directory and first local header are where it says. Returns
+/// the window the ZIP occupies.
+fn zip_inside(
+    registry: &ProviderRegistry,
+    cursor: &mut SourceCursor,
+    length: u64,
+    program: Option<&str>,
+    budget: &TraversalBudget,
+) -> Result<Option<Interpretation>, ArchiveError> {
+    let Some(provider) = registry
+        .providers()
+        .find(|provider| provider.adapter.recognizes(b"PK\x03\x04\x14\0\0\0"))
+    else {
+        return Ok(None);
+    };
+    if length < 22 {
+        return Ok(None);
+    }
+    let tail_length = length.min(ZIP_TAIL);
+    let tail_start = length - tail_length;
+    let _memory = budget.reserve_memory(tail_length)?;
+    let mut tail = vec![0; usize::try_from(tail_length).expect("at most 64 KiB")];
+    cursor.seek(SeekFrom::Start(tail_start))?;
+    cursor.read_exact(&mut tail)?;
+    let mut candidates = 0;
+    let mut position = tail.len() - 22;
+    loop {
+        if tail[position..].starts_with(b"PK\x05\x06") {
+            let comment = u64::from(u16_at(&tail, position + 20));
+            // The tail lies inside the source, so its offsets fit; the sum
+            // with the record and its comment may not.
+            let end_offset = tail_start.checked_add(position as u64);
+            let record_end = end_offset
+                .and_then(|end| end.checked_add(22))
+                .and_then(|end| end.checked_add(comment));
+            if let (Some(end_offset), Some(length_end)) = (end_offset, record_end)
+                && length_end == length
+            {
+                candidates += 1;
+                if let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)? {
+                    let label = "ZIP".to_owned();
+                    let place = match program {
+                        Some(kind) => format!("after {kind}"),
+                        None => "after other content".to_owned(),
+                    };
+                    let evidence = format!(
+                        "ZIP end record at byte {} whose central directory and first local header are where its offsets say, for a ZIP starting at byte {}, {place}.",
+                        group_digits(end_offset),
+                        group_digits(start.offset)
+                    );
+                    return Ok(Some(Interpretation {
+                        id: format!("zip@{}", start.offset),
+                        format: "zip".into(),
+                        label,
+                        provider: provider.descriptor.id.clone(),
+                        offset: start.offset,
+                        length: length.saturating_sub(start.offset),
+                        confidence: Confidence::Structure,
+                        evidence,
+                        route: Route::Window,
+                    }));
+                }
+                if candidates == ZIP_CANDIDATES {
+                    break;
+                }
+            }
+        }
+        if position == 0 {
+            break;
+        }
+        position -= 1;
+    }
+    Ok(None)
+}
+
+struct ZipStart {
+    offset: u64,
+}
+
+/// Where the ZIP whose end record is at `end_offset` starts, when its
+/// central directory and first local header are where its offsets say.
+fn zip_start(
+    cursor: &mut SourceCursor,
+    tail: &[u8],
+    position: usize,
+    end_offset: u64,
+    budget: &TraversalBudget,
+) -> Result<Option<ZipStart>, ArchiveError> {
+    budget.check()?;
+    let record = &tail[position..position + 22];
+    let disk = u16_at(record, 4);
+    let directory_disk = u16_at(record, 6);
+    let on_disk = u16_at(record, 8);
+    let mut count = u64::from(u16_at(record, 10));
+    let mut directory_size = u64::from(u32_at(record, 12));
+    let mut directory_offset = u64::from(u32_at(record, 16));
+    if disk != 0 || directory_disk != 0 || u64::from(on_disk) != count {
+        return Ok(None);
+    }
+    // Where the central directory ends: at the end record, or at a ZIP64
+    // end record before its locator.
+    let mut directory_end = end_offset;
+    if count == 0xffff || directory_size == 0xffff_ffff || directory_offset == 0xffff_ffff {
+        let Some(locator) = end_offset.checked_sub(20) else {
+            return Ok(None);
+        };
+        let mut bytes = [0; 20];
+        if read_at(cursor, locator, &mut bytes).is_err() || !bytes.starts_with(b"PK\x06\x07") {
+            return Ok(None);
+        }
+        let Some(record_offset) = locator.checked_sub(56) else {
+            return Ok(None);
+        };
+        let mut record = [0; 56];
+        if read_at(cursor, record_offset, &mut record).is_err()
+            || !record.starts_with(b"PK\x06\x06")
+        {
+            return Ok(None);
+        }
+        count = u64_at(&record, 32);
+        directory_size = u64_at(&record, 40);
+        directory_offset = u64_at(&record, 48);
+        directory_end = record_offset;
+    }
+    if count == 0 {
+        // An empty ZIP has nothing to open and is a cheap decoy.
+        return Ok(None);
+    }
+    let Some(start) = directory_end
+        .checked_sub(directory_size)
+        .and_then(|directory| directory.checked_sub(directory_offset))
+    else {
+        return Ok(None);
+    };
+    let Some(first_central) = start.checked_add(directory_offset) else {
+        return Ok(None);
+    };
+    let mut central = [0; 46];
+    if read_at(cursor, first_central, &mut central).is_err() || !central.starts_with(b"PK\x01\x02")
+    {
+        return Ok(None);
+    }
+    // The ZIP provider reads an archive that starts with a local header,
+    // so a ZIP whose offsets were adjusted to count from the start of the
+    // whole file is not one it opens.
+    let mut first = [0; 4];
+    if read_at(cursor, start, &mut first).is_err() || &first != b"PK\x03\x04" {
+        return Ok(None);
+    }
+    let local_offset = u64::from(u32_at(&central, 42));
+    if local_offset != 0xffff_ffff {
+        let Some(local) = start.checked_add(local_offset) else {
+            return Ok(None);
+        };
+        if local >= first_central {
+            return Ok(None);
+        }
+        let mut header = [0; 4];
+        if read_at(cursor, local, &mut header).is_err() || &header != b"PK\x03\x04" {
+            return Ok(None);
+        }
+    }
+    Ok(Some(ZipStart { offset: start }))
+}
+
+fn read_at(cursor: &mut SourceCursor, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
+    cursor.seek(SeekFrom::Start(offset))?;
+    cursor.read_exact(buffer)?;
+    Ok(())
+}
+
+fn u16_at(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"))
+}
+
+fn u64_at(bytes: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"))
+}
+
+/// `1234567` as "1,234,567".
+pub(in crate::archive) fn group_digits(value: u64) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index != 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}

@@ -70,6 +70,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("42-dark-discard-prompt", None),
     ("43-dark-row-menu", None),
     ("03-empty-window", None),
+    // Scenes 82 and 86 start from the empty window and leave it empty for
+    // the next.
+    ("82-open-as-alert", None),
+    ("86-missing-volume-alert", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
     ("46-test-damaged-alert", None),
@@ -111,6 +115,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("80-sfx-archive-info", None),
     ("83-changed-copy-question", None),
     ("84-recovery-alert", None),
+    ("85-volume-set-info", None),
+    ("87-compressed-tar-entry", None),
+    ("88-compressed-tar-info", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -127,6 +134,8 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
             | "64-write-limits"
+            | "82-open-as-alert"
+            | "86-missing-volume-alert"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
@@ -186,6 +195,13 @@ const CP850_FIXTURE: &str = "workspace-cp850.zip";
 /// The demo archive cut off before its central directory, as an interrupted
 /// download leaves it, for the open-failure alert of scene 45.
 const INCOMPLETE_FIXTURE: &str = "Download.zip";
+/// A PNG signature and padding with the demo archive appended, for the
+/// Open As alert of scene 82.
+const OPEN_AS_FIXTURE: &str = "Cover.png";
+/// Where the demo archive starts in it.
+const OPEN_AS_OFFSET: usize = 1024;
+/// [`OPEN_AS_OFFSET`] as the alert writes it.
+const OPEN_AS_OFFSET_TEXT: &str = "1,024";
 /// The demo archive with one byte of a file's data changed, for the test
 /// alert of scene 46.
 const DAMAGED_FIXTURE: &str = "Damaged.zip";
@@ -267,6 +283,32 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 const SFX_STUB_BYTES: usize = 4_096;
 /// The Info row for that start, with the digits grouped as Info shows them.
 const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
+/// The folder of the capture folder that holds the volume sets of scenes
+/// 85 and 86, so that Files in scene 79 shows one row for them.
+const VOLUME_FOLDER: &str = "Volume sets";
+/// Scene 85's set: the six volumes RAR 7 wrote as rars's
+/// `rar50/solid_multivol.part01.rar` to `part06`, renamed `Survey.partNN.rar`,
+/// opened from the last.
+const VOLUME_SET_SOURCE: &str = "tests/fixtures/rars/rar50/solid_multivol";
+const VOLUME_SET_STEM: &str = "Survey";
+const VOLUME_SET_PARTS: usize = 6;
+const VOLUME_SET_FIXTURE: &str = "Survey.part06.rar";
+/// Scene 86's set: rars's `rar50/multivol.part1.rar` and `part3`, renamed
+/// `Holiday.partN.rar`, without the second volume.
+const MISSING_VOLUME_SOURCE: &str = "tests/fixtures/rars/rar50/multivol";
+const MISSING_VOLUME_FIXTURE: &str = "Holiday.part1.rar";
+const MISSING_VOLUME_NAME: &str = "Holiday.part2.rar";
+/// Scenes 87 and 88's TAR, which `tar_fixture` writes with the `tar` and
+/// `flate2` crates, not with ArcForge. Files lists it in scene 79 too.
+const TAR_FIXTURE: &str = "Field Notes.tar.gz";
+const TAR_ENTRY: &str = "Field Notes/Data/readings.csv";
+const TAR_FILES: [(&str, &[u8]); 2] = [
+    ("Field Notes/About.txt", b"Field notes from the station.\n"),
+    (TAR_ENTRY, b"time,depth\n09:00,4.2\n09:30,4.6\n"),
+];
+/// 2025-11-30 00:00:00 UTC, the members' time; the PAX record adds a
+/// quarter of a second.
+const TAR_MTIME: u64 = 1_764_460_800;
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -548,6 +590,17 @@ fn capture(
         "truncated_at_central_directory": cut,
         "sha256": file_sha256(&incomplete_fixture)?,
     });
+    let open_as_fixture = directory.join(OPEN_AS_FIXTURE);
+    let mut cover = b"\x89PNG\r\n\x1a\n".to_vec();
+    cover.resize(OPEN_AS_OFFSET, 0);
+    cover.extend_from_slice(&demo);
+    fs::write(&open_as_fixture, &cover)?;
+    evidence["open_as_fixture"] = json!({
+        "file": OPEN_AS_FIXTURE,
+        "derived_from": "workspace-demo.zip",
+        "png_signature_then_zeros": OPEN_AS_OFFSET,
+        "sha256": file_sha256(&open_as_fixture)?,
+    });
     let damaged_fixture = directory.join(DAMAGED_FIXTURE);
     let mut damaged = demo.clone();
     let changed_byte = damage_entry(&mut damaged, DAMAGED_ENTRY.as_bytes())?;
@@ -585,6 +638,29 @@ fn capture(
         "archive": RAR_FIXTURE,
         "archive_sha256": RAR_FIXTURE_SHA256,
         "sha256": sfx_hash,
+    });
+    let volume_hashes = write_volume_fixtures(root, directory)?;
+    evidence["volume_set_fixture"] = json!({
+        "folder": VOLUME_FOLDER,
+        "opened": VOLUME_SET_FIXTURE,
+        "copied_from": format!("{VOLUME_SET_SOURCE}.part01.rar to .part06.rar"),
+        "made_by": "RAR 7, rar a -ma5 -s -v2k (see tests/fixtures/rars/README.md)",
+        "sha256": volume_hashes,
+    });
+    evidence["missing_volume_fixture"] = json!({
+        "folder": VOLUME_FOLDER,
+        "opened": MISSING_VOLUME_FIXTURE,
+        "copied_from": format!("{MISSING_VOLUME_SOURCE}.part1.rar and .part3.rar"),
+        "missing": MISSING_VOLUME_NAME,
+    });
+    let tar_fixture_path = directory.join(TAR_FIXTURE);
+    fs::write(&tar_fixture_path, tar_fixture()?)?;
+    let tar_hash = file_sha256(&tar_fixture_path)?;
+    evidence["tar_fixture"] = json!({
+        "file": TAR_FIXTURE,
+        "made_by": "the tar 0.4 crate (USTAR headers, PAX records for each file) and flate2's gzip encoder, in xtask",
+        "members": ["Field Notes/", "Field Notes/Data/", TAR_FILES[0].0, TAR_FILES[1].0],
+        "sha256": tar_hash,
     });
     let locked_fixture = directory.join(LOCKED_FIXTURE);
     fs::copy(root.join(LOCKED_SOURCE), &locked_fixture)?;
@@ -1230,6 +1306,11 @@ fn capture(
                 reject_save_staging(directory)?;
                 recorded["staging_removed"] = json!(true);
             }
+            if matches!(*scene, "85-volume-set-info" | "86-missing-volume-alert") {
+                // Opening a set reads its volumes and writes nothing.
+                verify_volume_fixtures(directory, &volume_hashes)?;
+                recorded["volume_fixtures_unchanged_and_staging_removed"] = json!(true);
+            }
             if *scene == "80-sfx-archive-info" {
                 // The self-extracting RAR replaced scene 79's saved copy.
                 // Opening and reading it change no file and leave no stage.
@@ -1241,6 +1322,27 @@ fn capture(
                 recorded["sfx_fixture_unchanged_and_staging_removed"] = json!(true);
                 verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
                 recorded["rar_source_and_review_target_unchanged"] = json!(true);
+            }
+            if matches!(*scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
+                // Scene 87 opened the TAR in place of scene 85's volume
+                // set, and scene 88 keeps it. Reading it changes no file.
+                let (previous, same) = if *scene == "87-compressed-tar-entry" {
+                    ("85-volume-set-info", false)
+                } else {
+                    ("87-compressed-tar-entry", true)
+                };
+                let before = read_json(&clients.join(format!("{previous}.json")))?;
+                if (observed["snapshot_id"] == before["snapshot_id"]) != same {
+                    return Err(format!(
+                        "{scene} does not show the document it should after {previous}"
+                    )
+                    .into());
+                }
+                if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
+                    return Err(format!("{scene} changed {TAR_FIXTURE}").into());
+                }
+                reject_save_staging(directory)?;
+                recorded["tar_fixture_unchanged_and_staging_removed"] = json!(true);
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -1303,6 +1405,12 @@ fn capture(
     evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
     verify_sfx_fixture(directory, &sfx_hash)?;
     evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
+    verify_volume_fixtures(directory, &volume_hashes)?;
+    evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
+    if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
+        return Err(format!("the capture changed {TAR_FIXTURE}").into());
+    }
+    evidence["tar_fixture"]["unchanged_after_capture"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
@@ -2041,6 +2149,10 @@ fn validate_scene(
         validate_files_sidebar_state(value)?;
     } else if scene == "80-sfx-archive-info" {
         validate_sfx_info_state(value)?;
+    } else if scene == "85-volume-set-info" {
+        validate_volume_set_info_state(value)?;
+    } else if matches!(scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
+        validate_tar_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -2563,7 +2675,7 @@ fn validate_listing_state(value: &Value, exported: bool) -> Result<()> {
     Ok(())
 }
 
-/// The document alert sheet that rfd attached to the application's window.
+/// The document alert sheet that ArcForge attached to its window.
 fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
     let alert = &value["native_alert"];
     let window = alert["window_id"]
@@ -2628,6 +2740,12 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "45-open-failure-alert" {
         return validate_open_failure_state(value);
     }
+    if scene == "82-open-as-alert" {
+        return validate_open_as_state(value);
+    }
+    if scene == "86-missing-volume-alert" {
+        return validate_missing_volume_state(value);
+    }
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
     }
@@ -2673,15 +2791,16 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
     if value["archive_open"] != true
         || alert["question"] != "ZIP Write Limits"
         || !alert["detail"].as_str().is_some_and(|detail| {
-            detail.contains(
-                "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.",
-            )
+            detail.contains("Active · No Limits · no entry, size, read or time limit.")
                 && detail.contains(
-                    "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, up to 100000 entries.",
+                    "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100,000 entries.",
+                )
+                && detail.contains(
+                    "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.",
                 )
                 && detail.contains("Applies to New Archive, Add and Replace, and Save.")
         })
-        || alert["actions"] != json!(["Use Large Archives"])
+        || alert["actions"] != json!(["Use Standard", "Use Large Archives"])
     {
         return Err("ZIP Write Limits did not present the expected native profile review".into());
     }
@@ -2751,6 +2870,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
                         "Store",
                         "RAR Archive…",
                         "7z Archive…",
+                        "TAR Archive…",
                         "Single-File Formats…"
                     ])
         }
@@ -2844,12 +2964,18 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
 /// about three, the last one clipped (#435).
 const WINDOWS_MIN_PREVIEW_HEIGHT: u64 = 100;
 
+/// The compact property row on Windows, in points: one line of Segoe UI, as
+/// in the Details tab of a file's Properties dialog.
+const WINDOWS_COMPACT_ROW_HEIGHT: u64 = 22;
+
 /// The File tab's layout under a selected file's preview. Windows and Linux
 /// always draw the inspector's tabs, so scenes 70, 75 and 78, which wait
 /// for the layout, must record it there; macOS has the tabs only with the
 /// inspector below the toolbar. On Windows the preview keeps at least
 /// [`WINDOWS_MIN_PREVIEW_HEIGHT`] and the closed Filename and archive
-/// metadata header stays in view.
+/// metadata header stays in view, unless the preview is at its floor, the
+/// rows are compact and they still do not fit, as with the sixteen rows of a
+/// TAR member in scene 87.
 fn validate_inspector_layout(value: &Value, scene: &str) -> Result<()> {
     let layout = &value["inspector_layout"];
     if layout.is_null() {
@@ -2884,7 +3010,16 @@ fn validate_inspector_layout(value: &Value, scene: &str) -> Result<()> {
         )
         .into());
     }
-    if value["os"] == "windows" && !in_view {
+    // The header may sit below the tab only where the layout has nothing
+    // left to give, as the design reference describes for #435: the preview
+    // at its floor, the rows at the compact Windows height, and still more
+    // than the tab holds. The tab then scrolls.
+    let exhausted = preview <= floor + 1
+        && row <= WINDOWS_COMPACT_ROW_HEIGHT
+        && layout["available_height"]
+            .as_u64()
+            .is_some_and(|available| preview + row * rows > available);
+    if value["os"] == "windows" && !in_view && !exhausted {
         return Err(
             format!("{scene} puts the Filename and archive metadata header out of view").into(),
         );
@@ -2991,6 +3126,7 @@ fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
                             "Choose Destination…",
                             "Compression Options…",
                             "Password…",
+                            "Volumes…",
                             "Add More Inputs…"
                         ])
                     && detail.contains("3 entries")
@@ -3191,6 +3327,115 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
     }
 }
 
+/// Scenes 87 and 88: the TAR `tar_fixture` wrote, opened in one step
+/// through the gzip around it. Scene 87 selects readings.csv and shows its
+/// TAR rows and the text preview, which no checksum covers; scene 88 clears
+/// the selection and shows the format, the compression and its check.
+fn validate_tar_state(value: &Value, scene: &str) -> Result<()> {
+    let entry = scene == "87-compressed-tar-entry";
+    if entry {
+        validate_inspector_layout(value, scene)?;
+    }
+    let common = value["archive_open"] == true
+        && value["archive_name"] == TAR_FIXTURE
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["provider"] == "tar-rs"
+        && value["format"] == "tar-pax"
+        && value["entry_count"] == 4
+        && value["entry_crc32"].is_null()
+        && value["preview_crc32_verified"] == false
+        && value["inspector_visible"] == true
+        && value["document_dirty"] == false
+        && value["workspace_error"].is_null()
+        && value["format_details"]
+            == json!([
+                "TAR format: PAX",
+                "Compression: gzip stream",
+                "Check: CRC-32 and size of each gzip member",
+                "Stored name: Field Notes.tar",
+                "Decoded size: 6 KiB (6,144 bytes)",
+                "End of archive: Two zero blocks"
+            ])
+        && value["implementation"] == "Native Rust, bundled"
+        && value["unavailable_reasons"] == json!([]);
+    let shown = if entry {
+        value["selected_entry_name"] == TAR_ENTRY
+            && value["selection_count"] == 1
+            && value["entry_codec"] == "deflate"
+            && value["preview_bytes"] == TAR_FILES[1].1.len()
+            && value["inspector_tab"] == 0
+            && value["entry_format_details"]
+                == json!([
+                    "Member type: File",
+                    "Header: USTAR",
+                    "Name stored in: Header",
+                    "Mode: 0644",
+                    "Owner: 0",
+                    "Group: 0",
+                    "Modified (exact): 2025-11-30 00:00:00.25 UTC",
+                    "Extended attributes: user.origin (7 bytes)",
+                    "Header offset: 3072"
+                ])
+    } else {
+        value["selected_entry_name"].is_null()
+            && value["selection_count"] == 0
+            && value["preview_bytes"].is_null()
+            && value["entry_format_details"] == json!([])
+            && value["inspector_tab"] == 1
+    };
+    if common && shown {
+        Ok(())
+    } else {
+        Err(format!("{scene} lacks the compressed TAR's facts in the inspector: {value}").into())
+    }
+}
+
+/// Scenes 87 and 88's PAX TAR in gzip: two folders and two files with
+/// USTAR headers, each file after PAX records for its time to a quarter of
+/// a second and one extended attribute. Owners are 0 and unnamed. The gzip
+/// header names `Field Notes.tar`.
+fn tar_fixture() -> Result<Vec<u8>> {
+    let header = |path: &str, kind: tar::EntryType, mode: u32, size: u64| -> Result<tar::Header> {
+        let mut header = tar::Header::new_ustar();
+        header.set_path(path)?;
+        header.set_entry_type(kind);
+        header.set_mode(mode);
+        header.set_size(size);
+        header.set_mtime(TAR_MTIME);
+        header.set_uid(0);
+        header.set_gid(0);
+        header.set_cksum();
+        Ok(header)
+    };
+    let mut builder = tar::Builder::new(Vec::new());
+    for folder in ["Field Notes/", "Field Notes/Data/"] {
+        builder.append(
+            &header(folder, tar::EntryType::Directory, 0o755, 0)?,
+            std::io::empty(),
+        )?;
+    }
+    let time = format!("{TAR_MTIME}.25");
+    for (path, bytes) in TAR_FILES {
+        builder.append_pax_extensions([
+            ("mtime", time.as_bytes()),
+            ("SCHILY.xattr.user.origin", b"capture".as_slice()),
+        ])?;
+        builder.append(
+            &header(path, tar::EntryType::Regular, 0o644, bytes.len() as u64)?,
+            bytes,
+        )?;
+    }
+    let archive = builder.into_inner()?;
+    let mut encoder = flate2::GzBuilder::new()
+        .filename("Field Notes.tar")
+        .mtime(TAR_MTIME as u32)
+        .write(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&archive)?;
+    Ok(encoder.finish()?)
+}
+
 fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
@@ -3258,7 +3503,7 @@ fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
             || !review["detail"].as_str().is_some_and(|detail| {
                 detail.contains("Archive root")
                     && detail.contains("1 added, 0 replaced")
-                    && detail.contains("ZIP write limits · Standard · 1 GiB per entry")
+                    && detail.contains("ZIP write limits · No Limits")
             })
             || !agenda_review_has_metadata(review, "Add · Agenda.txt")
         {
@@ -3305,6 +3550,166 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
     } else {
         Err("the open-failure alert does not describe the cut-off download".into())
     }
+}
+
+/// Scene 82 opens the image with the demo archive appended from the empty
+/// window: the alert says the file has an archive inside it, names the ZIP
+/// by where it starts, keeps its interpretation ID for Details and offers
+/// Open as ZIP first; nothing opens until it is chosen.
+fn validate_open_as_state(value: &Value) -> Result<()> {
+    let failure = &value["open_failure"];
+    let actions = failure["actions"].as_array();
+    let id = format!("the ZIP archive at byte {OPEN_AS_OFFSET_TEXT}");
+    if value["archive_open"] == false
+        && value["archive_name"] == OPEN_AS_FIXTURE
+        && failure["question"] == format!("“{OPEN_AS_FIXTURE}” has an archive inside it.").as_str()
+        && failure["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(&id))
+        && failure["details"] == true
+        && actions.is_some_and(|actions| {
+            actions.first().is_some_and(|first| first == "Open as ZIP")
+                && !actions.iter().any(|action| action == "Cancel")
+        })
+        && value["workspace_status"] == failure["question"]
+        // The alert asks; no error bar repeats it behind the sheet.
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err("the Open As alert does not offer the appended ZIP".into())
+    }
+}
+
+/// Scene 86 opens the first volume of a set whose second volume is not
+/// beside it, from the empty window: the alert names the missing volume and
+/// offers Choose File… first, which opens the platform's open panel; nothing
+/// opens until the volume is there.
+fn validate_missing_volume_state(value: &Value) -> Result<()> {
+    let failure = &value["open_failure"];
+    let actions = failure["actions"].as_array();
+    let choose = if value["os"] == "windows" {
+        "Choose file…"
+    } else {
+        "Choose File…"
+    };
+    if value["archive_open"] == false
+        && value["archive_name"] == MISSING_VOLUME_FIXTURE
+        && failure["question"]
+            == format!("“{MISSING_VOLUME_FIXTURE}” needs its volume 2, which is missing.").as_str()
+        && failure["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(&format!("“{MISSING_VOLUME_NAME}”")))
+        && failure["details"] == true
+        && actions.is_some_and(|actions| {
+            actions.first().is_some_and(|first| first == choose)
+                && !actions.iter().any(|action| action == "Cancel")
+        })
+        && value["workspace_status"] == failure["question"]
+    {
+        Ok(())
+    } else {
+        Err("the missing-volume alert does not name the volume or offer Choose File…".into())
+    }
+}
+
+/// Scene 85: the six-volume solid set, opened from its last volume in place
+/// of scene 80's archive. With nothing selected, the Info tab lists every
+/// volume with its size, the one that was opened, and that the set is
+/// solid; saving is unavailable because the set is read only.
+fn validate_volume_set_info_state(value: &Value) -> Result<()> {
+    let files: Vec<String> = (1..=VOLUME_SET_PARTS)
+        .map(|part| format!("{part}. {VOLUME_SET_STEM}.part{part:02}.rar ("))
+        .collect();
+    let rows = value["format_details"].as_array();
+    let row = |label: &str| {
+        rows.and_then(|rows| {
+            rows.iter()
+                .filter_map(Value::as_str)
+                .find_map(|row| row.strip_prefix(label))
+        })
+    };
+    let valid = value["archive_open"] == true
+        && value["archive_name"] == VOLUME_SET_FIXTURE
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["provider"] == "rars"
+        && value["format"] == "rar"
+        && value["entry_count"] == 2
+        && value["selection_count"] == 0
+        && value["selected_entry_name"].is_null()
+        && value["entry_format_details"] == json!([])
+        && value["inspector_visible"] == true
+        && value["inspector_tab"] == 1
+        && value["document_dirty"] == false
+        && value["workspace_error"].is_null()
+        && row("Version: ") == Some("RAR 5")
+        && row("Volume files: ").is_some_and(|listed| {
+            listed.split("; ").count() == VOLUME_SET_PARTS
+                && listed
+                    .split("; ")
+                    .zip(&files)
+                    .all(|(listed, expected)| listed.starts_with(expected.as_str()))
+        })
+        && row("Opened from: ")
+            == Some(format!("volume {VOLUME_SET_PARTS} ({VOLUME_SET_FIXTURE})").as_str())
+        && row("Solid: ") == Some("Yes")
+        && value["implementation"] == "Native Rust, bundled"
+        // A volume set is read only, so saving is unavailable.
+        && value["unavailable_reasons"]
+            .as_array()
+            .is_some_and(|reasons| !reasons.is_empty());
+    if valid {
+        Ok(())
+    } else {
+        Err(
+            format!("85-volume-set-info lacks the volume set's rows in the Info tab: {value}")
+                .into(),
+        )
+    }
+}
+
+/// Copy scene 85's six volumes and scene 86's two into `VOLUME_FOLDER`,
+/// renamed, and return each file's name and SHA-256.
+fn write_volume_fixtures(root: &Path, directory: &Path) -> Result<Value> {
+    let folder = directory.join(VOLUME_FOLDER);
+    fs::create_dir(&folder)?;
+    let mut copies = Vec::new();
+    for part in 1..=VOLUME_SET_PARTS {
+        copies.push((
+            format!("{VOLUME_SET_SOURCE}.part{part:02}.rar"),
+            format!("{VOLUME_SET_STEM}.part{part:02}.rar"),
+        ));
+    }
+    for part in [1, 3] {
+        copies.push((
+            format!("{MISSING_VOLUME_SOURCE}.part{part}.rar"),
+            format!("Holiday.part{part}.rar"),
+        ));
+    }
+    let mut hashes = serde_json::Map::new();
+    for (source, name) in copies {
+        let copy = folder.join(&name);
+        fs::copy(root.join(source), &copy)?;
+        hashes.insert(name, json!(file_sha256(&copy)?));
+    }
+    Ok(Value::Object(hashes))
+}
+
+/// The volume fixtures keep their bytes, the missing volume stays missing
+/// and no stage is left beside them.
+fn verify_volume_fixtures(directory: &Path, hashes: &Value) -> Result<()> {
+    let folder = directory.join(VOLUME_FOLDER);
+    for (name, hash) in hashes.as_object().into_iter().flatten() {
+        if file_sha256(&folder.join(name))? != hash.as_str().unwrap_or_default() {
+            return Err(format!("the capture changed {VOLUME_FOLDER}/{name}").into());
+        }
+    }
+    if folder.join(MISSING_VOLUME_NAME).try_exists()? {
+        return Err(format!("{MISSING_VOLUME_NAME} appeared during the capture").into());
+    }
+    reject_save_staging(&folder)
 }
 
 /// Scene 74 opens rars's RAR whose headers are encrypted in place of the
@@ -3531,7 +3936,7 @@ fn verify_files_sidebar_rows(directory: &Path, value: &Value) -> Result<()> {
             !rows.contains(&format!("{name}/").as_str())
         } else {
             kind.is_file()
-                && [".zip", ".rar", ".xz"]
+                && [".zip", ".rar", ".xz", ".gz"]
                     .iter()
                     .any(|extension| lower.ends_with(extension))
                 && !rows.contains(&name)
@@ -4273,6 +4678,8 @@ fn capture_mac_window(
                 | "06-discard-prompt"
                 | "42-dark-discard-prompt"
                 | "45-open-failure-alert"
+                | "82-open-as-alert"
+                | "86-missing-volume-alert"
                 | "46-test-damaged-alert"
                 | "74-encrypted-open-alert"
                 | "81-wrong-password-retry"
@@ -4740,21 +5147,21 @@ mod tests {
     }
 
     #[test]
-    fn write_limits_capture_requires_both_profiles_and_the_native_action() {
+    fn write_limits_capture_requires_every_profile_and_the_native_actions() {
         let mut scene = json!({
             "archive_open": true,
             "zip_write_limits": {
                 "question": "ZIP Write Limits",
-                "detail": "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, up to 100000 entries.\n\nApplies to New Archive, Add and Replace, and Save.",
+                "detail": "Active · No Limits · no entry, size, read or time limit. The disk keeps its free-space reserve, and Stop ends the write.\n\nStandard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100,000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries.\n\nApplies to New Archive, Add and Replace, and Save.",
                 "details": null,
-                "actions": ["Use Large Archives"],
+                "actions": ["Use Standard", "Use Large Archives"],
             },
         });
         assert!(validate_write_limits_state(&scene).is_ok());
-        scene["zip_write_limits"]["actions"] = json!(["Continue"]);
-        assert!(validate_write_limits_state(&scene).is_err());
         scene["zip_write_limits"]["actions"] = json!(["Use Large Archives"]);
-        scene["zip_write_limits"]["detail"] = json!("Active · Standard");
+        assert!(validate_write_limits_state(&scene).is_err());
+        scene["zip_write_limits"]["actions"] = json!(["Use Standard", "Use Large Archives"]);
+        scene["zip_write_limits"]["detail"] = json!("Active · No Limits");
         assert!(validate_write_limits_state(&scene).is_err());
     }
 
@@ -4864,7 +5271,7 @@ mod tests {
 
         outline["add_review"] = json!({
             "question": "Add and Replace",
-            "detail": "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · Standard · 1 GiB per entry",
+            "detail": "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · No Limits",
             "details": format!("Add · Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
             "actions": ["Stage Changes"],
         });
@@ -4875,7 +5282,7 @@ mod tests {
             json!("Archive folder · Archive root\n1 added, 0 replaced");
         assert!(validate_add_state(&outline, "48-add-review").is_err());
         outline["add_review"]["detail"] = json!(
-            "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · Standard · 1 GiB per entry"
+            "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · No Limits"
         );
 
         let reviewed = outline["add_review"]["details"].clone();
@@ -5550,6 +5957,7 @@ mod tests {
             "Choose Destination…",
             "Compression Options…",
             "Password…",
+            "Volumes…",
             "Add More Inputs…"
         ]);
         assert!(alert_scene("73-new-rar-review"));
@@ -5899,6 +6307,34 @@ mod tests {
         hidden["disclosure_in_view"] = json!(false);
         assert!(
             validate_inspector_layout(&state("windows", &hidden), "78-rar-saved-copy").is_err()
+        );
+        // A TAR member's sixteen compact rows under a preview at its floor
+        // do not fit the 960 × 640 window, so the tab scrolls to the header.
+        let overflowing = json!({
+            "available_height": 403,
+            "preview_height": 111,
+            "preview_floor": 111,
+            "property_row_height": 22,
+            "property_rows": 16,
+            "disclosure_in_view": false,
+        });
+        assert!(
+            validate_inspector_layout(&state("windows", &overflowing), "87-compressed-tar-entry")
+                .is_ok()
+        );
+        // The same rows that would fit leave no excuse for a hidden header,
+        // and neither does a preview above its floor.
+        let mut fitting = overflowing.clone();
+        fitting["property_rows"] = json!(11);
+        assert!(
+            validate_inspector_layout(&state("windows", &fitting), "87-compressed-tar-entry")
+                .is_err()
+        );
+        let mut tall_preview = overflowing.clone();
+        tall_preview["preview_height"] = json!(160);
+        assert!(
+            validate_inspector_layout(&state("windows", &tall_preview), "87-compressed-tar-entry")
+                .is_err()
         );
         // Other platforms keep their reviewed layout and record it as is.
         for os in ["linux", "macos"] {
@@ -6337,6 +6773,148 @@ mod tests {
         info
     }
 
+    fn tar_scene(entry: bool) -> Value {
+        let mut value = scene();
+        value["scene"] = json!(if entry {
+            "87-compressed-tar-entry"
+        } else {
+            "88-compressed-tar-info"
+        });
+        value["archive_open"] = json!(true);
+        value["archive_name"] = json!(TAR_FIXTURE);
+        value["snapshot_id"] = json!("tar");
+        value["provider"] = json!("tar-rs");
+        value["format"] = json!("tar-pax");
+        value["entry_count"] = json!(4);
+        value["entry_crc32"] = json!(null);
+        value["preview_crc32_verified"] = json!(false);
+        value["inspector_visible"] = json!(true);
+        value["inspector_layout"] = json!(null);
+        value["document_dirty"] = json!(false);
+        value["workspace_error"] = json!(null);
+        value["format_details"] = json!([
+            "TAR format: PAX",
+            "Compression: gzip stream",
+            "Check: CRC-32 and size of each gzip member",
+            "Stored name: Field Notes.tar",
+            "Decoded size: 6 KiB (6,144 bytes)",
+            "End of archive: Two zero blocks"
+        ]);
+        value["implementation"] = json!("Native Rust, bundled");
+        value["unavailable_reasons"] = json!([]);
+        if entry {
+            value["selected_entry_name"] = json!(TAR_ENTRY);
+            value["selection_count"] = json!(1);
+            value["entry_codec"] = json!("deflate");
+            value["preview_bytes"] = json!(31);
+            value["inspector_tab"] = json!(0);
+            value["entry_format_details"] = json!([
+                "Member type: File",
+                "Header: USTAR",
+                "Name stored in: Header",
+                "Mode: 0644",
+                "Owner: 0",
+                "Group: 0",
+                "Modified (exact): 2025-11-30 00:00:00.25 UTC",
+                "Extended attributes: user.origin (7 bytes)",
+                "Header offset: 3072"
+            ]);
+        } else {
+            value["selected_entry_name"] = json!(null);
+            value["selection_count"] = json!(0);
+            value["entry_codec"] = json!(null);
+            value["preview_bytes"] = json!(null);
+            value["inspector_tab"] = json!(1);
+            value["entry_format_details"] = json!([]);
+        }
+        value
+    }
+
+    #[test]
+    fn tar_scenes_require_the_compressed_tar_rows() {
+        for entry in [true, false] {
+            let value = tar_scene(entry);
+            let scene = value["scene"].as_str().unwrap().to_owned();
+            assert!(!alert_scene(&scene));
+            assert_eq!(expected_theme(&scene), "light");
+            assert!(
+                validate_scene(&value, &scene, None, [1280, 800]).is_ok(),
+                "{scene}"
+            );
+            let other = if entry {
+                "88-compressed-tar-info"
+            } else {
+                "87-compressed-tar-entry"
+            };
+            assert!(
+                validate_scene(&value, other, None, [1280, 800]).is_err(),
+                "{scene}"
+            );
+            for (key, wrong) in [
+                ("archive_name", json!(RAR_FIXTURE)),
+                ("snapshot_id", json!("")),
+                ("provider", json!("stream-rs")),
+                ("format", json!("gzip")),
+                ("entry_count", json!(3)),
+                ("entry_crc32", json!("00000000")),
+                ("preview_crc32_verified", json!(true)),
+                ("format_details", json!(["TAR format: GNU"])),
+                ("unavailable_reasons", json!(["Save: not offered"])),
+                ("document_dirty", json!(true)),
+                ("workspace_error", json!("failed")),
+                ("selection_count", json!(2)),
+                ("inspector_tab", json!(2)),
+            ] {
+                let mut invalid = value.clone();
+                invalid[key] = wrong;
+                assert!(
+                    validate_scene(&invalid, &scene, None, [1280, 800]).is_err(),
+                    "{scene} accepted a wrong {key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_tar_fixture_is_a_pax_tar_in_gzip_that_another_writer_made() {
+        let bytes = tar_fixture().unwrap();
+        assert_eq!(
+            bytes,
+            tar_fixture().unwrap(),
+            "the fixture is the same every run"
+        );
+        assert_eq!(&bytes[..2], b"\x1f\x8b");
+        let mut decoded = Vec::new();
+        flate2::read::GzDecoder::new(bytes.as_slice())
+            .read_to_end(&mut decoded)
+            .unwrap();
+        // Two folders, two files after their PAX records, and the end.
+        assert_eq!(decoded.len(), 6144);
+        assert_eq!(decoded[1024 + 156], b'x');
+        assert_eq!(&decoded[257..263], b"ustar\0");
+        let mut archive = tar::Archive::new(decoded.as_slice());
+        let mut names = Vec::new();
+        for entry in archive.entries().unwrap() {
+            let mut entry = entry.unwrap();
+            let name = entry.path().unwrap().to_string_lossy().into_owned();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            if let Some((_, bytes)) = TAR_FILES.iter().find(|(path, _)| *path == name) {
+                assert_eq!(data, *bytes, "{name}");
+            }
+            names.push(name);
+        }
+        assert_eq!(
+            names,
+            [
+                "Field Notes/",
+                "Field Notes/Data/",
+                TAR_FILES[0].0,
+                TAR_ENTRY
+            ]
+        );
+    }
+
     #[test]
     fn sfx_scene_requires_the_self_extracting_rows_in_the_info_tab() {
         let info = sfx_info_scene();
@@ -6743,6 +7321,149 @@ mod tests {
             assert!(
                 validate_alert_state(&invalid, "45-open-failure-alert").is_err(),
                 "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_open_as_alert_must_offer_the_appended_zip_first() {
+        let mut asked = scene();
+        asked["scene"] = json!("82-open-as-alert");
+        asked["archive_open"] = json!(false);
+        asked["archive_name"] = json!(OPEN_AS_FIXTURE);
+        asked["open_failure"] = json!({
+            "question": "“Cover.png” has an archive inside it.",
+            "detail": "It can be read as the ZIP archive at byte 1,024. ArcForge does not choose, because the file does not start with an archive it would open by default. Open it as the one you expect.",
+            "actions": ["Open as ZIP", "Show in Finder"],
+            "details": true,
+        });
+        asked["workspace_status"] = json!("“Cover.png” has an archive inside it.");
+        asked["workspace_error"] = json!(null);
+        assert!(alert_scene("82-open-as-alert"));
+        assert_eq!(expected_theme("82-open-as-alert"), "light");
+        assert!(validate_alert_state(&asked, "82-open-as-alert").is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/open_failure/detail", json!("It can be read as ZIP.")),
+            (
+                "/open_failure/actions",
+                json!(["Show in Finder", "Open as ZIP"]),
+            ),
+            ("/open_failure/actions", json!(["Open as ZIP", "Cancel"])),
+            ("/workspace_status", json!("Reading archive metadata…")),
+            (
+                "/workspace_error",
+                json!("It can be read as the ZIP archive at byte 1,024."),
+            ),
+        ] {
+            let mut invalid = asked.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "82-open-as-alert").is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_missing_volume_alert_must_name_the_volume_and_offer_choose_file() {
+        let mut asked = scene();
+        asked["scene"] = json!("86-missing-volume-alert");
+        asked["archive_open"] = json!(false);
+        asked["archive_name"] = json!(MISSING_VOLUME_FIXTURE);
+        let choose = if asked["os"] == "windows" {
+            "Choose file…"
+        } else {
+            "Choose File…"
+        };
+        asked["open_failure"] = json!({
+            "question": "“Holiday.part1.rar” needs its volume 2, which is missing.",
+            "detail": "“Holiday.part2.rar” is not in “/capture/Volume sets”. Put it beside the archive, or choose it. The archive was not changed.",
+            "actions": [choose, "Show in Finder"],
+            "details": true,
+        });
+        asked["workspace_status"] =
+            json!("“Holiday.part1.rar” needs its volume 2, which is missing.");
+        assert!(alert_scene("86-missing-volume-alert"));
+        assert_eq!(expected_theme("86-missing-volume-alert"), "light");
+        assert!(validate_alert_state(&asked, "86-missing-volume-alert").is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/open_failure/detail", json!("A volume is missing.")),
+            ("/open_failure/actions", json!(["Show in Finder", choose])),
+            ("/open_failure/actions", json!([choose, "Cancel"])),
+            ("/workspace_status", json!("Reading archive metadata…")),
+        ] {
+            let mut invalid = asked.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "86-missing-volume-alert").is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_volume_set_scene_requires_every_volume_in_the_info_tab() {
+        let mut info = scene();
+        info["scene"] = json!("85-volume-set-info");
+        info["archive_name"] = json!(VOLUME_SET_FIXTURE);
+        info["snapshot_id"] = json!("volumes");
+        info["provider"] = json!("rars");
+        info["format"] = json!("rar");
+        info["entry_count"] = json!(2);
+        info["selection_count"] = json!(0);
+        for key in [
+            "selected_entry_name",
+            "entry_codec",
+            "entry_crc32",
+            "preview_bytes",
+        ] {
+            info[key] = json!(null);
+        }
+        info["preview_crc32_verified"] = json!(false);
+        info["entry_format_details"] = json!([]);
+        info["inspector_tab"] = json!(1);
+        info["inspector_visible"] = json!(true);
+        info["format_details"] = json!([
+            "Version: RAR 5",
+            "Volume names: Numbered parts (.part1.rar)",
+            "Volume files: 1. Survey.part01.rar (2 KiB); 2. Survey.part02.rar (2 KiB); 3. Survey.part03.rar (2 KiB); 4. Survey.part04.rar (2 KiB); 5. Survey.part05.rar (2 KiB); 6. Survey.part06.rar (910 bytes)",
+            "Size of all volumes: 10.9 KiB (11,150 bytes)",
+            "Opened from: volume 6 (Survey.part06.rar)",
+            "Solid: Yes",
+            "Recovery record: No",
+            "Content encryption: No",
+            "Header encryption: No",
+            "Dictionary: 1 MiB"
+        ]);
+        info["implementation"] = json!("Native Rust, bundled");
+        info["unavailable_reasons"] =
+            json!(["ArcForge cannot save this RAR archive, so editing is turned off for it."]);
+        info["document_dirty"] = json!(false);
+        info["workspace_status"] = json!("Opened Survey.part06.rar");
+        info["workspace_error"] = json!(null);
+        assert!(!alert_scene("85-volume-set-info"));
+        assert_eq!(expected_theme("85-volume-set-info"), "light");
+        assert!(validate_scene(&info, "85-volume-set-info", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("archive_name", json!("Survey.part01.rar")),
+            ("entry_count", json!(1)),
+            (
+                "format_details",
+                json!([
+                    "Version: RAR 5",
+                    "Opened from: volume 6 (Survey.part06.rar)"
+                ]),
+            ),
+            ("unavailable_reasons", json!([])),
+            ("inspector_tab", json!(0)),
+        ] {
+            let mut invalid = info.clone();
+            invalid[key] = value.clone();
+            assert!(
+                validate_scene(&invalid, "85-volume-set-info", None, [1280, 800]).is_err(),
+                "{key}: {value}"
             );
         }
     }

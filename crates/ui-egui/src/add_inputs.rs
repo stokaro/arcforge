@@ -267,7 +267,7 @@ impl AddReview {
             "\nZIP write limits · {}",
             write_profile_summary(self.write_profile)
         );
-        if self.write_profile == ZipWriteProfile::Standard
+        if self.write_profile != ZipWriteProfile::NoLimits
             && self.plan.items.iter().any(|item| {
                 matches!(
                     item.action,
@@ -338,9 +338,9 @@ impl AddReview {
         if self.can_stage() {
             actions.push(AlertAction {
                 label: if summary.problems == 0 {
-                    "Stage Changes"
+                    "Stage Changes".into()
                 } else {
-                    "Stage Eligible Changes"
+                    "Stage Eligible Changes".into()
                 },
                 access_key: 'S',
             });
@@ -348,12 +348,12 @@ impl AddReview {
         if self.next_action(scroll).is_some() {
             actions.push(if self.page + 1 == pages {
                 AlertAction {
-                    label: "First Page",
+                    label: "First Page".into(),
                     access_key: 'F',
                 }
             } else {
                 AlertAction {
-                    label: "Next Page",
+                    label: "Next Page".into(),
                     access_key: 'N',
                 }
             });

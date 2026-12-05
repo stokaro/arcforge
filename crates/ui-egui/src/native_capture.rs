@@ -32,6 +32,15 @@ const DEMO_FIXTURE: &str = "workspace-demo.zip";
 /// The demo archive cut off before its central directory, which the
 /// harness writes for the open-failure alert.
 const INCOMPLETE_FIXTURE: &str = "Download.zip";
+/// A PNG signature and padding followed by the demo archive, which the
+/// harness writes for the Open As alert (#53).
+const OPEN_AS_FIXTURE: &str = "Cover.png";
+/// The first volume of a two-of-three RAR volume set whose second volume
+/// is missing, which the harness writes for the missing-volume alert (#84).
+const MISSING_VOLUME_FIXTURE: &str = "Holiday.part1.rar";
+/// The folder of the capture folder the harness writes the volume sets of
+/// scenes 85 and 86 into, so that Files in scene 79 shows one row for them.
+pub(super) const VOLUME_FOLDER: &str = "Volume sets";
 /// The demo archive with one byte of Documents/Guide.txt changed, which the
 /// harness writes for the test alert.
 const DAMAGED_FIXTURE: &str = "Damaged.zip";
@@ -100,6 +109,14 @@ pub enum Scene {
     /// The moved file's context menu in the dark appearance.
     DarkRowMenu,
     Empty,
+    /// Opening an image with the demo archive appended asks the native
+    /// alert that offers Open as ZIP, since the archive does not start the
+    /// file (#53).
+    OpenAsAlert,
+    /// Opening the first volume of a RAR volume set whose second volume is
+    /// not beside it asks the native alert that names the missing volume
+    /// and offers Choose File… (#84).
+    MissingVolumeAlert,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -175,6 +192,16 @@ pub enum Scene {
     /// A session that ended without cleaning up left a changed copy, and
     /// the startup scan offers it; the observer cancels.
     RecoveryAlert,
+    /// A six-volume solid RAR set opened from its last volume, in the Info
+    /// tab: it lists the volumes, their sizes and the one that was opened
+    /// (#84).
+    VolumeSetInfo,
+    /// A gzip-compressed TAR, opened in one step in place of scene 80's
+    /// archive, with one file selected and its TAR facts in the File tab.
+    TarEntry,
+    /// The same TAR with nothing selected: its format and compression in
+    /// the Info tab.
+    TarInfo,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -229,6 +256,8 @@ impl Scene {
         Self::DarkDiscardPrompt,
         Self::DarkRowMenu,
         Self::Empty,
+        Self::OpenAsAlert,
+        Self::MissingVolumeAlert,
         Self::OpenFailure,
         Self::ScannedInfo,
         Self::TestFailure,
@@ -270,6 +299,9 @@ impl Scene {
         Self::SfxArchiveInfo,
         Self::ChangedCopyQuestion,
         Self::RecoveryAlert,
+        Self::VolumeSetInfo,
+        Self::TarEntry,
+        Self::TarInfo,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -325,6 +357,8 @@ impl Scene {
             Self::DarkDiscardPrompt => "42-dark-discard-prompt",
             Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
+            Self::OpenAsAlert => "82-open-as-alert",
+            Self::MissingVolumeAlert => "86-missing-volume-alert",
             Self::OpenFailure => "45-open-failure-alert",
             Self::ScannedInfo => "65-scanned-archive-info",
             Self::TestFailure => "46-test-damaged-alert",
@@ -361,6 +395,9 @@ impl Scene {
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
+            Self::VolumeSetInfo => "85-volume-set-info",
+            Self::TarEntry => "87-compressed-tar-entry",
+            Self::TarInfo => "88-compressed-tar-info",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -395,6 +432,8 @@ impl Scene {
             self,
             Self::DiscardPrompt
                 | Self::DarkDiscardPrompt
+                | Self::OpenAsAlert
+                | Self::MissingVolumeAlert
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
@@ -474,7 +513,7 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
-    Password(ReadyPassword),
+    UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
@@ -484,6 +523,8 @@ pub enum ReadyScene {
     SaveReview(ReadySaveReview),
     NewArchive(ReadyNewArchive),
     Rar(ReadyRar),
+    /// Scenes 87 and 88, with the record of scenes 70 and 71.
+    Tar(ReadyRar),
     RarEdit(ReadyRarEdit),
     FilesSidebar(ReadyFilesSidebar),
     #[cfg(target_os = "macos")]
@@ -547,20 +588,20 @@ pub struct ReadyInputAlert {
     /// "question", "warning" or "error": the icon the platform may show.
     pub kind: &'static str,
     /// The button Return chooses: Cancel when the choice loses data.
-    pub default_button: &'static str,
+    pub default_button: String,
 }
 
 impl From<super::NativeAlert> for ReadyInputAlert {
     fn from(alert: super::NativeAlert) -> Self {
         Self {
-            default_button: alert.default_label(),
+            default_button: alert.default_label().into_owned(),
             question: alert.question,
             detail: alert.detail,
             details: alert.details,
             actions: alert
                 .actions
                 .iter()
-                .map(|action| action.label.to_owned())
+                .map(|action| action.label.to_string())
                 .collect(),
             kind: alert_kind(alert.kind),
         }
@@ -616,7 +657,7 @@ impl InspectorLayout {
 }
 
 /// Scenes 70, 71 and 80: a RAR archive in the inspector's File or Info
-/// tab.
+/// tab; scenes 87 and 88: a compressed TAR there.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyRar {
     pub archive_name: String,
@@ -631,6 +672,9 @@ pub struct ReadyRar {
     pub entry_codec: Option<String>,
     pub entry_crc32: Option<String>,
     pub preview_bytes: Option<usize>,
+    /// Whether the preview's bytes were checked against a checksum the
+    /// archive records. A TAR records none.
+    pub preview_crc32_verified: bool,
     /// The selected items: files, folders and staged copies.
     pub selection_count: usize,
     pub inspector_tab: u8,
@@ -1492,7 +1536,9 @@ impl ArchiveWorkspace {
         if !self.filesystem_favorites_ready() {
             return Ok(None);
         }
-        if !self.capture_password_closed(scene)? || !self.capture_temporary_closed(Some(scene))? {
+        if !self.capture_unlock_prompt_closed(scene)?
+            || !self.capture_temporary_closed(Some(scene))?
+        {
             return Ok(None);
         }
         match scene {
@@ -1570,6 +1616,20 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(INCOMPLETE_FIXTURE),
                 );
             }
+            Scene::OpenAsAlert => {
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy.with_file_name(OPEN_AS_FIXTURE),
+                );
+            }
+            Scene::MissingVolumeAlert => {
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy
+                        .with_file_name(VOLUME_FOLDER)
+                        .join(MISSING_VOLUME_FIXTURE),
+                );
+            }
             Scene::ScannedInfo => {
                 return self.prepare_scanned_info_capture(
                     context,
@@ -1606,11 +1666,16 @@ impl ArchiveWorkspace {
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
             }
-            Scene::RarEntry | Scene::RarInfo | Scene::SfxArchiveInfo => {
+            Scene::RarEntry
+            | Scene::RarInfo
+            | Scene::SfxArchiveInfo
+            | Scene::VolumeSetInfo
+            | Scene::TarEntry
+            | Scene::TarInfo => {
                 return self.prepare_rar_capture(scene, context, saved_copy);
             }
             Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
-                return self.prepare_password_capture(
+                return self.prepare_unlock_prompt_capture(
                     scene,
                     context,
                     &saved_copy.with_file_name(rar::LOCKED_FIXTURE),
@@ -1845,9 +1910,11 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Scene 45 starts from the empty window and opens the harness's cut-off
-    /// copy of the demo archive. The scene is ready once the shell presents
-    /// the alert; the controller observes it and answers Cancel.
+    /// Scenes 82, 86 and 45 start from the empty window and open the
+    /// harness's image with the demo archive appended, the first volume of
+    /// a set whose second volume is missing, or its cut-off copy of the
+    /// demo archive. The scene is ready once the shell presents the alert;
+    /// the controller observes it and answers Cancel.
     fn prepare_open_failure_capture(
         &mut self,
         context: &egui::Context,
@@ -1862,7 +1929,8 @@ impl ArchiveWorkspace {
             }
             if self.capture_open_failure_requested {
                 return Err(format!(
-                    "opening {INCOMPLETE_FIXTURE} asked no alert: {}",
+                    "opening {} asked no alert: {}",
+                    super::archive_label(fixture),
                     self.error.as_deref().unwrap_or(&self.status)
                 ));
             }
@@ -1876,6 +1944,8 @@ impl ArchiveWorkspace {
         let alert = self
             .open_failure_alert()
             .ok_or("the open-failure alert has no question")?;
+        // The next open-failure scene opens its own file.
+        self.capture_open_failure_requested = false;
         Ok(Some(ReadyScene::OpenFailure(ReadyOpenFailure {
             file_name: super::archive_label(fixture),
             question: alert.question,
@@ -1883,7 +1953,7 @@ impl ArchiveWorkspace {
             actions: alert
                 .actions
                 .iter()
-                .map(|action| action.label.to_owned())
+                .map(|action| action.label.to_string())
                 .collect(),
             details: alert.details.is_some(),
             status: self.status.clone(),
@@ -1980,9 +2050,14 @@ impl ArchiveWorkspace {
         let Some(alert) = self.capture_write_limits_alert() else {
             return Ok(None);
         };
+        let labels: Vec<_> = alert
+            .actions
+            .iter()
+            .map(|action| action.label.as_ref())
+            .collect();
         if alert.question != "ZIP Write Limits"
-            || !alert.detail.contains("Active · Standard")
-            || alert.actions.first().map(|action| action.label) != Some("Use Large Archives")
+            || !alert.detail.contains("Active · No Limits")
+            || labels != ["Use Standard", "Use Large Archives"]
         {
             return Err("ZIP Write Limits capture has the wrong active profile or action".into());
         }
@@ -2296,7 +2371,7 @@ impl ArchiveWorkspace {
             actions: alert
                 .actions
                 .iter()
-                .map(|action| action.label.to_owned())
+                .map(|action| action.label.to_string())
                 .collect(),
             details: alert.details,
             kind: alert_kind(alert.kind),

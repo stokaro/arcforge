@@ -805,7 +805,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 4
+                || value["data"]["archive_provider_count"] != 5
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -820,7 +820,10 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "lzip",
                         "compress",
                         "rar",
-                        "7z"
+                        "7z",
+                        "tar-ustar",
+                        "tar-pax",
+                        "tar-gnu"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -875,7 +878,26 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                     != json!(["list", "info", "preview", "create", "extract", "test", "hash"])
                 || value["data"]["providers"][3]["extraction_compression"]
                     != json!(["stored", "lzma", "lzma2"])
-                || value["data"]["providers"][3]["write"] != true)
+                || value["data"]["providers"][3]["write"] != true
+                // The TAR provider reads USTAR, PAX and GNU TAR, raw or inside
+                // a compressed stream, creates them and saves deletions and
+                // renames by copying the members it keeps (#79).
+                || value["data"]["providers"][4]["name"] != "tar-rs"
+                || value["data"]["providers"][4]["operations"]
+                    != json!([
+                        "list",
+                        "info",
+                        "preview",
+                        "reinterpret_names",
+                        "create",
+                        "extract",
+                        "delete",
+                        "rename",
+                        "test",
+                        "hash"
+                    ])
+                || value["data"]["providers"][4]["write"] != true
+                || value["data"]["providers"][4]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

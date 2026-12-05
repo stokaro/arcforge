@@ -20,18 +20,24 @@ use super::*;
 
 mod add_files;
 mod archive_comment;
+mod byte_splits;
 mod container;
 mod copies;
 mod creation;
+mod explicit_write_limits;
 mod integrity;
 mod local_name_evidence;
 mod move_entries;
 mod new_folders;
+mod no_hard_links;
 mod portable_cleanup;
 mod recovery;
 mod replacement;
 mod rewrite_metadata;
 mod sevenz;
+mod split_zip;
+mod user_started;
+mod user_started_work;
 #[cfg(windows)]
 mod windows_inputs;
 
@@ -1032,6 +1038,39 @@ fn save_test_rename(
         &StreamLimits::default(),
         &cancel,
     )
+}
+
+/// A saved or created ZIP is stamped once every handle that wrote it, or
+/// opened it through the stage's name, is closed. Windows moves a file's
+/// last write and change times when such a handle closes, so a stamp taken
+/// before failed the next preview with `SourceChanged` whenever the system
+/// clock ticked in between; the pause after the stamp makes it tick.
+#[test]
+fn a_published_zip_is_stamped_after_the_handles_that_wrote_it_close() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let destination = archive.directory.join("saved.zip");
+    provider::pause_after_next_publication_stamp(Duration::from_millis(50));
+    let saved = save_test_rename(&source, &destination).unwrap();
+    assert_eq!(preview(&saved.snapshot, 0).bytes, b"calm water");
+
+    let input = archive.directory.join("input/notes.txt");
+    fs::create_dir(input.parent().unwrap()).unwrap();
+    fs::write(&input, b"calm water").unwrap();
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    provider::pause_after_next_publication_stamp(Duration::from_millis(50));
+    let created = create_archive(
+        &plan,
+        &archive.directory.join("created.zip"),
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(preview(&created.snapshot, 0).bytes, b"calm water");
 }
 
 #[test]
@@ -2517,9 +2556,11 @@ impl EntryStream for FixtureStream {
             entries: 1,
             bytes_written: 4,
             bytes_read: 4,
+            bytes_discarded: 0,
         };
         progress(StreamProgress {
             entry_id: entry,
+            bytes_discarded: 0,
             entry_bytes_written: 4,
             total_bytes_written: 4,
             entry_size: 4,
@@ -2708,6 +2749,7 @@ fn listing_failures_never_publish_or_overwrite_a_destination() {
         &output,
         &ListingLimits::default(),
         &cancelled,
+        &WorkProgressSink::default(),
         || cancelled.cancel(),
     );
     assert_eq!(result.unwrap_err(), ArchiveError::Cancelled);
@@ -2720,6 +2762,7 @@ fn listing_failures_never_publish_or_overwrite_a_destination() {
         &output,
         &ListingLimits::default(),
         &cancel,
+        &WorkProgressSink::default(),
         || fs::write(&output, b"other writer").unwrap(),
     );
     assert!(matches!(result, Err(ArchiveError::DestinationExists(_))));
@@ -2733,6 +2776,7 @@ fn listing_failures_never_publish_or_overwrite_a_destination() {
         &output,
         &ListingLimits::default(),
         &cancel,
+        &WorkProgressSink::default(),
         || fs::write(&fixture.path, b"changed source").unwrap(),
     );
     assert!(matches!(result, Err(ArchiveError::SourceChanged)));
@@ -2757,6 +2801,7 @@ fn listing_rejects_replaced_staging_file_and_existing_links() {
         &output,
         &ListingLimits::default(),
         &CancellationToken::new(),
+        &WorkProgressSink::default(),
         || {
             let stage = fs::read_dir(&fixture.directory)
                 .unwrap()

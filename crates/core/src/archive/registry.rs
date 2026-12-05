@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::fs::{self, File};
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -13,12 +13,11 @@ use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
     DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy,
-    PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
-    RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
+    OpenProgressSink, PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
+    RewriteMetadataPreview, SavedArchive, SkipReason, StreamLimits, StreamProgress, StreamTotals,
+    StreamedEntry, Utf8Conversions, Utf8EntryMetadata, WorkProgressSink,
 };
 
-const PROBE_BYTES: usize = 512;
 static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// An authorized regular file and its absolute native path. The selected
@@ -26,6 +25,9 @@ static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub struct ProviderSource {
     pub path: PathBuf,
     pub file: File,
+    /// Where a provider that meters its reads adds every byte it reads from
+    /// `file` while it opens, as it reads it.
+    pub meter: super::source::ReadMeter,
 }
 
 impl ProviderSource {
@@ -52,9 +54,18 @@ impl ProviderSource {
             std::env::current_dir()?.join(path)
         };
         require_file(fs::metadata(&path)?)?;
-        let file = File::open(&path)?;
+        let file = super::source::open_for_reading(&path, true)?;
         require_file(file.metadata()?)?;
-        Ok(Self { path, file })
+        Ok(Self::new(path, file))
+    }
+
+    /// `file` at `path`, with a meter of its own.
+    pub fn new(path: PathBuf, file: File) -> Self {
+        Self {
+            path,
+            file,
+            meter: super::source::ReadMeter::default(),
+        }
     }
 }
 
@@ -110,6 +121,92 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Where an archive this provider opens starts after a program, found
+    /// by the same search [`Self::open_after_program`] makes, within
+    /// `limits`. Detection calls it to list the archive as an
+    /// interpretation with its offset; it reads only headers.
+    fn locate_after_program(
+        &self,
+        _file: &File,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        Ok(ProgramSearch::default())
+    }
+
+    /// The format ID of the variant a file named `name` that starts with
+    /// `prefix` holds, for detection reports. `None` leaves it to the
+    /// registry: the provider's only variant, or the provider ID when it
+    /// has several.
+    fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
+        None
+    }
+
+    /// Whether [`Self::open_window`] reads a part of a file, such as an
+    /// archive after a program or a stored entry. The registry gives a
+    /// window only to a provider that reads them, and copies the window
+    /// into a private file for the others.
+    fn reads_windows(&self) -> bool {
+        false
+    }
+
+    /// Whether every open adds each byte it reads from
+    /// [`ProviderSource::file`] to [`ProviderSource::meter`] as it reads it,
+    /// whether the open succeeds or fails. A traversal charges such an
+    /// attempt what it read; another one is charged what its session
+    /// reports, or, when it fails, one pass of its file.
+    fn meters_reads(&self) -> bool {
+        false
+    }
+
+    /// Open the archive in `window` of `source.file`; offsets inside it
+    /// count from `window.start`, and nothing outside it is read. Reads
+    /// are added to `meter`, so the traversal budget can charge them, and
+    /// the open reports to `progress` as [`Self::open_with_progress`] does.
+    #[allow(clippy::too_many_arguments)]
+    fn open_window(
+        &self,
+        _source: ProviderSource,
+        _window: super::source::SourceWindow,
+        _meter: &super::source::ReadMeter,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "provider does not read a part of a file".into(),
+        ))
+    }
+
+    /// For a provider whose document is one compressed stream: the first
+    /// bytes the stream in `input` decodes to, at most `limit`, for another
+    /// provider to recognize what it holds (a TAR inside gzip). The file is
+    /// named `name` and starts with `prefix`; `input` reads it from its
+    /// start. `None` when the provider does not decode streams, or the
+    /// start does not decode.
+    #[allow(clippy::too_many_arguments)]
+    fn decoded_prefix(
+        &self,
+        _name: &str,
+        _prefix: &[u8],
+        _input: &mut dyn Read,
+        _limit: usize,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<Vec<u8>>, ArchiveError> {
+        Ok(None)
+    }
+
+    /// Recognition of what a compressed stream holds, from the first bytes
+    /// it decodes to. Detection then offers this provider, which reads the
+    /// stream itself, as the file's default interpretation, and the
+    /// stream's own provider as the alternative.
+    fn recognizes_payload(&self, _decoded: &[u8]) -> bool {
+        false
+    }
+
     /// Open the archive that follows a program, or `None` when none does,
     /// so the file keeps its diagnosis as a program. Once an archive is
     /// found, its own failures are errors, as from [`Self::open`].
@@ -124,6 +221,49 @@ pub trait ArchiveProvider: Send + Sync {
         Ok(None)
     }
 
+    /// [`Self::open_after_program`], reporting how far the open has come to
+    /// `progress`. The default opens without reporting.
+    fn open_after_program_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        self.open_after_program(source, policy, limits, cancel, password)
+    }
+
+    /// Open the archive in the file the user selected, which may need
+    /// files beside it, such as the other volumes of a set (#84).
+    /// `sidecars` resolves them under the open's policy and budget; it is
+    /// `None` for a layer that has no files beside it, such as an entry of
+    /// another archive. `after_program` says the archive follows a program,
+    /// as [`Self::open_after_program`] reads it. A provider without
+    /// multi-file archives keeps the default, which ignores `sidecars`.
+    #[allow(clippy::too_many_arguments)]
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        after_program: bool,
+        _sidecars: Option<&super::source::SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        if after_program {
+            self.open_after_program_with_progress(
+                source, policy, limits, cancel, password, progress,
+            )
+        } else {
+            self.open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some)
+        }
+    }
+
     /// Open the archive. `password` is the one the user gave for it, if
     /// any: a provider that reads encrypted archives keeps it in its
     /// session for this document; one that does not ignores it. A password
@@ -136,6 +276,42 @@ pub trait ArchiveProvider: Send + Sync {
         cancel: &CancellationToken,
         password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError>;
+
+    /// [`Self::open`], reporting how far the open has come to `progress`.
+    /// The default opens without reporting; a provider whose open can take
+    /// long reports from here and checks `cancel` between records.
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open(source, policy, limits, cancel, password)
+    }
+}
+
+/// What a provider's search after a program found.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProgramSearch {
+    /// Bytes the search read.
+    pub bytes_read: u64,
+    pub archive: ProgramArchive,
+}
+
+/// Whether an archive follows a program, and where.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProgramArchive {
+    /// None follows.
+    #[default]
+    None,
+    /// One starts at this offset.
+    At(u64),
+    /// One follows whose headers are encrypted: where it starts shows only
+    /// once it is opened with its password.
+    Encrypted,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -156,6 +332,12 @@ impl EntryAccess {
 /// A provider's source state pinned for this document's lifetime. Checks called
 /// by the UI use retained metadata. Reads and writes run in the archive worker.
 pub trait ArchiveSession: fmt::Debug + Send + Sync {
+    /// The length of every file this session reads, when the archive is
+    /// more than the file it was opened from, as a volume set is (#84).
+    fn source_length(&self) -> Option<u64> {
+        None
+    }
+
     /// Retained, format-specific metadata; unknown fields stay absent.
     fn metadata_properties(&self, _entry: Option<EntryId>) -> super::ProviderMetadataProperties {
         super::ProviderMetadataProperties::default()
@@ -229,6 +411,27 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Preview))
     }
 
+    /// Whether a preview of `entry` keeps to `limits` in the work it does
+    /// besides reading the entry: rechecking the archive's metadata, and
+    /// decoding the entries a solid entry depends on. The entry's own sizes
+    /// are the caller's to compare with the preview size limits.
+    fn preview_within(&self, _entry: EntryId, _limits: &ArchiveLimits) -> bool {
+        true
+    }
+
+    /// How many bytes of the archive file the open read, when the provider
+    /// counts them, so a caller can charge them to a read limit it shares
+    /// between the open and what follows.
+    fn bytes_read_opening(&self) -> Option<u64> {
+        None
+    }
+
+    /// Whether [`preview`](Self::preview) checks the bytes against a
+    /// checksum the archive records. A TAR records none.
+    fn preview_checks_data(&self) -> bool {
+        true
+    }
+
     fn begin_stream<'a>(
         &'a self,
         _policy: &'a FilenamePolicy,
@@ -247,18 +450,39 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::EditComment))
     }
 
+    /// Damage after the last entry the listing holds, which a test of the
+    /// whole archive reports: the entries before it were read.
+    fn damage(&self) -> Option<String> {
+        None
+    }
+
+    /// Why extraction leaves out `entry`, which has nothing to create, when
+    /// the provider knows more than the entry's kind says.
+    fn extraction_skip(&self, _entry: EntryId) -> Option<SkipReason> {
+        None
+    }
+
+    /// Whether a later entry with the same path replaces an earlier one, as
+    /// in a TAR that `tar -r` appended to: extraction then writes the later
+    /// entry and reports the earlier as superseded.
+    fn later_entries_replace(&self) -> bool {
+        false
+    }
+
     /// Why this archive turned off `capability`, which its format declares,
     /// when the provider can say more than the support records.
     fn disabled_reason(&self, _capability: ArchiveCapability) -> Option<String> {
         None
     }
 
-    /// The limits a save of this archive honors when the caller asks for
-    /// `requested`. A provider whose save has no limits returns
-    /// [`StreamLimits::user_started`], so a caller does not stop the save, or
-    /// its review, at a deadline the provider never applied.
-    fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
-        requested.clone()
+    /// The limits a save of this archive takes from the ZIP write profile
+    /// `profile`: the profile itself for a ZIP. A provider whose saves the
+    /// profile does not cover returns [`StreamLimits::user_started`], so its
+    /// save, and the review of it, has no limit. Such a save still honors
+    /// the limits a caller passes it directly, as the CLI passes the ones a
+    /// script sets.
+    fn save_limits(&self, profile: &StreamLimits) -> StreamLimits {
+        profile.clone()
     }
 
     /// Check that a copy of `entry` named `name` can be saved: its data can be
@@ -300,7 +524,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     fn check_conversion_output(
         &self,
         _edits: ArchiveEdits<'_>,
-        _deadline: Instant,
+        _deadline: Option<Instant>,
         _cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::ConvertFilenames))
@@ -343,11 +567,15 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
             limits,
             cancel,
             None,
+            &WorkProgressSink::default(),
         )
     }
 
     /// Like `save_copy`, with an optional decision after verifying the stage
-    /// and observing any actual metadata losses, before publication.
+    /// and observing any actual metadata losses, before publication. The
+    /// save reports to `progress` as it checks the entries it keeps, writes
+    /// them and reads the written stage back, with the entries and bytes
+    /// done; cancellation is checked between entries throughout.
     #[allow(clippy::too_many_arguments)]
     fn save_copy_reviewed(
         &self,
@@ -358,6 +586,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         _limits: &StreamLimits,
         _cancel: &CancellationToken,
         _review: Option<&ReviewRewrite<'_>>,
+        _progress: &WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
         Err(unavailable(ArchiveCapability::SaveCopy))
     }
@@ -425,9 +654,34 @@ pub trait EntryStream {
 
 pub type ArchiveStream<'a> = Box<dyn EntryStream + 'a>;
 
-struct RegisteredProvider {
-    descriptor: ProviderDescriptor,
-    adapter: Box<dyn ArchiveProvider>,
+pub(in crate::archive) struct RegisteredProvider {
+    pub(in crate::archive) descriptor: ProviderDescriptor,
+    pub(in crate::archive) adapter: Box<dyn ArchiveProvider>,
+}
+
+impl RegisteredProvider {
+    /// The format ID and label of what a file named `name` that starts
+    /// with `prefix` holds, for detection.
+    pub(in crate::archive) fn format_of(&self, name: &str, prefix: &[u8]) -> (String, String) {
+        let variants = &self.descriptor.variants;
+        let id =
+            self.adapter
+                .recognized_format(name, prefix)
+                .or_else(|| match variants.as_slice() {
+                    [only] => Some(only.id.clone()),
+                    _ => None,
+                });
+        match id {
+            Some(id) => {
+                let label = variants
+                    .iter()
+                    .find(|variant| variant.id == id)
+                    .map_or_else(|| id.to_uppercase(), |variant| variant.label.clone());
+                (id, label)
+            }
+            None => (self.descriptor.id.clone(), self.descriptor.id.clone()),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -451,6 +705,9 @@ impl ProviderRegistry {
         registry
             .register(super::sevenz::SevenZipProvider)
             .expect("valid built-in 7z descriptor");
+        registry
+            .register(super::tar::TarProvider)
+            .expect("valid built-in TAR descriptor");
         registry
     }
 
@@ -491,6 +748,53 @@ impl ProviderRegistry {
         self.providers.iter().map(|item| &item.descriptor)
     }
 
+    pub(in crate::archive) fn providers(&self) -> impl Iterator<Item = &RegisteredProvider> {
+        self.providers.iter()
+    }
+
+    pub(in crate::archive) fn provider(&self, id: &str) -> Option<&RegisteredProvider> {
+        self.providers.iter().find(|item| item.descriptor.id == id)
+    }
+
+    /// Every valid interpretation of the file at `path`, read under
+    /// `budget`; see [`super::source::detect`]. Nothing is opened.
+    pub fn detect(
+        &self,
+        path: &Path,
+        budget: &super::source::TraversalBudget,
+        limits: &ArchiveLimits,
+    ) -> Result<super::source::Detection, ArchiveError> {
+        let host = super::source::HostFile::open_selected(path)?;
+        let name = host
+            .path()
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let source: Arc<dyn super::source::ReadSource> = Arc::new(host);
+        super::source::detect(self, &source, &name, budget, limits)
+    }
+
+    /// Open the file at `path` as `request` says: the interpretation it
+    /// names, or the default one, under its traversal budget.
+    pub fn open_request(
+        &self,
+        path: &Path,
+        request: &super::source::OpenRequest<'_>,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        super::source::open_host(self, path, request)
+    }
+
+    /// Open entry `entry` of `parent` as an archive; see
+    /// [`super::source::open_nested`].
+    pub fn open_nested(
+        &self,
+        parent: &ArchiveSnapshot,
+        entry: EntryId,
+        request: &super::source::OpenRequest<'_>,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        super::source::open_nested(self, parent, entry, request)
+    }
+
     pub fn open(
         &self,
         path: &Path,
@@ -498,7 +802,14 @@ impl ProviderRegistry {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveSnapshot, ArchiveError> {
-        self.open_with_password(path, policy, limits, cancel, None)
+        self.open_with_progress(
+            path,
+            policy,
+            limits,
+            cancel,
+            None,
+            &OpenProgressSink::default(),
+        )
     }
 
     /// Open `path` with the password the user gave for it. The snapshot's
@@ -511,132 +822,50 @@ impl ProviderRegistry {
         cancel: &CancellationToken,
         password: Option<&ArchivePassword>,
     ) -> Result<ArchiveSnapshot, ArchiveError> {
-        let started = Instant::now();
-        cancel.check()?;
-        policy.validate().map_err(ArchiveError::Unsupported)?;
-        let mut source = ProviderSource::open(path)?;
-        let mut prefix = [0; PROBE_BYTES];
-        let length = source.file.metadata()?.len().min(PROBE_BYTES as u64);
-        let mut limits = limits.clone();
-        limits.max_read_bytes = limits
-            .max_read_bytes
-            .checked_sub(length)
-            .ok_or_else(|| ArchiveError::LimitExceeded("format detection input bytes".into()))?;
-        let prefix = &mut prefix[..length as usize];
-        source.file.read_exact(prefix)?;
-        source.file.rewind()?;
-        cancel.check()?;
-        let name = source
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let prefix: &[u8] = prefix;
-        let mut candidates: Vec<_> = self
-            .providers
-            .iter()
-            .filter(|item| item.adapter.recognizes(prefix))
-            .collect();
-        if candidates.is_empty() {
-            candidates = self
-                .providers
-                .iter()
-                .filter(|item| item.adapter.recognizes_name(&name, prefix))
-                .collect();
-        }
-        // A program may carry an archive after it: the last resort.
-        let after_program: Vec<_> = if candidates.is_empty() {
-            self.providers
-                .iter()
-                .filter(|item| item.adapter.recognizes_after_program(prefix))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let item = match candidates.as_slice() {
-            [item] => Some(*item),
-            [] if !after_program.is_empty() => None,
-            [] => return Err(unrecognized()),
-            _ => {
-                return Err(ArchiveError::Unsupported(
-                    "more than one provider recognized this archive".into(),
-                ));
-            }
-        };
-        limits.operation_timeout = limits
-            .operation_timeout
-            .checked_sub(started.elapsed())
-            .filter(|remaining| !remaining.is_zero())
-            .ok_or_else(|| ArchiveError::LimitExceeded("format detection time".into()))?;
-        let path = source.path.clone();
-        let (item, opened) = match item {
-            Some(item) => (
-                item,
-                item.adapter
-                    .open(source, policy, &limits, cancel, password)?,
-            ),
-            None => open_after_program(&after_program, &source, policy, &limits, cancel, password)?,
-        };
-        let format = item
-            .descriptor
-            .variants
-            .iter()
-            .find(|variant| variant.id == opened.format)
-            .cloned()
-            .ok_or_else(|| {
-                ArchiveError::InvalidArchive(format!(
-                    "provider {} returned an undeclared format",
-                    item.descriptor.id
-                ))
-            })?;
-        let capabilities =
-            ArchiveCapabilities::new(&item.descriptor, format).with_disabled(&opened.disabled);
-        cancel.check()?;
-        validate_entry_ids(&opened.contents.entries)?;
-        Ok(ArchiveSnapshot::from_parts(
-            snapshot_id()?,
+        self.open_with_progress(
             path,
-            opened.metadata_revision,
-            opened.contents,
-            policy.clone(),
-            capabilities,
-            opened.session,
-        ))
+            policy,
+            limits,
+            cancel,
+            password,
+            &OpenProgressSink::default(),
+        )
     }
-}
 
-fn unrecognized() -> ArchiveError {
-    ArchiveError::Unsupported("no registered provider recognized this archive".into())
-}
-
-/// Open a file that starts with a program with the first provider that finds
-/// its archive after the program. A program after which none finds an
-/// archive is reported as unrecognized, so it keeps its own diagnosis; a
-/// failure after an archive is found, such as a volume set, is reported.
-fn open_after_program<'a>(
-    candidates: &[&'a RegisteredProvider],
-    source: &ProviderSource,
-    policy: &FilenamePolicy,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
-    password: Option<&ArchivePassword>,
-) -> Result<(&'a RegisteredProvider, OpenedArchive), ArchiveError> {
-    for item in candidates {
-        let mut file = source.file.try_clone()?;
-        file.rewind()?;
-        let attempt = ProviderSource {
-            path: source.path.clone(),
-            file,
-        };
-        if let Some(opened) = item
-            .adapter
-            .open_after_program(attempt, policy, limits, cancel, password)?
-        {
-            return Ok((item, opened));
-        }
+    /// [`Self::open_with_password`], reporting how far the open has come to
+    /// `progress`.
+    pub fn open_with_progress(
+        &self,
+        path: &Path,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
         cancel.check()?;
+        // One open is a traversal of its own: detection and the provider
+        // share the caller's read, metadata and time limits.
+        let budget = super::source::TraversalBudget::new(
+            super::source::TraversalLimits {
+                max_depth: 0,
+                max_read_bytes: limits.max_read_bytes,
+                max_metadata_bytes: limits.max_metadata_bytes,
+                time_limit: limits.operation_timeout,
+                ..super::source::TraversalLimits::default()
+            },
+            cancel,
+        );
+        let mut request = super::source::OpenRequest::new(policy, limits, &budget);
+        request.password = password;
+        request.progress = progress.clone();
+        request.default_limits = true;
+        super::source::open_host(self, path, &request)
     }
-    Err(unrecognized())
+}
+
+pub(in crate::archive) fn unrecognized() -> ArchiveError {
+    ArchiveError::Unsupported("no registered provider recognized this archive".into())
 }
 
 pub fn builtin_registry() -> &'static ProviderRegistry {
@@ -653,6 +882,20 @@ pub fn open_archive(
     builtin_registry().open(path, policy, limits, cancel)
 }
 
+/// Open `path` with the password the user gave for it, reporting how far the
+/// open has come to `progress`, as [`ProviderRegistry::open_with_progress`]
+/// does.
+pub fn open_archive_with_progress(
+    path: &Path,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
+    progress: &OpenProgressSink,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    builtin_registry().open_with_progress(path, policy, limits, cancel, password, progress)
+}
+
 /// Open `path` with the password the user gave for it, as
 /// [`ProviderRegistry::open_with_password`] does.
 pub fn open_archive_with_password(
@@ -665,7 +908,7 @@ pub fn open_archive_with_password(
     builtin_registry().open_with_password(path, policy, limits, cancel, password)
 }
 
-pub(super) fn snapshot_id() -> Result<String, ArchiveError> {
+pub(in crate::archive) fn snapshot_id() -> Result<String, ArchiveError> {
     let sequence = SNAPSHOT_SEQUENCE
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
             value.checked_add(1)
@@ -681,7 +924,7 @@ pub(super) fn snapshot_id() -> Result<String, ArchiveError> {
     ))
 }
 
-fn validate_entry_ids(entries: &[ArchiveEntry]) -> Result<(), ArchiveError> {
+pub(in crate::archive) fn validate_entry_ids(entries: &[ArchiveEntry]) -> Result<(), ArchiveError> {
     if entries
         .iter()
         .enumerate()
@@ -701,6 +944,7 @@ pub fn reinterpret(
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::ReinterpretNames)?;
+    snapshot.check_backing()?;
     let entries = snapshot.session.reinterpret(policy, cancel)?;
     validate_entry_ids(&entries)?;
     if entries.len() != snapshot.entries.len() {
@@ -722,7 +966,8 @@ pub fn reinterpret(
         policy.clone(),
         snapshot.capabilities.clone(),
         Arc::clone(&snapshot.session),
-    ))
+    )
+    .with_origin_of(snapshot))
 }
 
 pub fn preview_entry(
@@ -733,6 +978,7 @@ pub fn preview_entry(
 ) -> Result<EntryPreview, ArchiveError> {
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
+    snapshot.check_backing()?;
     let bytes = snapshot
         .session
         .preview(entry, &snapshot.policy, limits, cancel)?;
@@ -750,7 +996,7 @@ pub fn preview_entry(
         bytes,
         data_hex,
         text,
-        crc32_verified: true,
+        crc32_verified: snapshot.session.preview_checks_data(),
     })
 }
 
@@ -764,13 +1010,14 @@ pub fn preview_entry_payload(
 ) -> Result<EntryPreviewPayload, ArchiveError> {
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
+    snapshot.check_backing()?;
     let bytes = snapshot
         .session
         .preview(entry, &snapshot.policy, limits, cancel)?;
     Ok(EntryPreviewPayload {
         entry_id: entry,
         bytes: Arc::new(bytes),
-        crc32_verified: true,
+        crc32_verified: snapshot.session.preview_checks_data(),
     })
 }
 
@@ -781,6 +1028,7 @@ pub fn begin_stream<'a>(
 ) -> Result<ArchiveStream<'a>, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::Extract)?;
+    snapshot.check_backing()?;
     snapshot
         .session
         .begin_stream(&snapshot.policy, limits, cancel)
@@ -823,7 +1071,27 @@ pub fn save_archive(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<SavedArchive, ArchiveError> {
-    save_archive_impl(snapshot, edits, target, limits, cancel, None)
+    save_archive_with_progress(
+        snapshot,
+        edits,
+        target,
+        limits,
+        cancel,
+        &WorkProgressSink::default(),
+    )
+}
+
+/// [`save_archive`], reporting how far the save has come to `progress`:
+/// the entries it has checked, written and read back, and the bytes.
+pub fn save_archive_with_progress(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<SavedArchive, ArchiveError> {
+    save_archive_impl(snapshot, edits, target, limits, cancel, None, progress)
 }
 
 /// Check a rewrite and report its metadata effects without writing a stage.
@@ -855,10 +1123,41 @@ pub fn save_archive_reviewed(
     cancel: &CancellationToken,
     review: &ReviewRewrite<'_>,
 ) -> Result<SavedArchive, ArchiveError> {
-    save_archive_impl(snapshot, edits, target, limits, cancel, Some(review))
+    save_archive_reviewed_with_progress(
+        snapshot,
+        edits,
+        target,
+        limits,
+        cancel,
+        review,
+        &WorkProgressSink::default(),
+    )
 }
 
-/// Publish only after the verified stage matches a previous CLI rewrite review.
+/// [`save_archive_reviewed`], reporting how far the save has come to
+/// `progress`, as [`save_archive_with_progress`] does.
+pub fn save_archive_reviewed_with_progress(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review: &ReviewRewrite<'_>,
+    progress: &WorkProgressSink,
+) -> Result<SavedArchive, ArchiveError> {
+    save_archive_impl(
+        snapshot,
+        edits,
+        target,
+        limits,
+        cancel,
+        Some(review),
+        progress,
+    )
+}
+
+/// Publish only after the verified stage matches a previous CLI rewrite
+/// review, reporting how far the save has come to `progress`.
 pub fn save_archive_with_review_id(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
@@ -866,13 +1165,14 @@ pub fn save_archive_with_review_id(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     review_id: &str,
+    progress: &WorkProgressSink,
 ) -> Result<SavedArchive, ArchiveError> {
     if edits.is_empty() {
         return Err(ArchiveError::RewriteReviewChanged {
             stage_warnings: Vec::new(),
         });
     }
-    save_archive_reviewed(snapshot, edits, target, limits, cancel, &|stage| {
+    let review = |stage: &RewriteMetadataPreview| {
         let approved = stage.approve(review_id)?;
         for input in edits
             .files
@@ -886,7 +1186,8 @@ pub fn save_archive_with_review_id(
             }
         }
         Ok(approved)
-    })
+    };
+    save_archive_reviewed_with_progress(snapshot, edits, target, limits, cancel, &review, progress)
 }
 
 fn save_archive_impl(
@@ -896,29 +1197,20 @@ fn save_archive_impl(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
 ) -> Result<SavedArchive, ArchiveError> {
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     let id = snapshot_id()?;
-    let saved = if let Some(review) = review {
-        snapshot.session.save_copy_reviewed(
-            &snapshot.policy,
-            edits,
-            &destination,
-            publication,
-            limits,
-            cancel,
-            Some(review),
-        )
-    } else {
-        snapshot.session.save_copy(
-            &snapshot.policy,
-            edits,
-            &destination,
-            publication,
-            limits,
-            cancel,
-        )
-    }?;
+    let saved = snapshot.session.save_copy_reviewed(
+        &snapshot.policy,
+        edits,
+        &destination,
+        publication,
+        limits,
+        cancel,
+        review,
+        progress,
+    )?;
     Ok(SavedArchive {
         report: saved.report,
         snapshot: ArchiveSnapshot::from_parts(
@@ -1001,9 +1293,50 @@ pub fn revalidate_archive(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let current = match open_archive(snapshot.path(), &snapshot.policy, limits, cancel) {
+    revalidate_archive_with_progress(snapshot, limits, cancel, &OpenProgressSink::default())
+}
+
+/// [`revalidate_archive`], reporting to `progress` how far the open has come.
+pub fn revalidate_archive_with_progress(
+    snapshot: &ArchiveSnapshot,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let layer = snapshot
+        .location
+        .as_ref()
+        .and_then(super::source::SourceLocation::current);
+    if snapshot
+        .location
+        .as_ref()
+        .is_some_and(super::source::SourceLocation::is_nested)
+    {
+        return Err(ArchiveError::Unsupported(
+            "an archive inside another archive is reopened from the enclosing archive".into(),
+        ));
+    }
+    let budget = super::source::TraversalBudget::new(
+        super::source::TraversalLimits {
+            max_depth: 0,
+            max_read_bytes: limits.max_read_bytes,
+            max_metadata_bytes: limits.max_metadata_bytes,
+            time_limit: limits.operation_timeout,
+            ..super::source::TraversalLimits::default()
+        },
+        cancel,
+    );
+    let mut request = super::source::OpenRequest::new(&snapshot.policy, limits, &budget);
+    request.open_as = layer.map(|layer| layer.interpretation.id.as_str());
+    request.progress = progress.clone();
+    let current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
-        Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
+        Err(
+            ArchiveError::InvalidArchive(_)
+            | ArchiveError::Unsupported(_)
+            | ArchiveError::UnsupportedLayout(_)
+            | ArchiveError::InterpretationRequired { .. },
+        ) => {
             return Err(ArchiveError::SourceChanged);
         }
         Err(_) if matches!(snapshot.path().try_exists(), Ok(false)) => {
@@ -1075,16 +1408,42 @@ impl ArchiveSnapshot {
         self.session.password_for_reopen()
     }
 
+    /// Whether `access` to entry `id` is available, from the metadata the
+    /// document retains. It reads no file, so an interface may ask it while
+    /// drawing; the operations that read entries check that the files
+    /// behind the document are unchanged when they start.
     pub fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
         self.session.check_entry(access, id)
     }
 
-    /// The limits a save of this archive honors when the caller asks for
-    /// `requested`: the requested ones for ZIP, none for RAR, whose save is
-    /// user-started work without a size or time limit.
-    pub fn save_limits(&self, requested: &StreamLimits) -> StreamLimits {
-        self.session.save_limits(requested)
+    /// Whether a preview of entry `id` under `limits` stays within them for
+    /// everything except the entry's own sizes: the whole-archive recheck a
+    /// ZIP preview does, or the earlier entries a solid RAR entry needs
+    /// decoded. A caller that previews without being asked, such as on a
+    /// selection change, asks this first and offers Load Preview instead.
+    pub fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
+        self.session.preview_within(id, limits)
+    }
+
+    /// How many bytes of archive files opening it read, or `None` when its
+    /// provider does not count them. For an archive opened through
+    /// detection this is the whole open: detection, each provider attempt
+    /// and private copy, and for an archive inside another the opens of
+    /// every archive it is inside, so a caller can charge the whole chain
+    /// to a read limit it shares with what follows.
+    pub fn bytes_read_opening(&self) -> Option<u64> {
+        self.origin
+            .as_ref()
+            .and_then(|origin| origin.opened_read)
+            .or_else(|| self.session.bytes_read_opening())
+    }
+
+    /// The limits a save of this archive takes from the ZIP write profile
+    /// `profile`: the profile for a ZIP, none for a RAR or TAR, which the
+    /// profile does not cover.
+    pub fn save_limits(&self, profile: &StreamLimits) -> StreamLimits {
+        self.session.save_limits(profile)
     }
 }

@@ -1,0 +1,478 @@
+//! Where TAR bytes come from: a raw `.tar` file read with seeks, or the
+//! decoded bytes of a compressed TAR, produced by the stream decoder on its
+//! own thread and read forward only.
+//!
+//! The compressed side reuses [`stream::decode`](crate::archive::stream::decode)
+//! unchanged: the decoder writes into a channel, so the codec, its member
+//! handling and its checks (gzip CRC-32 and ISIZE, XZ checks and index,
+//! lzip trailers, Zstandard checksums) are the ones a single-file stream
+//! uses. The reader sees the outer stream's own result once it has read the
+//! last decoded byte.
+
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::thread::{self, JoinHandle};
+use std::time::Instant;
+
+use super::super::source::ReadMeter;
+use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
+use super::super::{ArchiveError, CancellationToken};
+
+/// A forward reader of TAR bytes with the position it has reached.
+pub(super) trait TarInput {
+    /// Read up to `buffer.len()` bytes; 0 at the end of the TAR bytes.
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError>;
+
+    /// Move forward `count` bytes without returning them. Returns how many
+    /// were passed, fewer only at the end.
+    fn skip(&mut self, count: u64) -> Result<u64, ArchiveError>;
+
+    /// Bytes passed so far.
+    fn position(&self) -> u64;
+
+    /// Bytes of the source file read so far, for progress: the compressed
+    /// bytes of a compressed TAR.
+    fn source_position(&self) -> u64;
+
+    /// Fail when the work was canceled, for loops over bytes already read.
+    fn check(&self) -> Result<(), ArchiveError>;
+
+    /// Fill `buffer`, or return how many bytes there were before the end.
+    fn read_full(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let mut filled = 0;
+        while filled < buffer.len() {
+            let count = self.read(&mut buffer[filled..])?;
+            if count == 0 {
+                break;
+            }
+            filled += count;
+        }
+        Ok(filled)
+    }
+}
+
+/// The limits a read of the source runs under.
+#[derive(Clone, Debug)]
+pub(super) struct ReadBudget {
+    /// Bytes read from the file, compressed bytes for a compressed TAR.
+    pub max_read: u64,
+    pub read_limit: String,
+    pub deadline: Option<Instant>,
+    pub time_limit: String,
+    pub cancel: CancellationToken,
+}
+
+impl ReadBudget {
+    fn check(&self) -> Result<(), ArchiveError> {
+        self.cancel.check()?;
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return Err(ArchiveError::LimitExceeded(self.time_limit.clone()));
+        }
+        Ok(())
+    }
+}
+
+/// A raw TAR file. Seeks pass data without reading it, so listing reads
+/// only headers.
+pub(super) struct FileInput {
+    file: File,
+    length: u64,
+    position: u64,
+    read: u64,
+    budget: ReadBudget,
+    /// Where an open adds each read as it is made, so a failed open is
+    /// charged what it read.
+    meter: Option<ReadMeter>,
+}
+
+impl FileInput {
+    pub(super) fn new(
+        mut file: File,
+        length: u64,
+        budget: ReadBudget,
+    ) -> Result<Self, ArchiveError> {
+        file.seek(SeekFrom::Start(0))?;
+        Ok(Self {
+            file,
+            length,
+            position: 0,
+            read: 0,
+            budget,
+            meter: None,
+        })
+    }
+
+    /// Add each read to `meter` as well.
+    pub(super) fn metered(mut self, meter: &ReadMeter) -> Self {
+        self.meter = Some(meter.clone());
+        self
+    }
+
+    /// Bytes read from the file so far.
+    pub(super) fn bytes_read(&self) -> u64 {
+        self.read
+    }
+
+    /// Where the next read starts.
+    pub(super) fn position_in_file(&self) -> u64 {
+        self.position
+    }
+
+    /// Read `buffer.len()` bytes at `offset`, under the budget.
+    pub(super) fn read_exact_at(
+        &mut self,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<(), ArchiveError> {
+        self.seek_to(offset)?;
+        if self.read_full(buffer)? != buffer.len() {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(())
+    }
+
+    /// Go to `offset`, before or after the current position.
+    pub(super) fn seek_to(&mut self, offset: u64) -> Result<(), ArchiveError> {
+        if offset > self.length {
+            return Err(ArchiveError::InvalidArchive(
+                "the TAR file ends before an entry it lists".into(),
+            ));
+        }
+        self.file.seek(SeekFrom::Start(offset))?;
+        self.position = offset;
+        Ok(())
+    }
+}
+
+impl TarInput for FileInput {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        self.budget.check()?;
+        let left = self.length.saturating_sub(self.position);
+        let wanted = (buffer.len() as u64).min(left);
+        if wanted == 0 {
+            return Ok(0);
+        }
+        if self.read.saturating_add(wanted) > self.budget.max_read {
+            return Err(ArchiveError::LimitExceeded(self.budget.read_limit.clone()));
+        }
+        let count = loop {
+            match self.file.read(&mut buffer[..wanted as usize]) {
+                Ok(count) => break count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error.into()),
+            }
+        };
+        if count == 0 {
+            // The file is shorter than when it was opened.
+            return Err(ArchiveError::SourceChanged);
+        }
+        self.position += count as u64;
+        self.read += count as u64;
+        if let Some(meter) = &self.meter {
+            meter.add(count as u64);
+        }
+        Ok(count)
+    }
+
+    fn skip(&mut self, count: u64) -> Result<u64, ArchiveError> {
+        self.budget.check()?;
+        let step = count.min(self.length.saturating_sub(self.position));
+        let target = self.position + step;
+        self.file.seek(SeekFrom::Start(target))?;
+        self.position = target;
+        Ok(step)
+    }
+
+    fn position(&self) -> u64 {
+        self.position
+    }
+
+    fn source_position(&self) -> u64 {
+        self.position
+    }
+
+    fn check(&self) -> Result<(), ArchiveError> {
+        self.budget.check()
+    }
+}
+
+/// Decoded bytes per message from the decoder thread.
+const PIPE_CHUNK: usize = 64 * 1024;
+/// Messages in flight: at most this many chunks wait in memory.
+const PIPE_DEPTH: usize = 8;
+
+enum Message {
+    Data(Vec<u8>),
+    /// The decode ended: its result, which covers the outer stream's check.
+    End(Result<Decoded, StreamFailure>),
+}
+
+/// The decoder's sink: collects decoded bytes into chunks and sends them.
+/// A closed channel means the reader stopped, which ends the decode.
+struct PipeWriter {
+    buffer: Vec<u8>,
+    sender: SyncSender<Message>,
+}
+
+impl PipeWriter {
+    fn send(&mut self) -> io::Result<()> {
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        let chunk = std::mem::replace(&mut self.buffer, Vec::with_capacity(PIPE_CHUNK));
+        self.sender
+            .send(Message::Data(chunk))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the TAR reader stopped"))
+    }
+}
+
+impl Write for PipeWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let room = PIPE_CHUNK - self.buffer.len();
+        let taken = bytes.len().min(room);
+        self.buffer.extend_from_slice(&bytes[..taken]);
+        if self.buffer.len() == PIPE_CHUNK {
+            self.send()?;
+        }
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.send()
+    }
+}
+
+/// Counts what the decoder read from the file.
+struct Counted {
+    file: File,
+    read: Arc<AtomicU64>,
+    meter: Option<ReadMeter>,
+}
+
+impl Read for Counted {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.read.fetch_add(count as u64, Ordering::Relaxed);
+        if let Some(meter) = &self.meter {
+            meter.add(count as u64);
+        }
+        Ok(count)
+    }
+}
+
+/// The decoded bytes of a compressed TAR, read forward once.
+pub(super) struct PipeInput {
+    receiver: Option<Receiver<Message>>,
+    thread: Option<JoinHandle<()>>,
+    chunk: Vec<u8>,
+    at: usize,
+    position: u64,
+    /// The decode's result, once the last decoded byte was read.
+    ended: Option<Result<Decoded, StreamFailure>>,
+    read: Arc<AtomicU64>,
+    cancel: CancellationToken,
+}
+
+impl PipeInput {
+    /// Start decoding an open file from its start.
+    pub(super) fn spawn(
+        file: File,
+        format: StreamFormat,
+        budget: &ReadBudget,
+    ) -> Result<Self, ArchiveError> {
+        Self::spawn_metered(file, format, budget, None)
+    }
+
+    /// As [`Self::spawn`], adding each compressed read to `meter` as well.
+    pub(super) fn spawn_metered(
+        mut file: File,
+        format: StreamFormat,
+        budget: &ReadBudget,
+        meter: Option<&ReadMeter>,
+    ) -> Result<Self, ArchiveError> {
+        let meter = meter.cloned();
+        file.seek(SeekFrom::Start(0))?;
+        let (sender, receiver) = mpsc::sync_channel(PIPE_DEPTH);
+        let read = Arc::new(AtomicU64::new(0));
+        let counter = Arc::clone(&read);
+        // The thread stops when the caller cancels, or at its next write
+        // once this input is dropped and the channel is closed.
+        let cancel = budget.cancel.clone();
+        let max_input = budget.max_read;
+        let input_limit = budget.read_limit.clone();
+        let deadline = budget.deadline;
+        let time_limit = budget.time_limit.clone();
+        let thread = thread::Builder::new()
+            .name("tar-decode".into())
+            .spawn(move || {
+                let mut writer = PipeWriter {
+                    buffer: Vec::with_capacity(PIPE_CHUNK),
+                    sender: sender.clone(),
+                };
+                let mut input = Counted {
+                    file,
+                    read: counter,
+                    meter,
+                };
+                let result = decode(
+                    format,
+                    &mut input,
+                    &mut writer,
+                    &DecodeBudget {
+                        max_output: u64::MAX,
+                        output_limit: "decoded TAR bytes",
+                        max_input,
+                        input_limit: &input_limit,
+                        deadline,
+                        time_limit: &time_limit,
+                        cancel: &cancel,
+                    },
+                    &mut |_| {},
+                );
+                // Bytes decoded before a failure still reach the reader, so
+                // the members before the damage read and check normally.
+                if result.is_err() {
+                    let _ = writer.send();
+                }
+                // The reader may be gone already; then nobody needs it.
+                let _ = sender.send(Message::End(result));
+            })
+            .map_err(|error| ArchiveError::Io(format!("could not start the decoder: {error}")))?;
+        Ok(Self {
+            receiver: Some(receiver),
+            thread: Some(thread),
+            chunk: Vec::new(),
+            at: 0,
+            position: 0,
+            ended: None,
+            read,
+            cancel: budget.cancel.clone(),
+        })
+    }
+
+    /// Compressed bytes the decoder has read.
+    pub(super) fn bytes_read(&self) -> u64 {
+        self.read.load(Ordering::Relaxed)
+    }
+
+    /// Read to the end and return the outer stream's result: whether every
+    /// byte decoded and its check passed. The bytes not read yet are
+    /// passed over.
+    pub(super) fn finish(&mut self) -> Result<Result<Decoded, StreamFailure>, ArchiveError> {
+        loop {
+            if self.at < self.chunk.len() {
+                self.position += (self.chunk.len() - self.at) as u64;
+                self.at = self.chunk.len();
+            }
+            if let Some(result) = &self.ended {
+                return Ok(result.clone());
+            }
+            self.next_chunk()?;
+        }
+    }
+
+    /// The error a read past the decoded bytes gets: none when the decode
+    /// ended well, or when only data after the stream is wrong, which says
+    /// nothing about the bytes decoded.
+    fn ended_error(&self) -> Option<ArchiveError> {
+        match &self.ended {
+            Some(Err(StreamFailure::TrailingData { .. }) | Ok(_)) | None => None,
+            Some(Err(failure)) => Some(failure.clone().into()),
+        }
+    }
+
+    fn next_chunk(&mut self) -> Result<(), ArchiveError> {
+        let Some(receiver) = &self.receiver else {
+            return Ok(());
+        };
+        match receiver.recv() {
+            Ok(Message::Data(chunk)) => {
+                self.chunk = chunk;
+                self.at = 0;
+            }
+            Ok(Message::End(result)) => {
+                self.ended = Some(result);
+                self.receiver = None;
+                if let Some(thread) = self.thread.take() {
+                    let _ = thread.join();
+                }
+            }
+            Err(_) => {
+                self.ended = Some(Err(StreamFailure::Io {
+                    detail: "the TAR decoder stopped".into(),
+                }));
+                self.receiver = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl TarInput for PipeInput {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        while self.at == self.chunk.len() {
+            if self.ended.is_some() {
+                // The decoded bytes are complete only when the outer stream
+                // is: a failure is the failure of whatever was being read.
+                return match self.ended_error() {
+                    None => Ok(0),
+                    Some(error) => Err(error),
+                };
+            }
+            self.next_chunk()?;
+        }
+        let count = buffer.len().min(self.chunk.len() - self.at);
+        buffer[..count].copy_from_slice(&self.chunk[self.at..self.at + count]);
+        self.at += count;
+        self.position += count as u64;
+        Ok(count)
+    }
+
+    fn skip(&mut self, count: u64) -> Result<u64, ArchiveError> {
+        let mut left = count;
+        while left > 0 {
+            if self.at == self.chunk.len() {
+                if self.ended.is_some() {
+                    return match self.ended_error() {
+                        None => Ok(count - left),
+                        Some(error) => Err(error),
+                    };
+                }
+                self.next_chunk()?;
+                continue;
+            }
+            let step = left.min((self.chunk.len() - self.at) as u64);
+            self.at += step as usize;
+            self.position += step;
+            left -= step;
+        }
+        Ok(count)
+    }
+
+    fn position(&self) -> u64 {
+        self.position
+    }
+
+    fn source_position(&self) -> u64 {
+        self.bytes_read()
+    }
+
+    fn check(&self) -> Result<(), ArchiveError> {
+        self.cancel.check()
+    }
+}
+
+impl Drop for PipeInput {
+    fn drop(&mut self) {
+        // Closing the channel stops the decoder at its next write. Do not
+        // wait for it: a blocked file read could delay that.
+        self.receiver = None;
+        drop(self.thread.take());
+    }
+}

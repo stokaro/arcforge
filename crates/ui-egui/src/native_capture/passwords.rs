@@ -37,8 +37,9 @@ impl ArchiveWorkspace {
     /// Scene 74 follows scene 73, whose review the observer canceled, and
     /// opens the RAR whose headers are encrypted in place of the clean RAR.
     /// Scene 81 follows it and opens the same file with a wrong password.
-    /// Each scene is ready once the shell presents the prompt.
-    pub(super) fn prepare_password_capture(
+    /// Each scene is ready once the shell presents the prompt. The result
+    /// describes its labels and state; it never includes the entered text.
+    pub(super) fn prepare_unlock_prompt_capture(
         &mut self,
         scene: Scene,
         context: &egui::Context,
@@ -55,13 +56,14 @@ impl ArchiveWorkspace {
                 ));
             }
             self.capture_password_scene = Some(scene);
-            self.capture_password_request = None;
+            self.capture_unlock_prompt_request = None;
             if scene == Scene::WrongPasswordRetry {
                 // The worker refuses the password by the archive's check
                 // value, and the failed open asks again.
                 self.open_document_with(
                     fixture.to_path_buf(),
                     ArchivePassword::new(WRONG_PASSWORD.to_owned()),
+                    None,
                     context,
                 );
             } else {
@@ -78,10 +80,10 @@ impl ArchiveWorkspace {
         if !matches!(self.password_prompt, Some(Pending::Asking { .. })) {
             return Ok(None);
         }
-        let Some(request) = &self.capture_password_request else {
+        let Some(request) = &self.capture_unlock_prompt_request else {
             return Ok(None);
         };
-        Ok(Some(ReadyScene::Password(ReadyPassword {
+        Ok(Some(ReadyScene::UnlockPrompt(ReadyPassword {
             file_name: crate::archive_label(fixture),
             heading: request.heading.clone(),
             detail: request.detail.clone(),
@@ -98,7 +100,7 @@ impl ArchiveWorkspace {
     /// `Ok(false)` waits for the observer's Cancel to arrive; an error
     /// means Cancel opened a document or did not say the file was not
     /// opened.
-    pub(super) fn capture_password_closed(&mut self, scene: Scene) -> Result<bool, String> {
+    pub(super) fn capture_unlock_prompt_closed(&mut self, scene: Scene) -> Result<bool, String> {
         let Some(asked) = self.capture_password_scene else {
             return Ok(true);
         };
@@ -122,7 +124,7 @@ impl ArchiveWorkspace {
             ));
         }
         self.capture_password_scene = None;
-        self.capture_password_request = None;
+        self.capture_unlock_prompt_request = None;
         Ok(true)
     }
 }

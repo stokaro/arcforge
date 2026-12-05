@@ -136,9 +136,13 @@ Empty/unknown-field rules are the same as CSV.
 
 ## Publication and limits
 
-The default export limits are 100,000 source/output records, 128 MiB of serialized
-output and 30 seconds of cooperative elapsed work. Filter and location text each
-have a 64 KiB bound. Writes and source checks observe cancellation; an OS-blocked
+An export the user starts (the desktop's Export Listing and `arcforge-cli
+export-listing`) has no record, output, read or time limit: it reports how far
+it has come, and Stop or Ctrl+C ends it. `ListingLimits::default()` keeps
+100,000 source/output records, 128 MiB of serialized output, the default
+archive read limit for rechecking entry headers and 30 seconds for a caller
+that sets them. A script's `--max-entries`, `--max-read-bytes` and
+`--time-limit-seconds` bound `export-listing` with what the open left. Filter and location text each have a 64 KiB bound. Writes and source checks observe cancellation; an OS-blocked
 read/flush cannot be interrupted by cooperative checks.
 
 The provider validates the retained source metadata before and after streaming
@@ -151,8 +155,11 @@ The writer creates a uniquely named staging directory under the chosen parent
 Unix; inherited platform permissions elsewhere) with a bounded buffer, flushes it,
 checks source and directory/file identities, then publishes through an exclusive
 hard link. The publication is atomic and refuses an existing file, symlink or
-hardlink. A filesystem without the required hard-link operation reports failure;
-there is no unsafe overwrite fallback. Failure/cancellation before publication
+hardlink. On a file system without hard links, such as FAT and exFAT, it is an
+exclusive rename where the system has one (Linux and Windows), and otherwise
+(macOS) a rename over an empty placeholder created exclusively under the name,
+once the name is checked to still be that placeholder; no file of that name is
+ever replaced. Failure/cancellation before publication
 cleans owned staging work and leaves the requested destination absent. A competing
 writer's destination is preserved. The source archive is never modified.
 

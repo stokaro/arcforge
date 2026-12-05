@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, Publication,
     RewriteAttributeAction, RewriteDownloadMark, RewriteMetadataPreview, SaveTarget, SavedArchive,
-    StreamLimits, escape_display, save_archive, save_archive_with_review_id,
+    StreamLimits, escape_display, save_archive_with_progress, save_archive_with_review_id,
 };
 use serde::Serialize;
 
@@ -19,10 +19,24 @@ pub(super) fn save(
     cancel: &CancellationToken,
     expected: Option<&str>,
 ) -> Result<SavedArchive, ArchiveError> {
-    match expected {
-        Some(id) => save_archive_with_review_id(snapshot, edits, target, limits, cancel, id),
-        None => save_archive(snapshot, edits, target, limits, cancel),
-    }
+    // The entries checked, written and read back, on a terminal.
+    let progress = super::work_progress::WorkLine::new("Saving the archive");
+    let saved = match expected {
+        Some(id) => save_archive_with_review_id(
+            snapshot,
+            edits,
+            target,
+            limits,
+            cancel,
+            id,
+            progress.sink(),
+        ),
+        None => {
+            save_archive_with_progress(snapshot, edits, target, limits, cancel, progress.sink())
+        }
+    };
+    progress.clear();
+    saved
 }
 
 pub(super) fn parse_id(value: &str) -> Result<String, String> {
@@ -64,7 +78,7 @@ pub(super) fn plan_json(
         #[serde(skip_serializing_if = "Option::is_none")]
         rewrite: Option<RewriteMetadataPreview>,
     }
-    json_output(&serde_json::json!({"kind": kind, "data": Preview { plan, rewrite }}))
+    super::tagged_json(kind, Preview { plan, rewrite })
 }
 
 pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview) -> String {
@@ -114,6 +128,20 @@ pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview)
             for id in &fields.removed_extra_fields {
                 let _ = writeln!(text, "  {header} extra field 0x{id:04x} will be removed");
             }
+        }
+    }
+    if let Some(stream) = &preview.stream {
+        let _ = writeln!(
+            text,
+            "Compressed stream · {}, level {}",
+            stream.format.name(),
+            stream.level
+        );
+        if !stream.kept.is_empty() {
+            let _ = writeln!(text, "  Keeps · {}", stream.kept.join(", "));
+        }
+        for change in &stream.changes {
+            let _ = writeln!(text, "  Changes · {}", change.detail);
         }
     }
     let file = &preview.file_metadata;

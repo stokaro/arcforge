@@ -1,0 +1,792 @@
+//! An opened TAR document: previews, extraction and testing.
+//!
+//! Every read starts from a fresh handle on the source, checked to be the
+//! file that was opened. A raw TAR seeks to each member. A compressed TAR
+//! is decoded from its start on a thread; members asked for in archive
+//! order are read in one pass, and a member before the current position
+//! starts the decode again.
+
+use std::borrow::Cow;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Instant, SystemTime};
+
+use crc32fast::Hasher;
+use same_file::Handle;
+
+use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
+use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
+use super::super::{
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
+    CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy, FormatDetail,
+    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason,
+    StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
+};
+use super::TarVariant;
+use super::entries::{is_v7, member_details};
+use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
+use super::parse::{self, End, Listing, Member, MemberKind};
+
+/// The file as it was opened, to notice a change before reading it again.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Stamp {
+    pub length: u64,
+    pub modified: Option<SystemTime>,
+}
+
+impl Stamp {
+    pub(super) fn of(file: &File) -> Result<Self, ArchiveError> {
+        let metadata = file.metadata()?;
+        Ok(Self {
+            length: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
+/// The compressed stream around a TAR.
+#[derive(Clone, Debug)]
+pub(super) struct Outer {
+    pub format: StreamFormat,
+    pub facts: StreamFacts,
+    /// The listing's decode, when it ended without a failure.
+    pub decoded: Option<Decoded>,
+    /// Data after the stream, where the decoder says.
+    pub trailing: Option<Option<u64>>,
+}
+
+impl Outer {
+    /// A check the format records covers every decoded byte.
+    pub(super) fn checked(&self) -> bool {
+        self.decoded.is_some_and(|decoded| decoded.checked)
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct TarSession {
+    pub path: PathBuf,
+    pub file: Mutex<File>,
+    pub identity: Handle,
+    pub stamp: Stamp,
+    pub outer: Option<Outer>,
+    pub variant: TarVariant,
+    pub listing: Listing,
+    /// The member index of each entry, by entry ID.
+    pub members: Vec<usize>,
+    /// The member whose data each entry reads, by entry ID.
+    pub data: Vec<usize>,
+    /// The member each hard link without data names.
+    pub targets: std::collections::HashMap<EntryId, usize>,
+    /// Entries with nothing to create, and why.
+    pub skips: std::collections::HashMap<EntryId, SkipReason>,
+    pub revision: String,
+    /// Why a save cannot keep everything the archive holds.
+    pub edit_blocker: Option<String>,
+    /// Some name is neither UTF-8 nor declared UTF-8, so the archive's
+    /// names are in a legacy encoding.
+    pub legacy_names: bool,
+    /// The uninterpreted keys of the PAX global headers.
+    pub global_keys: parse::Shown<String>,
+    /// Bytes of the file the open read: the headers of a raw TAR, and all
+    /// of a compressed TAR's stream, as compressed bytes.
+    pub opened_read: u64,
+}
+
+impl TarSession {
+    pub(super) fn member(&self, id: EntryId) -> Result<Cow<'_, Member>, ArchiveError> {
+        let index = usize::try_from(id)
+            .ok()
+            .and_then(|id| self.members.get(id))
+            .ok_or(ArchiveError::EntryNotFound(id))?;
+        self.listing.members.get(*index)
+    }
+
+    /// The member whose data an entry reads: its own for a file, the file's
+    /// for a hard link without data, and none for a folder, a link or a hard
+    /// link whose file is not in the archive.
+    fn content_member(&self, id: EntryId) -> Result<Option<Cow<'_, Member>>, ArchiveError> {
+        let index = usize::try_from(id)
+            .ok()
+            .and_then(|id| self.data.get(id))
+            .ok_or(ArchiveError::EntryNotFound(id))?;
+        let member = self.listing.members.get(*index)?;
+        Ok(match member.kind {
+            MemberKind::File => Some(member),
+            MemberKind::HardLink if member.stored_size > 0 => Some(member),
+            _ => None,
+        })
+    }
+
+    pub(super) fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
+        if Stamp::of(file)? == self.stamp
+            && Handle::from_file(file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
+                == self.identity
+        {
+            Ok(())
+        } else {
+            Err(ArchiveError::SourceChanged)
+        }
+    }
+
+    /// A new handle on the source, checked to be the file that was opened.
+    pub(super) fn reopen(&self) -> Result<File, ArchiveError> {
+        let file = super::super::source::open_regular(&self.path)
+            .map_err(|_| ArchiveError::SourceChanged)?;
+        self.check_unchanged(&file)?;
+        Ok(file)
+    }
+
+    fn reader(&self, budget: ReadBudget) -> Result<Reader, ArchiveError> {
+        let file = self.reopen()?;
+        Ok(match &self.outer {
+            None => Reader::Raw(FileInput::new(file, self.stamp.length, budget)?),
+            Some(outer) => Reader::Pipe {
+                format: outer.format,
+                pipe: None,
+                budget,
+                retired: 0,
+            },
+        })
+    }
+
+    fn format_details(&self) -> Vec<FormatDetail> {
+        let mut details = Vec::new();
+        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        let mut variant = self.variant.name().to_owned();
+        if is_v7(&self.listing) {
+            variant.push_str(" (V7 headers, before POSIX)");
+        }
+        push("TAR format", variant);
+        match &self.outer {
+            None => push("Compression", "None".into()),
+            Some(outer) => {
+                push("Compression", outer.format.label().to_owned());
+                push("Check", outer.facts.check.unwrap_or("None").to_owned());
+                if let Some(name) = &outer.facts.stored_name {
+                    push("Stored name", name.clone());
+                }
+                if let Some(decoded) = outer.decoded {
+                    push(
+                        "Decoded size",
+                        super::super::free_space::size_with_bytes(decoded.bytes),
+                    );
+                }
+            }
+        }
+        let globals = self.listing.members.globals;
+        if globals > 0 {
+            push("PAX global headers", globals.to_string());
+        }
+        if !self.global_keys.is_empty() {
+            push(
+                "PAX global records",
+                super::entries::shown(
+                    self.global_keys.items.iter().cloned(),
+                    self.global_keys.more,
+                ),
+            );
+        }
+        push(
+            "End of archive",
+            match (&self.listing.damage, self.listing.end) {
+                (Some(damage), _) => {
+                    format!("Damaged at byte {}: {}", damage.offset, damage.reason)
+                }
+                (None, End::Marker) => "Two zero blocks".into(),
+                (None, End::SingleBlock) => "One zero block".into(),
+                (None, End::Missing) => "Missing".into(),
+            },
+        );
+        if self.listing.trailing_data {
+            push("Trailing data", "Yes".into());
+        }
+        details
+    }
+}
+
+/// Where a session's reads come from.
+enum Reader {
+    Raw(FileInput),
+    Pipe {
+        format: StreamFormat,
+        pipe: Option<PipeInput>,
+        budget: ReadBudget,
+        /// Compressed bytes read by decodes that were restarted.
+        retired: u64,
+    },
+}
+
+impl Reader {
+    fn bytes_read(&self) -> u64 {
+        match self {
+            Self::Raw(input) => input.bytes_read(),
+            Self::Pipe { pipe, retired, .. } => {
+                retired + pipe.as_ref().map_or(0, PipeInput::bytes_read)
+            }
+        }
+    }
+
+    /// Position the input at `member`'s first header record, check that the
+    /// records are the ones listed, and leave it at the content.
+    fn seek_member(
+        &mut self,
+        session: &TarSession,
+        member: &Member,
+    ) -> Result<&mut dyn TarInput, ArchiveError> {
+        let input: &mut dyn TarInput = match self {
+            Self::Raw(input) => {
+                input.seek_to(member.header_offset)?;
+                input
+            }
+            Self::Pipe {
+                format,
+                pipe,
+                budget,
+                retired,
+            } => {
+                if pipe
+                    .as_ref()
+                    .is_none_or(|pipe| pipe.position() > member.header_offset)
+                {
+                    if let Some(old) = pipe.take() {
+                        *retired += old.bytes_read();
+                    }
+                    let mut next = budget.clone();
+                    next.max_read = next.max_read.saturating_sub(*retired);
+                    *pipe = Some(PipeInput::spawn(session.reopen()?, *format, &next)?);
+                }
+                let pipe = pipe.as_mut().expect("started above");
+                let gap = member.header_offset - pipe.position();
+                if pipe.skip(gap)? != gap {
+                    return Err(ArchiveError::SourceChanged);
+                }
+                pipe
+            }
+        };
+        let mut left = member.data_offset - member.header_offset;
+        let mut crc = Hasher::new();
+        let mut buffer = [0_u8; 4096];
+        while left > 0 {
+            let step = left.min(buffer.len() as u64) as usize;
+            if input.read_full(&mut buffer[..step])? != step {
+                return Err(ArchiveError::SourceChanged);
+            }
+            crc.update(&buffer[..step]);
+            left -= step as u64;
+        }
+        if crc.finalize() != member.header_crc {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let map = member.content_offset() - member.data_offset;
+        if input.skip(map)? != map {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(input)
+    }
+}
+
+impl ArchiveSession for TarSession {
+    fn reinterpret(
+        &self,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+        policy.validate().map_err(ArchiveError::Unsupported)?;
+        let outer = self.outer.as_ref().map(|outer| outer.format);
+        let progress = super::super::OpenProgressSink::default();
+        Ok(super::entries::build(&self.listing, policy, outer, cancel, &progress)?.entries)
+    }
+
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        super::rewrite::check_rename(self, entry, name)
+    }
+
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
+    /// A raw TAR seeks to the member and reads only it. A compressed TAR
+    /// decodes everything before the member: like the files before a solid
+    /// RAR file, that must fit the preview output limit, and the compressed
+    /// bytes to the member's end, estimated from the stream's ratio, its
+    /// read limit.
+    fn preview_within(&self, entry: EntryId, limits: &ArchiveLimits) -> bool {
+        if self.outer.is_none() {
+            return true;
+        }
+        let Ok(Some(member)) = self.content_member(entry) else {
+            return true;
+        };
+        let end = member.data_offset.saturating_add(member.stored_size);
+        let decoded = self.listing.end_offset.max(end).max(1);
+        let compressed =
+            (u128::from(end) * u128::from(self.stamp.length)).div_ceil(u128::from(decoded));
+        member.data_offset <= limits.max_preview_bytes
+            && compressed <= u128::from(limits.max_read_bytes)
+    }
+
+    fn extraction_skip(&self, entry: EntryId) -> Option<SkipReason> {
+        self.skips.get(&entry).copied()
+    }
+
+    /// `tar -r` and `tar -u` append members; extracting writes each over
+    /// the earlier ones with its name.
+    fn later_entries_replace(&self) -> bool {
+        true
+    }
+
+    fn damage(&self) -> Option<String> {
+        self.listing.damage.as_ref().map(|damage| {
+            format!(
+                "the archive is damaged at byte {}: {}",
+                damage.offset, damage.reason
+            )
+        })
+    }
+
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        matches!(
+            capability,
+            ArchiveCapability::Delete
+                | ArchiveCapability::Rename
+                | ArchiveCapability::SaveCopy
+                | ArchiveCapability::ReplaceArchive
+        )
+        .then_some(self.edit_blocker.as_ref())
+        .flatten()
+        .map(|reason| format!("this TAR archive cannot be edited: {reason}"))
+    }
+
+    /// The ZIP write profile does not cover this save.
+    fn save_limits(&self, _profile: &StreamLimits) -> StreamLimits {
+        StreamLimits::user_started()
+    }
+
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        super::rewrite::preview(self, policy, edits, destination, publication, cancel)
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        super::rewrite::save(
+            self,
+            policy,
+            edits,
+            destination,
+            publication,
+            limits,
+            cancel,
+            review,
+            progress,
+        )
+    }
+
+    fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
+        ProviderMetadataProperties {
+            header_encrypted: entry.is_none().then_some(false),
+            volume_count: entry.is_none().then_some(1),
+            decoded_comment: None,
+            comment_encoding: None,
+            format_details: match entry {
+                None => self.format_details(),
+                Some(id) => self
+                    .member(id)
+                    .map(|member| member_details(&member))
+                    .unwrap_or_default(),
+            },
+        }
+    }
+
+    fn verify_metadata(
+        &self,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+        self.check_unchanged(&file)
+    }
+
+    fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        self.member(id).map(|_| ())
+    }
+
+    fn preview(
+        &self,
+        entry: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let Some(member) = self.content_member(entry)? else {
+            return Err(ArchiveError::Unsupported(
+                "only files have a preview".into(),
+            ));
+        };
+        if member.size > limits.max_preview_bytes {
+            return Err(ArchiveError::LimitExceeded(format!(
+                "entry needs {} bytes; whole-entry preview limit is {} bytes",
+                member.size, limits.max_preview_bytes
+            )));
+        }
+        // A member deep in a compressed TAR is reached by decoding what
+        // comes before it, within the read budget and time of a preview.
+        let mut reader = self.reader(ReadBudget {
+            max_read: limits.max_read_bytes,
+            read_limit: "preview input bytes".into(),
+            deadline: Instant::now().checked_add(limits.operation_timeout),
+            time_limit: "preview time".into(),
+            cancel: cancel.clone(),
+        })?;
+        let input = reader.seek_member(self, &member)?;
+        let mut bytes = Vec::with_capacity(member.size as usize);
+        parse::copy_content(input, &member, &self.listing.maps, &mut |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        cancel.check()?;
+        Ok(bytes)
+    }
+
+    /// A TAR records no checksum of a member's data, and a preview of a
+    /// compressed TAR stops before the stream's own check.
+    fn preview_checks_data(&self) -> bool {
+        false
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        _policy: &'a FilenamePolicy,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        cancel.check()?;
+        let started = Instant::now();
+        let reader = self.reader(ReadBudget {
+            max_read: limits.max_read_bytes,
+            read_limit: "entry input bytes".into(),
+            deadline: limits.deadline(started),
+            time_limit: "extraction time".into(),
+            cancel: cancel.clone(),
+        })?;
+        Ok(Box::new(TarEntries {
+            session: self,
+            limits: limits.clone(),
+            cancel: cancel.clone(),
+            started,
+            totals: StreamTotals::default(),
+            failure: None,
+            reader,
+            claimed: false,
+            damage: None,
+            entry_error: false,
+        }))
+    }
+}
+
+struct TarEntries<'a> {
+    session: &'a TarSession,
+    limits: StreamLimits,
+    cancel: CancellationToken,
+    started: Instant,
+    totals: StreamTotals,
+    failure: Option<ArchiveError>,
+    reader: Reader,
+    /// An entry was reported verified on the strength of the compressed
+    /// stream's check, which `finish` must then see to the end.
+    claimed: bool,
+    /// Where the compressed stream stopped decoding, and why: members after
+    /// it fail at once instead of decoding the stream again.
+    damage: Option<(u64, ArchiveError)>,
+    /// The last failure was in an entry's own data.
+    entry_error: bool,
+}
+
+/// Counts what a sink accepted, for the totals of a failed entry.
+struct Counting<'s> {
+    sink: &'s mut dyn Write,
+    written: u64,
+    limit: u64,
+    limit_name: &'static str,
+}
+
+impl TarEntries<'_> {
+    fn check(&self) -> Result<(), ArchiveError> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
+        self.cancel.check()?;
+        if self.started.elapsed() >= self.limits.operation_timeout {
+            return Err(ArchiveError::LimitExceeded("extraction time".into()));
+        }
+        Ok(())
+    }
+
+    fn size_fits(&self, size: u64) -> Result<(), ArchiveError> {
+        if size > self.limits.max_entry_bytes {
+            return Err(ArchiveError::LimitExceeded(
+                "per-entry streamed output bytes".into(),
+            ));
+        }
+        if self
+            .totals
+            .bytes_written
+            .checked_add(size)
+            .is_none_or(|total| total > self.limits.max_total_bytes)
+        {
+            return Err(ArchiveError::LimitExceeded(
+                "cumulative streamed output bytes".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn read(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<u64, ArchiveError> {
+        self.check()?;
+        self.entry_error = false;
+        if self.totals.entries >= self.limits.max_entries {
+            return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
+        }
+        let session = self.session;
+        // Only files carry data an output gets; a folder or link is read for
+        // its header records.
+        let (member, content) = match session.content_member(entry)? {
+            Some(member) => (member, true),
+            None => (session.member(entry)?, false),
+        };
+        if content {
+            self.size_fits(member.size)?;
+        }
+        if let Some((at, error)) = &self.damage
+            && member.end_offset() > *at
+        {
+            self.entry_error = true;
+            return Err(error.clone());
+        }
+        let before = self.totals.bytes_written;
+        let mut counting = Counting {
+            sink,
+            written: 0,
+            limit: self.limits.max_entry_bytes,
+            limit_name: "per-entry streamed output bytes",
+        };
+        let result = (|| {
+            let input = self.reader.seek_member(session, &member)?;
+            if !content {
+                return Ok(0);
+            }
+            parse::copy_content(input, &member, &session.listing.maps, &mut |chunk| {
+                counting.write(chunk)?;
+                progress(StreamProgress {
+                    entry_id: entry,
+                    bytes_discarded: 0,
+                    entry_bytes_written: counting.written,
+                    total_bytes_written: before + counting.written,
+                    entry_size: member.size,
+                });
+                Ok(())
+            })
+        })();
+        self.totals.bytes_written += counting.written;
+        self.totals.bytes_read = self.reader.bytes_read();
+        match result {
+            Ok(written) => {
+                self.totals.entries += 1;
+                Ok(written)
+            }
+            Err(error) => {
+                // Damaged compressed data fails the members from there on;
+                // the members before it can still be read.
+                if let (
+                    Reader::Pipe {
+                        pipe: Some(pipe), ..
+                    },
+                    ArchiveError::InvalidArchive(_),
+                ) = (&self.reader, &error)
+                {
+                    self.damage = Some((pipe.position(), error.clone()));
+                    self.entry_error = true;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn poison<T>(&mut self, result: Result<T, ArchiveError>) -> Result<T, ArchiveError> {
+        if let Err(error) = &result
+            && !self.entry_error
+        {
+            self.failure = Some(error.clone());
+        }
+        result
+    }
+
+    /// Whether a member's data is covered by the compressed stream's check.
+    fn covered(&self) -> bool {
+        self.session.outer.as_ref().is_some_and(Outer::checked)
+    }
+}
+
+impl Counting<'_> {
+    fn write(&mut self, chunk: &[u8]) -> Result<(), ArchiveError> {
+        let total = self.written + chunk.len() as u64;
+        if total > self.limit {
+            return Err(ArchiveError::LimitExceeded(self.limit_name.into()));
+        }
+        self.sink.write_all(chunk).map_err(ArchiveError::from)?;
+        self.written = total;
+        Ok(())
+    }
+}
+
+impl EntryStream for TarEntries<'_> {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        let result = (|| {
+            self.check()?;
+            let mut count = 0_u64;
+            let mut total = 0_u64;
+            for id in entries {
+                let member = self.session.member(id)?;
+                if matches!(member.kind, MemberKind::File) {
+                    total = total.saturating_add(member.size);
+                }
+                count += 1;
+            }
+            if count > self.limits.max_entries {
+                return Err(ArchiveError::LimitExceeded("extraction entries".into()));
+            }
+            if total > self.limits.max_total_bytes {
+                return Err(ArchiveError::LimitExceeded(
+                    "cumulative streamed output bytes".into(),
+                ));
+            }
+            Ok(())
+        })();
+        self.entry_error = false;
+        self.poison(result)
+    }
+
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let result = self.read(entry, sink, progress).map(|bytes| StreamedEntry {
+            entry_id: entry,
+            bytes_written: bytes,
+            // An extraction stops after the last member it needs, before
+            // the compressed stream's check; raw TAR records no data check.
+            crc32_verified: false,
+        });
+        self.poison(result)
+    }
+
+    fn verify_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let covered = self.covered();
+        let result = self.read(entry, sink, progress).map(|bytes| StreamedEntry {
+            entry_id: entry,
+            bytes_written: bytes,
+            // The compressed stream's check covers every byte; `finish`
+            // decodes to its end before this claim can count.
+            crc32_verified: covered,
+        });
+        if result.is_ok() && covered {
+            self.claimed = true;
+        }
+        self.poison(result)
+    }
+
+    fn resume_after_entry_error(&mut self) -> bool {
+        self.entry_error && self.failure.is_none()
+    }
+
+    fn totals(&self) -> StreamTotals {
+        self.totals
+    }
+
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        let file = self
+            .session
+            .file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(DownloadMark::read(&file, &self.session.path)?)
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        self.check()?;
+        if let Some((_, error)) = &self.damage {
+            return Err(error.clone());
+        }
+        if let Reader::Pipe {
+            format,
+            pipe,
+            budget,
+            retired,
+        } = &mut self.reader
+        {
+            // A claim needs the stream's check, at its end. A pass that read
+            // every member is checked too, as that costs only the rest of
+            // the stream after the last member.
+            // The damage of a damaged stream is known and reported; the
+            // members before it read as they are.
+            let at_end = self.session.listing.damage.is_none()
+                && pipe
+                    .as_ref()
+                    .is_some_and(|pipe| pipe.position() >= self.session.listing.end_offset);
+            if self.claimed || at_end {
+                if pipe.is_none() {
+                    let mut next = budget.clone();
+                    next.max_read = next.max_read.saturating_sub(*retired);
+                    *pipe = Some(PipeInput::spawn(self.session.reopen()?, *format, &next)?);
+                }
+                let pipe = pipe.as_mut().expect("started above");
+                match pipe.finish()? {
+                    Ok(_) | Err(StreamFailure::TrailingData { .. }) => {}
+                    Err(failure) => return Err(failure.into()),
+                }
+            }
+        }
+        self.totals.bytes_read = self.reader.bytes_read();
+        self.session.check_unchanged(
+            &self
+                .session
+                .file
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )?;
+        Ok(self.totals)
+    }
+}

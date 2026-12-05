@@ -258,14 +258,15 @@ impl DownloadMark {
         }
     }
 
-    /// Mark a file that extraction just created under `root`, before its
-    /// contents are written. Returns `false` when the destination cannot
-    /// store the mark.
+    /// Mark a file that extraction just created, before its contents are
+    /// written. `relative` is its path below `root`, with `/` between
+    /// components, or `None` when it is outside the destination. Returns
+    /// `false` when the mark cannot be stored.
     pub(in crate::archive) fn set_on_file(
         &self,
         file: &cap_std::fs::File,
         root: &Path,
-        relative: &str,
+        relative: Option<&str>,
     ) -> io::Result<bool> {
         #[cfg(target_os = "macos")]
         {
@@ -274,6 +275,10 @@ impl DownloadMark {
         }
         #[cfg(windows)]
         {
+            // A Windows stage is always in the destination folder.
+            let Some(relative) = relative else {
+                return Ok(false);
+            };
             // The file was just created by this process, so a failure means
             // the volume (FAT, exFAT, some shares) has no streams.
             let path = relative

@@ -204,7 +204,7 @@ fn invocation(alert: &NativeAlert, parent: &str) -> Option<Invocation> {
     let warning = alert.destructive.is_some() || alert.kind != AlertKind::Question;
     let label = |index: usize| {
         let action = &alert.actions[index];
-        with_mnemonic(action.label, action.access_key)
+        with_mnemonic(&action.label, action.access_key)
     };
     let cancel = with_mnemonic(alert.dismiss.label(), 'C');
     let (mode, labels, answers) = match alert.actions.len() {
@@ -602,7 +602,7 @@ mod tests {
             detail: String::new(),
             details: None,
             actions: vec![AlertAction {
-                label: "Select Damaged Entries",
+                label: "Select Damaged Entries".into(),
                 access_key: 'S',
             }],
             close_requested: None,
@@ -628,7 +628,7 @@ mod tests {
             detail: "Scan it for entries.".into(),
             details: None,
             actions: vec![AlertAction {
-                label: "Scan for Entries",
+                label: "Scan for Entries".into(),
                 access_key: 'S',
             }],
             close_requested: None,

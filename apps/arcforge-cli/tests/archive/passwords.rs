@@ -98,6 +98,48 @@ fn encrypted_headers_need_the_password_and_a_wrong_one_exits_14() {
     assert!(tested.status.success(), "{}", text(&tested));
 }
 
+/// `--password-stdin` gives one password to the archive and to every
+/// `--inner` archive in it (#458).
+#[test]
+fn one_password_from_standard_input_opens_an_encrypted_inner_archive() {
+    let fixture = Fixture::new();
+    let rar = vendored("rar50/header_encrypted.rar", &fixture);
+    let outer = super::nested::create_zip(
+        &fixture.0,
+        "outer-enc.zip",
+        &[("enc.rar", &fs::read(&rar).unwrap())],
+    );
+    let missing = cli("list", &outer, &["--inner", "0"]);
+    assert_eq!(missing.status.code(), Some(15), "{}", text(&missing));
+    let message = text(&missing);
+    assert!(
+        message.contains("entry 0 (“enc.rar”) of “outer-enc.zip”"),
+        "{message}"
+    );
+    assert!(message.contains("--ask-password"), "{message}");
+
+    let listed = archive_command(
+        "list",
+        &outer,
+        &["--json", "--inner", "0", "--password-stdin"],
+        "password\n",
+    );
+    assert!(listed.status.success(), "{}", text(&listed));
+    let value: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(!value["data"]["entries"].as_array().unwrap().is_empty());
+
+    let wrong = archive_command(
+        "list",
+        &outer,
+        &["--json", "--inner", "0", "--password-stdin"],
+        "wrong\n",
+    );
+    assert_eq!(wrong.status.code(), Some(14), "{}", text(&wrong));
+    let failure: Value = serde_json::from_slice(&wrong.stderr).unwrap();
+    assert_eq!(failure["data"]["exit_code"], 14);
+    assert_eq!(failure["data"]["inner"]["name"], "enc.rar");
+}
+
 #[test]
 fn encrypted_files_extract_with_the_password_and_not_without() {
     let fixture = Fixture::new();
@@ -306,6 +348,55 @@ mod terminal {
         panic!("could not start the CLI: {error}");
     }
 
+    /// As [`become_cli`], but run the CLI as a child of the session leader
+    /// instead of becoming it, so the terminal outlives it: print its
+    /// process ID, wait for it, then print how it ended and the terminal's
+    /// local modes as it left them. (A session leader's exit revokes the
+    /// terminal, and macOS resets the settings of a revoked one.)
+    fn watch_cli() {
+        use std::io::Write as _;
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let Some(slave) = std::env::var_os(SLAVE_ENV) else {
+            return;
+        };
+        rustix::process::setsid().unwrap();
+        let terminal = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&slave)
+            .unwrap();
+        rustix::process::ioctl_tiocsctty(&terminal).unwrap();
+        let args = std::env::var_os(ARGS_ENV).unwrap();
+        let args: Vec<&std::ffi::OsStr> = args
+            .as_bytes()
+            .split(|&byte| byte == SEPARATOR)
+            .map(std::ffi::OsStr::from_bytes)
+            .collect();
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(args)
+            .env_remove(SLAVE_ENV)
+            .env_remove(ARGS_ENV)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdout = std::io::stdout();
+        writeln!(stdout, "cli-pid {}", cli.id()).unwrap();
+        stdout.flush().unwrap();
+        let status = cli.wait().unwrap();
+        let modes = rustix::termios::tcgetattr(&terminal).unwrap().local_modes;
+        writeln!(
+            stdout,
+            "cli-ended {} {}",
+            status.signal().unwrap_or(0),
+            modes.bits()
+        )
+        .unwrap();
+        stdout.flush().unwrap();
+        std::process::exit(0);
+    }
+
     fn joined(args: &[&std::ffi::OsStr]) -> std::ffi::OsString {
         let mut bytes = Vec::new();
         for (index, arg) in args.iter().enumerate() {
@@ -500,6 +591,148 @@ mod terminal {
         assert_eq!(after.local_modes, before.local_modes);
     }
 
+    /// An encrypted archive inside one that needs no password asks for
+    /// its own, naming the layer (#458).
+    #[test]
+    fn ask_password_asks_for_an_encrypted_inner_archive_by_its_layer() {
+        become_cli();
+        let fixture = Fixture::new();
+        let rar = vendored("rar50/header_encrypted.rar", &fixture);
+        let outer = super::super::nested::create_zip(
+            &fixture.0,
+            "outer-enc.zip",
+            &[("enc.rar", &fs::read(&rar).unwrap())],
+        );
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::ask_password_asks_for_an_encrypted_inner_archive_by_its_layer",
+            &pty.slave,
+            &[
+                "list".as_ref(),
+                "--json".as_ref(),
+                "--ask-password".as_ref(),
+                "--inner".as_ref(),
+                "0".as_ref(),
+                "--".as_ref(),
+                outer.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for entry 0 (“enc.rar”) of “outer-enc.zip”: ");
+        pty.master.write_all(b"wrong-typed\r").unwrap();
+        pty.wait_for("The password for entry 0 (“enc.rar”) of “outer-enc.zip” is not correct.");
+        pty.wait_for("Password for entry 0 (“enc.rar”) of “outer-enc.zip”: ");
+        pty.master.write_all(b"password\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let terminal = pty.transcript();
+        assert!(!terminal.contains("wrong-typed"), "echoed: {terminal}");
+        // The outer archive needed no password, so nothing asked for it.
+        assert!(
+            !terminal.contains("Password for “outer-enc.zip”"),
+            "{terminal}"
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let json = &stdout[stdout.find('{').expect("JSON from the CLI")..];
+        let value: Value = serde_json::from_str(json).unwrap();
+        assert!(!value["data"]["entries"].as_array().unwrap().is_empty());
+    }
+
+    /// An inner archive whose files are encrypted asks for their password
+    /// when the command reads them (#458).
+    #[test]
+    fn ask_password_asks_for_the_files_of_an_inner_archive_it_extracts() {
+        become_cli();
+        let fixture = Fixture::new();
+        let rar = vendored("rar50/password_aes.rar", &fixture);
+        let outer = super::super::nested::create_zip(
+            &fixture.0,
+            "outer.zip",
+            &[("aes.rar", &fs::read(&rar).unwrap())],
+        );
+        let out = fixture.0.join("out");
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::ask_password_asks_for_the_files_of_an_inner_archive_it_extracts",
+            &pty.slave,
+            &[
+                "extract".as_ref(),
+                "--ask-password".as_ref(),
+                "--inner".as_ref(),
+                "0".as_ref(),
+                "--output".as_ref(),
+                out.as_os_str(),
+                "--".as_ref(),
+                outer.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for entry 0 (“aes.rar”) of “outer.zip”: ");
+        pty.master.write_all(b"password\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(fs::read_dir(&out).unwrap().next().is_some());
+    }
+
+    /// SIGTERM while the prompt waits: the prompt does not see it, so the
+    /// handler ends the process after its grace, and puts the terminal's
+    /// echo back first (#458).
+    #[test]
+    fn sigterm_at_the_prompt_ends_the_command_with_the_terminal_restored() {
+        use std::io::BufRead as _;
+
+        use rustix::termios::LocalModes;
+
+        watch_cli();
+        let fixture = Fixture::new();
+        let path = vendored("rar50/header_encrypted.rar", &fixture);
+        let pty = pty();
+        let before = rustix::termios::tcgetattr(&pty.slave_guard).unwrap();
+        let mut watcher = spawn(
+            "passwords::terminal::sigterm_at_the_prompt_ends_the_command_with_the_terminal_restored",
+            &pty.slave,
+            &[
+                "list".as_ref(),
+                "--ask-password".as_ref(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        );
+        let mut lines = std::io::BufReader::new(watcher.stdout.take().unwrap()).lines();
+        let mut field = |prefix: &str| loop {
+            let line = lines.next().expect("a line from the watcher").unwrap();
+            if let Some(rest) = line.strip_prefix(prefix) {
+                break rest.to_owned();
+            }
+        };
+        let cli: i32 = field("cli-pid ").parse().unwrap();
+        pty.wait_for("Password for “header_encrypted.rar”: ");
+        let during = rustix::termios::tcgetattr(&pty.slave_guard).unwrap();
+        assert!(!during.local_modes.contains(LocalModes::ECHO));
+        rustix::process::kill_process(
+            rustix::process::Pid::from_raw(cli).unwrap(),
+            rustix::process::Signal::TERM,
+        )
+        .unwrap();
+        let ended = field("cli-ended ");
+        let (signal, modes) = ended.split_once(' ').unwrap();
+        assert_eq!(signal, "15", "{ended}");
+        // The settings the prompt changes. The kernel may add a state bit
+        // such as PENDIN when canonical mode comes back.
+        let changed = LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG | LocalModes::IEXTEN;
+        let after = LocalModes::from_bits_retain(modes.parse().unwrap());
+        assert_eq!(after & changed, before.local_modes & changed, "{ended}");
+        assert!(watcher.wait().unwrap().success());
+    }
+
     #[test]
     fn ask_password_without_a_terminal_is_a_usage_error() {
         become_cli();
@@ -524,6 +757,119 @@ mod terminal {
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(String::from_utf8_lossy(&output.stderr).contains("--password-stdin"));
+    }
+
+    /// The open before --ask-password asks, which fails for want of the
+    /// password, leaves the command's budget for the open with it: an
+    /// encrypted-header volume set with a volume given by --sidecar, and an
+    /// encrypted archive opened with --open-as, both open once the password
+    /// is typed (#84).
+    #[test]
+    fn ask_password_opens_a_set_with_a_sidecar_and_an_archive_opened_as_rar() {
+        become_cli();
+        let fixture = Fixture::new();
+        let input = fixture.0.join("notes");
+        fs::create_dir(&input).unwrap();
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let noise: Vec<u8> = (0..40_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 40) as u8
+            })
+            .collect();
+        fs::write(input.join("noise.bin"), noise).unwrap();
+        let first = fixture.0.join("locked.rar");
+        let created = with_stdin(
+            &[
+                "create".as_ref(),
+                "--format".as_ref(),
+                "rar".as_ref(),
+                "--password-stdin".as_ref(),
+                "--encrypt-names".as_ref(),
+                "--volume-size".as_ref(),
+                "8KiB".as_ref(),
+                "--output".as_ref(),
+                first.as_os_str(),
+                input.as_os_str(),
+            ],
+            format!("{SENTINEL}\n").as_bytes(),
+        );
+        assert!(created.status.success(), "{}", text(&created));
+        let mut volumes: Vec<PathBuf> = fs::read_dir(&fixture.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("locked.part")
+            })
+            .collect();
+        volumes.sort();
+        assert!(volumes.len() > 2, "{volumes:?}");
+        let elsewhere = fixture.0.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let second_name = volumes[1].file_name().unwrap().to_owned();
+        let moved = elsewhere.join(&second_name);
+        fs::rename(&volumes[1], &moved).unwrap();
+        let mut sidecar = second_name;
+        sidecar.push("=");
+        sidecar.push(&moved);
+        let single = vendored("rar50/header_encrypted.rar", &fixture);
+
+        for (args, password) in [
+            (
+                vec![
+                    "list".as_ref(),
+                    "--json".as_ref(),
+                    "--ask-password".as_ref(),
+                    "--sidecar".as_ref(),
+                    sidecar.as_os_str(),
+                    "--".as_ref(),
+                    volumes[0].as_os_str(),
+                ],
+                SENTINEL,
+            ),
+            (
+                vec![
+                    "list".as_ref(),
+                    "--json".as_ref(),
+                    "--ask-password".as_ref(),
+                    "--open-as".as_ref(),
+                    "rar".as_ref(),
+                    "--".as_ref(),
+                    single.as_os_str(),
+                ],
+                FIXTURE_PASSWORD,
+            ),
+        ] {
+            let mut pty = pty();
+            let child = spawn(
+                "passwords::terminal::ask_password_opens_a_set_with_a_sidecar_and_an_archive_opened_as_rar",
+                &pty.slave,
+                &args,
+            );
+            pty.wait_for("Password for");
+            pty.master
+                .write_all(format!("{password}\r").as_bytes())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(
+                output.status.success(),
+                "{args:?}: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let json = &stdout[stdout.find('{').expect("JSON from the CLI")..];
+            let value: Value = serde_json::from_str(json).unwrap();
+            assert!(
+                !value["data"]["entries"].as_array().unwrap().is_empty(),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

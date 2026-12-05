@@ -153,13 +153,23 @@ public static class ArcForgeOpenScroll
         var elapsed = Stopwatch.StartNew();
         var previous = new Outline();
         int settled = 0;
+        int reads = 0;
+        long slowest = 0;
+        string gate = "never checked";
         while (elapsed.ElapsedMilliseconds < 10000)
         {
-            if (GetForegroundWindow() == window && IsWindowEnabled(window) && Title(window) == title)
+            bool foreground = GetForegroundWindow() == window;
+            bool enabled = IsWindowEnabled(window);
+            string shown = Title(window);
+            gate = $"foreground {foreground}, enabled {enabled}, title '{shown}'";
+            if (foreground && enabled && shown == title)
             {
                 try
                 {
+                    var started = elapsed.ElapsedMilliseconds;
                     var latest = Read(window);
+                    reads++;
+                    slowest = Math.Max(slowest, elapsed.ElapsedMilliseconds - started);
                     bool expected = latest.VisibleRows >= 8 && (first < 0 ? latest.First > 10 : latest.First == first);
                     settled = expected && latest.First == previous.First && latest.FirstY == previous.FirstY
                         ? settled + 1 : 0;
@@ -170,7 +180,10 @@ public static class ArcForgeOpenScroll
             }
             Thread.Sleep(65);
         }
-        throw new TimeoutException($"Waiting for {title} at row expectation {first}. Last visible start: {previous.First}.");
+        throw new TimeoutException(
+            $"Waiting for {title} at row expectation {first}. Last visible start: {previous.First}, " +
+            $"{previous.VisibleRows} visible rows, first row at {previous.FirstY:0.#}; {reads} reads, " +
+            $"slowest {slowest} ms; last check: {gate}.");
     }
 
     static void Move(IntPtr window, Point point)
@@ -329,6 +342,35 @@ function Invoke-VerifiedPickerOpen($Capture) {
     $Receipt | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($CapturePath, '.json')) -Encoding utf8
 }
 
+# The ArcForge session folders and old spool folders in a temporary folder,
+# with what each holds. A session that another process left there makes
+# ArcForge ask at startup whether to delete it. The records name no file.
+function Get-ArcForgeLeftovers([string] $Temporary) {
+    foreach ($Spool in Get-ChildItem -LiteralPath $Temporary -Directory -Filter 'arcforge-spool-*' -Force -ErrorAction SilentlyContinue) {
+        [ordered]@{ name = $Spool.Name; written = $Spool.LastWriteTimeUtc.ToString('o') }
+    }
+    $Root = Join-Path $Temporary 'arcforge-sessions'
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return }
+    foreach ($Session in Get-ChildItem -LiteralPath $Root -Force -ErrorAction SilentlyContinue) {
+        $Entry = [ordered]@{ name = $Session.Name; written = $Session.LastWriteTimeUtc.ToString('o') }
+        if ($Session.PSIsContainer) {
+            $Entry.items = @(Get-ChildItem -LiteralPath $Session.FullName -Force -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.Name })
+            try {
+                $Marker = Get-Content -LiteralPath (Join-Path $Session.FullName 'session.json') -Raw | ConvertFrom-Json
+                $Entry.pid = $Marker.pid
+                $Entry.started = [DateTimeOffset]::FromUnixTimeMilliseconds($Marker.started).ToString('o')
+            } catch { $Entry.marker = 'unreadable' }
+            $Entry.work = @(Get-ChildItem -LiteralPath $Session.FullName -Directory -Filter 'work-*' -Force -ErrorAction SilentlyContinue |
+                ForEach-Object {
+                    try { (Get-Content -LiteralPath (Join-Path $_.FullName 'work.json') -Raw | ConvertFrom-Json).purpose }
+                    catch { 'unreadable' }
+                })
+        }
+        $Entry
+    }
+}
+
 $Generator = Join-Path $PSScriptRoot 'generate_ui_fixture.py'
 $Original = Join-Path $Output 'Original.zip'
 $Second = Join-Path $Output 'Second.zip'
@@ -337,18 +379,29 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not generate the first archive.' }
 & python $Generator $Second --long-outline 160
 if ($LASTEXITCODE -ne 0) { throw 'Could not generate the second archive.' }
 $InputHashes = Get-FileHash -LiteralPath $Original, $Second
+# Earlier steps of the job run ArcForge and its tests in the runner's own
+# temporary folder. Record what they left there, and give this check a
+# folder of its own, so that a recovery question about their sessions
+# cannot cover the window this check reads.
+$SharedLeftovers = @(Get-ArcForgeLeftovers ([IO.Path]::GetTempPath()))
+$PrivateTemp = Join-Path ([IO.Path]::GetTempPath()) "arcforge-open-scroll-$PID"
+$null = New-Item -ItemType Directory -Force -Path $PrivateTemp
 $Start = [Diagnostics.ProcessStartInfo]::new($Application)
 $Start.UseShellExecute = $false
 $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
+$Start.Environment['TMP'] = $PrivateTemp
+$Start.Environment['TEMP'] = $PrivateTemp
 $Start.ArgumentList.Add($Original)
 $App = [Diagnostics.Process]::Start($Start)
 $Dpi = [ArcForgeOpenScroll]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$Window = [IntPtr]::Zero
 $Report = [ordered]@{
     status = 'failed'
     source_commit = $env:GITHUB_SHA
     os_version = [Environment]::OSVersion.Version.ToString()
     input = 'SendInput wheel, toolbar clicks and native Cancel click, verified native picker Open command'
     observation = 'Windows UI Automation and DWM workspace captures'
+    shared_temp_leftovers = $SharedLeftovers
 }
 try {
     if ($Dpi -eq [IntPtr]::Zero) { throw 'Could not enable native per-monitor coordinates.' }
@@ -391,13 +444,23 @@ try {
     $Report.status = 'captured'
 } catch {
     $Report.reason = $_.Exception.GetBaseException().Message
+    # Keep the window as it was when the check gave up.
+    if ($Window -ne [IntPtr]::Zero) {
+        try { [ArcForgeOpenScroll]::Capture($Window, (Join-Path $Output 'failure.png')) } catch { }
+    }
     throw
 } finally {
     if ($Dpi -ne [IntPtr]::Zero) { $null = [ArcForgeOpenScroll]::SetThreadDpiAwarenessContext($Dpi) }
-    $Report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Output 'replay.json') -Encoding utf8
-    if (-not $App.HasExited -and (-not $App.CloseMainWindow() -or -not $App.WaitForExit(5000))) {
-        $App.Kill()
-        if (-not $App.WaitForExit(5000)) { throw 'The verification app did not exit.' }
+    try {
+        if (-not $App.HasExited -and (-not $App.CloseMainWindow() -or -not $App.WaitForExit(5000))) {
+            $App.Kill()
+            if (-not $App.WaitForExit(5000)) { throw 'The verification app did not exit.' }
+        }
+        $App.Dispose()
+    } finally {
+        # What this check's own ArcForge left after it quit.
+        $Report.own_temp_leftovers = @(Get-ArcForgeLeftovers $PrivateTemp)
+        $Report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json') -Encoding utf8
+        Remove-Item -LiteralPath $PrivateTemp -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $App.Dispose()
 }

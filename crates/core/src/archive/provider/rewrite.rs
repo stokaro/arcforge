@@ -15,14 +15,17 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::super::free_space::SpaceChecked;
+use super::super::source::FileKey;
 use super::super::zip_metadata::policy::REWRITE_POLICY;
 use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplacementPermissions};
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
     FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
-    ProviderSource, Publication, ReviewRewrite, RewriteCommentChange, RewriteEntryMetadata,
-    RewriteHeaderMetadata, RewriteMetadataPreview, RewriteReplacementMetadata,
-    RewriteReviewDecision, StagedInput, StreamLimits, WrittenArchive,
+    OpenProgressSink, ProviderSource, Publication, ReviewRewrite, RewriteCommentChange,
+    RewriteEntryMetadata, RewriteHeaderMetadata, RewriteMetadataPreview,
+    RewriteReplacementMetadata, RewriteReviewDecision, StagedInput, StreamLimits, WorkPhase,
+    WorkProgressSink, WrittenArchive,
 };
 #[cfg(test)]
 use super::super::{NO_STAGED_FILES, Renames, Utf8Conversions};
@@ -86,6 +89,7 @@ pub(in crate::archive) fn rewrite_edits_for_test(
         policy,
         &ArchiveLimits::default(),
         cancel,
+        &OpenProgressSink::default(),
         None,
     )?;
     rewrite_attempt(
@@ -96,6 +100,7 @@ pub(in crate::archive) fn rewrite_edits_for_test(
             destination,
             publication: Publication::NewFile,
             review: None,
+            progress: &WorkProgressSink::default(),
         },
         limits,
         cancel,
@@ -121,6 +126,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
         &policy,
         &ArchiveLimits::default(),
         cancel,
+        &OpenProgressSink::default(),
         None,
     )?;
     rewrite_attempt(
@@ -138,6 +144,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             destination,
             publication,
             review: None,
+            progress: &WorkProgressSink::default(),
         },
         limits,
         cancel,
@@ -162,6 +169,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         &policy,
         &ArchiveLimits::default(),
         &cancel,
+        &OpenProgressSink::default(),
         None,
     )?;
     let remaining_samples = std::cell::RefCell::new(elapsed_before_retry.into_iter());
@@ -181,6 +189,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         limits,
         &cancel,
         None,
+        &WorkProgressSink::default(),
         // Model elapsed time before and after the metadata refresh while
         // keeping the first attempt on its real I/O clock.
         || {
@@ -200,6 +209,7 @@ struct SaveRequest<'a> {
     destination: &'a Path,
     publication: Publication,
     review: Option<&'a ReviewRewrite<'a>>,
+    progress: &'a WorkProgressSink,
 }
 
 #[allow(clippy::too_many_arguments)] // Test builds add a hook for the commit boundary.
@@ -212,6 +222,7 @@ pub(super) fn rewrite(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
     #[cfg(test)] elapsed: impl Fn() -> std::time::Duration,
     #[cfg(test)] mut before_publish: impl FnMut(),
 ) -> Result<WrittenArchive, ArchiveError> {
@@ -231,6 +242,7 @@ pub(super) fn rewrite(
         destination,
         publication,
         review: review.map(|_| &request_decision as &ReviewRewrite<'_>),
+        progress,
     };
     let (result, used) = rewrite_attempt(
         source,
@@ -252,12 +264,13 @@ pub(super) fn rewrite(
     // A touched or byte-identical file still matches the staged edits.
     // Charge both attempts and the metadata refresh to a shared budget.
     let remaining_time = || limits.operation_timeout.saturating_sub(elapsed());
-    let defaults = ArchiveLimits::default();
+    // Reading the listing again belongs to the save the user started: only
+    // the save's own limits bound it.
     let metadata_limits = ArchiveLimits {
         max_entries: limits.max_entries,
         max_read_bytes: limits.max_read_bytes - used,
-        operation_timeout: remaining_time().min(defaults.operation_timeout),
-        ..defaults
+        operation_timeout: remaining_time(),
+        ..ArchiveLimits::user_started()
     };
     cancel.check()?;
     let changed_or_limit = |error| match error {
@@ -269,6 +282,7 @@ pub(super) fn rewrite(
         policy,
         &metadata_limits,
         cancel,
+        &OpenProgressSink::default(),
         #[cfg(test)]
         None,
     )
@@ -277,7 +291,7 @@ pub(super) fn rewrite(
         return Err(ArchiveError::SourceChanged);
     }
     let limits = StreamLimits {
-        max_read_bytes: metadata_limits.max_read_bytes - current.bytes_read,
+        max_read_bytes: metadata_limits.max_read_bytes - current.source.opened_read,
         operation_timeout: remaining_time(),
         ..limits.clone()
     };
@@ -309,16 +323,18 @@ pub(super) fn preview_rewrite(
         &ArchiveLimits {
             max_read_bytes: limits.max_read_bytes,
             operation_timeout: limits.operation_timeout,
-            ..ArchiveLimits::default()
+            ..ArchiveLimits::user_started()
         },
         cancel,
     )?;
+    let quiet = WorkProgressSink::default();
     let request = SaveRequest {
         policy,
         edits,
         destination,
         publication,
         review: None,
+        progress: &quiet,
     };
     let plan = prepare_rewrite(source, request, limits, cancel, &mut reader)?;
     let review = metadata::ReviewedMetadata::capture(source, request, &plan, &reader)?;
@@ -336,7 +352,7 @@ fn rewrite_attempt(
     let read_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: limits.operation_timeout,
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
     let mut reader = match cancel
         .check()
@@ -384,6 +400,7 @@ fn prepare_rewrite<'a>(
         edits,
         destination,
         publication,
+        progress,
         ..
     } = request;
     cancel.check()?;
@@ -513,8 +530,14 @@ fn prepare_rewrite<'a>(
     let mut expected_start = 0;
     let mut retained_bytes = 0_u64;
     let mut regions = vec![None; physical.len()];
-    for &index in &physical {
+    for (position, &index) in physical.iter().enumerate() {
         reader.check()?;
+        progress.step(
+            WorkPhase::Checking,
+            position as u64,
+            physical.len() as u64,
+            0,
+        );
         let record = &source.records[index];
         let raw = &record.raw;
         if raw.local_offset != expected_start {
@@ -637,6 +660,7 @@ fn rewrite_from_reader(
         policy: original_policy,
         edits,
         publication,
+        progress,
         ..
     } = request;
     let ArchiveEdits {
@@ -667,15 +691,23 @@ fn rewrite_from_reader(
     } = prepared;
 
     let mut staging = StagingZip::new(&target)?;
-    let (file, identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     if let Some(existing) = &existing {
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
-    let mut writer = BufWriter::new(file);
+    // With No Limits nothing else bounds the write: the stage keeps the
+    // free-space reserve of its volume, as extraction does.
+    let mut writer = BufWriter::new(SpaceChecked::new(file));
     let mut directory_offset = 0_u64;
     let mut new_offsets = vec![None; regions.len()];
     let mut replaced_data = vec![None; regions.len()];
     let mut local_header = Vec::new();
+    // Entries written to the stage so far, reported with its length.
+    let mut written_entries = 0_u64;
+    let mut report_written = |bytes: u64| {
+        progress.step(WorkPhase::Writing, written_entries, output_count, bytes);
+        written_entries += 1;
+    };
     for &index in &physical {
         let Some((data_start, fingerprint, end, _)) = regions[index] else {
             continue;
@@ -684,6 +716,7 @@ fn rewrite_from_reader(
             // Read only for its copies.
             continue;
         }
+        report_written(directory_offset);
         let start = source.records[index].raw.local_offset;
         let header_len = (data_start - start) as usize; // 30 fixed bytes and two u16 lengths
         local_header.resize(header_len, 0);
@@ -730,6 +763,7 @@ fn rewrite_from_reader(
     }
     let mut directory_offsets = Vec::with_capacity(directories.len());
     for directory in &directories {
+        report_written(directory_offset);
         if let Some(input) = files.added.get(directory.name.as_str()) {
             added::verify_directory(input)?;
         }
@@ -739,6 +773,7 @@ fn rewrite_from_reader(
     }
     let mut added_records = Vec::with_capacity(added_files.len());
     for &(name, input) in &added_files {
+        report_written(directory_offset);
         let time = input.zip_time();
         let extra = time.extra();
         let fields = LocalFields {
@@ -759,6 +794,7 @@ fn rewrite_from_reader(
     let mut copy_records = Vec::with_capacity(copies.len());
     for &(path, index) in &copies {
         reader.check()?;
+        report_written(directory_offset);
         let (data_start, fingerprint, end, needs_central_sizes) =
             regions[index].ok_or(ArchiveError::EntryNotFound(index as u64))?;
         let start = source.records[index].raw.local_offset;
@@ -787,6 +823,13 @@ fn rewrite_from_reader(
             remaining,
         )?;
     }
+    // Every entry is written; the central directory follows.
+    progress.step(
+        WorkPhase::Writing,
+        written_entries,
+        output_count,
+        directory_offset,
+    );
     let mut directory_size = 0_u64;
     let mut count = 0_u64;
     let mut renamed_count = 0;
@@ -923,7 +966,7 @@ fn rewrite_from_reader(
         let mut signature = [0; 4];
         reader.account_archive_reads(signature.len() as u64)?;
         writer.seek(SeekFrom::Start(central_end - 20))?;
-        writer.get_mut().read_exact(&mut signature)?;
+        writer.get_mut().get_mut().read_exact(&mut signature)?;
         writer.seek(SeekFrom::Start(central_end))?;
         signature == *b"PK\x06\x07"
     } else {
@@ -949,23 +992,28 @@ fn rewrite_from_reader(
         }
     }
     writer.write_all(&footer)?;
-    writer.flush()?;
+    let writer = writer
+        .into_inner()
+        .map_err(|error| ArchiveError::from(error.into_error()))?
+        .finish()?;
     // A file stored after a larger compressed attempt can leave bytes past
     // the end record.
-    writer.get_ref().set_len(checked_write_end(
+    writer.set_len(checked_write_end(
         checked_write_end(directory_offset, directory_size)?,
         footer.len() as u64,
     )?)?;
     let staged_path = staging.path();
     let mut metadata_warnings = carry_file_metadata(
-        writer.get_ref(),
+        &writer,
         &staged_path,
         &target,
         existing.as_ref(),
         (source.identity.as_file(), &source.path),
     )?;
-    crate::durable::sync_all(writer.get_ref())?;
-    let bytes_written = writer.get_ref().metadata()?.len();
+    crate::durable::sync_all(&writer)?;
+    let bytes_written = writer.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let identity = Handle::from_file(writer.try_clone()?.into_std())?;
     // Bind approval to the stage we will verify, including metadata changes
     // that do not advance the ordinary last-write time.
     let reviewed_stage = request
@@ -987,17 +1035,21 @@ fn rewrite_from_reader(
         ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
         error => error,
     };
+    // Reading the written listing back is part of the save: only the
+    // save's own limits bound it.
     let metadata_limits = ArchiveLimits {
         max_entries: limits.max_entries,
         max_read_bytes: limits.max_read_bytes - reader.bytes_read(),
         operation_timeout: reader.remaining_time(),
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
+    progress.step(WorkPhase::CheckingWritten, 0, count, 0);
     let mut saved = read_zip(
         ProviderSource::open(&staging.path())?,
         &policy,
         &metadata_limits,
         cancel,
+        &OpenProgressSink::default(),
         #[cfg(test)]
         None,
     )
@@ -1104,7 +1156,7 @@ fn rewrite_from_reader(
             )?;
         }
     }
-    reader.account_archive_reads(saved.bytes_read)?;
+    reader.account_archive_reads(saved.source.opened_read)?;
     let verify_limits = StreamLimits {
         max_read_bytes: limits.max_read_bytes - reader.bytes_read(),
         operation_timeout: reader.remaining_time(),
@@ -1120,11 +1172,20 @@ fn rewrite_from_reader(
     };
     let mut stream = begin_zip_stream(&saved.source, &verification_policy, &verify_limits, cancel)
         .map_err(staged_changed)?;
-    for entry in &saved.contents.entries {
+    let mut checked_bytes = 0_u64;
+    for (position, entry) in saved.contents.entries.iter().enumerate() {
+        progress.step(
+            WorkPhase::CheckingWritten,
+            position as u64,
+            count,
+            checked_bytes,
+        );
         stream
             .copy_entry(entry.id, &mut io::sink(), &mut |_| {})
             .map_err(staged_changed)?;
+        checked_bytes = checked_bytes.saturating_add(entry.size);
     }
+    progress.step(WorkPhase::CheckingWritten, count, count, checked_bytes);
     reader.account_archive_reads(stream.finish().map_err(staged_changed)?.bytes_read)?;
 
     let capabilities = ZipProvider::written_capabilities(&saved.source);
@@ -1182,7 +1243,7 @@ fn rewrite_from_reader(
     } else {
         staging.publish(&identity)?;
     }
-    metadata_warnings.extend(staging.finish_publication(&mut saved.source, &identity));
+    metadata_warnings.extend(staging.finish_publication(&mut saved.source, identity));
     Ok(WrittenArchive {
         report: EditReport {
             destination: saved.source.path.to_string_lossy().into_owned(),
@@ -1519,12 +1580,12 @@ fn raw_verification_choice() -> FilenameChoice {
 pub(super) fn check_conversion_output(
     source: &SourceState,
     edits: ArchiveEdits<'_>,
-    deadline: Instant,
+    deadline: Option<Instant>,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     let check = || {
         cancel.check()?;
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(ArchiveError::LimitExceeded(
                 "UTF-8 conversion preflight time".into(),
             ));
@@ -1909,11 +1970,24 @@ mod field_tests {
     }
 }
 
+mod publish;
+pub(in crate::archive) use publish::Published;
+
+/// Files moved out of a stage that one publication of several holds open
+/// until it can no longer be undone, as many as a volume set holds open
+/// for reading.
+const MAX_HELD_PUBLICATIONS: usize = super::super::source::MAX_OPEN_PARTS;
+#[cfg(test)]
+pub(in crate::archive) use publish::{INTRUDE_BEFORE_RENAME, Placement, test_file_system};
+
 pub(in crate::archive) struct StagingZip<'a> {
     directory: Dir,
     identity: Handle,
     // A verified output whose publication failed stays for recovery.
     retained: bool,
+    // The other files staged beside STAGED_FILE, such as the volumes of a
+    // new RAR volume set; dropping the stage removes them.
+    named: std::sync::Mutex<Vec<PathBuf>>,
     // Fields drop in declaration order. Windows denies directory removal
     // until both capability handles to this directory have closed.
     cleanup: StagingLocation<'a>,
@@ -1941,6 +2015,7 @@ impl<'a> StagingZip<'a> {
             directory,
             identity,
             retained: false,
+            named: std::sync::Mutex::default(),
             cleanup: StagingLocation {
                 target,
                 leaf,
@@ -1949,9 +2024,10 @@ impl<'a> StagingZip<'a> {
         })
     }
 
-    pub(in crate::archive) fn create_file(
-        &self,
-    ) -> Result<(cap_std::fs::File, Handle), ArchiveError> {
+    /// Create the stage's file. Take its identity once it is written, from
+    /// the handle written through: FAT on macOS numbers an empty file
+    /// provisionally and gives it its own number with its first data.
+    pub(in crate::archive) fn create_file(&self) -> Result<cap_std::fs::File, ArchiveError> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create_new(true);
         #[cfg(unix)]
@@ -1959,14 +2035,190 @@ impl<'a> StagingZip<'a> {
             use cap_std::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let file = self.directory.open_with(STAGED_FILE, &options)?;
-        let identity = Handle::from_file(file.try_clone()?.into_std())?;
-        Ok((file, identity))
+        Ok(self.directory.open_with(STAGED_FILE, &options)?)
     }
 
     pub(in crate::archive) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
         self.verify()?;
         Ok(open_regular_nofollow(&self.directory, STAGED_FILE)?)
+    }
+
+    /// Create another private file in the stage, for an output of several
+    /// files such as a volume set. `name` is a plain file name. As with
+    /// [`Self::create_file`], take its identity once it is written.
+    pub(in crate::archive) fn create_named(
+        &self,
+        name: &Path,
+    ) -> Result<std::fs::File, ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = self.directory.open_with(name, &options)?.into_std();
+        self.named_files().push(name.to_owned());
+        Ok(file)
+    }
+
+    pub(in crate::archive) fn open_named(
+        &self,
+        name: &Path,
+    ) -> Result<std::fs::File, ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        Ok(open_regular_nofollow(&self.directory, name)?)
+    }
+
+    /// Open a staged file to flush it: Windows flushes a file only through
+    /// a handle that can write to it.
+    pub(in crate::archive) fn open_named_to_sync(
+        &self,
+        name: &Path,
+    ) -> Result<std::fs::File, ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        Ok(open_regular_nofollow_with_write(
+            &self.directory,
+            name,
+            cfg!(windows),
+        )?)
+    }
+
+    /// Rename a file [`Self::create_named`] made, inside the stage.
+    pub(in crate::archive) fn rename_named(
+        &self,
+        from: &Path,
+        to: &Path,
+    ) -> Result<(), ArchiveError> {
+        plain_staged_name(to)?;
+        self.verify()?;
+        self.directory.rename(from, &self.directory, to)?;
+        for name in self
+            .named_files()
+            .iter_mut()
+            .filter(|name| name.as_path() == from)
+        {
+            to.clone_into(name);
+        }
+        Ok(())
+    }
+
+    /// The path of a staged file, for opening it with its siblings.
+    pub(in crate::archive) fn named_path(&self, name: &Path) -> PathBuf {
+        self.cleanup
+            .target
+            .parent_path
+            .join(&self.cleanup.leaf)
+            .join(name)
+    }
+
+    /// Give the staged file `name`, whose identity is `staged`, the name
+    /// `leaf` in the destination's folder, never replacing a file there:
+    /// see [`publish`] for how.
+    pub(in crate::archive) fn publish_named(
+        &self,
+        name: &Path,
+        leaf: &Path,
+        staged: FileKey,
+    ) -> Result<Published, ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        self.place(name, leaf, staged)
+    }
+
+    /// Check that no file has any of `names` in the destination's folder,
+    /// then publish each staged file of the same name there in order.
+    /// Files cannot appear at once: when one fails, the ones already
+    /// published are removed again, and the error names any that could not
+    /// be. A file already there is never replaced. A linked file is held by
+    /// the stage; a file moved out of the stage is held open, at most
+    /// [`MAX_HELD_PUBLICATIONS`] at once, so a split of many parts does
+    /// not run out of descriptors, and one published past them is left
+    /// where it is and named if the rest fail.
+    pub(in crate::archive) fn publish_all(
+        &self,
+        files: &[(PathBuf, FileKey)],
+    ) -> Result<Vec<Published>, ArchiveError> {
+        let target = self.cleanup.target;
+        for (name, _) in files {
+            match target.parent.symlink_metadata(name) {
+                Ok(_) => {
+                    return Err(ArchiveError::DestinationExists(
+                        target.parent_path.join(name).to_string_lossy().into_owned(),
+                    ));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let mut published: Vec<Published> = Vec::with_capacity(files.len());
+        let mut held = 0;
+        for (name, key) in files {
+            match self.publish_named(name, name, *key) {
+                Ok(mut file) => {
+                    if file.holds_handle() {
+                        if held < MAX_HELD_PUBLICATIONS {
+                            held += 1;
+                        } else {
+                            file.release();
+                        }
+                    }
+                    published.push(file);
+                }
+                Err(error) => {
+                    let kept: Vec<String> = files
+                        .iter()
+                        .zip(&published)
+                        .filter(|((name, _), file)| !self.unpublish_named(name, file))
+                        .map(|((name, _), _)| {
+                            target.parent_path.join(name).to_string_lossy().into_owned()
+                        })
+                        .collect();
+                    return Err(if kept.is_empty() {
+                        error
+                    } else {
+                        ArchiveError::Io(format!(
+                            "{error}; the files already published could not be removed again: {}",
+                            kept.join(", ")
+                        ))
+                    });
+                }
+            }
+        }
+        Ok(published)
+    }
+
+    /// Stop removing `name` when the stage is dropped: it was renamed out
+    /// of the stage, or removed.
+    fn forget(&self, name: &Path) {
+        self.named_files().retain(|named| named != name);
+    }
+
+    fn named_files(&self) -> std::sync::MutexGuard<'_, Vec<PathBuf>> {
+        self.named
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Hold the written stage by a new handle that only reads it, checked
+    /// to be the file `written` identifies, and close `written`, which may
+    /// duplicate the handle that wrote the file. Windows updates a file's
+    /// last write and change times when the last handle that wrote it
+    /// closes, so a document stamped while such a handle stays open finds
+    /// the file changed once the save returns and closes it.
+    pub(in crate::archive) fn reopen_written(
+        &self,
+        written: Handle,
+    ) -> Result<Handle, ArchiveError> {
+        let identity = Handle::from_file(self.open_file()?)?;
+        if identity != written {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        Ok(identity)
     }
 
     #[cfg(windows)]
@@ -1997,7 +2249,7 @@ impl<'a> StagingZip<'a> {
         expected_stamp: &SourceStamp,
     ) -> Result<(), ArchiveError> {
         let staged = self.open_file()?;
-        let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
+        let stamp = SourceStamp::of(&staged)?;
         if Handle::from_file(staged)? != *identity || stamp != *expected_stamp {
             return Err(ArchiveError::DestinationChanged);
         }
@@ -2011,7 +2263,7 @@ impl<'a> StagingZip<'a> {
     ) -> Result<Handle, ArchiveError> {
         self.verify()?;
         let file = open_regular_nofollow_with_write(&self.directory, Path::new(STAGED_FILE), true)?;
-        let stamp = SourceStamp::from_metadata(file.metadata()?)?;
+        let stamp = SourceStamp::of(&file)?;
         let handle = Handle::from_file(file)?;
         if handle != *identity || stamp != *expected_stamp {
             return Err(ArchiveError::DestinationChanged);
@@ -2019,22 +2271,46 @@ impl<'a> StagingZip<'a> {
         Ok(handle)
     }
 
+    /// Point the document at the file published as the destination, and
+    /// stamp it as published. `identity` is the handle the save held the
+    /// staged file by, which may have written it; it is closed here.
     pub(super) fn finish_publication(
         &self,
         source: &mut SourceState,
-        identity: &Handle,
-    ) -> Option<String> {
+        identity: Handle,
+    ) -> Vec<String> {
         let target = self.cleanup.target;
         source.path.clone_from(&target.path);
-        let warning = target.sync_parent().err().map(|error| {
-            format!("the new archive is published, but flushing its folder entry failed: {error}")
-        });
-        // Keep the verified identity through the published name when possible.
-        // A Windows handle opened through the staging link can delay its removal.
-        if let Some(published) = self.published_identity(identity) {
+        // Hold the file through its published name when that name still
+        // opens it, which closes the handle the document read the stage by.
+        if let Some(published) = self.published_identity(&identity) {
             source.identity = published;
         }
-        warning
+        // Linking the file under its name, renaming it there and removing
+        // the staging name each move its change time, and on Windows so
+        // does closing a handle: the last handle that wrote a file updates
+        // its last write and change times when it closes, and a name is
+        // removed only when the last handle opened through it closes. So
+        // every such handle is closed and the staging name removed, which
+        // dropping the stage would do anyway, before the file is stamped,
+        // and the document checks the file as it stays.
+        drop(identity);
+        let _ = self.directory.remove_file(STAGED_FILE);
+        if let Ok(stamp) = SourceStamp::of(source.identity.as_file()) {
+            source.stamp = stamp;
+        }
+        #[cfg(test)]
+        std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
+        target
+            .sync_parent()
+            .err()
+            .map(|error| {
+                format!(
+                    "the new archive is published, but flushing its folder entry failed: {error}"
+                )
+            })
+            .into_iter()
+            .collect()
     }
 
     pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {
@@ -2059,30 +2335,18 @@ impl<'a> StagingZip<'a> {
             .join(STAGED_FILE)
     }
 
-    pub(in crate::archive) fn publish(&self, staged: &Handle) -> Result<(), ArchiveError> {
+    /// Give the verified stage file the destination's name, never
+    /// replacing a file there: see [`publish`] for how. Every way keeps the
+    /// file itself, so a document opened from the stage reads it there.
+    pub(in crate::archive) fn publish(&self, staged: &Handle) -> Result<Published, ArchiveError> {
         let target = self.cleanup.target;
-        let outcome = self
-            .directory
-            .hard_link(STAGED_FILE, &target.parent, &target.leaf);
-        #[cfg(test)]
-        let outcome = outcome.and_then(|()| {
-            if LINK_REPLY_LOST.with(std::cell::Cell::take) {
-                Err(io::Error::other("injected lost hard-link reply"))
-            } else {
-                Ok(())
-            }
-        });
-        match outcome {
-            Ok(()) => Ok(()),
-            // A network filesystem can lose the reply after creating the link.
-            Err(_) if self.destination_matches(staged) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Err(target.exists_error())
-            }
-            Err(error) => Err(ArchiveError::Io(format!(
-                "could not publish the new archive using an exclusive hard link: {error}"
-            ))),
-        }
+        let key = FileKey::of(staged.as_file())?;
+        self.verify()?;
+        self.place(Path::new(STAGED_FILE), Path::new(&target.leaf), key)
+            .map_err(|error| match error {
+                ArchiveError::DestinationExists(_) => target.exists_error(),
+                error => error,
+            })
     }
 
     /// Atomically rename the verified output over the existing destination.
@@ -2121,6 +2385,18 @@ impl<'a> StagingZip<'a> {
             reason: format!("replacing the destination failed: {error}"),
             recovery_path: self.path().to_string_lossy().into_owned(),
         }
+    }
+}
+
+/// A staged file's name is one plain component, never the main stage file.
+fn plain_staged_name(name: &Path) -> Result<(), ArchiveError> {
+    let mut components = name.components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(leaf)), None) if leaf != STAGED_FILE => Ok(()),
+        _ => Err(ArchiveError::InvalidDestination(format!(
+            "“{}” is not a plain file name",
+            name.display()
+        ))),
     }
 }
 
@@ -2209,6 +2485,16 @@ thread_local! {
     static REPLACE_FAILURE: std::cell::Cell<Option<io::ErrorKind>> =
         const { std::cell::Cell::new(None) };
     static LINK_REPLY_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PAUSE_AFTER_STAMP: std::cell::Cell<std::time::Duration> =
+        const { std::cell::Cell::new(std::time::Duration::ZERO) };
+}
+
+/// Wait `pause` after the next publication on this thread stamps the file,
+/// so that whatever the save closes after the stamp falls in a later tick
+/// of the system clock and would show in the file's times.
+#[cfg(test)]
+pub(in crate::archive) fn pause_after_next_publication_stamp(pause: std::time::Duration) {
+    PAUSE_AFTER_STAMP.with(|cell| cell.set(pause));
 }
 
 #[cfg(test)]
@@ -2433,6 +2719,9 @@ impl Drop for StagingZip<'_> {
             return;
         }
         let _ = self.directory.remove_file(STAGED_FILE);
+        for name in self.named_files().drain(..) {
+            let _ = self.directory.remove_file(name);
+        }
         self.cleanup.remove_on_drop = self.verify().is_ok();
     }
 }

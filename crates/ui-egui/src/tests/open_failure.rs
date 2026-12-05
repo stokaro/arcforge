@@ -106,8 +106,12 @@ fn failed_open_with(
     (fixture, workspace, alert)
 }
 
-fn labels(alert: &crate::NativeAlert) -> Vec<&'static str> {
-    alert.actions.iter().map(|action| action.label).collect()
+fn labels(alert: &crate::NativeAlert) -> Vec<String> {
+    alert
+        .actions
+        .iter()
+        .map(|action| action.label.to_string())
+        .collect()
 }
 
 /// The fixture ZIP cut off before its central directory.
@@ -413,4 +417,695 @@ fn show_in_the_file_manager_reveals_the_file() {
         *desktop.0.lock().unwrap(),
         std::slice::from_ref(&fixture.path)
     );
+}
+
+/// An image with a ZIP appended is not opened by guessing: the alert
+/// offers the ZIP, which then opens read-only with where it came from in
+/// Info, and the image's application (#53).
+#[test]
+fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
+    let context = egui::Context::default();
+    let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+    image.resize(700, 1);
+    image.extend_from_slice(&stored_zip_entries(&[(b"a.txt", b"first")]));
+    let (fixture, mut workspace, alert) =
+        failed_open(&image, Some(Arc::new(Shown::default())), &context);
+    let alert = alert.expect("an alert");
+    assert_eq!(alert.question, "“fixture.zip” has an archive inside it.");
+    assert!(
+        alert.detail.contains("the ZIP archive at byte 700."),
+        "{}",
+        alert.detail
+    );
+    // The interpretation ID is in Details, and the choice is a question:
+    // no error icon and no error bar behind the alert.
+    assert!(
+        alert
+            .details
+            .as_deref()
+            .is_some_and(|details| details.contains("zip@700"))
+    );
+    assert_eq!(alert.kind, AlertKind::Question);
+    assert_eq!(workspace.error, None);
+    // The image's own application still opens it as the image it starts
+    // as.
+    assert_eq!(
+        labels(&alert),
+        ["Open as ZIP", FailureAction::OpenInDefaultApp.label()]
+    );
+    assert!(workspace.document.is_none());
+
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let action = failed.actions(true, true).remove(0);
+    workspace.answer_open_failure(&failed, Some(action), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the ZIP opened");
+    assert_eq!(document.snapshot.entries.len(), 1);
+    let reason = document.snapshot.capabilities().read_only.clone();
+    assert!(
+        reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("part of a larger file")),
+        "{reason:?}"
+    );
+    let rows = crate::location_rows(&document.snapshot);
+    assert_eq!(rows, [("Opened as", "ZIP archive at byte 700".to_owned())]);
+    let state = workspace.toolbar_state();
+    assert!(state.can_extract_all);
+    assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
+    assert_eq!(fs::read(&fixture.path).unwrap(), image);
+
+    // An answer after another archive opened leaves that archive alone.
+    let (_other, mut workspace, _) = failed_open(&image, None, &context);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let valid = Fixture::new(b"entry.txt");
+    workspace.open(valid.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.answer_open_failure(
+        &failed,
+        Some(failed.actions(false, false).remove(0)),
+        &context,
+    );
+    assert_eq!(
+        workspace.status,
+        "“fixture.zip” was not opened: another archive was opened."
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        valid.path
+    );
+}
+
+/// Each way to read a file has its own button, and two of one format say
+/// where each starts, so no two read alike (#53).
+#[test]
+fn every_interpretation_has_a_button_that_reads_unlike_the_others() {
+    use crate::open_failure::{needs_review_sheet, open_as_labels};
+    let places = [("ZIP", 100), ("RAR", 2_000), ("ZIP", 1_234_567), ("", 9)];
+    assert_eq!(
+        open_as_labels(&places, false),
+        [
+            "Open as ZIP at Byte 100",
+            "Open as RAR",
+            "Open as ZIP at Byte 1,234,567",
+            "Open as Archive"
+        ]
+    );
+    assert_eq!(
+        open_as_labels(&places, true),
+        [
+            "Open as ZIP at byte 100",
+            "Open as RAR",
+            "Open as ZIP at byte 1,234,567",
+            "Open as archive"
+        ]
+    );
+    // rfd's AppKit alert has room for two buttons beside Cancel; more go
+    // to the shell's NSAlert sheet. A shell presenter, as on Windows and
+    // Linux, shows any number itself.
+    assert!(!needs_review_sheet(false, true, 2));
+    assert!(needs_review_sheet(false, true, 3));
+    assert!(!needs_review_sheet(true, true, 3));
+    assert!(!needs_review_sheet(false, false, 3));
+}
+
+/// A program followed by a RAR and then a ZIP, and the ZIP's offset.
+fn program_with_rar_and_zip(fixture: &Fixture) -> (Vec<u8>, u64) {
+    use arcforge_core::archive::rar::{RarVersion, RarWriteOptions};
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
+        plan_new_archive_inputs,
+    };
+    let input = fixture.directory.join("in-rar.txt");
+    fs::write(&input, b"from the RAR").unwrap();
+    let rar = fixture.directory.join("inner.rar");
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    create_archive(
+        &inputs,
+        &rar,
+        &CreateOptions {
+            format: CreateFormat::Rar(RarWriteOptions {
+                version: RarVersion::Rar5,
+                level: 1,
+                solid: false,
+                volume_size: None,
+            }),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut bytes = b"MZ\x90\0".to_vec();
+    bytes.resize(4096, 0);
+    bytes.extend_from_slice(&fs::read(&rar).unwrap());
+    let zip = bytes.len() as u64;
+    bytes.extend_from_slice(&stored_zip_entries(&[(b"in-zip.txt", b"from the ZIP")]));
+    (bytes, zip)
+}
+
+fn current_interpretation(workspace: &ArchiveWorkspace) -> String {
+    let document = workspace.document.as_ref().expect("an open document");
+    let location = document.snapshot.location.as_ref().expect("a location");
+    location.current().unwrap().interpretation.id.clone()
+}
+
+/// Neither archive after a program opens by default; each has a button.
+/// The one that opened offers the other with File > Open As and in the
+/// Info card's context menu, and a choice made for an earlier document
+/// changes nothing (#53).
+#[test]
+fn open_as_offers_each_archive_and_reopens_the_file_as_another() {
+    let context = egui::Context::default();
+    let scratch = Fixture::new(b"entry.txt");
+    let (bytes, zip_offset) = program_with_rar_and_zip(&scratch);
+    let zip_id = format!("zip@{zip_offset}");
+    let (fixture, mut workspace, alert) =
+        failed_open(&bytes, Some(Arc::new(Shown::default())), &context);
+    let alert = alert.expect("an alert");
+    assert_eq!(labels(&alert), ["Open as RAR", "Open as ZIP"]);
+    let keys: Vec<_> = alert
+        .actions
+        .iter()
+        .map(|action| action.access_key)
+        .collect();
+    assert_eq!(keys, ['R', 'Z']);
+    assert!(!workspace.toolbar_state().can_open_as);
+
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let open_zip = failed.actions(true, true).remove(1);
+    workspace.answer_open_failure(&failed, Some(open_zip), &context);
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), zip_id);
+    let rows = crate::location_rows(&workspace.document.as_ref().unwrap().snapshot);
+    assert!(
+        rows.contains(&("Can also open as", "RAR archive at byte 4,096".to_owned())),
+        "{rows:?}"
+    );
+    assert!(workspace.toolbar_state().can_open_as);
+    let menu = workspace.open_as_menu();
+    let [
+        crate::MenuEntry::Item {
+            title,
+            enabled: true,
+            command,
+            ..
+        },
+    ] = menu.as_slice()
+    else {
+        panic!("{menu:?}");
+    };
+    assert_eq!(title, "Open as RAR");
+    assert_eq!(
+        *command,
+        crate::MenuCommand::Workspace(WorkspaceCommand::OpenAsInterpretation("rar@4096".into()))
+    );
+
+    // File > Open As asks with the same buttons.
+    workspace.dispatch_command(WorkspaceCommand::OpenAs, &context);
+    let alert = workspace.open_failure_alert().expect("Open As asks");
+    assert_eq!(alert.question, "Open “fixture.zip” another way?");
+    assert!(
+        alert.detail.contains("RAR archive at byte 4,096"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(labels(&alert), ["Open as RAR"]);
+    let Some(Pending::Ask(offer)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    workspace.answer_open_failure(&offer, Some(offer.actions(true, true).remove(0)), &context);
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), "rar@4096");
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.entries.len(),
+        1
+    );
+
+    // The Info card's item opens the other one at once.
+    workspace.dispatch_command(
+        WorkspaceCommand::OpenAsInterpretation(zip_id.clone()),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), zip_id);
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+
+    // An answer after another archive opened leaves that archive alone.
+    workspace.dispatch_command(WorkspaceCommand::OpenAs, &context);
+    let Some(Pending::Ask(offer)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    let other = Fixture::new(b"entry.txt");
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.answer_open_failure(
+        &offer,
+        Some(offer.actions(false, false).remove(0)),
+        &context,
+    );
+    assert_eq!(
+        workspace.status,
+        "“fixture.zip” was not opened again: another archive was opened."
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+    // A ZIP that starts its file has no other reading.
+    assert!(!workspace.toolbar_state().can_open_as);
+    assert!(workspace.open_as_menu().is_empty());
+}
+
+/// A secondary click on the Info card of a file that can be read another
+/// way shows Open As as a native context menu (#53).
+#[test]
+fn the_info_card_menu_offers_the_other_interpretations() {
+    let context = egui::Context::default();
+    let scratch = Fixture::new(b"entry.txt");
+    let (bytes, _) = program_with_rar_and_zip(&scratch);
+    let (_fixture, mut workspace, _) = failed_open(&bytes, None, &context);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open As is offered");
+    };
+    workspace.answer_open_failure(
+        &failed,
+        Some(failed.actions(false, false).remove(0)),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), "rar@4096");
+    // The Info tab, as Windows, GNOME and the macOS window with its
+    // toolbar show it.
+    workspace.native_toolbar_attached = true;
+    workspace.native_inspector_in_titlebar = false;
+    workspace.set_native_context_menus(true);
+    workspace.inspector_tab = 1;
+    let size = egui::vec2(1300.0, 900.0);
+    let mut output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    for frame_index in 1..4 {
+        output = native_workspace_frame(&context, &mut workspace, size, frame_index, vec![]);
+    }
+    let (row, _) = painted_text_rect(&output, "Can also open as").expect("the location row");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        row.center(),
+        egui::PointerButton::Secondary,
+        4,
+    );
+    let menu = workspace.take_context_menu().expect("a native menu");
+    let titles: Vec<_> = menu
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            crate::MenuEntry::Item { title, .. } => Some(title.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["Open as ZIP"]);
+}
+
+/// A wrong file chosen for a missing volume fails the open as a refused
+/// choice: it is forgotten and Choose File… is offered again, so the next
+/// open asks for the volume again (#84).
+#[test]
+fn a_wrong_file_chosen_for_a_volume_is_forgotten_after_the_failure() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("set");
+    fs::create_dir(&folder).unwrap();
+    let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
+    for part in [1, 3] {
+        let name = format!("multivol.part{part}.rar");
+        fs::copy(vendored.join(&name), folder.join(&name)).unwrap();
+    }
+    let first = folder.join("multivol.part1.rar");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(first.clone(), &context);
+    finish_job(&mut workspace);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("the missing volume is asked for");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+    workspace.native_picker_request = None;
+    // The third volume is not the second.
+    workspace.sidecar_chosen(Some(folder.join("multivol.part3.rar")), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_none());
+    assert!(
+        workspace
+            .sidecar_files
+            .as_ref()
+            .is_none_or(|(_, files)| files.is_empty()),
+        "{:?}",
+        workspace.sidecar_files
+    );
+    let Some(Pending::Ask(refused)) = workspace.open_failure.take() else {
+        panic!("the refused choice is reported");
+    };
+    assert!(
+        refused
+            .actions(true, false)
+            .contains(&FailureAction::ChooseFile),
+        "{:?}",
+        refused.diagnosis
+    );
+    workspace.open_failure = None;
+    workspace.open(first, &context);
+    finish_job(&mut workspace);
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“multivol.part1.rar” needs its volume 2, which is missing."
+    );
+}
+
+/// A volume set whose second volume is elsewhere asks for it by name; Choose
+/// File… opens the platform's open panel, and the file chosen there opens
+/// the set (#84).
+#[test]
+fn a_missing_volume_is_chosen_in_the_open_panel_and_the_set_opens() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("set");
+    let elsewhere = fixture.directory.join("elsewhere");
+    fs::create_dir(&folder).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
+    for part in [1, 3] {
+        let name = format!("multivol.part{part}.rar");
+        fs::copy(vendored.join(&name), folder.join(&name)).unwrap();
+    }
+    let moved = elsewhere.join("second.bin");
+    fs::copy(vendored.join("multivol.part2.rar"), &moved).unwrap();
+    let first = folder.join("multivol.part1.rar");
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(first.clone(), &context);
+    finish_job(&mut workspace);
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“multivol.part1.rar” needs its volume 2, which is missing."
+    );
+    assert!(
+        alert.detail.contains("“multivol.part2.rar”"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::Reveal.label()
+        ]
+    );
+
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Choose File… is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+    assert_eq!(
+        workspace.native_picker_request,
+        Some(crate::NativePickerPurpose::Sidecar)
+    );
+    let choice = workspace
+        .sidecar_choice
+        .clone()
+        .expect("what the panel is for");
+    assert_eq!(
+        choice.panel_title(),
+        "Choose “multivol.part2.rar”, volume 2 of “multivol.part1.rar”"
+    );
+    // The file is given under the name as the file system has it.
+    assert_eq!(choice.native, "multivol.part2.rar");
+    assert_eq!(choice.path.parent(), Some(folder.as_path()));
+
+    // Cancelling the panel leaves the window empty.
+    workspace.native_picker_request = None;
+    workspace.sidecar_chosen(None, &context);
+    assert!(workspace.document.is_none() && workspace.current.is_none());
+    assert_eq!(
+        workspace.status,
+        "“multivol.part1.rar” was not opened: no file was chosen."
+    );
+
+    // Choosing the file opens the set with it.
+    workspace.sidecar_choice = Some(choice);
+    workspace.sidecar_chosen(Some(moved.clone()), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the set opened");
+    assert_eq!(document.snapshot.entries.len(), 1);
+    let properties = arcforge_core::archive::archive_properties(
+        &document.snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(properties.volume_count, Some(3));
+    assert!(
+        document
+            .snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("it is a volume set")),
+        "{:?}",
+        document.snapshot.warnings
+    );
+    let state = workspace.toolbar_state();
+    assert!(state.can_extract_all);
+    assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
+}
+
+/// Open `path` in a new workspace that can show files, and return the
+/// workspace and the alert it asks.
+fn open_failing(path: &Path, context: &egui::Context) -> (ArchiveWorkspace, crate::NativeAlert) {
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.set_applications(Arc::new(Apps::default()));
+    workspace.open(path.to_owned(), context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_none(), "{}", path.display());
+    let alert = workspace
+        .open_failure_alert()
+        .unwrap_or_else(|| panic!("an alert for {}", path.display()));
+    (workspace, alert)
+}
+
+fn file_names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Each file of a split ZIP says it is one, as the CLI's exit code 7
+/// does, and offers only Show in Finder: no Scan for Entries, which would
+/// read one file as a damaged ZIP, and no Open in Default App (#84).
+#[test]
+fn a_split_zip_says_what_it_is_and_offers_only_show() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("split");
+    fs::create_dir(&folder).unwrap();
+    let mut bytes = stored_zip_entries(&[(b"a.txt", b"first"), (b"b.txt", b"second")]);
+    let end = bytes
+        .windows(4)
+        .rposition(|window| window == b"PK\x05\x06")
+        .unwrap();
+    bytes[end + 4..end + 8].copy_from_slice(&[1, 0, 1, 0]);
+    let cut = bytes.len() / 2;
+    fs::write(
+        folder.join("Notes.z01"),
+        [b"PK\x07\x08".as_slice(), &bytes[..cut]].concat(),
+    )
+    .unwrap();
+    fs::write(folder.join("Notes.zip"), &bytes[cut..]).unwrap();
+    for name in ["Notes.z01", "Notes.zip"] {
+        let (_, alert) = open_failing(&folder.join(name), &context);
+        assert_eq!(
+            alert.question,
+            format!("“{name}” is part of a split ZIP archive, which ArcForge cannot open yet.")
+        );
+        assert!(alert.detail.contains("(#491)"), "{}", alert.detail);
+        assert_eq!(labels(&alert), [FailureAction::Reveal.label()], "{name}");
+        assert!(!alert.loses_data);
+    }
+    assert_eq!(file_names(&folder), ["Notes.z01", "Notes.zip"]);
+}
+
+/// The sets with recovery volumes that RAR 6.24 wrote, in `folder`.
+fn recovery_sets(folder: &Path) {
+    let text = include_str!("../../../../tests/fixtures/rar-recovery-volumes.hex");
+    let mut files: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        if line.contains('.') {
+            files.push((line.to_owned(), String::new()));
+        } else if let Some((_, hex)) = files.last_mut() {
+            hex.push_str(line.trim());
+        }
+    }
+    for (name, hex) in files {
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect();
+        fs::write(folder.join(name), bytes).unwrap();
+    }
+}
+
+/// A RAR recovery volume says it is one and offers only Show in Finder;
+/// a set missing a volume asks for it with Choose File… although recovery
+/// volumes sit beside it, as the CLI exits 7 and 17 (#84).
+#[test]
+fn a_recovery_volume_says_what_it_is_and_a_missing_volume_is_still_asked_for() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("set");
+    fs::create_dir(&folder).unwrap();
+    recovery_sets(&folder);
+    for name in ["rev3.part1.rev", "rev5.part2.rev"] {
+        let (_, alert) = open_failing(&folder.join(name), &context);
+        assert_eq!(
+            alert.question,
+            format!("“{name}” is a RAR recovery volume, not an archive.")
+        );
+        assert!(alert.detail.contains("(#83)"), "{}", alert.detail);
+        assert_eq!(labels(&alert), [FailureAction::Reveal.label()], "{name}");
+    }
+    fs::remove_file(folder.join("rev5.part2.rar")).unwrap();
+    let (_, alert) = open_failing(&folder.join("rev5.part1.rar"), &context);
+    assert_eq!(
+        alert.question,
+        "“rev5.part1.rar” needs its volume 2, which is missing."
+    );
+    assert!(
+        alert.detail.contains("“rev5.part2.rar”"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::Reveal.label()
+        ]
+    );
+    assert!(!folder.join("rev5.part2.rar").exists());
+}
+
+/// The alert for one volume of a RAR set read from inside another file,
+/// which the CLI reports for `--inner` with exit code 7. The desktop opens
+/// an entry as an archive only with the nested documents of #54, so the
+/// failure is given here as the worker would report it.
+#[test]
+fn a_volume_inside_another_file_says_a_set_opens_from_its_own_files() {
+    use arcforge_core::archive::{ArchiveError, UnsupportedLayout};
+    let path = Path::new("multivol.part1.rar");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.set_applications(Arc::new(Apps::default()));
+    workspace.open_failure = Some(Pending::Ask(Box::new(
+        crate::open_failure::OpenFailed::new(
+            path,
+            &ArchiveError::UnsupportedLayout(UnsupportedLayout::EnclosedRarVolume),
+        ),
+    )));
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“multivol.part1.rar” holds one volume of a RAR volume set."
+    );
+    assert!(
+        alert.detail.contains("Extract the volumes into one folder"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(labels(&alert), [FailureAction::Reveal.label()]);
+}
+
+/// A numbered byte split missing a part asks for it by name, as the CLI
+/// exits 17; Choose File… opens the platform's open panel for that part,
+/// and the file chosen there opens the joined archive (#84).
+#[test]
+fn a_missing_part_of_a_byte_split_is_chosen_in_the_open_panel() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = fixture.directory.join("split");
+    let elsewhere = fixture.directory.join("elsewhere");
+    fs::create_dir(&folder).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    let mut state = 0x1234_5679_u32;
+    let noise: Vec<u8> = (0..30_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    let bytes = stored_zip_entries(&[(b"payload.bin", &noise), (b"note.txt", b"kept")]);
+    let parts: Vec<PathBuf> = bytes
+        .chunks(bytes.len().div_ceil(3))
+        .enumerate()
+        .map(|(index, chunk)| {
+            let path = folder.join(format!("Notes.zip.{:03}", index + 1));
+            fs::write(&path, chunk).unwrap();
+            path
+        })
+        .collect();
+    let moved = elsewhere.join("second.bin");
+    fs::rename(&parts[1], &moved).unwrap();
+
+    let (mut workspace, alert) = open_failing(&parts[0], &context);
+    assert_eq!(
+        alert.question,
+        "“Notes.zip.001” needs its volume 2, which is missing."
+    );
+    assert!(alert.detail.contains("“Notes.zip.002”"), "{}", alert.detail);
+    assert_eq!(
+        labels(&alert),
+        [
+            FailureAction::ChooseFile.label(),
+            FailureAction::Reveal.label()
+        ]
+    );
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Choose File… is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+    assert_eq!(
+        workspace.native_picker_request,
+        Some(crate::NativePickerPurpose::Sidecar)
+    );
+    let choice = workspace.sidecar_choice.clone().expect("the panel's part");
+    assert_eq!(choice.native, "Notes.zip.002");
+    assert_eq!(choice.path.parent(), Some(folder.as_path()));
+    workspace.native_picker_request = None;
+    workspace.sidecar_chosen(Some(moved), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().expect("the split opened");
+    let names: Vec<_> = document
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["payload.bin", "note.txt"]);
+    assert_eq!(file_names(&folder), ["Notes.zip.001", "Notes.zip.003"]);
 }

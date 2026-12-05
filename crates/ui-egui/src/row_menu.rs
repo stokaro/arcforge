@@ -187,7 +187,7 @@ impl PendingMenu {
 
 /// macOS and GTK open a context menu on the button press; Windows opens it
 /// on the release, with `WM_CONTEXTMENU`.
-const OPENS_ON_PRESS: bool = !cfg!(windows);
+pub(super) const OPENS_ON_PRESS: bool = !cfg!(windows);
 
 /// Finder and `NSTableView` keep the selection when the user right-clicks
 /// a row outside it (`clickedRow`); Explorer and GNOME Files select the row.

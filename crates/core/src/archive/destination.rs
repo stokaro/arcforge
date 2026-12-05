@@ -55,6 +55,19 @@ impl DestinationParent {
         })
     }
 
+    /// Refuse a new file named `leaf` in this folder when the name is one
+    /// ArcForge keeps for its extraction stages, as an extracted entry's
+    /// is refused.
+    pub fn refuse_stage_name(&self, leaf: &std::ffi::OsStr) -> Result<(), ArchiveError> {
+        if super::extraction::reserved_stage_name(leaf) {
+            return Err(ArchiveError::InvalidDestination(format!(
+                "“{}” is a name ArcForge keeps for its extraction stages; choose another name",
+                self.parent_path.join(leaf).display()
+            )));
+        }
+        Ok(())
+    }
+
     pub fn exists_error(&self) -> ArchiveError {
         ArchiveError::DestinationExists(self.path.to_string_lossy().into_owned())
     }

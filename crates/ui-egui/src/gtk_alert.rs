@@ -92,7 +92,7 @@ fn invocation(alert: &NativeAlert, parent: Option<&str>) -> Invocation {
         let id = format!("action-{index}");
         arguments.push(format!(
             "--response={id}:{appearance}:{}",
-            zenity::with_mnemonic(action.label, action.access_key)
+            zenity::with_mnemonic(&action.label, action.access_key)
         ));
         responses.push((id, Some(index)));
     }
@@ -332,7 +332,7 @@ fn show_open_path(request: OpenPathRequest, parent: Parent) -> OpenPathResult {
         detail: String::new(),
         details: None,
         actions: vec![AlertAction {
-            label: "Open",
+            label: "Open".into(),
             access_key: 'O',
         }],
         loses_data: false,
@@ -518,7 +518,7 @@ mod tests {
             detail: "2 other entries are intact.".into(),
             details: Some("Guide.txt: the CRC32 does not match".into()),
             actions: vec![AlertAction {
-                label: "Select Damaged Entries",
+                label: "Select Damaged Entries".into(),
                 access_key: 'S',
             }],
             close_requested: None,

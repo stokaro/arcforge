@@ -48,11 +48,16 @@ mod metadata;
 
 #[path = "extraction_links.rs"]
 mod links;
+#[path = "extraction_stage.rs"]
+mod stage;
 use metadata::AppliedMetadata;
 pub use metadata::{
     ExtractionEntryMetadata, ExtractionMetadataItem, ExtractionMetadataReport,
     ExtractionPermissionsAction, ExtractionTimeAction,
 };
+#[cfg(unix)]
+use stage::StageHome;
+use stage::{StageError, StageHomes};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtractionSelection {
@@ -374,6 +379,10 @@ pub struct ExtractionPreview {
     pub metadata_policy: Option<MetadataPolicy>,
     /// See [`ExtractionPlan::single_top_level`].
     pub single_top_level: Option<String>,
+    /// What the extraction cannot do as asked, such as replacing items in a
+    /// folder where no protected stage can be made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Validate the complete selection without touching the destination filesystem.
@@ -478,8 +487,9 @@ fn export_entry_to(
     stream_limits.operation_timeout = limits.operation_timeout.saturating_sub(started.elapsed());
     let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
     let mark = stream.download_mark()?;
-    let parent_path = target.parent_path.to_string_lossy();
-    let (stage, mut file) = ReplacementStage::new(&target.parent, &parent_path, true)?;
+    let homes = StageHomes::new(&target.parent_path);
+    let (stage, mut file) =
+        ReplacementStage::new(&target.parent, &target.parent_path, &homes, true)?;
     let mut moved = false;
     let result = (|| {
         let (directory, leaf) = stage.location(&target.parent);
@@ -587,14 +597,7 @@ fn export_entry_to(
         }
         Ok(copied)
     })();
-    finish_replacement_stage(
-        &stage,
-        &target.parent,
-        &file,
-        !moved,
-        &parent_path,
-        warnings,
-    );
+    finish_replacement_stage(&stage, &target.parent, &file, !moved, warnings);
     result
 }
 
@@ -706,6 +709,31 @@ fn selected_ids(
     Ok(ids)
 }
 
+/// The selected entries a later selected entry with the same path replaces,
+/// in an archive whose later entries replace earlier ones.
+fn superseded(
+    snapshot: &ArchiveSnapshot,
+    ids: &BTreeSet<EntryId>,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+) -> Result<HashSet<EntryId>, ArchiveError> {
+    let mut superseded = HashSet::new();
+    if !snapshot.session.later_entries_replace() {
+        return Ok(superseded);
+    }
+    let mut latest = HashMap::<&str, EntryId>::new();
+    for &id in ids {
+        check_job(started, limits, cancel)?;
+        let entry = entry_by_id(snapshot, id)?;
+        let path = entry.name.display.trim_end_matches('/');
+        if let Some(earlier) = latest.insert(path, id) {
+            superseded.insert(earlier);
+        }
+    }
+    Ok(superseded)
+}
+
 fn entry_by_id(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<&ArchiveEntry, ArchiveError> {
     snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))
 }
@@ -771,13 +799,40 @@ fn prepare_plan(
     };
     let mut nodes = BTreeMap::<String, PathNode>::new();
     let mut plan_bytes = 0usize;
+    let superseded = superseded(snapshot, &ids, limits, cancel, started)?;
     for id in ids {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
+        if superseded.contains(&id) {
+            plan.skipped.push(SkippedOutput {
+                entry_id: Some(id),
+                path: entry.name.display.clone(),
+                reason: SkipReason::Superseded,
+            });
+            continue;
+        }
+        if let Some(reason) = snapshot.session.extraction_skip(id) {
+            plan.skipped.push(SkippedOutput {
+                entry_id: Some(id),
+                path: entry.name.display.clone(),
+                reason,
+            });
+            continue;
+        }
         // A link is extracted only when the provider says what it refers
         // to; its target is checked when it is created.
         let link = entry.kind == EntryKind::Symlink
             && matches!(entry.link, Some(EntryLink::Symbolic { .. }));
+        // A device, FIFO or socket is never created: it is reported and the
+        // rest goes on, as nothing is written for it.
+        if entry.kind == EntryKind::Special && is_device_or_fifo(entry) {
+            plan.skipped.push(SkippedOutput {
+                entry_id: Some(id),
+                path: entry.name.display.clone(),
+                reason: SkipReason::SpecialFile,
+            });
+            continue;
+        }
         if !(link || matches!(entry.kind, EntryKind::File | EntryKind::Directory)) {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id}: links, special files and inconsistent file types cannot be extracted"
@@ -988,7 +1043,22 @@ fn validated_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<Str
         name
     };
     validate_portable_path(entry.id, path, limits)?;
+    if path.split('/').any(stage::reserved_name) {
+        return Err(ArchiveError::UnsafeEntryPath {
+            entry_id: entry.id,
+            reason: "a name reserved for ArcForge's extraction staging".into(),
+        });
+    }
     Ok(path.to_owned())
+}
+
+/// Whether the archive records the entry as a character or block device, a
+/// FIFO or a socket, from the file type bits of its POSIX mode.
+fn is_device_or_fifo(entry: &ArchiveEntry) -> bool {
+    matches!(
+        entry.unix_mode.map(|mode| mode & 0o170_000),
+        Some(0o010_000 | 0o020_000 | 0o060_000 | 0o140_000)
+    )
 }
 
 pub(super) fn portable_collision_key(path: &str) -> String {
@@ -1039,6 +1109,14 @@ pub(super) fn validate_portable_path(
         }
     }
     Ok(())
+}
+
+/// Whether `name` is one ArcForge keeps for its extraction stages: a stage
+/// folder's, or a Windows replacement's with `.part`. A later extraction
+/// removes a folder with such a name that looks like a stage a crash left,
+/// so no file ArcForge writes takes one.
+pub(in crate::archive) fn reserved_stage_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(stage::reserved_name)
 }
 
 pub(in crate::archive) fn reserved_device_name(component: &str) -> bool {
@@ -1152,34 +1230,39 @@ pub fn preview_extraction(
     // Review must refuse a mark that execution would fail to read or carry.
     let _ = stream.download_mark()?;
     stream.finish()?;
-    let (path, root, source) = match options.placement {
+    // `path` is the folder that `root` opens: for a new directory, the
+    // parent it is created in.
+    let (destination_path, path, root, source) = match options.placement {
         Placement::NewDirectory => {
             let target = DestinationParent::open(
                 destination,
                 "choose a new directory under an existing parent",
             )?;
             require_absent_extraction_target(&target)?;
-            (target.path, target.parent, None)
+            (target.path, target.parent_path, target.parent, None)
         }
         Placement::ExistingDirectory => {
             let existing = ExistingRoot::open(destination)?;
             (
+                existing.path.clone(),
                 existing.path,
                 existing.dir,
                 Some(source_identity(snapshot)?),
             )
         }
     };
+    let homes = StageHomes::new(&path);
     let walk = preflight(
         &plan,
         (&root, source.as_ref()),
         options,
         snapshot,
-        limits,
-        cancel,
-        started,
+        (limits, cancel, started),
+        &homes,
     )?;
     let metadata = if options.preserve_metadata {
+        // A folder made without a stage keeps the file system's metadata;
+        // the warning about its folder says why.
         let excluded: HashSet<_> = walk
             .items
             .iter()
@@ -1190,6 +1273,7 @@ pub fn preview_extraction(
                 )
             })
             .filter_map(|item| item.entry_id)
+            .chain(walk.unstaged.iter().copied())
             .collect();
         let planned: HashSet<EntryId> = plan.entries.iter().map(|entry| entry.entry_id).collect();
         let mut entries = Vec::new();
@@ -1219,7 +1303,7 @@ pub fn preview_extraction(
     Ok(ExtractionPreview {
         snapshot_id: plan.snapshot_id,
         metadata_revision: plan.metadata_revision,
-        destination: path.to_string_lossy().into_owned(),
+        destination: destination_path.to_string_lossy().into_owned(),
         placement: options.placement,
         created: walk.created,
         items: walk.items,
@@ -1228,6 +1312,7 @@ pub fn preview_extraction(
         metadata,
         metadata_policy: options.metadata_policy(snapshot),
         single_top_level: plan.single_top_level,
+        warnings: homes.take_warnings(),
     })
 }
 
@@ -1334,7 +1419,7 @@ impl ExistingRoot {
 /// The opened archive's identity. Replace and Keep Newer never take the name
 /// of the archive being read, which an Extract Here next to it could reach.
 fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
-    Handle::from_path(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
+    super::source::identity_at(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
 }
 
 /// Turn a replacement of the source archive, or of another name for it,
@@ -1400,6 +1485,9 @@ struct Walk {
     created: u64,
     items: Vec<PreviewItem>,
     blocked: u64,
+    /// New folders with metadata that no stage can be made for. They are
+    /// created in place, and their metadata is not restored.
+    unstaged: HashSet<EntryId>,
 }
 
 #[derive(Clone, Copy)]
@@ -1432,36 +1520,50 @@ fn directory_needs_staging(
             .is_some_and(|entry| ExtractionEntryMetadata::from_entry(entry).has_restorable_fields())
 }
 
+/// The folders with metadata of a new destination below `parent` that
+/// cannot be staged, with a warning when there are any. Every folder of the
+/// new destination shares its file system and inherited ACL, so either all
+/// of them can be staged or none.
 #[cfg(unix)]
 fn check_new_directory_staging(
     plan: &ExtractionPlan,
     parent: &Dir,
-    options: &ExtractionOptions,
-    snapshot: &ArchiveSnapshot,
+    (options, snapshot): (&ExtractionOptions, &ArchiveSnapshot),
+    homes: &StageHomes,
     check: impl Fn() -> Result<(), ArchiveError>,
-) -> Result<(), ArchiveError> {
+) -> Result<HashSet<EntryId>, ArchiveError> {
+    let mut pinned = HashSet::new();
     if options.preserve_metadata {
         for node in &plan.outputs {
             check()?;
             if node.directory && directory_needs_staging(options, snapshot, node.entry) {
-                require_planned_stage_parent(parent, "")?;
-                break;
+                pinned.extend(node.entry);
             }
         }
     }
-    Ok(())
+    if !pinned.is_empty() {
+        let path = homes.absolute("");
+        if let Err(message) = homes.probe_below(parent, &path)? {
+            homes.note_unavailable(&path, &message);
+            return Ok(pinned);
+        }
+    }
+    Ok(HashSet::new())
 }
 
-/// Check every output against the destination as it is now.
+/// Check every output against the destination as it is now. A stage that
+/// `homes` cannot place is noted there: a replacement is then skipped, and a
+/// folder is created without its metadata.
 fn preflight(
     plan: &ExtractionPlan,
     root: (&Dir, Option<&Handle>),
     options: &ExtractionOptions,
     snapshot: &ArchiveSnapshot,
-    limits: &ExtractionLimits,
-    cancel: &CancellationToken,
-    started: Instant,
+    (limits, cancel, started): (&ExtractionLimits, &CancellationToken, Instant),
+    _homes: &StageHomes,
 ) -> Result<Walk, ArchiveError> {
+    #[cfg(unix)]
+    let homes = _homes;
     let mut walk = Walk {
         created: 0,
         items: plan
@@ -1482,13 +1584,17 @@ fn preflight(
             })
             .collect(),
         blocked: 0,
+        unstaged: HashSet::new(),
     };
     let (root, source) = root;
     let Some(source) = source else {
         #[cfg(unix)]
-        check_new_directory_staging(plan, root, options, snapshot, || {
-            check_job(started, limits, cancel)
-        })?;
+        {
+            walk.unstaged =
+                check_new_directory_staging(plan, root, (options, snapshot), homes, || {
+                    check_job(started, limits, cancel)
+                })?;
+        }
         walk.created = plan.outputs.len() as u64;
         return Ok(walk);
     };
@@ -1533,7 +1639,11 @@ fn preflight(
                 #[cfg(unix)]
                 if pinned {
                     let directory = preview_parent(root, _volume_at, &mut opened)?;
-                    require_planned_stage_parent(directory, parent)?;
+                    let at = homes.absolute(_volume_at);
+                    if let Err(message) = homes.probe_below(directory, &at)? {
+                        homes.note_unavailable(&homes.absolute(parent), &message);
+                        walk.unstaged.extend(node.entry);
+                    }
                 }
                 walk.created += 1;
                 parent_state
@@ -1543,8 +1653,8 @@ fn preflight(
                 match probe(directory, name)? {
                     None => {
                         #[cfg(unix)]
-                        if pinned {
-                            require_protected_stage_parent(directory, parent)?;
+                        if pinned && !probe_stage(homes, directory, parent)? {
+                            walk.unstaged.extend(node.entry);
                         }
                         walk.created += 1;
                         PlannedFolder::New(parent)
@@ -1565,14 +1675,23 @@ fn preflight(
                             }
                             Decision::Replace => {
                                 #[cfg(unix)]
-                                require_protected_stage_parent(directory, parent)?;
-                                walk.items.push(item(found, OutputAction::Replace));
+                                let action = if probe_stage(homes, directory, parent)? {
+                                    OutputAction::Replace
+                                } else {
+                                    walk.blocked += 1;
+                                    OutputAction::Blocked {
+                                        reason: BlockReason::StageUnavailable,
+                                    }
+                                };
+                                #[cfg(not(unix))]
+                                let action = OutputAction::Replace;
+                                walk.items.push(item(found, action));
                                 PlannedFolder::Skipped
                             }
                             Decision::KeepBoth => {
                                 #[cfg(unix)]
-                                if pinned {
-                                    require_protected_stage_parent(directory, parent)?;
+                                if pinned && !probe_stage(homes, directory, parent)? {
+                                    walk.unstaged.extend(node.entry);
                                 }
                                 let candidate = keep_both_candidate(
                                     directory,
@@ -1610,6 +1729,18 @@ fn preflight(
         }
     }
     Ok(walk)
+}
+
+/// Whether a stage for output renamed into `directory`, the output folder
+/// at `path`, could be made. When it could not, `homes` notes why.
+#[cfg(unix)]
+fn probe_stage(homes: &StageHomes, directory: &Dir, path: &str) -> io::Result<bool> {
+    let folder = homes.absolute(path);
+    let result = homes.probe(directory, &folder)?;
+    if let Err(message) = &result {
+        homes.note_unavailable(&folder, message);
+    }
+    Ok(result.is_ok())
 }
 
 #[cfg(test)]
@@ -1729,10 +1860,22 @@ fn extract_impl(
         Layout::from(options),
     )?;
     check_choices(&plan, options)?;
+    // A link whose file is left out is read where that file is.
+    let places = links::read_places(&plan.entries, snapshot);
     if options.preserve_metadata {
         // Complete each subtree before setting its directory metadata. The
         // open directory handles are then bounded by the existing depth limit.
-        subtree_order(&mut plan.entries);
+        subtree_order(&mut plan.entries, &places);
+    } else if !places.is_empty() {
+        plan.entries.sort_by_key(|entry| {
+            (
+                places
+                    .get(&entry.entry_id)
+                    .copied()
+                    .unwrap_or(entry.entry_id),
+                entry.entry_id,
+            )
+        });
     }
     let new_target = match options.placement {
         Placement::NewDirectory => Some(DestinationParent::open(
@@ -1768,10 +1911,6 @@ fn extract_impl(
         target.verify_parent()?;
         require_absent_extraction_target(&target)?;
         free_space::check_needed(free_space::volume_space(&target.parent), plan.total_bytes)?;
-        #[cfg(unix)]
-        check_new_directory_staging(&plan, &target.parent, options, snapshot, || {
-            check_job(started, limits, cancel)
-        })?;
         target
             .parent
             .create_dir_with(&target.leaf, &private_directory_builder())
@@ -1786,14 +1925,14 @@ fn extract_impl(
     } else {
         let existing = existing.expect("an existing destination for this placement");
         let source = source_identity(snapshot)?;
+        // Execution warns about stages again where it needs them.
         let walk = preflight(
             &plan,
             (&existing.dir, Some(&source)),
             options,
             snapshot,
-            limits,
-            cancel,
-            started,
+            (limits, cancel, started),
+            &StageHomes::new(&existing.path),
         )?;
         if walk.blocked > 0 {
             let paths = walk
@@ -1857,6 +1996,7 @@ fn extract_impl(
             Root::Existing(_) => Some(source_identity(snapshot)?),
             Root::New(_) => None,
         },
+        StageHomes::new(&display_root),
     );
     let mut identity = None;
     let operation = (|| -> Result<(), ArchiveError> {
@@ -1968,6 +2108,7 @@ fn extract_impl(
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
+    report.warnings.extend(placer.homes.take_warnings());
     if mark.is_some() {
         report.download_mark = if marker.not_stored {
             report.warnings.push(EXTRACTED_MARK_NOT_KEPT.into());
@@ -2137,10 +2278,7 @@ impl<'p> Output<'_, 'p> {
             }
             FileTarget::Write { file, name, how } => (file, name, how),
         };
-        let on_disk = match &how {
-            WriteKind::Replace { stage, .. } => join(&parent_actual, &stage.relative_path()),
-            _ => join(&parent_actual, &written),
-        };
+        let on_disk = how.marked_path(&parent_actual, &written);
         let output_path = join(&parent_actual, &written);
         self.report.incomplete = Some(IncompleteExtractionEntry {
             entry_id: entry.entry_id,
@@ -2153,7 +2291,8 @@ impl<'p> Output<'_, 'p> {
         let copied = (|| -> Result<bool, ArchiveError> {
             // Marked before any byte is written, so a payload never
             // exists without the mark when the destination can store it.
-            self.marker.file(&file, self.display_root, &on_disk)?;
+            self.marker
+                .file(&file, self.display_root, on_disk.as_deref())?;
             let volume = file.try_clone()?;
             let verified = {
                 #[cfg(test)]
@@ -2276,7 +2415,6 @@ impl<'p> Output<'_, 'p> {
                             &directory,
                             &file,
                             false,
-                            &parent_actual,
                             &mut self.report.warnings,
                         );
                         self.report.replaced.push(ReplacedOutput {
@@ -2292,7 +2430,6 @@ impl<'p> Output<'_, 'p> {
                             &directory,
                             &file,
                             false,
-                            &parent_actual,
                             &mut self.report.warnings,
                         );
                         self.report.incomplete = None;
@@ -2307,7 +2444,6 @@ impl<'p> Output<'_, 'p> {
                             &directory,
                             &file,
                             true,
-                            &parent_actual,
                             &mut self.report.warnings,
                         );
                         return Err(error);
@@ -2323,7 +2459,6 @@ impl<'p> Output<'_, 'p> {
                             &directory,
                             &file,
                             true,
-                            &parent_actual,
                             &mut self.report.warnings,
                         );
                         self.report.skipped.push(SkippedOutput {
@@ -2421,8 +2556,15 @@ fn open_output_directory(
 /// the folder. Siblings keep archive order, by the first entry each one
 /// holds: a solid archive is then read in one pass wherever its layout
 /// allows, instead of from its start for each entry that comes earlier in
-/// path order than in the archive.
-fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
+/// path order than in the archive. An entry in `places` counts as being
+/// where the entry it reads is.
+fn subtree_order(entries: &mut [PlannedExtractionEntry], places: &HashMap<EntryId, EntryId>) {
+    let place = |entry: &PlannedExtractionEntry| {
+        places
+            .get(&entry.entry_id)
+            .copied()
+            .unwrap_or(entry.entry_id)
+    };
     fn ends(path: &str) -> impl Iterator<Item = usize> + '_ {
         path.match_indices('/')
             .map(|(at, _)| at)
@@ -2430,11 +2572,12 @@ fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
     }
     let mut first: HashMap<&str, EntryId> = HashMap::new();
     for entry in entries.iter() {
+        let at = place(entry);
         for end in ends(&entry.path) {
             first
                 .entry(&entry.path[..end])
-                .and_modify(|id| *id = (*id).min(entry.entry_id))
-                .or_insert(entry.entry_id);
+                .and_modify(|id| *id = (*id).min(at))
+                .or_insert(at);
         }
     }
     let keys: HashMap<EntryId, Vec<EntryId>> = entries
@@ -2449,6 +2592,7 @@ fn subtree_order(entries: &mut [PlannedExtractionEntry]) {
     entries.sort_by(|left, right| {
         keys[&left.entry_id]
             .cmp(&keys[&right.entry_id])
+            .then(place(left).cmp(&place(right)))
             .then(left.entry_id.cmp(&right.entry_id))
     });
 }
@@ -2494,6 +2638,8 @@ struct Placer<'a> {
     folders: HashMap<String, Option<String>>,
     /// The handle obtained when the current explicit folder was created.
     new_explicit_directory: Option<(EntryId, Dir)>,
+    /// Where stages go when a destination folder cannot hold them.
+    homes: std::rc::Rc<StageHomes>,
 }
 
 enum FileTarget {
@@ -2519,17 +2665,32 @@ enum WriteKind {
     },
 }
 
+impl WriteKind {
+    /// The path below the extraction root of the file being written, for a
+    /// mark that is set by path, or `None` when the file is outside the
+    /// destination: a Unix replacement is staged in a protected folder
+    /// elsewhere, and its mark goes through the open file.
+    fn marked_path(&self, parent: &str, written: &str) -> Option<String> {
+        match self {
+            Self::Replace { stage, .. } => stage.relative_path(parent),
+            Self::New | Self::KeepBoth => Some(join(parent, written)),
+        }
+    }
+}
+
 impl<'a> Placer<'a> {
     fn new(
         plan: &'a ExtractionPlan,
         options: &'a ExtractionOptions,
         snapshot: &'a ArchiveSnapshot,
         source: Option<Handle>,
+        homes: StageHomes,
     ) -> Self {
         Self {
             options,
             snapshot,
             source,
+            homes: std::rc::Rc::new(homes),
             owners: plan
                 .outputs
                 .iter()
@@ -2602,13 +2763,14 @@ impl<'a> Placer<'a> {
         marker: &mut Marker<'_>,
     ) -> Result<Option<String>, ArchiveError> {
         let pin = directory_needs_staging(self.options, self.snapshot, entry_id);
+        let homes = std::rc::Rc::clone(&self.homes);
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
                 match create_output_directory(
                     directory,
-                    parent_actual,
-                    name,
+                    (parent_actual, name),
                     pin,
+                    &homes,
                     &mut report.warnings,
                 ) {
                     Ok(created) => {
@@ -2634,9 +2796,9 @@ impl<'a> Placer<'a> {
                     let written = self.keep_both(parent_actual, name, true, |candidate| {
                         create_output_directory(
                             directory,
-                            parent_actual,
-                            candidate,
+                            (parent_actual, candidate),
                             pin,
+                            &homes,
                             &mut report.warnings,
                         )
                     })?;
@@ -2732,16 +2894,22 @@ impl<'a> Placer<'a> {
             return match decision {
                 Decision::Skip(reason) => Ok(FileTarget::Skip(reason)),
                 Decision::Replace => {
-                    let (stage, file) = ReplacementStage::new(directory, parent_actual, false)?;
-                    Ok(FileTarget::Write {
-                        file,
-                        name: name.to_owned(),
-                        how: WriteKind::Replace {
-                            stage,
-                            choice,
-                            time,
-                        },
-                    })
+                    let folder = self.homes.absolute(parent_actual);
+                    match ReplacementStage::new(directory, &folder, &self.homes, false) {
+                        Ok((stage, file)) => Ok(FileTarget::Write {
+                            file,
+                            name: name.to_owned(),
+                            how: WriteKind::Replace {
+                                stage,
+                                choice,
+                                time,
+                            },
+                        }),
+                        // Review blocks a replacement without a stage, so
+                        // the folder changed since: stop rather than leave
+                        // a requested replacement undone.
+                        Err(error) => Err(error.into()),
+                    }
                 }
                 Decision::KeepBoth => {
                     let (written, file) =
@@ -2815,16 +2983,17 @@ enum CreatedDirectory {
     PublishedAclFailure(Dir, io::Error),
 }
 
+/// Create folder `name` in `parent`, the output folder at `parent_path`.
 fn create_output_directory(
     parent: &Dir,
-    _parent_path: &str,
-    name: &str,
+    (_parent_path, name): (&str, &str),
     pin: bool,
+    _homes: &StageHomes,
     _warnings: &mut Vec<String>,
 ) -> io::Result<CreatedDirectory> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if pin {
-        return create_pinned_directory(parent, _parent_path, name, _warnings);
+        return create_pinned_directory(parent, (_parent_path, name), _homes, _warnings);
     }
     #[cfg(windows)]
     if pin {
@@ -2840,8 +3009,8 @@ fn create_output_directory(
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn create_pinned_directory(
     parent: &Dir,
-    parent_path: &str,
-    name: &str,
+    (parent_path, name): (&str, &str),
+    homes: &StageHomes,
     warnings: &mut Vec<String>,
 ) -> io::Result<CreatedDirectory> {
     use cap_std::fs::MetadataExt;
@@ -2849,8 +3018,20 @@ fn create_pinned_directory(
 
     // Acquire the directory handle before anyone can reach it at its final
     // name. Nothing already at that name can be overwritten by this rename.
-    const OUTPUT: &str = "output";
-    let stage = PrivateStage::new(parent, parent_path, ".arcforge-folder-")?;
+    const OUTPUT: &str = stage::OUTPUT;
+    let folder = homes.absolute(parent_path);
+    let stage = match PrivateStage::new(parent, &folder, ".arcforge-folder-", homes) {
+        Ok(stage) => stage,
+        Err(StageError::Unavailable(message)) => {
+            // Without a stage the folder is made in place. Its contents are
+            // extracted, but its time and permissions are not restored,
+            // because another account could swap it before they are set.
+            homes.note_unavailable(&folder, &message);
+            parent.create_dir_with(name, &private_directory_builder())?;
+            return Ok(CreatedDirectory::Direct);
+        }
+        Err(StageError::Io(error)) => return Err(error),
+    };
     let scratch = &stage.directory;
 
     let result = (|| {
@@ -2915,100 +3096,122 @@ fn apply_published_directory_acl(
     acl.apply(directory)
 }
 
+/// Where a stage is: in the destination folder it serves, or in a protected
+/// folder elsewhere on that folder's mount.
+#[cfg(unix)]
+enum Holder {
+    Destination,
+    Home(std::sync::Arc<StageHome>),
+}
+
+/// A private folder for work whose result is renamed into a destination
+/// folder when complete. Methods that take `destination` take that folder,
+/// whichever folder holds the stage.
 #[cfg(unix)]
 struct PrivateStage {
     leaf: String,
+    /// The stage's absolute path, for messages.
     path: String,
     directory: Dir,
+    holder: Holder,
+    /// Held while the stage exists. A later run removes a stage whose lock
+    /// is free; see [`stage::sweep`].
+    lock: Option<std::fs::File>,
 }
 
 #[cfg(unix)]
 impl PrivateStage {
-    fn new(parent: &Dir, parent_path: &str, prefix: &str) -> io::Result<Self> {
-        require_private_stage_volume(parent, parent_path)?;
-        if private_cleanup_parent(parent)? {
-            return Self::create(parent, parent_path, prefix);
+    /// Make a stage for output renamed into `destination`, the folder at
+    /// absolute `destination_path`.
+    fn new(
+        destination: &Dir,
+        destination_path: &Path,
+        prefix: &str,
+        homes: &StageHomes,
+    ) -> Result<Self, StageError> {
+        let Some(home) = homes.holder(destination, destination_path)? else {
+            homes.sweep_once(destination);
+            return Ok(Self::create(
+                (destination, destination_path, Holder::Destination),
+                destination,
+                prefix,
+            )?);
+        };
+        // Unix removes a folder by name, and other accounts can rename
+        // entries in a shared destination. A stage there could never be
+        // removed safely, so it stays in a protected folder on the same
+        // mount, and its contents move from there.
+        if !home.in_session() {
+            homes.sweep_once(&home.dir);
         }
+        let holder = (&home.dir, home.path.as_path(), Holder::Home(home.clone()));
+        let stage = Self::create(holder, destination, prefix)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            use rustix::fs::{RenameFlags, renameat_with};
-
-            let (temporary, temporary_path) = protected_temporary_parent(parent, parent_path)?;
-            let mut stage = Self::create(&temporary, &temporary_path.to_string_lossy(), prefix)?;
-            if let Err(error) = stage.inherit_relocated_stage(&temporary, parent) {
-                return Err(stage.setup_error(&temporary, error));
-            }
-            if let Err(error) = renameat_with(
-                &temporary,
-                &stage.leaf,
-                parent,
-                &stage.leaf,
-                RenameFlags::NOREPLACE,
-            ) {
-                let error = io::Error::other(format!(
-                    "could not publish the protected extraction stage: {error}"
-                ));
-                return Err(stage.setup_error(&temporary, error));
-            }
-            stage.path = join(parent_path, &stage.leaf);
-            if let Err(error) = stage.verify(parent) {
-                return Err(stage.setup_error(parent, error));
-            }
-            Ok(stage)
+        if let Err(error) = stage.inherit_destination_policy(destination) {
+            return Err(stage.setup_error(destination, error).into());
         }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        Err(stage_parent_error(parent_path))
+        if let Err(error) = stage.verify(destination) {
+            return Err(stage.setup_error(destination, error).into());
+        }
+        Ok(stage)
     }
 
-    // The caller has proved that another unprivileged user cannot replace a
-    // directory owned by this process between the exclusive mkdir and open.
-    fn create(parent: &Dir, parent_path: &str, prefix: &str) -> io::Result<Self> {
+    /// Make the stage in `holder`, the folder at absolute `holder_path`.
+    /// The caller has proved that another unprivileged user cannot replace a
+    /// folder owned by this process in `holder` between the exclusive mkdir
+    /// and open.
+    fn create(
+        (holder, holder_path, kind): (&Dir, &Path, Holder),
+        destination: &Dir,
+        prefix: &str,
+    ) -> io::Result<Self> {
         let leaf = random_stage_name(prefix, "")?;
-        let path = join(parent_path, &leaf);
-        parent
+        let path = holder_path.join(&leaf).to_string_lossy().into_owned();
+        holder
             .create_dir_with(&leaf, &private_directory_builder())
             .map_err(|error| {
                 // A collision with an internal name is not a collision with the
                 // requested extraction output.
                 io::Error::other(format!(
-                    "could not create a private extraction stage: {error}"
+                    "could not create a private extraction stage in {holder_path:?}: {error}"
                 ))
             })?;
-        let directory = open_search_directory(parent, &leaf).map_err(|error| {
+        let directory = open_search_directory(holder, &leaf).map_err(|error| {
             io::Error::other(format!("Could not open extraction staging {path:?}: {error}. The temporary directory may remain."))
         })?;
-        let stage = Self {
+        let mut stage = Self {
             leaf,
             path,
             directory,
+            holder: kind,
+            lock: None,
         };
-        if let Err(error) = stage.verify(parent).and_then(|()| stage.prepare(parent)) {
-            return Err(stage.setup_error(parent, error));
+        let prepared = stage
+            .verify(destination)
+            .and_then(|()| stage.prepare(holder))
+            .and_then(|()| stage.verify(destination))
+            .and_then(|()| stage::lock_stage(&stage.directory));
+        match prepared {
+            Ok(lock) => {
+                stage.lock = Some(lock);
+                Ok(stage)
+            }
+            Err(error) => Err(stage.setup_error(destination, error)),
         }
-        Ok(stage)
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    fn inherit_relocated_stage(&self, temporary: &Dir, parent: &Dir) -> io::Result<()> {
+    fn inherit_destination_policy(&self, destination: &Dir) -> io::Result<()> {
         use cap_std::fs::MetadataExt;
         use rustix::fs::{Gid, Mode, fchmod, fchown, fstat};
 
-        let current_mode = Mode::from_raw_mode(fstat(&self.directory)?.st_mode);
-        if !current_mode.contains(Mode::RUSR) {
-            set_stage_mode(
-                temporary,
-                &self.leaf,
-                &self.directory,
-                (current_mode & Mode::SGID) | Mode::RWXU,
-            )?;
-        }
         let held = self.directory.open(".")?;
-        let destination = parent.dir_metadata()?;
-        let setgid = destination.mode() & 0o2000 != 0;
+        let target = destination.dir_metadata()?;
+        let setgid = target.mode() & 0o2000 != 0;
         #[cfg(target_os = "macos")]
-        let group = destination.gid();
+        let group = target.gid();
         #[cfg(target_os = "linux")]
-        let group = linux_relocated_stage_group(parent, &destination)?;
+        let group = linux_relocated_stage_group(destination, &target)?;
         if fstat(&held)?.st_gid != group {
             fchown(&held, None, Some(Gid::from_raw(group))).map_err(|error| {
                 io::Error::other(format!(
@@ -3027,42 +3230,58 @@ impl PrivateStage {
             }
         }
         #[cfg(target_os = "linux")]
-        inherit_linux_default_acl(parent, &held)?;
+        inherit_linux_default_acl(destination, &held)?;
         Ok(())
     }
 
-    fn prepare(&self, parent: &Dir) -> io::Result<()> {
+    fn prepare(&self, holder: &Dir) -> io::Result<()> {
         use rustix::fs::{Mode, fstat};
         #[cfg(target_os = "macos")]
         arcforge_platform_fs::clear_staging_acl(&self.directory)?;
-        // The private wrapper is internal. Give its owner search and write
-        // access even when the caller's umask masks those bits. The actual
-        // output still uses the ordinary creation mode and umask.
+        // The private wrapper is internal. Give its owner full access even
+        // when the caller's umask masks those bits. The actual output still
+        // uses the ordinary creation mode and umask.
         let mode = Mode::from_raw_mode(fstat(&self.directory)?.st_mode);
-        if !mode.contains(Mode::WUSR | Mode::XUSR) {
+        if !mode.contains(Mode::RWXU) {
             set_stage_mode(
-                parent,
+                holder,
                 &self.leaf,
                 &self.directory,
                 (mode & Mode::SGID) | Mode::RWXU,
             )?;
         }
-        self.verify(parent)
+        Ok(())
     }
 
-    fn verify(&self, parent: &Dir) -> io::Result<()> {
+    /// The folder that holds the stage by name: `destination` or the home.
+    fn holder_dir<'a>(&'a self, destination: &'a Dir) -> &'a Dir {
+        match &self.holder {
+            Holder::Home(home) => &home.dir,
+            Holder::Destination => destination,
+        }
+    }
+
+    fn verify(&self, destination: &Dir) -> io::Result<()> {
         use cap_std::fs::MetadataExt;
         let open = self.directory.dir_metadata()?;
-        let named = parent.symlink_metadata(&self.leaf)?;
+        let named = self.holder_dir(destination).symlink_metadata(&self.leaf)?;
         if !named.is_dir() || named.dev() != open.dev() || named.ino() != open.ino() {
             return Err(io::Error::other("another folder now has the staging name"));
         }
-        if open.dev() != parent.dir_metadata()?.dev() {
+        if open.dev() != destination.dir_metadata()?.dev() {
             return Err(io::Error::other(
                 "the extraction staging folder is on a different filesystem",
             ));
         }
-        require_private_stage_volume(&self.directory, &self.path)?;
+        if !private_stage_volume(&self.directory)? {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                ArchiveError::Unsupported(format!(
+                    "the extraction staging folder {:?} is on a file system that does not enforce ownership and permissions",
+                    self.path
+                )),
+            ));
+        }
         if open.uid() != rustix::process::geteuid().as_raw() || open.mode() & 0o077 != 0 {
             return Err(io::Error::other(
                 "the extraction staging folder is no longer private",
@@ -3071,32 +3290,34 @@ impl PrivateStage {
         Ok(())
     }
 
-    fn remove(&self, parent: &Dir) -> io::Result<()> {
-        // Unix removes a directory by name. Only clean up below a parent
+    fn remove(&self, destination: &Dir) -> io::Result<()> {
+        // Unix removes a directory by name. Only clean up below a folder
         // whose access policy keeps other users from changing that name.
-        if !private_cleanup_parent(parent)? {
+        let holder = self.holder_dir(destination);
+        if let Some(exposure) = stage::exposure(holder)? {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "the parent directory is shared or its permissions could not be verified",
+                format!("the folder that holds it {}", exposure.text()),
             ));
         }
-        self.verify(parent)?;
-        parent.remove_dir(&self.leaf)
+        self.verify(destination)?;
+        stage::unlock_empty_stage(&self.directory)?;
+        holder.remove_dir(&self.leaf)
     }
 
-    fn finish_cleanup(&self, parent: &Dir, warnings: &mut Vec<String>) {
-        if let Err(error) = self.remove(parent) {
-            let outcome = if self.verify(parent).is_ok() {
-                "Retained extraction staging in the opened destination at"
-            } else {
+    fn finish_cleanup(&self, destination: &Dir, warnings: &mut Vec<String>) {
+        if let Err(error) = self.remove(destination) {
+            let outcome = if self.verify(destination).is_err() {
                 "Could not confirm cleanup of extraction staging formerly at"
+            } else {
+                "Could not remove extraction staging at"
             };
             warnings.push(format!("{outcome} {:?}: {error}", self.path));
         }
     }
 
-    fn setup_error(&self, parent: &Dir, cause: io::Error) -> io::Error {
-        match self.remove(parent) {
+    fn setup_error(&self, destination: &Dir, cause: io::Error) -> io::Error {
+        match self.remove(destination) {
             Ok(()) => cause,
             Err(cleanup) => io::Error::other(format!(
                 "Could not prepare extraction staging {:?}: {cause}. Cleanup was not completed: {cleanup}.",
@@ -3104,76 +3325,6 @@ impl PrivateStage {
             )),
         }
     }
-}
-
-#[cfg(unix)]
-fn private_cleanup_parent(parent: &Dir) -> io::Result<bool> {
-    use cap_std::fs::MetadataExt;
-
-    let meta = parent.dir_metadata()?;
-    let uid = rustix::process::geteuid().as_raw();
-    let owned = meta.uid() == uid && meta.mode() & 0o022 == 0;
-    // A sticky directory owned by the current account or root protects our
-    // entries from other unprivileged accounts, even if they can add entries.
-    let sticky = (meta.uid() == 0 || meta.uid() == uid) && meta.mode() & 0o1000 != 0;
-    let private = (owned || sticky) && private_stage_volume(parent)?;
-    #[cfg(target_os = "macos")]
-    let private = private && !arcforge_platform_fs::directory_has_mutating_grants(parent)?;
-    Ok(private)
-}
-
-#[cfg(unix)]
-fn stage_parent_error(path: &str) -> io::Error {
-    let location = if path.is_empty() { "." } else { path };
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        ArchiveError::Unsupported(format!(
-            "no protected temporary directory on the same filesystem as {location:?}"
-        )),
-    )
-}
-
-#[cfg(unix)]
-fn require_protected_stage_parent(parent: &Dir, path: &str) -> io::Result<()> {
-    require_private_stage_volume(parent, path)?;
-    if private_cleanup_parent(parent)? {
-        return Ok(());
-    }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        let _ = protected_temporary_parent(parent, path)?;
-        Ok(())
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    Err(stage_parent_error(path))
-}
-
-#[cfg(unix)]
-fn require_planned_stage_parent(ancestor: &Dir, path: &str) -> io::Result<()> {
-    require_private_stage_volume(ancestor, path)?;
-    // New private directories can still inherit a Darwin write or delete
-    // grant. Check the fallback against their nearest existing ancestor.
-    #[cfg(target_os = "macos")]
-    if arcforge_platform_fs::directory_inherits_mutating_grants(ancestor)? {
-        let _ = protected_temporary_parent(ancestor, path)?;
-    }
-    Ok(())
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn protected_temporary_parent(parent: &Dir, path: &str) -> io::Result<(Dir, PathBuf)> {
-    use cap_std::fs::MetadataExt;
-
-    let location = std::env::temp_dir();
-    let temporary = Dir::open_ambient_dir(&location, ambient_authority())
-        .map_err(|_| stage_parent_error(path))?;
-    let same_volume = parent.dir_metadata()?.dev() == temporary.dir_metadata()?.dev();
-    #[cfg(target_os = "linux")]
-    let same_volume = same_volume && linux_mount_id(parent)? == linux_mount_id(&temporary)?;
-    if !same_volume || !private_cleanup_parent(&temporary)? {
-        return Err(stage_parent_error(path));
-    }
-    Ok((temporary, location))
 }
 
 #[cfg(target_os = "linux")]
@@ -3291,24 +3442,6 @@ fn inherit_linux_default_acl(parent: &Dir, stage: &File) -> io::Result<()> {
         Err(error) => return Err(error.into()),
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn require_private_stage_volume(directory: &Dir, path: &str) -> io::Result<()> {
-    if private_stage_volume(directory)? {
-        return Ok(());
-    }
-    let location = if path.is_empty() {
-        "the extraction destination".to_owned()
-    } else {
-        format!("destination folder {path:?}")
-    };
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        ArchiveError::Unsupported(format!(
-            "extraction staging privacy cannot be verified in {location}. Choose a volume that enforces file ownership and permissions."
-        )),
-    ))
 }
 
 #[cfg(unix)]
@@ -3434,19 +3567,26 @@ struct ReplacementStage {
     scratch: PrivateStage,
     #[cfg(not(unix))]
     leaf: String,
+    #[cfg(not(unix))]
+    path: PathBuf,
 }
 
 impl ReplacementStage {
-    #[cfg(unix)]
-    const PAYLOAD: &str = "payload.part";
-
-    fn new(parent: &Dir, _parent_path: &str, _private: bool) -> Result<(Self, File), ArchiveError> {
+    /// Stage a file that replaces one in `destination`, the folder at
+    /// absolute `destination_path`.
+    fn new(
+        destination: &Dir,
+        destination_path: &Path,
+        _homes: &StageHomes,
+        _private: bool,
+    ) -> Result<(Self, File), StageError> {
         #[cfg(unix)]
         {
-            let scratch = PrivateStage::new(parent, _parent_path, ".arcforge-extract-")?;
-            match create_file_with_read(&scratch.directory, Self::PAYLOAD, true) {
+            let scratch =
+                PrivateStage::new(destination, destination_path, ".arcforge-extract-", _homes)?;
+            match create_file_with_read(&scratch.directory, stage::PAYLOAD, true) {
                 Ok(file) => Ok((Self { scratch }, file)),
-                Err(error) => Err(scratch.setup_error(parent, error).into()),
+                Err(error) => Err(scratch.setup_error(destination, error).into()),
             }
         }
         #[cfg(not(unix))]
@@ -3469,44 +3609,61 @@ impl ReplacementStage {
                             arcforge_platform_fs::REPLACEMENT_SHARING
                         });
                 }
-                match parent.open_with(&leaf, &options) {
-                    Ok(file) => return Ok((Self { leaf }, file)),
+                match destination.open_with(&leaf, &options) {
+                    Ok(file) => {
+                        let path = destination_path.join(&leaf);
+                        return Ok((Self { leaf, path }, file));
+                    }
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                     Err(error) => return Err(error.into()),
                 }
             }
-            Err(ArchiveError::Io(
-                "no free temporary name for a replacement".into(),
-            ))
+            Err(io::Error::other("no free temporary name for a replacement").into())
         }
     }
 
-    fn relative_path(&self) -> String {
+    /// The staged copy's path below the extraction root, where `parent` is
+    /// the output folder it replaces a file in, or `None` when the stage is
+    /// outside the destination, as on Unix.
+    fn relative_path(&self, _parent: &str) -> Option<String> {
         #[cfg(unix)]
         {
-            join(&self.scratch.leaf, Self::PAYLOAD)
+            None
         }
         #[cfg(not(unix))]
         {
-            self.leaf.clone()
+            Some(join(_parent, &self.leaf))
         }
     }
 
-    fn location<'a>(&'a self, _parent: &'a Dir) -> (&'a Dir, &'a str) {
+    /// The staged copy's absolute path, for messages.
+    fn path(&self) -> String {
         #[cfg(unix)]
         {
-            (&self.scratch.directory, Self::PAYLOAD)
+            join(&self.scratch.path, stage::PAYLOAD)
         }
         #[cfg(not(unix))]
         {
-            (_parent, &self.leaf)
+            self.path.to_string_lossy().into_owned()
         }
     }
 
-    fn verify(&self, _parent: &Dir) -> io::Result<()> {
+    /// The folder that holds the staged copy by name, and that name.
+    fn location<'a>(&'a self, _destination: &'a Dir) -> (&'a Dir, &'a str) {
         #[cfg(unix)]
         {
-            self.scratch.verify(_parent)
+            (&self.scratch.directory, stage::PAYLOAD)
+        }
+        #[cfg(not(unix))]
+        {
+            (_destination, &self.leaf)
+        }
+    }
+
+    fn verify(&self, _destination: &Dir) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            self.scratch.verify(_destination)
         }
         #[cfg(not(unix))]
         {
@@ -3517,15 +3674,14 @@ impl ReplacementStage {
 
 fn finish_replacement_stage(
     stage: &ReplacementStage,
-    parent: &Dir,
+    destination: &Dir,
     file: &File,
     discard: bool,
-    parent_path: &str,
     warnings: &mut Vec<String>,
 ) {
-    let (directory, name) = stage.location(parent);
+    let (directory, name) = stage.location(destination);
     if discard && let Err(error) = remove_temporary(directory, name, file) {
-        let path = join(parent_path, &stage.relative_path());
+        let path = stage.path();
         warnings.push(format!(
             "Could not remove replacement staging at {path:?}: {error}"
         ));
@@ -3533,7 +3689,7 @@ fn finish_replacement_stage(
         return;
     }
     #[cfg(unix)]
-    stage.scratch.finish_cleanup(parent, warnings);
+    stage.scratch.finish_cleanup(destination, warnings);
 }
 
 fn random_stage_name(prefix: &str, suffix: &str) -> io::Result<String> {
@@ -3704,11 +3860,13 @@ impl Marker<'_> {
         Ok(())
     }
 
+    /// Mark `file`, at `relative` below `root` when it is inside the
+    /// destination.
     fn file(
         &mut self,
         file: &cap_std::fs::File,
         root: &Path,
-        relative: &str,
+        relative: Option<&str>,
     ) -> Result<(), ArchiveError> {
         if let Some(mark) = self.mark
             && !mark.set_on_file(file, root, relative)?

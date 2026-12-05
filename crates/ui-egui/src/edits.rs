@@ -11,6 +11,9 @@ use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
 use super::lifecycle::Transition;
 use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
 
+/// The size Undo keeps of earlier steps. A step is never refused for its
+/// size: one larger than this stays as the only step that can be undone,
+/// since its size grows with the opened listing, which bytes read bound.
 const MAX_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
 pub(super) enum EditAction {
@@ -347,11 +350,6 @@ impl EditHistory {
         let folders = self.folder_change(new_folders);
         let bytes = staged.as_ref().map_or(0, |(_, bytes)| *bytes)
             + folders.as_ref().map_or(0, |(_, bytes)| *bytes);
-        if bytes > MAX_HISTORY_BYTES {
-            return Err(ArchiveError::LimitExceeded(
-                "this copy exceeds the undo history limit".into(),
-            ));
-        }
         if staged.is_some() || folders.is_some() {
             self.record(EditBatch {
                 change: ChangeBatch::Folders,
@@ -423,17 +421,9 @@ impl EditHistory {
                 continue;
             }
             bytes = bytes
-                .checked_add(size_of::<ConvertedEntry>())
-                .and_then(|value| value.checked_add(after.retained_bytes()))
-                .and_then(|value| {
-                    value.checked_add(before.as_ref().map_or(0, Utf8Conversion::retained_bytes))
-                })
-                .filter(|value| *value <= MAX_HISTORY_BYTES)
-                .ok_or_else(|| {
-                    ArchiveError::LimitExceeded(
-                        "filename conversion exceeds the undo history limit".into(),
-                    )
-                })?;
+                .saturating_add(size_of::<ConvertedEntry>())
+                .saturating_add(after.retained_bytes())
+                .saturating_add(before.as_ref().map_or(0, Utf8Conversion::retained_bytes));
             changes.push(ConvertedEntry { id, before, after });
         }
         if !changes.is_empty() {
@@ -459,11 +449,6 @@ impl EditHistory {
         let mut files = self.files.clone();
         plan.stage(&mut removed, &mut files, &mut new_folders);
         if let Some(batch) = self.file_edit(&removed, new_folders, &files) {
-            if batch.bytes > MAX_HISTORY_BYTES {
-                return Err(ArchiveError::LimitExceeded(
-                    "these input changes exceed the undo history limit".into(),
-                ));
-            }
             self.record(batch);
         }
         Ok(())
@@ -519,14 +504,10 @@ impl EditHistory {
             );
             let after = (!unchanged).then_some(name);
             if before != after {
-                bytes += size_of::<RenamedEntry>()
-                    + before.as_deref().map_or(0, str::len)
-                    + after.as_deref().map_or(0, str::len);
-                if bytes > MAX_HISTORY_BYTES {
-                    return Err(ArchiveError::LimitExceeded(
-                        "this rename exceeds the undo history limit".into(),
-                    ));
-                }
+                bytes = bytes
+                    .saturating_add(size_of::<RenamedEntry>())
+                    .saturating_add(before.as_deref().map_or(0, str::len))
+                    .saturating_add(after.as_deref().map_or(0, str::len));
                 deltas.push(RenamedEntry { id, before, after });
             }
         }
@@ -535,13 +516,9 @@ impl EditHistory {
         if deltas.is_empty() && folders.is_none() && staged.is_none() {
             return Ok(None);
         }
-        bytes += folders.as_ref().map_or(0, |(_, bytes)| *bytes)
-            + staged.as_ref().map_or(0, |(_, bytes)| *bytes);
-        if bytes > MAX_HISTORY_BYTES {
-            return Err(ArchiveError::LimitExceeded(
-                "this rename exceeds the undo history limit".into(),
-            ));
-        }
+        bytes = bytes
+            .saturating_add(folders.as_ref().map_or(0, |(_, bytes)| *bytes))
+            .saturating_add(staged.as_ref().map_or(0, |(_, bytes)| *bytes));
         self.record(EditBatch {
             change: ChangeBatch::Rename {
                 names: deltas.into(),
@@ -558,7 +535,7 @@ impl EditHistory {
         self.apply(&batch, true);
         self.redo.clear();
         // A single step larger than the budget stays as the only one.
-        while self.undo_bytes + batch.bytes > MAX_HISTORY_BYTES
+        while self.undo_bytes.saturating_add(batch.bytes) > MAX_HISTORY_BYTES
             && let Some(oldest) = self.undo.pop_front()
         {
             self.undo_bytes -= oldest.bytes;

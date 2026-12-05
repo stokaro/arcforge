@@ -10,6 +10,7 @@ use super::{
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
+use crate::archive::tar::{TAR_PROVIDER, TarVariant};
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -137,6 +138,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: STREAM_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims",
+    },
+    ProviderRecord {
+        id: TAR_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: TAR_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are",
     },
     ProviderRecord {
         id: RAR_PROVIDER,
@@ -284,6 +294,10 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         features: &[],
     },
 ];
+
+/// ArcForge reads and writes TAR itself (docs/decisions/tar-provider.md);
+/// a compressed TAR uses the stream codecs.
+const TAR_DEPENDENCIES: &[Dependency] = STREAM_DEPENDENCIES;
 
 /// The ZIP regressions that run in `cargo xtask check` on every target.
 const ZIP_EVIDENCE: Evidence = Evidence {
@@ -457,8 +471,8 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
     feature(
         F::Volumes,
         S::Planned,
-        &[84],
-        "Multi-disk ZIP is refused; it is never treated as one file.",
+        &[491],
+        "Reading a split ZIP (name.z01, name.z02, … name.zip) is #491. Until a reader passes the layout tests, each of its files, and its files joined, is refused as a split ZIP with that reason (exit code 7), found by the first file's spanning signature without an end record, an end record or ZIP64 locator naming another disk, or a .zNN name with another .zNN of the set, or a .zip naming another disk, beside it (a lone game.z64 is not an archive); a ZIP64 archive, whose locator may count 0 or 1 disks, is read as one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).",
     ),
     FeatureRecord {
         feature: F::Comments,
@@ -544,7 +558,7 @@ macro_rules! stream {
                 feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::SolidStreams, S::Unsupported, &[], "A stream compresses one file."),
-                feature(F::Volumes, S::Unsupported, &[], "A stream is one file; split parts are not joined."),
+                feature(F::Volumes, S::Unsupported, &[], "A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84)."),
                 feature(F::Comments, S::Unsupported, &[], $comments),
                 feature(
                     F::MetadataPreservation,
@@ -562,7 +576,7 @@ macro_rules! stream {
                 note: STREAM_BUDGETS,
             }],
             pending: &[],
-            boundary: "One compressed file. Compressed TAR composition is #79; separate streams for several files are #379.",
+            boundary: "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate streams for several files are #379.",
         }
     };
 }
@@ -575,6 +589,169 @@ const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
         evidence: None,
         pending: &[78],
         note: "One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded.",
+    }
+}
+
+const TAR_CREATE_USTAR: OperationRecord = offered(
+    O::Create,
+    S::Partial,
+    TAR_PROVIDER,
+    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. USTAR holds names up to 255 bytes split at a folder (100 without one), files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before a file is chosen. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+);
+const TAR_CREATE_PAX: OperationRecord = offered(
+    O::Create,
+    S::Partial,
+    TAR_PROVIDER,
+    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. PAX holds any name and size and modification times to the nanosecond. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+);
+const TAR_CREATE_GNU: OperationRecord = offered(
+    O::Create,
+    S::Partial,
+    TAR_PROVIDER,
+    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. GNU holds any name and size, through long-name records and base-256 numbers, and modification times in whole seconds. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+);
+
+/// The rewrite of a TAR variant, with how a renamed member stores its name.
+macro_rules! tar_rewrite {
+    ($names:expr) => {
+        offered(
+            O::Rewrite,
+            S::Partial,
+            TAR_PROVIDER,
+            concat!(
+                "Delete and rename, saved as a new file or in place. Every kept member's header records and data are copied as they are read and checked against the listing, global headers included; ",
+                $names,
+                " Hard links follow a renamed file, and deleting a member a kept hard link names is refused. A compressed TAR must pass its stream's check and is compressed again in the same format, keeping what its header records where the writer can; the review lists every other change to the stream and the desktop asks before saving. The stage is read back before it is published. Adding files, and saving a damaged TAR, a TAR in a stream ArcForge does not write or one with trailing data, are not offered.",
+            ),
+        )
+    };
+}
+const TAR_REWRITE_USTAR: OperationRecord = tar_rewrite!(
+    "a new name must fit the member's header: 255 bytes split at a folder (231 in a star header, 100 in a Seventh Edition one), and a hard link's target 100 bytes."
+);
+const TAR_REWRITE_PAX: OperationRecord = tar_rewrite!(
+    "a renamed member takes any name, in its header fields or a PAX path record in its last extended header."
+);
+const TAR_REWRITE_GNU: OperationRecord =
+    tar_rewrite!("a renamed member takes any name, in its header or a GNU long-name record.");
+
+/// A TAR variant read by `tar-rs`, raw or inside any stream `stream-rs`
+/// decodes.
+macro_rules! tar {
+    (
+        $variant:expr,
+        $aliases:expr,
+        $extensions:expr,
+        $detect:expr,
+        $create:expr,
+        $rewrite:expr $(,)?
+    ) => {
+        FormatRecord {
+            id: $variant.id(),
+            label: $variant.label(),
+            matrix_row: MATRIX_ROWS[5],
+            aliases: $aliases,
+            extensions: $extensions,
+            provider: Some(TAR_PROVIDER),
+            operations: &[
+                offered(O::Detect, S::Partial, TAR_PROVIDER, $detect),
+                offered(
+                    O::List,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled, and a large member index and large sparse maps move to a private folder of the session. PAX headers of any size are read as they stream in. A raw TAR is listed by its headers alone; a compressed TAR is decoded once, start to end, with no decoded copy on disk. A TAR damaged after its first member lists the members before the damage, with a warning and editing off. Leading ./ is not part of a name; the archive's own ./ folder is not an entry.",
+                ),
+                offered(
+                    O::Metadata,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Names from PAX, GNU long-name and USTAR fields; mode, owner and group names and IDs, modification time with its fraction, PAX access and change times, device numbers, sparse maps, extended attributes, ACLs and other PAX records, shown in Info.",
+                ),
+                offered(
+                    O::ReadStream,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Preview and Hash read the member; in a compressed TAR, the stream is decoded from its start to the member, within the preview's read and time limits, and a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.",
+                ),
+                offered(
+                    O::RawExtract,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported.",
+                ),
+                not_offered(
+                    O::TransformedExport,
+                    S::Unsupported,
+                    &[],
+                    "TAR stores each member's bytes as they are; there is no decoded representation to export.",
+                ),
+                offered(
+                    O::Test,
+                    S::Partial,
+                    TAR_PROVIDER,
+                    "Reads every member and checks headers, sizes and sparse maps. Members are verified only by a compressed stream's own check, which the test reads to its end; raw TAR records no data check, so its members are reported unverified. Damage after the last complete member fails the test of the whole archive.",
+                ),
+                $create,
+                $rewrite,
+                not_offered(
+                    O::Repair,
+                    S::Unsupported,
+                    &[],
+                    "Damage is reported; writing a repaired archive is not offered.",
+                ),
+            ],
+            features: &[
+                feature(F::ContentEncryption, S::Unsupported, &[], "TAR has no encryption."),
+                feature(F::HeaderEncryption, S::Unsupported, &[], "TAR has no encryption."),
+                feature(
+                    F::SolidStreams,
+                    S::Partial,
+                    &[],
+                    "A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start.",
+                ),
+                feature(
+                    F::Volumes,
+                    S::Unsupported,
+                    &[],
+                    "GNU multivolume continuations are listed and not read.",
+                ),
+                feature(
+                    F::Comments,
+                    S::Unsupported,
+                    &[],
+                    "TAR has no comments; a PAX comment record is shown with the other PAX records.",
+                ),
+                feature(
+                    F::MetadataPreservation,
+                    S::Partial,
+                    &[],
+                    "The TAR policies in docs/tar.md list what extraction applies and what stays in the archive.",
+                ),
+            ],
+            codecs: &[
+                tar_codec("stored", S::Partial, "No compression around the TAR."),
+                tar_codec("deflate", S::Partial, "gzip or zlib around the TAR, at their stream levels."),
+                tar_codec("bzip2", S::Partial, "bzip2 around the TAR, at its stream levels."),
+                tar_codec("lzma2", S::Partial, "XZ around the TAR, at its stream presets."),
+                tar_codec("lzma", S::Partial, "lzip around the TAR; .tar.lzma is read only."),
+                tar_codec("zstd", S::Partial, "Zstandard around the TAR, at the fastest level."),
+                tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
+                tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
+            ],
+            pending: &[],
+            boundary: "A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.",
+        }
+    };
+}
+
+const fn tar_codec(id: &'static str, encode: S, note: &'static str) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode: S::Partial,
+        encode,
+        evidence: None,
+        pending: &[],
+        note,
     }
 }
 
@@ -763,13 +940,13 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Recognizes the signature of a standalone archive.",
+                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it.",
             ),
             offered(
                 O::List,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Plain and compressed headers with supported, unencrypted header codecs.",
+                "Plain and compressed headers with supported, unencrypted header codecs. An archive the user opens has no entry or header budget beyond the 128 MiB decoder cap, shows its progress and stops on Cancel; background reads keep a 2 MiB header allowance.",
             ),
             offered(
                 O::Metadata,
@@ -781,7 +958,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::ReadStream,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead.",
+                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
             ),
             offered(
                 O::RawExtract,
@@ -800,7 +977,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Create,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication.",
+                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
             ),
             not_offered(
                 O::Rewrite,
@@ -831,9 +1008,9 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
             feature(
                 F::Volumes,
-                S::Planned,
-                &[84],
-                "Only complete single-file archives open.",
+                S::Unsupported,
+                &[],
+                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes (see the 7z-volumes-sfx record).",
             ),
             feature(
                 F::Comments,
@@ -858,19 +1035,35 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     pending(
         "7z-volumes-sfx",
-        "7z volumes and self-extracting archives",
+        "Writing 7z volumes and self-extracting archives",
         4,
         &["7z.001", "7z sfx"],
-        &[84, 120],
-        "Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
+        &[78, 120],
+        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes (#78). Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
     ),
-    pending(
-        "tar",
-        "TAR (USTAR, PAX, GNU) and compressed TAR",
-        5,
-        &["ustar", "pax", "gnu tar", "tgz", "tbz2", "txz", "tzst"],
-        &[79],
-        "Sparse files, links, unknown PAX keys and metadata preservation are explicit. A compressed TAR opens today as a stream whose one file is the TAR.",
+    tar!(
+        TarVariant::Ustar,
+        &["ustar", "v7 tar"],
+        &["tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "taz"],
+        "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
+        TAR_CREATE_USTAR,
+        TAR_REWRITE_USTAR,
+    ),
+    tar!(
+        TarVariant::Pax,
+        &["pax", "posix tar"],
+        &[],
+        "A USTAR header with a valid checksum and PAX extended records, raw or inside a compressed stream.",
+        TAR_CREATE_PAX,
+        TAR_REWRITE_PAX,
+    ),
+    tar!(
+        TarVariant::Gnu,
+        &["gnu tar", "gtar"],
+        &[],
+        "A GNU header, or GNU long-name records, base-256 numbers or sparse maps, raw or inside a compressed stream.",
+        TAR_CREATE_GNU,
+        TAR_REWRITE_GNU,
     ),
     stream!(
         StreamFormat::Gzip,
@@ -993,7 +1186,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 RAR_PROVIDER,
-                "Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84). An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, opens with the password given for the session; RAR 5 says when the password is wrong, while RAR 4 can only say that the decrypted headers fail their checksum, which damage would also cause.",
+                "Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. A volume set opens from any of its volumes (#84). An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, opens with the password given for the session; RAR 5 says when the password is wrong, while RAR 4 can only say that the decrypted headers fail their checksum, which damage would also cause.",
             ),
             offered(
                 O::Metadata,
@@ -1029,7 +1222,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Create,
                 S::Partial,
                 RAR_PROVIDER,
-                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not; RAR 5 also offers Smallest (`--level smallest`), rars's own level 5, a few percent smaller than Best at several times its time. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). A password, typed twice, encrypts the files and optionally the headers, and the read-back decrypts with it; volumes and recovery records are not offered yet.",
+                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not; RAR 5 also offers Smallest (`--level smallest`), rars's own level 5, a few percent smaller than Best at several times its time. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). A password, typed twice, encrypts the files and optionally the headers, and the read-back decrypts with it. Volumes… in the review, or `--volume-size`, writes a volume set instead (#84): RAR 5 names it name.part01.rar on, RAR 4 name.rar, name.r00 on; RAR 4 sets are not encrypted. The whole set is written into a private stage, opened from its first volume with the checks any set gets and decoded, and only then is each volume given its name with an exclusive hard link, or on FAT and exFAT an exclusive rename or a rename over an empty placeholder created under the name, never replacing a file; a volume that cannot be published removes the ones already published, and cancelling leaves no volume. Recovery records and recovery volumes are not offered.",
             ),
             OperationRecord {
                 operation: O::Rewrite,
@@ -1067,9 +1260,9 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
             feature(
                 F::Volumes,
-                S::Planned,
-                &[84],
-                "A part of a volume set is refused with the issue that will join them.",
+                S::Partial,
+                &[83],
+                "A volume set, name.part1.rar, name.part2.rar, … or name.rar, name.r00, name.r01, … with a self-extracting first volume or not, opens from any of its volumes. The other volumes are found by name in the opened file's folder; a missing one is named, and nothing else is searched. Each volume is checked before anything is decoded: its recorded number must follow the one before, its kind of set must match, a member it continues must be the one the volume before ended with, and it must not be cut short; the volume that fails is named. A volume that is elsewhere or named otherwise can be chosen: Choose File… in the alert opens the platform's open panel, and the CLI takes `--sidecar NAME=PATH`; a missing part exits 17 and a refused one, such as a link, exits 18. Files split across volumes, encrypted and solid sets preview, test and extract; Info lists the volumes and says which hold each file. A volume set is read only: editing and Save As are turned off. A volume inside another archive is refused with that reason: a set opens only from its own files in a folder. A recovery volume (.rev) is refused as one when opened, RAR 5 by its signature and RAR 3 by its trailer or old-style name with a volume of its set beside it (alone, a RAR 3 one is not an archive, as other .rev files are not), and a missing volume is named even with recovery volumes beside it: rebuilding a volume from them is #83. Each of these refusals exits 7 in the CLI. New Archive and `create --volume-size` write volume sets.",
             ),
             feature(
                 F::Comments,
@@ -1085,8 +1278,8 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         codecs: RAR_CODECS,
-        pending: &[83, 84, 49],
-        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password; remembered passwords and editing encrypted archives are #49, volumes #84, repair #83.",
+        pending: &[83, 49],
+        boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5, and deleting, renaming and commenting in RAR 1.5 to 5. Reading and writing encrypted archives with a session password, and reading and writing volume sets (#84); remembered passwords and editing encrypted archives are #49, repair and rebuilding volumes from recovery volumes #83.",
     },
     pending(
         "ar",
@@ -1141,7 +1334,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "WIM, split WIM and ESD",
         10,
         &["swm", "esd"],
-        &[87, 84],
+        &[87],
         "Per-image, per-codec and preservation evidence.",
     ),
     pending(
@@ -1162,11 +1355,11 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     pending(
         "split-volumes",
-        "Byte splits and archive volumes",
+        "Split ZIP, split WIM and cabinet sets",
         12,
-        &["001"],
-        &[84],
-        "No ZIP64 or concatenation substitute for a genuine multi-disk ZIP.",
+        &["z01"],
+        &[491, 87, 86],
+        "Native layouts of several files that ArcForge does not read yet: a split ZIP (name.z01, name.z02, … name.zip, #491), a split WIM (name.swm, name2.swm, …, #87) and a cabinet set (#86). Each file of a split ZIP, and its files joined, is refused as a split ZIP with that reason (exit code 7); ZIP64 and two ZIPs end to end are never taken for one. The other layouts of this row ship (#84): RAR volume sets are part of the RAR record, and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
     pending(
         "pe",

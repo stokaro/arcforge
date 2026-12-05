@@ -50,7 +50,9 @@ pub(crate) fn prepare(args: &[OsString]) -> Output {
     with_cancel(|cancel, _| {
         let path = std::fs::canonicalize(&options.path)?;
         let stamp = SourceStamp::read(&path)?;
-        let limits = ArchiveLimits::default();
+        // The user entered the archive in Midnight Commander and waits for
+        // its listing, so it has no limit.
+        let limits = ArchiveLimits::user_started();
         let mut policy = options.policy;
         let mut snapshot = open_archive(&path, &policy, &limits, cancel)?;
         if options
@@ -109,7 +111,8 @@ pub(crate) fn callback(args: &[OsString], stdout: &mut dyn Write) -> Output {
     with_cancel(|cancel, warnings| {
         let (descriptor, source) = Descriptor::load(Path::new(path))?;
         descriptor.stamp.verify(&source)?;
-        let limits = ArchiveLimits::default();
+        // Midnight Commander asks for the listing or a file the user chose.
+        let limits = ArchiveLimits::user_started();
         let snapshot = open_archive(&source, &descriptor.policy, &limits, cancel)?;
         let tree = McArchiveTree::inspect(&snapshot, &limits, cancel)?;
         descriptor.stamp.verify(&source)?;

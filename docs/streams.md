@@ -97,7 +97,7 @@ arcforge-cli extract --output out -- notes.txt.xz
 
 ## Composition
 
-`stream::decode(format, reader, writer, budget, progress)` decodes any reader into any writer under the budgets above, and `stream::read_facts` reads the headers. The TAR provider ([#79](https://github.com/stokaro/arcforge/issues/79)) is to reuse them for compressed TAR rather than duplicate codecs. Until then a `.tar.gz` opens as a stream whose one file is the TAR.
+`stream::decode(format, reader, writer, budget, progress)` decodes any reader into any writer under the budgets above, and `stream::read_facts` reads the headers. The [TAR provider](tar.md) ([#79](https://github.com/stokaro/arcforge/issues/79)) uses them for compressed TAR rather than duplicating codecs, and writes compressed TAR through the same encoders. A stream whose first 512 decoded bytes are a TAR header opens as that TAR in one step; any other stream keeps opening as one file.
 
 ## Evidence
 

@@ -18,12 +18,13 @@ use flate2::read::DeflateDecoder;
 use sha2::{Digest, Sha256};
 
 use super::registry::{ArchiveContents, ArchiveSession, ProviderSource, snapshot_id};
+use super::source::layout;
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, ArchiveStream, CancellationToken, DownloadMark, EntryAccess, EntryChecksum,
     EntryFacts, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatCapabilities,
-    HeaderNameEvidence, ModifiedTime, ProviderDescriptor, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry, resolve_names,
+    HeaderNameEvidence, ModifiedTime, OpenPhase, OpenProgress, OpenProgressSink,
+    ProviderDescriptor, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, resolve_names,
 };
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
@@ -80,7 +81,9 @@ struct Scan {
     compressed_size: u64,
     uncompressed_size: u64,
     /// When the scan, and the listing built from it, must end.
-    deadline: Instant,
+    deadline: Option<Instant>,
+    /// Bytes of the file the scan read.
+    read: u64,
 }
 
 /// The file as it was scanned, to notice a change before reading it again.
@@ -109,18 +112,31 @@ impl Stamp {
 /// data, so a scan may read the whole file, where opening reads only the
 /// directory. Its read limit is `limits.max_read_bytes` plus twice the
 /// file's length, and its time limit `limits.operation_timeout` plus one
-/// second for every 32 MiB.
+/// second for every 32 MiB. With [`ArchiveLimits::user_started`] it has no
+/// entry, metadata, read or time limit.
 pub fn scan_entries(
     path: &Path,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
+    scan_entries_with_progress(path, policy, limits, cancel, &OpenProgressSink::default())
+}
+
+/// [`scan_entries`], reporting the entries found and how far into the file
+/// the scan has come to `progress`.
+pub fn scan_entries_with_progress(
+    path: &Path,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<ArchiveSnapshot, ArchiveError> {
     cancel.check()?;
     policy.validate().map_err(ArchiveError::Unsupported)?;
-    let ProviderSource { path, mut file } = ProviderSource::open(path)?;
+    let ProviderSource { path, mut file, .. } = ProviderSource::open(path)?;
     let stamp = Stamp::of(&file)?;
-    let scan = scan(&mut file, stamp.length, limits, cancel)?;
+    let scan = scan(&mut file, stamp.length, limits, cancel, progress)?;
     if scan.records.is_empty() {
         return Err(ArchiveError::InvalidArchive(match &scan.stopped {
             Some(reason) => format!("no entries were found: {reason}"),
@@ -145,6 +161,7 @@ pub fn scan_entries(
         file: Mutex::new(file),
         stamp,
         records: scan.records,
+        opened_read: scan.read,
     });
     let descriptor = descriptor();
     let format = descriptor.variants[0].clone();
@@ -209,16 +226,41 @@ fn scan(
     length: u64,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<Scan, ArchiveError> {
-    let deadline = Instant::now()
-        + limits.operation_timeout
-        + Duration::from_secs(length / SCAN_BYTES_PER_SECOND);
+    // The first file of a split ZIP holds only the start of its entries;
+    // a scan does not take it for a damaged ZIP of its own. One that ends
+    // with an end record naming only its own disk is a ZIP of one file,
+    // whose first entry follows the signature.
+    let mut start = 0;
+    if length >= 4 {
+        let mut head = [0; 4];
+        file.seek(SeekFrom::Start(0))?;
+        file.read_exact(&mut head)?;
+        if head == *layout::SPANNING_SIGNATURE {
+            let tail_length = length.min(layout::ZIP_TAIL);
+            let mut tail = vec![0; usize::try_from(tail_length).unwrap_or(0)];
+            file.seek(SeekFrom::Start(length - tail_length))?;
+            file.read_exact(&mut tail)?;
+            if layout::split_zip(&head, &tail) {
+                return Err(ArchiveError::UnsupportedLayout(
+                    super::UnsupportedLayout::SplitZip,
+                ));
+            }
+            start = 4;
+        }
+    }
+    // Without a time limit (`Duration::MAX`) there is no deadline.
+    let deadline = limits.deadline(Instant::now()).and_then(|deadline| {
+        deadline.checked_add(Duration::from_secs(length / SCAN_BYTES_PER_SECOND))
+    });
+    let budget = limits
+        .max_read_bytes
+        .saturating_add(length.saturating_mul(2));
     let mut reader = ScanReader {
         file,
         length,
-        budget: limits
-            .max_read_bytes
-            .saturating_add(length.saturating_mul(2)),
+        budget,
         deadline,
         cancel,
     };
@@ -226,8 +268,12 @@ fn scan(
     revision.update(length.to_le_bytes());
     let mut records = Vec::new();
     let mut kept = Kept::default();
-    let mut offset = 0_u64;
+    let mut offset = start;
     let stopped = loop {
+        progress.report(OpenProgress {
+            entries: records.len() as u64,
+            ..OpenProgress::bytes(OpenPhase::Reading, offset.min(length), Some(length))
+        });
         if records.len() as u64 >= limits.max_entries {
             break Some(format!(
                 "the limit of {} entries was reached",
@@ -260,6 +306,7 @@ fn scan(
         compressed_size: kept.compressed_size,
         uncompressed_size: kept.uncompressed_size,
         deadline,
+        read: budget - reader.budget,
     })
 }
 
@@ -302,14 +349,17 @@ struct ScanReader<'a> {
     file: &'a mut File,
     length: u64,
     budget: u64,
-    deadline: Instant,
+    deadline: Option<Instant>,
     cancel: &'a CancellationToken,
 }
 
 impl ScanReader<'_> {
     fn read(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
         self.cancel.check()?;
-        if Instant::now() >= self.deadline {
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
             return Err(ArchiveError::LimitExceeded("time".into()));
         }
         read_at(self.file, offset, buffer, &mut self.budget)
@@ -670,14 +720,14 @@ fn entries(
     records: &[Recovered],
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
-    deadline: Instant,
+    deadline: Option<Instant>,
 ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     records
         .iter()
         .enumerate()
         .map(|(index, record)| {
             cancel.check()?;
-            if Instant::now() >= deadline {
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return Err(ArchiveError::LimitExceeded(
                     "filename interpretation time budget".into(),
                 ));
@@ -779,6 +829,8 @@ struct RecoveredSession {
     file: Mutex<File>,
     stamp: Stamp,
     records: Vec<Recovered>,
+    /// Bytes of the file the scan read.
+    opened_read: u64,
 }
 
 impl RecoveredSession {
@@ -901,6 +953,10 @@ impl RecoveredSession {
 }
 
 impl ArchiveSession for RecoveredSession {
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.readable(access, id).map(|_| ())
     }
@@ -1060,6 +1116,7 @@ impl EntryStream for RecoveredStream<'_> {
                     partial = written;
                     progress(StreamProgress {
                         entry_id: entry,
+                        bytes_discarded: 0,
                         entry_bytes_written: written,
                         total_bytes_written: before + written,
                         entry_size: size,

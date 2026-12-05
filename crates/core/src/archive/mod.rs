@@ -20,6 +20,7 @@ mod mc_tree;
 mod metadata_policy;
 mod names;
 mod network_flush;
+mod open_progress;
 mod password;
 mod placement;
 mod portable_cleanup;
@@ -31,10 +32,15 @@ mod registry;
 mod relocation;
 mod rewrite_metadata;
 pub mod sevenz;
+pub mod source;
+mod split_join;
 pub mod stream;
 pub mod support;
+pub mod tar;
 pub mod temporary;
 mod utf8;
+mod work_progress;
+mod write_budget;
 mod zip_metadata;
 
 #[cfg(test)]
@@ -69,7 +75,7 @@ pub use inputs::{
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
-    test_limits,
+    test_limits, test_limits_of,
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
@@ -77,25 +83,33 @@ pub use listing::*;
 pub use mc_tree::McArchiveTree;
 pub use metadata_policy::*;
 pub use names::*;
+pub use open_progress::{OpenPhase, OpenProgress, OpenProgressSink};
 pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;
-pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries};
+pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries, scan_entries_with_progress};
 pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,
 };
 pub use relocation::{MovedFile, move_file};
 pub use rewrite_metadata::*;
+pub use source::{
+    Detection, Interpretation, OpenRequest, SidecarPolicy, SidecarReference, SourceLocation,
+    TraversalBudget, TraversalLimits,
+};
+pub use split_join::{SplitReport, join_parts, split_file};
 pub use utf8::*;
+pub use work_progress::{WorkPhase, WorkProgress, WorkProgressSink};
 pub use zip_metadata::{
     ZipInputMetadata, ZipInputPermissions, ZipInputTime, ZipReplacementMetadata,
     ZipReplacementPermissions,
 };
 
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -204,10 +218,36 @@ pub struct ArchiveSnapshot {
     pub warnings: Vec<String>,
     pub policy: FilenamePolicy,
     capabilities: ArchiveCapabilities,
+    /// Where the archive was read from: the selected file and each layer
+    /// down to this archive, with how each was read (#53). `None` for the
+    /// copy a save wrote and for a recovered listing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<SourceLocation>,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
     session: Arc<dyn ArchiveSession>,
+    /// The source the session reads, kept alive with the snapshot, and
+    /// whether operations check it first: they do for a private copy, which
+    /// the provider cannot relate to the file the user selected.
+    #[serde(skip)]
+    origin: Option<Origin>,
+}
+
+#[derive(Clone, Debug)]
+struct Origin {
+    source: Arc<dyn source::ReadSource>,
+    checked: bool,
+    /// The place in the traversal's count of the handle the provider
+    /// reopened, held while any view of the document can use it.
+    _held: Option<Arc<source::HeldHandle>>,
+    /// Bytes of files the whole open read, with the opens of the archives
+    /// this one is inside.
+    opened_read: Option<u64>,
+    /// Bytes the open read that no budget was charged for, such as the
+    /// copy of a split's parts under an open's default limits (#84);
+    /// `opened_read` includes them.
+    uncharged_read: u64,
 }
 
 impl ArchiveSnapshot {
@@ -238,14 +278,101 @@ impl ArchiveSnapshot {
             warnings,
             policy,
             capabilities,
+            location: None,
             path,
             session,
+            origin: None,
+        }
+    }
+
+    /// This snapshot read from `origin` at `location`.
+    fn with_origin(
+        mut self,
+        location: SourceLocation,
+        origin: Arc<dyn source::ReadSource>,
+        checked: bool,
+        held: Option<source::HeldHandle>,
+    ) -> Self {
+        self.location = Some(location);
+        self.origin = Some(Origin {
+            source: origin,
+            checked,
+            _held: held.map(Arc::new),
+            opened_read: None,
+            uncharged_read: 0,
+        });
+        self
+    }
+
+    /// Record that the whole open of this snapshot read `bytes` under its
+    /// budget, besides what it read without being charged.
+    fn with_opened_read(mut self, bytes: u64) -> Self {
+        if let Some(origin) = &mut self.origin {
+            origin.opened_read = Some(bytes.saturating_add(origin.uncharged_read));
+        }
+        self
+    }
+
+    /// Record that the open read `bytes` no budget was charged for.
+    fn with_uncharged_read(mut self, bytes: u64) -> Self {
+        if let Some(origin) = &mut self.origin {
+            origin.uncharged_read = bytes;
+        }
+        self
+    }
+
+    /// The same location and origin as `other`, for a new view of the same
+    /// document.
+    fn with_origin_of(mut self, other: &Self) -> Self {
+        self.location.clone_from(&other.location);
+        self.origin.clone_from(&other.origin);
+        self
+    }
+
+    /// The bytes the archive takes: every volume of a set, the parts of a
+    /// split or the private copy joined from them, the private copy of an
+    /// archive inside another one ([`Self::layer_len`]), or else the file it
+    /// was opened from. 0 when none of them can be measured.
+    pub fn archive_bytes(&self) -> u64 {
+        let layer = self.layer_len().unwrap_or(0);
+        let session = self.session.source_length().unwrap_or(0);
+        layer.max(session)
+    }
+
+    /// Fail with `SourceChanged` when a private copy this snapshot reads,
+    /// or the file it was copied from, changed since it was opened.
+    pub fn check_backing(&self) -> Result<(), ArchiveError> {
+        match &self.origin {
+            Some(origin) if origin.checked => origin.source.check_unchanged(),
+            _ => Ok(()),
+        }
+    }
+
+    /// The selected file and each archive down to this one, joined by
+    /// `separator`; the file name alone for an archive opened directly.
+    pub fn nesting_path(&self, separator: &str) -> String {
+        match &self.location {
+            Some(location) => location.nesting_path(separator),
+            None => self.path.file_name().map_or_else(
+                || self.source.clone(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
         }
     }
 
     /// Original native path; the display/JSON path is never reopened instead.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The length of the bytes this archive is read from: the private copy
+    /// of an archive inside another one, or the file at [`Self::path`].
+    /// `None` when that file cannot be measured.
+    pub fn layer_len(&self) -> Option<u64> {
+        match &self.origin {
+            Some(origin) => Some(origin.source.len()),
+            None => fs::metadata(&self.path).ok().map(|metadata| metadata.len()),
+        }
     }
 
     pub fn capabilities(&self) -> &ArchiveCapabilities {
@@ -255,6 +382,9 @@ impl ArchiveSnapshot {
     pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
         if self.capabilities.supports(capability) {
             return Ok(());
+        }
+        if let Some(reason) = self.capabilities.read_only_reason(capability) {
+            return Err(ArchiveError::Unsupported(reason.to_owned()));
         }
         if self.capabilities.declares(capability)
             && let Some(reason) = self.session.disabled_reason(capability)
@@ -382,7 +512,38 @@ pub struct ArchiveLimits {
     pub max_preview_bytes: u64,
     pub max_preview_compressed_bytes: u64,
     /// Cooperative wall-clock limit; it cannot interrupt an OS-blocked file read.
+    /// [`Duration::MAX`] means no time limit: code that turns it into a
+    /// deadline uses [`ArchiveLimits::deadline`].
     pub operation_timeout: Duration,
+}
+
+impl ArchiveLimits {
+    /// Limits for an open the user started, watches and can cancel: opening
+    /// an archive the user chose, reopening it, and reading a saved
+    /// archive's listing back. It has no entry count, metadata size, read or
+    /// time budget. The preview limits stay, because they bound the payload
+    /// a preview holds in memory. The decoder-memory cap and the path depth
+    /// and length rules do not come from these limits and still apply.
+    ///
+    /// [`ArchiveLimits::default`] remains the short budget for background
+    /// work the user is not waiting on, such as the automatic preview of
+    /// the selected entry.
+    pub fn user_started() -> Self {
+        Self {
+            max_entries: u64::MAX,
+            max_central_directory_bytes: u64::MAX,
+            max_metadata_bytes: u64::MAX,
+            max_read_bytes: u64::MAX,
+            operation_timeout: Duration::MAX,
+            ..Self::default()
+        }
+    }
+
+    /// The deadline for work started at `started`, or `None` without a time
+    /// limit.
+    pub fn deadline(&self, started: std::time::Instant) -> Option<std::time::Instant> {
+        started.checked_add(self.operation_timeout)
+    }
 }
 
 impl Default for ArchiveLimits {
@@ -450,6 +611,10 @@ impl Default for StreamLimits {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct StreamProgress {
     pub entry_id: EntryId,
+    /// Bytes decoded and discarded so far to reach the entries, such as the
+    /// members before them in a solid RAR. Reported while the provider
+    /// works on them, before the entry's own bytes arrive.
+    pub bytes_discarded: u64,
     pub entry_bytes_written: u64,
     pub total_bytes_written: u64,
     pub entry_size: u64,
@@ -469,11 +634,19 @@ pub struct StreamTotals {
     /// Bytes actually accepted by sinks, including a partial entry on failure.
     pub bytes_written: u64,
     pub bytes_read: u64,
+    /// Bytes decoded and discarded to reach the wanted entries, such as the
+    /// members before them in a solid RAR.
+    pub bytes_discarded: u64,
 }
 
 /// Cooperative cancellation, checked between bounded reads and metadata records.
 #[derive(Clone, Debug, Default)]
-pub struct CancellationToken(Arc<AtomicBool>);
+pub struct CancellationToken {
+    flag: Arc<AtomicBool>,
+    /// The token this one was made from with [`CancellationToken::child`]:
+    /// canceling it cancels this one too.
+    parent: Option<Arc<CancellationToken>>,
+}
 
 impl CancellationToken {
     pub fn new() -> Self {
@@ -483,20 +656,35 @@ impl CancellationToken {
     /// Share a monotonic cancellation flag with the process integration.
     /// All owners may set it to true, and no owner should reset it.
     pub fn from_shared_flag(flag: Arc<AtomicBool>) -> Self {
-        Self(flag)
+        Self { flag, parent: None }
+    }
+
+    /// A token that is canceled when this one is, and can also be
+    /// canceled alone. Its [`shared_flag`](Self::shared_flag) is its own,
+    /// so whoever made it sets that flag when this token is canceled, for
+    /// a reader library that sees only the flag.
+    pub(crate) fn child(&self) -> Self {
+        Self {
+            flag: Arc::default(),
+            parent: Some(Arc::new(self.clone())),
+        }
     }
 
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.flag.store(true, Ordering::Release);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.flag.load(Ordering::Acquire)
+            || self
+                .parent
+                .as_ref()
+                .is_some_and(|parent| parent.is_cancelled())
     }
 
     /// The flag itself, for a reader library that observes its own token.
     pub(crate) fn shared_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.0)
+        Arc::clone(&self.flag)
     }
 
     pub(crate) fn check(&self) -> Result<(), ArchiveError> {
@@ -508,12 +696,49 @@ impl CancellationToken {
     }
 }
 
+/// A layout of one archive across several files, or a file that belongs
+/// to one, that ArcForge recognizes and does not read (#84). It is refused
+/// with this reason and never read as another layout: no part of a split
+/// ZIP, nor its parts joined, is taken for a ZIP.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnsupportedLayout {
+    /// A file of a split ZIP, name.z01, name.z02, … name.zip: it starts
+    /// with the spanning signature and has no end record, its end record
+    /// or ZIP64 locator names another disk, or nothing else claims a file
+    /// named name.zNN that has another file of the set beside it (#491).
+    SplitZip,
+    /// A RAR recovery volume (.rev), which RAR uses to rebuild a volume
+    /// of its set and which holds no files of its own (#83): a RAR 5 one
+    /// by its signature, a RAR 3 one by its trailer or old-style name with
+    /// a volume of its set beside it.
+    RarRecoveryVolume,
+    /// One volume of a RAR volume set read from inside another file, such
+    /// as an entry of another archive, where its other volumes are not
+    /// files beside it.
+    EnclosedRarVolume,
+}
+
+impl UnsupportedLayout {
+    /// What the file is, for messages.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::SplitZip => "a file of a split ZIP archive (name.z01, name.z02, … name.zip)",
+            Self::RarRecoveryVolume => "a RAR recovery volume",
+            Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum ArchiveError {
     Io(String),
     InvalidArchive(String),
     Unsupported(String),
+    /// The file belongs to a layout of several files that ArcForge
+    /// recognizes and does not read, such as a split ZIP (#84).
+    UnsupportedLayout(UnsupportedLayout),
     LimitExceeded(String),
     Cancelled,
     SourceChanged,
@@ -583,6 +808,16 @@ pub enum ArchiveError {
         needed: Option<u64>,
         reserve: u64,
     },
+    /// The volume of the temporary folder is low on free space for a
+    /// private copy, such as the entry a nested open decodes. Like
+    /// extraction, the copy has no size limit and stops while `reserve`
+    /// bytes are still free in `folder`'s volume.
+    SpoolSpace {
+        folder: String,
+        available: u64,
+        needed: Option<u64>,
+        reserve: u64,
+    },
     /// A fully verified output could not be published. The destination and
     /// source were not replaced; the verified archive remains at `recovery_path`.
     SaveNotPublished {
@@ -595,11 +830,51 @@ pub enum ArchiveError {
         destination_verified: bool,
         cause: Box<ArchiveError>,
     },
+    /// The volume size chosen for a new volume set cannot hold a volume's
+    /// headers with the header of a file to add. Nothing was published.
+    VolumeTooSmall {
+        volume_size: u64,
+    },
     /// A file or folder to add is missing, unreadable, or not the version
     /// that was staged. Nothing was published.
     InputUnavailable {
         path: String,
         reason: String,
+    },
+    /// The file can be read in more than one way and none is the default:
+    /// a program with more than one archive after it, or other content
+    /// with an archive inside. Choose one with Open As (#53).
+    InterpretationRequired {
+        interpretations: Vec<Interpretation>,
+        /// The choice that named none of them, or more than one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        choice: Option<String>,
+    },
+    /// A file the archive needs beside it is not there, such as the next
+    /// volume of a set. `searched` names the folders looked in.
+    MissingSidecar {
+        kind: String,
+        /// The name, for people.
+        reference: String,
+        searched: Vec<String>,
+        /// The name as the file system has it, which a file chosen for it
+        /// is given under: on Linux it need not be UTF-8. Boxed, so the
+        /// error stays as small as it was.
+        #[serde(skip)]
+        native: Box<std::ffi::OsString>,
+    },
+    /// A file the archive refers to was refused: a name with a folder or
+    /// `..`, an absolute or device path, a link, a cycle, or a kind that
+    /// is opened only after the user chooses it. `selectable` says whether
+    /// choosing the file would do.
+    SidecarDenied {
+        kind: String,
+        reference: String,
+        reason: String,
+        selectable: bool,
+        /// See [`ArchiveError::MissingSidecar`].
+        #[serde(skip)]
+        native: Box<std::ffi::OsString>,
     },
 }
 
@@ -609,6 +884,11 @@ impl fmt::Display for ArchiveError {
             Self::Io(message) => write!(f, "archive I/O failed: {message}"),
             Self::InvalidArchive(message) => write!(f, "invalid archive: {message}"),
             Self::Unsupported(message) => write!(f, "unsupported archive operation: {message}"),
+            Self::UnsupportedLayout(layout) => write!(
+                f,
+                "unsupported archive layout: {}, which ArcForge does not read",
+                layout.description()
+            ),
             Self::LimitExceeded(message) => write!(f, "archive limit exceeded: {message}"),
             Self::Cancelled => f.write_str("archive operation cancelled"),
             Self::SourceChanged => {
@@ -716,7 +996,7 @@ impl fmt::Display for ArchiveError {
                 reserve,
             } => write!(
                 f,
-                "the destination has {} free, and extracting {} would leave less than the {} ArcForge keeps free; nothing was written",
+                "the destination has {} free, and writing {} would leave less than the {} ArcForge keeps free; nothing was written",
                 free_space::size_label(*available),
                 free_space::size_label(*needed),
                 free_space::size_label(*reserve),
@@ -731,9 +1011,68 @@ impl fmt::Display for ArchiveError {
                 free_space::size_label(*available),
                 free_space::size_label(*reserve),
             ),
+            Self::SpoolSpace {
+                folder,
+                available,
+                needed,
+                reserve,
+            } => {
+                write!(
+                    f,
+                    "not enough free space in “{folder}” for a private copy: {} free",
+                    free_space::size_label(*available)
+                )?;
+                if let Some(needed) = needed {
+                    write!(f, ", the copy needs {}", free_space::size_label(*needed))?;
+                }
+                write!(
+                    f,
+                    ", and ArcForge keeps {} free on that volume so the disk does not fill",
+                    free_space::size_label(*reserve)
+                )
+            }
+            Self::VolumeTooSmall { volume_size } => write!(
+                f,
+                "volumes of {volume_size} bytes cannot hold a volume's headers and the header of a file to add; choose a larger volume size"
+            ),
             Self::InputUnavailable { path, reason } => {
                 write!(f, "{path:?} {reason}; nothing was saved")
             }
+            Self::InterpretationRequired {
+                interpretations,
+                choice,
+            } => {
+                let ids = interpretations
+                    .iter()
+                    .map(|item| item.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                match choice {
+                    Some(choice) => write!(
+                        f,
+                        "“{choice}” does not name exactly one way to read the file; choose one of {ids}"
+                    ),
+                    None => write!(f, "choose how to read the file: {ids}"),
+                }
+            }
+            Self::MissingSidecar {
+                kind,
+                reference,
+                searched,
+                ..
+            } => {
+                write!(f, "the archive needs its {kind} {reference:?}, which is missing")?;
+                if !searched.is_empty() {
+                    write!(f, " from {}", searched.join(", "))?;
+                }
+                Ok(())
+            }
+            Self::SidecarDenied {
+                kind,
+                reference,
+                reason,
+                ..
+            } => write!(f, "the archive's {kind} {reference:?} was refused: {reason}"),
             Self::SaveNotPublished {
                 reason,
                 recovery_path,

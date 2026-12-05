@@ -28,7 +28,7 @@ CI fixture.
 | Scene | What to verify |
 | --- | --- |
 | [01 Review](aarch64-apple-darwin/01-review.png) | The 492 × 424 AppKit sheet shows the default settings, metadata policy and complete Agenda entry in the native read-only list. All five native buttons fit. |
-| [02 Compression](aarch64-apple-darwin/02-compression.png) | Recaptured in PR #383 (see below). The 260 × 304 AppKit sheet fits the method descriptions, the note that one file can be compressed without a ZIP, and the Deflate, Store, Single-File Formats and Cancel actions. The observer selects Store. |
+| [02 Compression](aarch64-apple-darwin/02-compression.png) | Recaptured for PR #488 (see below). The 957 × 158 AppKit sheet is titled Compression Method. Its text describes Store, Deflate, a RAR archive, a TAR archive and single-file compression on three lines. Seven buttons share one row: Single-File Formats…, TAR Archive… and 7z Archive… at the leading edge, RAR Archive… alone between wider gaps, then Store, Cancel and Deflate… (default, with the accent fill) at the trailing edge. All labels fit. The observer selects Store. |
 | [03 Compatibility](aarch64-apple-darwin/03-compatibility.png) | The 260 × 222 AppKit sheet fits Automatic, Classic ZIP and Cancel. The observer chooses Automatic. |
 | [04 Selected settings](aarch64-apple-darwin/04-selected-settings.png) | The read-only list and five actions remain visible. The review shows Store and ZIP64 when needed before choosing a destination. |
 | [05 Occupied destination](aarch64-apple-darwin/05-occupied-destination.png) | The 492 × 472 native sheet wraps the full path and keeps the Agenda entry and retry action visible. The prior workspace still holds the exact staged rename to Revised.txt. |
@@ -49,7 +49,7 @@ disposable directory in the public CI run.
 | Scene | What to verify |
 | --- | --- |
 | [01 Review](x86_64-unknown-linux-gnu/01-review.png) | The 310 × 570 native dialog shows the file, default settings, and all five actions. Its labels fit in the vertical button layout. |
-| [02 Compression](x86_64-unknown-linux-gnu/02-compression.png) | Recaptured in PR #383 (see below). The 310 × 367 dialog fits the method descriptions, the single-file note and four actions in the vertical layout. Deflate is suggested. The observer invokes Store. |
+| [02 Compression](x86_64-unknown-linux-gnu/02-compression.png) | Recaptured for PR #488 (see below). The 310 × 581 dialog sets the same text in a centered column and stacks seven actions: Deflate… (suggested), Store, RAR Archive…, 7z Archive…, TAR Archive…, Single-File Formats… and Cancel. The observer invokes Store. |
 | [03 Compatibility](x86_64-unknown-linux-gnu/03-compatibility.png) | The 381 × 170 dialog explains when ZIP64 is needed and shows Automatic and Classic ZIP. The observer chooses Automatic. |
 | [04 Selected settings](x86_64-unknown-linux-gnu/04-selected-settings.png) | The native review shows Store, ZIP64 when needed and the same input. Choose Destination remains the suggested action. |
 | [05 Occupied destination](x86_64-unknown-linux-gnu/05-occupied-destination.png) | The 310 × 655 native review shows the complete error and keeps the settings, input and retry action visible. The exact earlier staged Agenda remains in the previous archive. |
@@ -77,7 +77,7 @@ The path in the error belongs to the public Windows CI fixture.
 | Scene | What to verify |
 | --- | --- |
 | [01 Review](x86_64-pc-windows-msvc/01-review.png) | The 754 × 239 TaskDialog fits the proposed entry, ZIP settings, and five buttons in one row. Choose Destination has the default outline. |
-| [02 Compression](x86_64-pc-windows-msvc/02-compression.png) | Recaptured in PR #383 (see below). The 440 × 179 system dialog fits the method descriptions, the single-file note and Deflate, Store, Single-File Formats and Cancel in one row. The observer invokes Store by verified button ID. |
+| [02 Compression](x86_64-pc-windows-msvc/02-compression.png) | Recaptured for PR #488 (see below). The 788 × 179 TaskDialog has no icon and fits the same text on three lines and Deflate… (default), Store, RAR Archive…, 7z Archive…, TAR Archive…, Single-File Formats… and Cancel in one row. The observer invokes Store by verified button ID. |
 | [03 Compatibility](x86_64-pc-windows-msvc/03-compatibility.png) | The 352 × 164 system dialog offers Automatic and Classic ZIP. The observer chooses Automatic. |
 | [04 Selected settings](x86_64-pc-windows-msvc/04-selected-settings.png) | The review shows Store, ZIP64 when needed, the complete Agenda name and its permission projection. |
 | [05 Occupied destination](x86_64-pc-windows-msvc/05-occupied-destination.png) | The 754 × 269 system dialog shows a warning icon and the full path, with Choose Destination ready for retry. The original staged Agenda and three protected files remain unchanged. |
@@ -87,8 +87,28 @@ Reproduce in an interactive Windows CI desktop with `cargo xtask gui-capture --t
 
 ## Compression Method recapture
 
-The three 02 Compression images were replaced when Single-File Formats was
-added. They come from CI run 47016272851 on PR merge snapshot
-`1a985752c7500cc503d003d1cafc3b04faa8c1b2` at head `67d4556`, on the same OS
-images as the [stream creation gallery](../stream-creation/README.md), which
-records the artifacts. The other scenes keep their original snapshots above.
+The three 02 Compression images were first replaced in PR #383, when
+Single-File Formats was added, and again for PR #488, which adds TAR Archive…
+(#79) next to RAR Archive… and 7z Archive…. The current images come from CI
+run 47432192990 on PR merge snapshot
+`88a279419088650331df1a1ff7c5f8e48a6a61bc` at head `85169a5`, with no local
+changes, Rust 1.100.1, locked dependencies and the `native-capture` debug
+build. That head differs from the PR #488 head `32a3831` only in a Windows CI
+script and in the text of the alert for private folders that a crashed session
+left, which no scene here shows. They used macOS 26.7.2 (25G332) on GitHub
+image macos-26-arm64 20261130.0538.1, Windows Server 2025 build 26100.33828 at
+96 DPI on win25-vs2026 20261129.326.1, and Ubuntu 24.04 on ubuntu24
+20261129.29.1 with Openbox, Xvfb and libadwaita 1.5, all at 1× in the light
+appearance. The macOS PNG is the sheet's visible screen region, the Windows
+PNG a desktop copy of the TaskDialog with its frame, and the Linux PNG an X11
+capture of the dialog window. They are the unaltered artifact files.
+[macOS 26](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15894986203) ·
+[Windows x86-64](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15895578754) ·
+[Linux x86-64](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15895190646)
+
+Known gaps: with seven buttons, AppKit lays the macOS sheet out as one row
+957 points wide, almost twice the 492-point review sheets, and the Windows
+TaskDialog is 788 pixels wide. Apple's alert guidelines expect a few buttons.
+The text describes no 7z archive although 7z Archive… is offered, on every
+platform. [#502](https://github.com/stokaro/arcforge/issues/502) tracks the
+seven-button alert. The other scenes keep their original snapshots above.

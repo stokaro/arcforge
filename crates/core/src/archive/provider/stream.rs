@@ -47,7 +47,7 @@ pub(super) fn begin_zip_stream<'a>(
     let read_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: limits.operation_timeout,
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
     let mut reader = open_source_reader(source, &read_limits, cancel)?;
     verify_source(&mut reader, source)?;
@@ -183,6 +183,7 @@ impl ZipStream<'_> {
             entries: self.entries,
             bytes_written: self.bytes_written,
             bytes_read: self.reader.bytes_read(),
+            bytes_discarded: 0,
         }
     }
 
@@ -244,6 +245,7 @@ impl ZipStream<'_> {
         let mut entry_bytes_written = 0_u64;
         progress(StreamProgress {
             entry_id,
+            bytes_discarded: 0,
             entry_bytes_written,
             total_bytes_written: self.bytes_written,
             entry_size: raw.size,
@@ -336,6 +338,7 @@ impl ZipStream<'_> {
                     pending = &pending[written..];
                     progress(StreamProgress {
                         entry_id,
+                        bytes_discarded: 0,
                         entry_bytes_written,
                         total_bytes_written: self.bytes_written,
                         entry_size: raw.size,

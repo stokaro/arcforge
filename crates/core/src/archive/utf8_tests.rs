@@ -1144,6 +1144,8 @@ fn converted_copy_uses_the_shared_cancel_source_change_and_exclusive_commit_boun
     }
 }
 
+/// The user's conversion has no limit; a script that sets one, as with the
+/// CLI's limit flags, still has its edit maps bounded before they are cloned.
 #[test]
 fn conversion_bounds_existing_edit_maps_and_retained_strings_before_cloning_them() {
     let mut entry = EntryFixture::stored(b"name", b"data");
@@ -1161,7 +1163,9 @@ fn conversion_bounds_existing_edit_maps_and_retained_strings_before_cloning_them
     )
     .unwrap();
     let conversion = initial.conversions[&0].clone();
-    let excessive = ArchiveLimits::default().max_entries + 1;
+    let limits = ArchiveLimits::default();
+    let no_progress = WorkProgressSink::default();
+    let excessive = limits.max_entries + 1;
     for kind in 0..3 {
         let mut removed = BTreeSet::new();
         let mut renamed = Renames::new();
@@ -1180,19 +1184,19 @@ fn conversion_bounds_existing_edit_maps_and_retained_strings_before_cloning_them
                 }
             }
         }
-        assert!(matches!(plan_utf8_conversion(&source, ArchiveEdits {
+        assert!(matches!(plan_utf8_conversion_with(&source, ArchiveEdits {
             removed: &removed, renamed: &renamed, utf8: &utf8, archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
             files: &crate::archive::NO_STAGED_FILES,
-        }, &BTreeSet::new(), CommentChoice::default(), &cancel),
+        }, &BTreeSet::new(), CommentChoice::default(), &limits, &cancel, &no_progress),
             Err(ArchiveError::LimitExceeded(reason)) if reason == "UTF-8 conversion entries"));
     }
     // Shared Arc strings still count toward the retained-state budget: a
     // caller may later keep independent history entries for each intent.
     let too_much: Utf8Conversions = (0..1200).map(|id| (id, conversion.clone())).collect();
     assert!(
-        matches!(plan_utf8_conversion(&source, edits(&BTreeSet::new(), &too_much),
-        &BTreeSet::new(), CommentChoice::default(), &cancel),
+        matches!(plan_utf8_conversion_with(&source, edits(&BTreeSet::new(), &too_much),
+        &BTreeSet::new(), CommentChoice::default(), &limits, &cancel, &no_progress),
         Err(ArchiveError::LimitExceeded(reason)) if reason == "UTF-8 conversion preview metadata")
     );
     assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);

@@ -1,7 +1,7 @@
 //! The provider that opens a single-file stream as a one-entry document.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use super::super::registry::{
     ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource,
 };
+use super::super::source::ReadMeter;
 use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
@@ -77,6 +78,60 @@ impl ArchiveProvider for StreamProvider {
         StreamFormat::from_name(name, prefix).is_some()
     }
 
+    fn recognized_format(&self, name: &str, prefix: &[u8]) -> Option<String> {
+        StreamFormat::from_signature(prefix)
+            .or_else(|| StreamFormat::from_name(name, prefix))
+            .map(|format| format.id().to_owned())
+    }
+
+    /// Decode the start of the stream, so detection can offer a TAR inside
+    /// it as a TAR. A start that does not decode leaves the file a stream,
+    /// whose own open and reads report the damage.
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
+    fn decoded_prefix(
+        &self,
+        name: &str,
+        prefix: &[u8],
+        input: &mut dyn Read,
+        limit: usize,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Vec<u8>>, ArchiveError> {
+        let Some(format) =
+            StreamFormat::from_signature(prefix).or_else(|| StreamFormat::from_name(name, prefix))
+        else {
+            return Ok(None);
+        };
+        let mut sink = Prefix {
+            bytes: Vec::with_capacity(limit),
+            limit,
+        };
+        let result = decode(
+            format,
+            input,
+            &mut sink,
+            &DecodeBudget {
+                max_output: u64::MAX,
+                output_limit: "decoded prefix bytes",
+                max_input: limits.max_read_bytes,
+                input_limit: "format detection input bytes",
+                deadline: Instant::now().checked_add(limits.operation_timeout),
+                time_limit: "format detection time",
+                cancel,
+            },
+            &mut |_| {},
+        );
+        match result {
+            Err(super::StreamFailure::Cancelled) => Err(ArchiveError::Cancelled),
+            // A complete short payload, or the sink saying it has enough.
+            _ if sink.bytes.len() == limit || result.is_ok() => Ok(Some(sink.bytes)),
+            _ => Ok(None),
+        }
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -86,11 +141,21 @@ impl ArchiveProvider for StreamProvider {
         // Single-file streams are never encrypted.
         _password: Option<&super::super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let ProviderSource { path, mut file } = source;
+        let ProviderSource {
+            path,
+            mut file,
+            meter,
+        } = source;
         let stamp = Stamp::of(&file)?;
         let mut head = Vec::new();
         (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
+        meter.add(head.len() as u64);
         file.rewind()?;
+        let mut counted = Counted {
+            inner: &mut file,
+            count: head.len() as u64,
+            meter: &meter,
+        };
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -102,7 +167,7 @@ impl ArchiveProvider for StreamProvider {
             })?;
         let facts = read_facts(
             format,
-            &mut file,
+            &mut counted,
             &DecodeBudget {
                 max_output: 0,
                 output_limit: "stream header output bytes",
@@ -113,6 +178,7 @@ impl ArchiveProvider for StreamProvider {
                 cancel,
             },
         )?;
+        let opened_read = counted.count;
         let display = format.payload_name(&path);
         let name_hex = hex(display.as_bytes());
         let entry = ArchiveEntry {
@@ -183,6 +249,7 @@ impl ArchiveProvider for StreamProvider {
                 file: Mutex::new(file),
                 stamp,
                 facts,
+                opened_read,
             }),
         })
     }
@@ -195,6 +262,28 @@ fn hex(bytes: &[u8]) -> String {
 fn utc_text(seconds: i64) -> Option<String> {
     let time = jiff::Timestamp::from_second(seconds).ok()?;
     Some(time.strftime("%Y-%m-%d %H:%M:%S").to_string())
+}
+
+/// Keeps the first `limit` decoded bytes, then stops the decode.
+struct Prefix {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl Write for Prefix {
+    fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+        let room = self.limit - self.bytes.len();
+        if room == 0 {
+            return Err(std::io::Error::other("enough decoded bytes to recognize"));
+        }
+        let taken = chunk.len().min(room);
+        self.bytes.extend_from_slice(&chunk[..taken]);
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The file as it was opened, to notice a change before reading it again.
@@ -218,13 +307,22 @@ impl Stamp {
 struct Counted<'a> {
     inner: &'a mut File,
     count: u64,
+    /// The source's meter, which gets each read as it is made.
+    meter: &'a ReadMeter,
 }
 
 impl Read for Counted<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let count = self.inner.read(buffer)?;
         self.count += count as u64;
+        self.meter.add(count as u64);
         Ok(count)
+    }
+}
+
+impl Seek for Counted<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(position)
     }
 }
 
@@ -234,6 +332,8 @@ struct StreamSession {
     file: Mutex<File>,
     stamp: Stamp,
     facts: StreamFacts,
+    /// Bytes of the file the open read.
+    opened_read: u64,
 }
 
 impl StreamSession {
@@ -268,9 +368,11 @@ impl StreamSession {
         {
             return (Err(error), 0);
         }
+        let meter = ReadMeter::default();
         let mut counted = Counted {
             inner: &mut file,
             count: 0,
+            meter: &meter,
         };
         let result = decode(self.facts.format, &mut counted, sink, budget, progress);
         let read = counted.count;
@@ -333,6 +435,10 @@ impl StreamSession {
 }
 
 impl ArchiveSession for StreamSession {
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         ProviderMetadataProperties {
             // None of these formats can encrypt anything.
@@ -357,7 +463,7 @@ impl ArchiveSession for StreamSession {
         self.check_unchanged(&file)?;
         let facts = read_facts(
             self.facts.format,
-            &mut file,
+            &mut *file,
             &DecodeBudget {
                 max_output: 0,
                 output_limit: "stream header output bytes",
@@ -534,6 +640,7 @@ impl StreamEntries<'_> {
                 partial = written;
                 progress(StreamProgress {
                     entry_id: entry,
+                    bytes_discarded: 0,
                     entry_bytes_written: written,
                     total_bytes_written: before + written,
                     entry_size,

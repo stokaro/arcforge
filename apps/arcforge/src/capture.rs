@@ -1508,7 +1508,7 @@ fn scene_metadata(
                 });
             }
         }
-        ReadyScene::Rar(rar) => {
+        ReadyScene::Rar(rar) | ReadyScene::Tar(rar) => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!(rar.archive_name);
             value["snapshot_id"] = json!(rar.snapshot_id);
@@ -1520,7 +1520,7 @@ fn scene_metadata(
             value["entry_codec"] = json!(rar.entry_codec);
             value["entry_crc32"] = json!(rar.entry_crc32);
             value["preview_bytes"] = json!(rar.preview_bytes);
-            value["preview_crc32_verified"] = json!(rar.preview_bytes.is_some());
+            value["preview_crc32_verified"] = json!(rar.preview_crc32_verified);
             value["selection_count"] = json!(rar.selection_count);
             value["inspector_tab"] = json!(rar.inspector_tab);
             value["inspector_visible"] = json!(rar.inspector_visible);
@@ -1668,7 +1668,7 @@ fn scene_metadata(
             value["workspace_status"] = json!(alert.status);
             value["workspace_error"] = json!(alert.error);
         }
-        ReadyScene::Password(prompt) => {
+        ReadyScene::UnlockPrompt(prompt) => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
             value["archive_name"] = json!(prompt.file_name);
@@ -1941,9 +1941,10 @@ mod tests {
         }
     }
 
-    /// On Windows and Linux the last scene is an alert that the observer
-    /// closes from outside. The run must not end before the workspace has
-    /// handled that answer and undone what the capture did for the scene.
+    /// When the last scene is an alert that the observer closes from
+    /// outside, as scene 84 was on Windows and Linux before the TAR scenes,
+    /// the run must not end before the workspace has handled that answer
+    /// and undone what the capture did for the scene.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_run_ends_only_after_the_workspace_has_handled_the_last_alert() {

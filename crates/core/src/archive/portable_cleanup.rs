@@ -11,7 +11,7 @@ use super::extraction::{portable_collision_key, validate_portable_path};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveSnapshot,
     CancellationToken, EntryId, EntryKind, ExtractionLimits, NameState, StagedFiles, StreamLimits,
-    begin_stream,
+    WorkProgressSink, begin_stream,
 };
 
 const MAC_METADATA_PREFIX: &str = "__MACOSX/";
@@ -199,11 +199,33 @@ fn companion_matches_raw(sidecar: &ArchiveEntry, wrapped: bool, entry: &ArchiveE
 
 /// Recognize actual metadata payloads. Unknown records and a source document
 /// that merely has a conventional spelling are kept.
+///
+/// The review is started by the user, who can cancel it: pass
+/// [`StreamLimits::user_started`] for no entry, read or time limit. Each
+/// inspected candidate is held in memory, so a candidate over 4 MiB is kept
+/// without inspection whatever the limits.
 pub fn plan_portable_cleanup(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
     limits: &StreamLimits,
     cancel: &CancellationToken,
+) -> Result<PortableCleanupPlan, ArchiveError> {
+    plan_portable_cleanup_with_progress(
+        snapshot,
+        edits,
+        limits,
+        cancel,
+        &WorkProgressSink::default(),
+    )
+}
+
+/// [`plan_portable_cleanup`], reporting the entries it has gone through.
+pub fn plan_portable_cleanup_with_progress(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<PortableCleanupPlan, ArchiveError> {
     let started = Instant::now();
     let check = || {
@@ -275,10 +297,13 @@ pub fn plan_portable_cleanup(
         operation_timeout: limits.operation_timeout.saturating_sub(started.elapsed()),
         ..limits.clone()
     };
+    progress.report(super::WorkProgress::verifying());
     let mut stream = begin_stream(snapshot, &inspection_limits, cancel)?;
     let mut bytes = Vec::new();
-    for entry in active.clone() {
+    let total = active.clone().count();
+    for (index, entry) in active.clone().enumerate() {
         check()?;
+        progress.entry(index, total);
         let path = effective_name(entry, &edits);
         let Some(kind) = candidate(path) else {
             continue;

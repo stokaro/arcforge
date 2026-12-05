@@ -1,0 +1,2875 @@
+//! Tests for sources, detection, nesting, sidecars and budgets (#53). Every
+//! fixture is generated here, in its own temporary folder.
+
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::archive::registry::{
+    ArchiveProvider, OpenedArchive, ProviderRegistry, ProviderSource, builtin_registry,
+};
+use crate::archive::{
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
+    CancellationToken, EntryId, FilenamePolicy, FormatCapabilities, ProviderDescriptor,
+    StreamLimits, UnsupportedLayout, begin_stream, open_archive,
+};
+
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// A temporary folder of its own, removed afterwards.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "arcforge-source-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A ZIP of stored files whose offsets count from `base`, as a ZIP after a
+/// program has when its offsets were adjusted to the whole file.
+fn zip_based(entries: &[(&str, &[u8])], base: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut central = Vec::new();
+    for (name, data) in entries {
+        let offset = base + bytes.len() as u32;
+        let crc = crc32fast::hash(data);
+        bytes.extend_from_slice(b"PK\x03\x04");
+        for word in [20_u16, 0x800, 0, 0, 0x21] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        for word in [crc, data.len() as u32, data.len() as u32] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(&0_u16.to_le_bytes());
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.extend_from_slice(data);
+        central.extend_from_slice(b"PK\x01\x02");
+        for word in [0x0314_u16, 20, 0x800, 0, 0, 0x21] {
+            central.extend_from_slice(&word.to_le_bytes());
+        }
+        for word in [crc, data.len() as u32, data.len() as u32] {
+            central.extend_from_slice(&word.to_le_bytes());
+        }
+        for word in [name.len() as u16, 0, 0, 0, 0] {
+            central.extend_from_slice(&word.to_le_bytes());
+        }
+        central.extend_from_slice(&(0o100644_u32 << 16).to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+    }
+    let directory = base + bytes.len() as u32;
+    bytes.extend_from_slice(&central);
+    bytes.extend_from_slice(b"PK\x05\x06\0\0\0\0");
+    for _ in 0..2 {
+        bytes.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    }
+    bytes.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&directory.to_le_bytes());
+    bytes.extend_from_slice(&0_u16.to_le_bytes());
+    bytes
+}
+
+fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    zip_based(entries, 0)
+}
+
+/// A Windows program's first bytes, padded to `length`.
+fn program(length: usize) -> Vec<u8> {
+    let mut bytes = b"MZ\x90\0".to_vec();
+    bytes.resize(length, 0);
+    bytes
+}
+
+fn budget() -> TraversalBudget {
+    TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new())
+}
+
+fn detect_file(path: &Path, budget: &TraversalBudget) -> Result<Detection, ArchiveError> {
+    builtin_registry().detect(path, budget, &ArchiveLimits::default())
+}
+
+fn open(
+    path: &Path,
+    budget: &TraversalBudget,
+    open_as: Option<&str>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, budget);
+    request.open_as = open_as;
+    builtin_registry().open_request(path, &request)
+}
+
+fn nested(
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    budget: &TraversalBudget,
+    spool_limit: Option<u64>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, budget);
+    request.spool_limit = spool_limit;
+    builtin_registry().open_nested(parent, entry, &request)
+}
+
+fn entry(snapshot: &ArchiveSnapshot, name: &str) -> EntryId {
+    snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == name)
+        .unwrap_or_else(|| panic!("no entry {name}"))
+        .id
+}
+
+fn read_entry(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<Vec<u8>, ArchiveError> {
+    let cancel = CancellationToken::new();
+    let mut stream = begin_stream(snapshot, &StreamLimits::default(), &cancel)?;
+    stream.preflight_entries(&mut std::iter::once(id))?;
+    let mut bytes = Vec::new();
+    stream.copy_entry(id, &mut bytes, &mut |_| {})?;
+    stream.finish()?;
+    Ok(bytes)
+}
+
+/// Replace the file at `path` with `bytes` through a new file, as an editor
+/// saving it would.
+fn replace(path: &Path, bytes: &[u8]) {
+    let staged = path.with_extension("replacement");
+    fs::write(&staged, bytes).unwrap();
+    fs::rename(&staged, path).unwrap();
+}
+
+// Detection.
+
+#[test]
+fn a_signature_at_the_start_decides_and_embedded_magic_cannot_replace_it() {
+    let folder = Folder::new();
+    // A ZIP whose last entry is itself a complete ZIP, after a program's
+    // and a RAR signature's bytes: the end record that ends the file is
+    // the outer one, and the outer interpretation is the only one.
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let mut decoy = program(64);
+    decoy.extend_from_slice(b"Rar!\x1a\x07\x01\0");
+    let outer = zip(&[("decoy.exe", &decoy), ("inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let detection = detect_file(&path, &budget()).unwrap();
+    assert_eq!(detection.interpretations.len(), 1, "{detection:?}");
+    let only = &detection.interpretations[0];
+    assert_eq!(only.id, "zip@0");
+    assert_eq!(only.confidence, Confidence::Signature);
+    assert_eq!(detection.default, Some(0));
+    assert_eq!(detection.program, None);
+
+    // A stored ZIP that ends the file but is not the archive: an outer
+    // archive that ends with an inner one's bytes still opens as itself.
+    let snapshot = open(&path, &budget(), None).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    let location = snapshot.location.as_ref().unwrap();
+    assert_eq!(location.layers.len(), 1);
+    assert_eq!(location.layers[0].interpretation.id, "zip@0");
+    assert!(location.read_only_reason().is_none());
+    assert!(snapshot.capabilities().supports(ArchiveCapability::Rename));
+}
+
+#[test]
+fn a_program_with_one_checked_zip_opens_it_read_only_by_default() {
+    let folder = Folder::new();
+    let mut bytes = program(4096);
+    bytes.extend_from_slice(&zip(&[("readme.txt", b"hello"), ("data.bin", b"\x01\x02")]));
+    let path = folder.write("setup.exe", &bytes);
+    let detection = detect_file(&path, &budget()).unwrap();
+    assert_eq!(detection.program, Some("a Windows program"));
+    assert_eq!(detection.interpretations.len(), 1, "{detection:?}");
+    let found = &detection.interpretations[0];
+    assert_eq!(found.id, "zip@4096");
+    assert_eq!(found.offset, 4096);
+    assert_eq!(found.length, bytes.len() as u64 - 4096);
+    assert_eq!(found.confidence, Confidence::Structure);
+    assert_eq!(detection.default, Some(0));
+    assert!(found.evidence.contains("4,096"), "{}", found.evidence);
+
+    let snapshot = open(&path, &budget(), None).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert_eq!(
+        read_entry(&snapshot, entry(&snapshot, "readme.txt")).unwrap(),
+        b"hello"
+    );
+    let reason = snapshot
+        .location
+        .as_ref()
+        .unwrap()
+        .read_only_reason()
+        .unwrap();
+    assert!(reason.contains("a Windows program"), "{reason}");
+    for capability in [
+        ArchiveCapability::Rename,
+        ArchiveCapability::Delete,
+        ArchiveCapability::SaveCopy,
+        ArchiveCapability::ReplaceArchive,
+        ArchiveCapability::AddFiles,
+    ] {
+        assert!(
+            !snapshot.capabilities().supports(capability),
+            "{capability:?}"
+        );
+    }
+    let error = snapshot.require(ArchiveCapability::Rename).unwrap_err();
+    assert!(
+        error.to_string().contains("part of a larger file"),
+        "{error}"
+    );
+    assert!(snapshot.capabilities().supports(ArchiveCapability::Extract));
+
+    // Opening the same file through `open_archive` takes the same route.
+    let plain = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(plain.metadata_revision, snapshot.metadata_revision);
+    assert!(!plain.capabilities().supports(ArchiveCapability::Rename));
+}
+
+#[test]
+fn a_zip_whose_offsets_count_from_the_program_is_not_offered() {
+    // The ZIP provider reads archives that start with a local header; one
+    // whose offsets were adjusted to the whole file is still a program.
+    let folder = Folder::new();
+    let mut bytes = program(2048);
+    bytes.extend_from_slice(&zip_based(&[("a.txt", b"adjusted")], 2048));
+    let path = folder.write("adjusted.exe", &bytes);
+    let detection = detect_file(&path, &budget()).unwrap();
+    assert!(detection.interpretations.is_empty(), "{detection:?}");
+    assert_eq!(detection.program, Some("a Windows program"));
+    assert!(matches!(
+        open(&path, &budget(), None),
+        Err(ArchiveError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn magic_bytes_without_a_checked_structure_are_never_an_interpretation() {
+    let folder = Folder::new();
+    // A program holding ZIP signatures as constants, none ending the file.
+    let mut constants = program(1024);
+    constants.extend_from_slice(b"PK\x03\x04PK\x01\x02PK\x05\x06\0\0\0\0\x01\0\x01\0");
+    constants.extend_from_slice(&[0; 300]);
+    let path = folder.write("constants.exe", &constants);
+    let detection = detect_file(&path, &budget()).unwrap();
+    assert!(detection.interpretations.is_empty(), "{detection:?}");
+    assert_eq!(detection.default, None);
+    let error = open(&path, &budget(), None).unwrap_err();
+    assert!(matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
+
+    // An end record that ends the file but whose central directory is not
+    // where it says.
+    let mut broken = program(1024);
+    let mut archive = zip(&[("x.txt", b"x")]);
+    let length = archive.len();
+    // Point the directory offset one byte off.
+    archive[length - 6] ^= 1;
+    broken.extend_from_slice(&archive);
+    let path = folder.write("broken.exe", &broken);
+    let detection = detect_file(&path, &budget()).unwrap();
+    assert!(detection.interpretations.is_empty(), "{detection:?}");
+
+    // An end record whose first local header is missing.
+    let mut missing = program(1024);
+    let mut archive = zip(&[("y.txt", b"y")]);
+    archive[0] = b'Q';
+    missing.extend_from_slice(&archive);
+    let path = folder.write("missing.exe", &missing);
+    assert!(
+        detect_file(&path, &budget())
+            .unwrap()
+            .interpretations
+            .is_empty()
+    );
+
+    // An empty ZIP after a program is a cheap decoy and not offered.
+    let mut empty = program(512);
+    empty.extend_from_slice(&zip(&[]));
+    let path = folder.write("empty.exe", &empty);
+    assert!(
+        detect_file(&path, &budget())
+            .unwrap()
+            .interpretations
+            .is_empty()
+    );
+}
+
+#[test]
+fn detection_is_deterministic_and_reports_choices_for_other_content() {
+    let folder = Folder::new();
+    // An image with a ZIP appended: offered, but not opened by default.
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(700, 7);
+    bytes.extend_from_slice(&zip(&[("hidden.txt", b"hidden")]));
+    let path = folder.write("picture.png", &bytes);
+    let first = detect_file(&path, &budget()).unwrap();
+    let second = detect_file(&path, &budget()).unwrap();
+    assert_eq!(first, second);
+    assert_eq!(first.interpretations.len(), 1);
+    assert_eq!(first.default, None);
+    assert!(first.interpretations[0].evidence.contains("other content"));
+    match open(&path, &budget(), None).unwrap_err() {
+        ArchiveError::InterpretationRequired {
+            interpretations,
+            choice: None,
+        } => {
+            assert_eq!(interpretations, first.interpretations);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Open As by ID, by format and by label.
+    for choice in ["zip@700", "zip", "ZIP"] {
+        let snapshot = open(&path, &budget(), Some(choice)).unwrap();
+        assert_eq!(read_entry(&snapshot, 0).unwrap(), b"hidden");
+        assert!(!snapshot.capabilities().supports(ArchiveCapability::Delete));
+    }
+    match open(&path, &budget(), Some("rar")).unwrap_err() {
+        ArchiveError::InterpretationRequired {
+            interpretations,
+            choice,
+        } => {
+            assert_eq!(interpretations, first.interpretations);
+            assert_eq!(choice.as_deref(), Some("rar"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// An interpretation for a hand-made detection, read through its window.
+fn found(id: &str, format: &str, label: &str, provider: &str, offset: u64) -> Interpretation {
+    Interpretation {
+        id: id.into(),
+        format: format.into(),
+        label: label.into(),
+        provider: provider.into(),
+        offset,
+        length: 1024,
+        confidence: Confidence::Structure,
+        evidence: "Recognized by a test.".into(),
+        route: Default::default(),
+    }
+}
+
+/// After an exact ID, format, label or provider, a choice names a format
+/// family: the start of the ID before `-` or `@`, ignoring case. A family
+/// with several interpretations still asks which one.
+#[test]
+fn a_choice_names_a_format_family_when_nothing_else_matches() {
+    let detection = Detection {
+        length: 4096,
+        program: None,
+        interpretations: vec![
+            found("gzip@0", "gzip", "gzip", "stream-rs", 0),
+            found("tar-pax@0", "tar-pax", "TAR (PAX)", "tar-rs", 0),
+            found("zip@1024", "zip", "ZIP", "zip-rs", 1024),
+            found("split-zip@2048", "split-zip", "Split ZIP", "split-rs", 2048),
+        ],
+        default: None,
+    };
+    let id = |choice: &str| detection.find(choice).map(|found| found.id.clone());
+    for (choice, expected) in [
+        ("tar", "tar-pax@0"),
+        ("TAR", "tar-pax@0"),
+        ("gzip", "gzip@0"),
+        ("split", "split-zip@2048"),
+        // An exact format still wins over the family it shares.
+        ("zip", "zip@1024"),
+        ("tar-pax", "tar-pax@0"),
+    ] {
+        assert_eq!(id(choice).unwrap(), expected, "{choice}");
+    }
+    // Only the whole family matches, not any start of the ID.
+    for choice in ["ta", "pax", "tar-"] {
+        assert!(
+            matches!(
+                detection.find(choice),
+                Err(ArchiveError::InterpretationRequired { .. })
+            ),
+            "{choice}"
+        );
+    }
+    // Two TARs at different offsets: the family names both, so the
+    // choice is refused with the two to choose from.
+    let two = Detection {
+        length: 8192,
+        program: None,
+        interpretations: vec![
+            found("tar-gnu@512", "tar-gnu", "TAR (GNU)", "tar-rs", 512),
+            found("tar-ustar@4096", "tar-ustar", "TAR (USTAR)", "tar-rs", 4096),
+        ],
+        default: None,
+    };
+    match two.find("tar").unwrap_err() {
+        ArchiveError::InterpretationRequired {
+            interpretations,
+            choice,
+        } => {
+            assert_eq!(interpretations, two.interpretations);
+            assert_eq!(choice.as_deref(), Some("tar"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A provider that recognizes `fixture:` and counts its calls; it fails to
+/// open and does not meter what it read.
+struct Counting {
+    id: &'static str,
+    calls: Arc<AtomicUsize>,
+}
+
+impl ArchiveProvider for Counting {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: self.id.into(),
+            version: "1".into(),
+            variants: vec![FormatCapabilities {
+                id: self.id.into(),
+                label: self.id.to_uppercase(),
+                extension: "fixture".into(),
+                operations: vec![ArchiveCapability::List],
+                preview_compression: Vec::new(),
+                extraction_compression: Vec::new(),
+                write_compression: Vec::new(),
+                encrypted_content: false,
+                multi_disk: false,
+                encrypted_headers: false,
+                solid_streams: false,
+                metadata_policies: Vec::new(),
+                write: false,
+            }],
+        }
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        prefix.starts_with(b"fixture:")
+    }
+
+    fn open(
+        &self,
+        _source: ProviderSource,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Err(ArchiveError::InvalidArchive("the fixture is broken".into()))
+    }
+}
+
+#[test]
+fn two_signature_matches_list_both_and_open_neither_without_a_choice() {
+    let folder = Folder::new();
+    let path = folder.write("both.fixture", b"fixture:1234");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = ProviderRegistry::default();
+    for id in ["alpha", "beta"] {
+        registry
+            .register(Counting {
+                id,
+                calls: Arc::clone(&calls),
+            })
+            .unwrap();
+    }
+    let budget = budget();
+    let detection = registry
+        .detect(&path, &budget, &ArchiveLimits::default())
+        .unwrap();
+    let ids: Vec<_> = detection
+        .interpretations
+        .iter()
+        .map(|item| item.id.as_str())
+        .collect();
+    assert_eq!(ids, ["alpha@0", "beta@0"]);
+    assert_eq!(detection.default, None);
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    assert!(matches!(
+        registry.open_request(&path, &request),
+        Err(ArchiveError::InterpretationRequired { .. })
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+// Budgets.
+
+#[test]
+fn a_provider_retry_cannot_reset_the_traversal_budget() {
+    let folder = Folder::new();
+    let path = folder.write("broken.fixture", b"fixture:1234");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = ProviderRegistry::default();
+    registry
+        .register(Counting {
+            id: "alpha",
+            calls: Arc::clone(&calls),
+        })
+        .unwrap();
+    // Detection reads the 12-byte file once; each attempt of a provider
+    // that does not meter its reads is charged one pass of it.
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 12 + 12 + 12 + 6,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    let first = registry.open_request(&path, &request).unwrap_err();
+    assert!(
+        matches!(first, ArchiveError::InvalidArchive(_)),
+        "{first:?}"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let left = budget.remaining_read();
+    assert!(left < 12 + 12 + 6, "{left}");
+    // A retry, a clone of the budget and a fresh request all draw on what
+    // is left, until none is left and none reaches the provider again.
+    let mut reached = 1;
+    for _ in 0..4 {
+        let attempt = budget.clone();
+        let request = OpenRequest::new(&policy, &limits, &attempt);
+        match registry.open_request(&path, &request).unwrap_err() {
+            ArchiveError::InvalidArchive(_) => reached += 1,
+            ArchiveError::LimitExceeded(_) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(budget.remaining_read(), 0);
+    assert_eq!(calls.load(Ordering::SeqCst), reached);
+    assert!(reached < 5, "{reached}");
+}
+
+/// A failed attempt of a provider that meters its reads is charged what it
+/// read, not what it was allowed, so a fallback still has the traversal
+/// (#458): a gzip of a truncated TAR fails as a TAR and opens as a stream
+/// under a script's read limit.
+#[test]
+fn a_failed_tar_attempt_leaves_the_rest_of_the_read_limit_to_the_stream() {
+    let folder = Folder::new();
+    let mut tar = vec![0_u8; 1024];
+    tar[..7].copy_from_slice(b"big.bin");
+    // A ustar header for a 100,000-byte member, cut after its header.
+    tar[100..108].copy_from_slice(b"0000644\0");
+    tar[124..136].copy_from_slice(b"00000303240\0");
+    tar[156] = b'0';
+    tar[257..263].copy_from_slice(b"ustar\0");
+    tar[263..265].copy_from_slice(b"00");
+    tar[148..156].copy_from_slice(b"        ");
+    let sum: u32 = tar[..512].iter().map(|&byte| u32::from(byte)).sum();
+    tar[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&tar).unwrap();
+    let path = folder.write("cut.tar.gz", &encoder.finish().unwrap());
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 10_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let snapshot = open(&path, &budget, None).unwrap();
+    assert_eq!(
+        snapshot.capabilities().provider,
+        crate::archive::stream::STREAM_PROVIDER
+    );
+    let read = budget.usage().read_bytes;
+    assert!(read < 64 * 1024, "{read}");
+
+    // The same inside a ZIP, as `--inner` opens it.
+    let gz = fs::read(&path).unwrap();
+    let outer = folder.write("outer.zip", &zip(&[("cut.tar.gz", &gz)]));
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 10_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let parent = open(&outer, &budget, None).unwrap();
+    let child = nested(&parent, entry(&parent, "cut.tar.gz"), &budget, None).unwrap();
+    assert_eq!(
+        child.capabilities().provider,
+        crate::archive::stream::STREAM_PROVIDER
+    );
+    let read = budget.usage().read_bytes;
+    assert!(read < 64 * 1024, "{read}");
+}
+
+/// A test of an archive inside another one reads its private copy, so
+/// its read limit follows the copy's length, not the enclosing file's
+/// (#458).
+#[test]
+fn a_test_of_an_inner_archive_is_sized_by_the_inner_archive() {
+    let folder = Folder::new();
+    // Zeros compress well: the inner archive is far larger than the file
+    // it is in.
+    let inner = zip(&[("zeros.bin", &vec![0_u8; 4 << 20])]);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    encoder.write_all(&inner).unwrap();
+    let outer_path = folder.write("inner.zip.gz", &encoder.finish().unwrap());
+    let budget = budget();
+    let parent = open(&outer_path, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let outer_length = fs::metadata(&outer_path).unwrap().len();
+    assert_eq!(parent.layer_len(), Some(outer_length));
+    assert_eq!(child.layer_len(), Some(inner.len() as u64));
+    assert!(inner.len() as u64 > 4 * outer_length);
+    assert_eq!(
+        crate::archive::test_limits_of(&child).max_read_bytes,
+        crate::archive::test_limits(inner.len() as u64).max_read_bytes
+    );
+}
+
+/// A header-encrypted RAR asks for its password; the attempt without it is
+/// charged its header reads, so the retry with the password opens under a
+/// script's read limit (#458).
+#[test]
+fn a_password_retry_has_the_read_limit_the_first_attempt_left() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/rars/rar50/header_encrypted.rar");
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_read_bytes: 100_000_000,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    assert_eq!(
+        open(&path, &budget, None).unwrap_err(),
+        ArchiveError::PasswordRequired { entry_id: None }
+    );
+    let length = fs::metadata(&path).unwrap().len();
+    assert!(budget.usage().read_bytes <= 2 * length);
+    let password = ArchivePassword::new("password".into()).unwrap();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.password = Some(&password);
+    let snapshot = builtin_registry().open_request(&path, &request).unwrap();
+    assert!(!snapshot.entries.is_empty());
+}
+
+#[test]
+fn budgets_count_across_clones_and_refuse_before_allocating() {
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_memory_bytes: 1000,
+            max_temp_bytes: 500,
+            max_decoded_bytes: 100,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let clone = budget.clone();
+    let held = budget.reserve_memory(600).unwrap();
+    assert!(matches!(
+        clone.reserve_memory(401),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let mut more = clone.reserve_memory(400).unwrap();
+    assert!(matches!(more.grow(1), Err(ArchiveError::LimitExceeded(_))));
+    drop(held);
+    more.grow(600).unwrap();
+    assert_eq!(budget.usage().memory_bytes, 1000);
+    assert_eq!(budget.usage().peak_memory_bytes, 1000);
+    drop(more);
+    assert_eq!(budget.usage().memory_bytes, 0);
+    // A reservation near u64::MAX overflows nothing and is refused.
+    assert!(budget.reserve_temp(u64::MAX).is_err());
+    assert!(budget.reserve_temp(501).is_err());
+    assert_eq!(budget.usage().temp_bytes, 0);
+    // Charges stay counted past the limit, so the traversal stays spent.
+    budget.charge_decoded(60).unwrap();
+    assert!(clone.charge_decoded(60).is_err());
+    assert!(budget.charge_decoded(0).is_err());
+    assert!(budget.charge_decoded(u64::MAX).is_err());
+    assert_eq!(budget.remaining_decoded(), 0);
+}
+
+#[test]
+fn cancellation_and_the_deadline_stop_every_layer() {
+    let folder = Folder::new();
+    let path = folder.write("a.zip", &zip(&[("a.txt", b"a")]));
+    let cancel = CancellationToken::new();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let snapshot = open(&path, &budget, None).unwrap();
+    cancel.cancel();
+    assert_eq!(budget.check(), Err(ArchiveError::Cancelled));
+    assert_eq!(
+        open(&path, &budget, None).unwrap_err(),
+        ArchiveError::Cancelled
+    );
+    assert_eq!(
+        nested(&snapshot, 0, &budget, None).unwrap_err(),
+        ArchiveError::Cancelled
+    );
+    assert!(SpoolWriter::create(&budget, "x", None, 10).is_err());
+
+    let expired = TraversalBudget::new(
+        TraversalLimits {
+            time_limit: Duration::ZERO,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    assert!(matches!(
+        open(&path, &expired, None),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+// Sources and slices.
+
+/// A source of a given length that must never be read.
+#[derive(Debug)]
+struct Unreadable {
+    length: u64,
+    identity: SourceIdentity,
+    reads: AtomicUsize,
+    /// Bytes each read claims, to test a parent that returns too many.
+    claims: Option<usize>,
+}
+
+impl Unreadable {
+    fn new(length: u64) -> Arc<Self> {
+        Arc::new(Self {
+            length,
+            identity: SourceIdentity { layers: Vec::new() },
+            reads: AtomicUsize::new(0),
+            claims: None,
+        })
+    }
+}
+
+impl ReadSource for Unreadable {
+    fn len(&self) -> u64 {
+        self.length
+    }
+    fn read_at(&self, _offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        Ok(self.claims.unwrap_or(buffer.len()))
+    }
+    fn identity(&self) -> &SourceIdentity {
+        &self.identity
+    }
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn slices_near_the_end_of_u64_fail_before_any_read() {
+    assert!(SourceWindow::new(u64::MAX, 1).is_err());
+    assert!(SourceWindow::new(u64::MAX - 1, 1).is_ok());
+    let window = SourceWindow::new(u64::MAX - 10, 10).unwrap();
+    assert_eq!(window.end(), u64::MAX);
+    assert!(window.narrow(5, 6).is_err());
+    assert!(window.narrow(u64::MAX, 1).is_err());
+    assert_eq!(window.narrow(5, 5).unwrap().start(), u64::MAX - 5);
+    assert_eq!(SourceWindow::whole(u64::MAX).end(), u64::MAX);
+
+    let parent = Unreadable::new(u64::MAX);
+    let as_source = || Arc::clone(&parent) as Arc<dyn ReadSource>;
+    for (offset, length) in [
+        (u64::MAX, 1),
+        (1, u64::MAX),
+        (u64::MAX - 1, 2),
+        (u64::MAX / 2 + 1, u64::MAX / 2 + 1),
+    ] {
+        let error = SourceSlice::new(as_source(), offset, length).unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::InvalidArchive(_)),
+            "{error:?}"
+        );
+    }
+    assert_eq!(parent.reads.load(Ordering::SeqCst), 0);
+
+    // The last byte of the largest source is readable, and nothing past it.
+    let slice = SourceSlice::new(as_source(), u64::MAX - 4, 4).unwrap();
+    let mut buffer = [0; 16];
+    assert_eq!(slice.read_at(3, &mut buffer).unwrap(), 1);
+    assert_eq!(slice.read_at(4, &mut buffer).unwrap(), 0);
+    assert_eq!(slice.read_at(u64::MAX, &mut buffer).unwrap(), 0);
+    let nested = SourceSlice::new(Arc::new(slice), 1, 3).unwrap();
+    assert!(SourceSlice::new(Arc::new(nested), 1, 3).is_err());
+}
+
+/// A source of `u64::MAX` bytes whose last 22 are a ZIP end record with
+/// the longest comment, so the end of that comment does not fit a `u64`.
+#[derive(Debug)]
+struct EndRecordAtTheTop {
+    identity: SourceIdentity,
+}
+
+impl ReadSource for EndRecordAtTheTop {
+    fn len(&self) -> u64 {
+        u64::MAX
+    }
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let mut record = [0u8; 22];
+        record[..4].copy_from_slice(b"PK\x05\x06");
+        record[20..].copy_from_slice(&u16::MAX.to_le_bytes());
+        let start = u64::MAX - 22;
+        for (index, byte) in buffer.iter_mut().enumerate() {
+            let at = offset + index as u64;
+            *byte = at
+                .checked_sub(start)
+                .map_or(0, |inside| record[inside as usize]);
+        }
+        Ok(buffer
+            .len()
+            .min(usize::try_from(u64::MAX - offset).unwrap_or(usize::MAX)))
+    }
+    fn identity(&self) -> &SourceIdentity {
+        &self.identity
+    }
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn detection_near_the_end_of_u64_does_not_overflow() {
+    let source: Arc<dyn ReadSource> = Arc::new(EndRecordAtTheTop {
+        identity: SourceIdentity { layers: Vec::new() },
+    });
+    let detection = detect(
+        builtin_registry(),
+        &source,
+        "huge.bin",
+        &budget(),
+        &ArchiveLimits::default(),
+    )
+    .unwrap();
+    assert!(detection.interpretations.is_empty(), "{detection:?}");
+}
+
+#[test]
+fn a_parent_that_returns_more_than_asked_is_an_error() {
+    let parent = Arc::new(Unreadable {
+        length: 100,
+        identity: SourceIdentity { layers: Vec::new() },
+        reads: AtomicUsize::new(0),
+        claims: Some(64),
+    });
+    let slice = SourceSlice::new(parent, 10, 20).unwrap();
+    let mut buffer = [0; 64];
+    assert!(slice.read_at(0, &mut buffer).is_err());
+}
+
+#[test]
+fn a_cursor_cannot_seek_or_read_outside_its_source() {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let folder = Folder::new();
+    let path = folder.write("bytes.bin", b"0123456789");
+    let host: Arc<dyn ReadSource> = Arc::new(HostFile::open_selected(&path).unwrap());
+    let slice: Arc<dyn ReadSource> = Arc::new(SourceSlice::new(host, 2, 5).unwrap());
+    let budget = budget();
+    let mut cursor = SourceCursor::new(slice, &budget);
+    let mut all = Vec::new();
+    cursor.read_to_end(&mut all).unwrap();
+    assert_eq!(all, b"23456");
+    assert!(cursor.seek(SeekFrom::Start(6)).is_err());
+    assert!(cursor.seek(SeekFrom::Current(-6)).is_err());
+    assert!(cursor.seek(SeekFrom::End(1)).is_err());
+    assert_eq!(cursor.seek(SeekFrom::End(-1)).unwrap(), 4);
+    assert_eq!(budget.usage().read_bytes, 5);
+}
+
+#[test]
+fn replacing_the_selected_file_mid_read_fails_with_source_changed() {
+    let folder = Folder::new();
+    let path = folder.write("source.zip", &zip(&[("a.txt", b"first")]));
+    let host = HostFile::open_selected(&path).unwrap();
+    host.check_unchanged().unwrap();
+    replace(&path, &zip(&[("a.txt", b"other")]));
+    assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
+    assert!(matches!(
+        host.host_window().unwrap(),
+        Err(ArchiveError::SourceChanged)
+    ));
+    // A slice and a spool copied from it see the change too.
+    let host: Arc<dyn ReadSource> = Arc::new(host);
+    let slice = SourceSlice::new(Arc::clone(&host), 0, 4).unwrap();
+    assert_eq!(slice.check_unchanged(), Err(ArchiveError::SourceChanged));
+    let budget = budget();
+    let mut writer = SpoolWriter::create(&budget, "copy", Some(4), 4).unwrap();
+    writer.write_all(b"abcd").unwrap();
+    let spool = writer
+        .finish(host.identity().clone(), Some(Arc::clone(&host)))
+        .unwrap();
+    assert_eq!(spool.check_unchanged(), Err(ArchiveError::SourceChanged));
+}
+
+/// A rewrite in place that keeps the length and puts the modification time
+/// back, as `cp -p` or `rsync -t` do, still changes the change time.
+#[test]
+fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
+    let folder = Folder::new();
+    let path = folder.write("same.bin", b"AAAA");
+    let host = HostFile::open_selected(&path).unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    (&file).write_all(b"BBBB").unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+    assert_eq!(fs::metadata(&path).unwrap().len(), 4);
+    assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
+}
+
+// Spools.
+
+/// A failure while finishing a copy removes it, and a process that exits on
+/// a signal can remove every copy it still holds.
+#[test]
+fn a_private_copy_never_outlives_a_failure_or_a_signal() {
+    let budget = budget();
+    let mut writer = SpoolWriter::create(&budget, "partial", None, 1 << 20).unwrap();
+    writer.write_all(b"abcd").unwrap();
+    let path = writer.path().to_owned();
+    assert!(path.exists() && live::holds(&path));
+    // Something else lengthens the file before the copy is finished.
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"e")
+        .unwrap();
+    let error = writer
+        .finish(SourceIdentity { layers: Vec::new() }, None)
+        .unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+    assert!(!path.exists());
+    assert!(!path.parent().unwrap().exists());
+    assert!(!live::holds(&path));
+
+    let mut writer = SpoolWriter::create(&budget, "decrypted", None, 1 << 20).unwrap();
+    writer.write_all(b"secret").unwrap();
+    let path = writer.path().to_owned();
+    // What remove_private_copies does, limited to this test's copy so the
+    // copies of tests running beside it stay.
+    remove_listed(live::take(|copy| copy == path));
+    assert!(!path.exists() && !path.parent().unwrap().exists());
+    assert!(!live::holds(&path));
+    drop(writer);
+}
+
+/// A copy has no size limit; like extraction, it stops while its volume
+/// keeps the free-space reserve, and says which folder and reserve.
+#[test]
+fn a_private_copy_keeps_the_free_space_reserve_of_its_volume() {
+    use crate::archive::FREE_SPACE_RESERVE;
+    use crate::archive::free_space::test_space;
+    let budget = budget();
+    let _space = test_space::set(FREE_SPACE_RESERVE + 10);
+    let refused = SpoolWriter::create(&budget, "big", Some(11), u64::MAX).unwrap_err();
+    let ArchiveError::SpoolSpace {
+        folder,
+        needed: Some(11),
+        reserve,
+        ..
+    } = &refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(*reserve, FREE_SPACE_RESERVE);
+    assert!(refused.to_string().contains("256 MiB"), "{refused}");
+    assert!(refused.to_string().contains(folder.as_str()), "{refused}");
+    // The system temporary folder that holds the recovery root.
+    let root = crate::archive::temporary::recovery_root().unwrap();
+    assert_eq!(Path::new(folder), root.parent().unwrap());
+    let mut fits = SpoolWriter::create(&budget, "fits", Some(10), u64::MAX).unwrap();
+    test_space::replace(FREE_SPACE_RESERVE - 1);
+    let error = fits.write_all(b"0123456789").unwrap_err();
+    assert!(
+        error.to_string().contains("not enough free space"),
+        "{error}"
+    );
+}
+
+/// An entry holding the archive it is inside is refused, so no chain of
+/// nested opens can go round forever.
+#[test]
+fn a_copy_that_repeats_an_enclosing_one_is_a_cycle() {
+    let chain = SourceIdentity {
+        layers: vec![
+            SourceLayer::File {
+                path: "outer.zip".into(),
+                length: 100,
+                native: "outer.zip".into(),
+            },
+            SourceLayer::Spool {
+                length: 40,
+                crc32: 0xdead_beef,
+            },
+        ],
+    };
+    assert!(chain.repeats_copy(40, 0xdead_beef));
+    assert!(!chain.repeats_copy(40, 0xdead_bee0));
+    assert!(!chain.repeats_copy(41, 0xdead_beef));
+}
+
+#[test]
+fn a_spool_is_private_bounded_and_removed() {
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_temp_bytes: 64,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    // A declared size over the limit is refused before anything is created.
+    assert!(matches!(
+        SpoolWriter::create(&budget, "big", Some(65), 1 << 20),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert!(matches!(
+        SpoolWriter::create(&budget, "big", Some(33), 32),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert_eq!(budget.usage().temp_bytes, 0);
+
+    // Writing past the spool limit fails and leaves nothing behind.
+    let mut writer = SpoolWriter::create(&budget, "../../escape", None, 16).unwrap();
+    let directory = writer.folder().as_ref().unwrap().path().to_owned();
+    assert!(writer.path.starts_with(&directory));
+    assert_eq!(writer.path.file_name().unwrap(), "escape");
+    // A private folder of the process session, recorded as one that may
+    // hold decrypted data, so a recovery scan never lists its file.
+    let session = crate::archive::temporary::process_session().unwrap();
+    assert!(Arc::ptr_eq(
+        writer.folder().as_ref().unwrap().session(),
+        &session
+    ));
+    assert_eq!(directory.parent(), Some(session.path()));
+    assert_eq!(
+        writer.folder().as_ref().unwrap().sensitivity(),
+        crate::archive::temporary::Sensitivity::Sensitive
+    );
+    let record = fs::read_to_string(directory.join("work.json")).unwrap();
+    assert!(record.contains("\"purpose\": \"spool\""), "{record}");
+    assert!(record.contains("\"sensitive\": true"), "{record}");
+    assert!(!record.contains("escape"), "{record}");
+    drop(session);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = fs::metadata(&directory).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    writer.write_all(&[1; 16]).unwrap();
+    assert!(writer.write_all(&[1]).is_err());
+    drop(writer);
+    assert!(!directory.exists());
+    assert_eq!(budget.usage().temp_bytes, 0);
+
+    // The traversal's temporary disk is shared by every spool.
+    let mut first = SpoolWriter::create(&budget, "one", None, 64).unwrap();
+    first.write_all(&[2; 40]).unwrap();
+    let mut second = SpoolWriter::create(&budget, "two", None, 64).unwrap();
+    let error = second.write_all(&[3; 30]).unwrap_err();
+    assert!(error.to_string().contains("temporary disk"), "{error}");
+    let spool = first
+        .finish(SourceIdentity { layers: Vec::new() }, None)
+        .unwrap();
+    let path = spool.path().to_owned();
+    assert_eq!(spool.len(), 40);
+    assert_eq!(budget.usage().temp_bytes, 40);
+    assert_eq!(budget.usage().peak_temp_bytes, 40);
+    drop(spool);
+    assert!(!path.exists());
+    assert_eq!(budget.usage().temp_bytes, 0);
+
+    // A spool that ends short of its declared size is refused.
+    let mut short = SpoolWriter::create(&budget, "short", Some(8), 64).unwrap();
+    short.write_all(&[4; 7]).unwrap();
+    assert!(
+        short
+            .finish(SourceIdentity { layers: Vec::new() }, None)
+            .is_err()
+    );
+    let mut long = SpoolWriter::create(&budget, "long", Some(8), 64).unwrap();
+    assert!(long.write_all(&[4; 9]).is_err());
+}
+
+#[test]
+fn spool_names_cannot_leave_their_folder_or_name_a_device() {
+    for (name, expected) in [
+        ("inner.zip", "inner.zip"),
+        ("docs/inner.zip", "inner.zip"),
+        ("..", "entry"),
+        ("", "entry"),
+        ("CON.zip", "_CON.zip"),
+        ("a:b?.zip", "a_b_.zip"),
+        ("trailing. ", "trailing"),
+    ] {
+        assert_eq!(spool_name(name), expected, "{name:?}");
+    }
+    assert!(spool_name(&"x".repeat(400)).len() <= 120);
+}
+
+// Nesting.
+
+#[test]
+fn a_zip_inside_a_zip_opens_read_only_with_its_nesting_path() {
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep data"), ("other.txt", b"other")]);
+    let big = vec![0x5a; 256 * 1024];
+    let outer = zip(&[("big.bin", &big), ("docs/inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let before = budget.usage();
+    let child = nested(&parent, entry(&parent, "docs/inner.zip"), &budget, None).unwrap();
+    let after = budget.usage();
+    // Only the selected entry was decoded, not the rest of the archive.
+    assert_eq!(
+        after.decoded_bytes - before.decoded_bytes,
+        inner.len() as u64
+    );
+    assert!(after.read_bytes - before.read_bytes < big.len() as u64);
+    assert_eq!(after.peak_temp_bytes, inner.len() as u64);
+
+    assert_eq!(child.entries.len(), 2);
+    assert_eq!(
+        read_entry(&child, entry(&child, "deep.txt")).unwrap(),
+        b"deep data"
+    );
+    let location = child.location.as_ref().unwrap();
+    assert_eq!(location.depth(), 1);
+    assert_eq!(location.nesting_path(" › "), "outer.zip › docs/inner.zip");
+    assert_eq!(child.nesting_path("/"), "outer.zip/docs/inner.zip");
+    let layer = location.current().unwrap();
+    let from = layer.entry.as_ref().unwrap();
+    assert_eq!(from.entry_id, 1);
+    assert_eq!(from.parent_snapshot, parent.id);
+    assert_eq!(from.parent_revision, parent.metadata_revision);
+    assert_eq!(from.parent_provider, parent.capabilities().provider);
+    assert_eq!(layer.interpretation.id, "zip@0");
+    assert!(layer.read_only.as_deref().unwrap().contains("outer.zip"));
+    assert!(!child.capabilities().supports(ArchiveCapability::Rename));
+    assert!(!child.capabilities().supports(ArchiveCapability::SaveCopy));
+    let error = child.require(ArchiveCapability::Delete).unwrap_err();
+    assert!(error.to_string().contains("inside"), "{error}");
+    assert_ne!(child.metadata_revision, parent.metadata_revision);
+    assert_eq!(child.path(), parent.path());
+
+    // The location is part of the snapshot's JSON.
+    let json = serde_json::to_value(&child).unwrap();
+    assert_eq!(
+        json["location"]["layers"][1]["entry"]["name"],
+        "docs/inner.zip"
+    );
+    assert_eq!(
+        json["location"]["layers"][1]["interpretation"]["id"],
+        "zip@0"
+    );
+    assert!(json["capabilities"]["read_only"].is_string());
+}
+
+#[test]
+fn duplicate_display_paths_keep_distinct_ids_and_provenance() {
+    let folder = Folder::new();
+    let first = zip(&[("one.txt", b"1")]);
+    let second = zip(&[("two.txt", b"2")]);
+    let outer = zip(&[("inner.zip", &first), ("inner.zip", &second)]);
+    let path = folder.write("dupes.zip", &outer);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let ids: Vec<_> = parent
+        .entries
+        .iter()
+        .filter(|entry| entry.name.display == "inner.zip")
+        .map(|entry| entry.id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    let children: Vec<_> = ids
+        .iter()
+        .map(|id| nested(&parent, *id, &budget, None).unwrap())
+        .collect();
+    assert_eq!(children[0].entries[0].name.display, "one.txt");
+    assert_eq!(children[1].entries[0].name.display, "two.txt");
+    let from = |child: &ArchiveSnapshot| {
+        child
+            .location
+            .as_ref()
+            .unwrap()
+            .current()
+            .unwrap()
+            .entry
+            .clone()
+            .unwrap()
+    };
+    assert_eq!(from(&children[0]).entry_id, ids[0]);
+    assert_eq!(from(&children[1]).entry_id, ids[1]);
+    assert_eq!(from(&children[0]).name, from(&children[1]).name);
+    assert_ne!(children[0].metadata_revision, children[1].metadata_revision);
+    assert_ne!(children[0].id, children[1].id);
+}
+
+/// A failed attempt in a traversal without a read limit, here one that
+/// needs the password, leaves the traversal for the retry with it.
+#[test]
+fn a_failed_attempt_leaves_an_unlimited_traversal_for_the_retry() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/rars/rar50/header_encrypted.rar");
+    let budget = budget();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    let error = builtin_registry()
+        .open_request(&path, &request)
+        .unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::PasswordRequired { .. }),
+        "{error:?}"
+    );
+    let password = ArchivePassword::new("password".into()).unwrap();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.password = Some(&password);
+    let snapshot = builtin_registry().open_request(&path, &request).unwrap();
+    assert!(!snapshot.entries.is_empty());
+    // The failed attempt counted one pass of the file.
+    assert!(budget.remaining_read() > u64::MAX / 2);
+}
+
+#[test]
+fn nesting_is_limited_in_depth_and_by_the_spool_limit() {
+    let folder = Folder::new();
+    let level2 = zip(&[("leaf.txt", b"leaf")]);
+    let level1 = zip(&[("level2.zip", &level2)]);
+    let level0 = zip(&[("level1.zip", &level1)]);
+    let path = folder.write("level0.zip", &level0);
+
+    let shallow = TraversalBudget::new(
+        TraversalLimits {
+            max_depth: 1,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let top = open(&path, &shallow, None).unwrap();
+    let one = nested(&top, 0, &shallow, None).unwrap();
+    let error = nested(&one, 0, &shallow, None).unwrap_err();
+    assert!(error.to_string().contains("nested more than 1"), "{error}");
+
+    let budget = budget();
+    let top = open(&path, &budget, None).unwrap();
+    let one = nested(&top, 0, &budget, None).unwrap();
+    let two = nested(&one, 0, &budget, None).unwrap();
+    // Each layer says what its whole chain read: the opens above it, each
+    // copy and its own open, which is all the traversal read.
+    let read = |snapshot: &ArchiveSnapshot| snapshot.bytes_read_opening().unwrap();
+    assert!(0 < read(&top) && read(&top) < read(&one) && read(&one) < read(&two));
+    assert_eq!(read(&two), budget.usage().read_bytes);
+    assert_eq!(read_entry(&two, 0).unwrap(), b"leaf");
+    let location = two.location.as_ref().unwrap();
+    assert_eq!(location.depth(), 2);
+    assert_eq!(
+        location.nesting_path(" › "),
+        "level0.zip › level1.zip › level2.zip"
+    );
+    // A spool limit below the entry's recorded size is refused before
+    // anything is decoded.
+    let before = budget.usage().decoded_bytes;
+    let error = nested(&top, 0, &budget, Some(level1.len() as u64 - 1)).unwrap_err();
+    assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+    assert_eq!(budget.usage().decoded_bytes, before);
+}
+
+#[test]
+fn spool_exhaustion_fails_the_nested_open_and_frees_the_disk() {
+    let folder = Folder::new();
+    let inner = zip(&[("payload.bin", &[9; 4096])]);
+    let outer = zip(&[("inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_temp_bytes: 1024,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let parent = open(&path, &budget, None).unwrap();
+    let error = nested(&parent, 0, &budget, None).unwrap_err();
+    assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+    assert_eq!(budget.usage().temp_bytes, 0);
+
+    // The decoded-byte budget is spent by a first copy and not restored by
+    // a retry.
+    let budget = TraversalBudget::new(
+        TraversalLimits {
+            max_decoded_bytes: inner.len() as u64 + 10,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    let parent = open(&path, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    drop(child);
+    assert!(matches!(
+        nested(&parent, 0, &budget, None),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+/// The one open path reports progress: a selected file through
+/// `open_with_progress` and an `OpenRequest`, and a nested open with the
+/// copy of its entry first and then the inner archive's own phases.
+#[test]
+fn every_open_reports_its_progress_to_the_request_s_sink() {
+    use crate::archive::{OpenPhase, OpenProgress, OpenProgressSink};
+    use std::sync::Mutex;
+    let folder = Folder::new();
+    let inner = zip(&[("payload.bin", &[7; 4096])]);
+    let outer = zip(&[("inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let seen: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let seen = Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let phases = |seen: &Mutex<Vec<OpenProgress>>| {
+        let mut phases: Vec<OpenPhase> = Vec::new();
+        for sample in seen.lock().unwrap().drain(..) {
+            if phases.last() != Some(&sample.phase) {
+                phases.push(sample.phase);
+            }
+        }
+        phases
+    };
+
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let parent = builtin_registry()
+        .open_with_progress(
+            &path,
+            &policy,
+            &limits,
+            &CancellationToken::new(),
+            None,
+            &sink,
+        )
+        .unwrap();
+    let opened = phases(&seen);
+    assert!(opened.contains(&OpenPhase::Listing), "{opened:?}");
+    assert!(!opened.contains(&OpenPhase::Copying), "{opened:?}");
+
+    let budget = budget();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.progress = sink.clone();
+    let child = builtin_registry()
+        .open_nested(&parent, 0, &request)
+        .unwrap();
+    assert_eq!(child.entries.len(), 1);
+    let samples = seen.lock().unwrap().clone();
+    let copied = samples
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Copying)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        copied.first().map(|sample| sample.total_bytes),
+        Some(Some(inner.len() as u64)),
+        "{samples:?}"
+    );
+    let nested = phases(&seen);
+    assert_eq!(nested.first(), Some(&OpenPhase::Copying), "{nested:?}");
+    assert!(nested.contains(&OpenPhase::Listing), "{nested:?}");
+}
+
+/// A ZIP named as part 1 of a split, beside an unrelated shorter file
+/// named as part 2, opens alone and editable, with an open's default
+/// limits too, although the joined reading was tried first and failed;
+/// the parts joined stay an Open As choice. A lone part offers its bytes
+/// once, not again as a split (#84).
+#[test]
+fn an_archive_that_ends_inside_part_one_opens_alone() {
+    let folder = Folder::new();
+    let bytes = zip(&[("a.bin", &[7; 30_000]), ("b.txt", b"hello\n")]);
+    let first = folder.0.join("y.001");
+    fs::write(&first, &bytes).unwrap();
+    fs::write(folder.0.join("y.002"), [0x5a; 5_000]).unwrap();
+    let expect_alone = |snapshot: &ArchiveSnapshot, case: &str| {
+        let layer = snapshot.location.as_ref().unwrap().layers.last().unwrap();
+        assert_eq!(layer.interpretation.id, "zip@0", "{case}");
+        assert!(
+            layer
+                .alternatives
+                .iter()
+                .any(|choice| choice.id == SPLIT_CHOICE),
+            "{case}: {:?}",
+            layer.alternatives
+        );
+        assert!(
+            snapshot
+                .capabilities()
+                .supports(crate::archive::ArchiveCapability::ReplaceArchive),
+            "{case}"
+        );
+        assert_eq!(snapshot.entries.len(), 2, "{case}");
+    };
+    expect_alone(&open(&first, &budget(), None).unwrap(), "unlimited");
+    let defaults = builtin_registry()
+        .open_with_progress(
+            &first,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+            None,
+            &crate::archive::OpenProgressSink::default(),
+        )
+        .unwrap();
+    expect_alone(&defaults, "default limits");
+    // Joined, the bytes after the ZIP's end record are not a ZIP.
+    assert!(open(&first, &budget(), Some(SPLIT_CHOICE)).is_err());
+
+    let lone = folder.0.join("w.001");
+    fs::write(&lone, &bytes).unwrap();
+    let snapshot = open(&lone, &budget(), None).unwrap();
+    let layer = snapshot.location.as_ref().unwrap().layers.last().unwrap();
+    assert_eq!(layer.interpretation.id, "zip@0");
+    assert!(layer.alternatives.is_empty(), "{:?}", layer.alternatives);
+}
+
+/// A split of several parts opens through a private copy that the open's
+/// budget does not pay for, past its read limit, and reports the copy. It
+/// saves only as a new file: Save As writes the archive whole, and nothing
+/// replaces the parts (#84).
+#[test]
+fn a_split_past_the_open_budget_opens_and_saves_only_as_a_new_file() {
+    use crate::archive::editing::{NO_NEW_FOLDERS, Renames};
+    use crate::archive::{
+        ArchiveEdits, NO_STAGED_FILES, OpenPhase, OpenProgressSink, SaveTarget, Utf8Conversions,
+        save_archive,
+    };
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    let folder = Folder::new();
+    let mut state = 0x2545_f491_u32;
+    let noise: Vec<u8> = (0..200_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    let bytes = zip(&[("payload.bin", &noise), ("note.txt", b"kept")]);
+    let size = bytes.len().div_ceil(3);
+    let parts: Vec<PathBuf> = bytes
+        .chunks(size)
+        .enumerate()
+        .map(|(index, chunk)| folder.write(&format!("Backup.zip.{:03}", index + 1), chunk))
+        .collect();
+    let original: Vec<Vec<u8>> = parts.iter().map(|part| fs::read(part).unwrap()).collect();
+    let seen: Arc<Mutex<Vec<crate::archive::OpenProgress>>> = Arc::default();
+    let sink = {
+        let seen = Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let policy = FilenamePolicy::default();
+    // Enough for the provider to open the archive itself, not for that
+    // and the copy as well.
+    let limits = ArchiveLimits {
+        max_read_bytes: bytes.len() as u64 + 32 * 1024,
+        ..ArchiveLimits::default()
+    };
+    let whole = folder.write("whole.zip", &bytes);
+    builtin_registry()
+        .open_with_progress(
+            &whole,
+            &policy,
+            &limits,
+            &CancellationToken::new(),
+            None,
+            &OpenProgressSink::default(),
+        )
+        .expect("the archive itself opens within the limit");
+    let snapshot = builtin_registry()
+        .open_with_progress(
+            &parts[1],
+            &policy,
+            &limits,
+            &CancellationToken::new(),
+            None,
+            &sink,
+        )
+        .unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    // Test and Hash count the joined archive, not the part opened.
+    assert_eq!(snapshot.archive_bytes(), bytes.len() as u64);
+    // The copy was not charged to the open's limits, but what the open
+    // read counts it, besides detection and the provider's reads.
+    let uncharged = snapshot.origin.as_ref().unwrap().uncharged_read;
+    assert_eq!(uncharged, bytes.len() as u64);
+    assert!(
+        snapshot.bytes_read_opening().unwrap() > uncharged,
+        "{:?}",
+        snapshot.bytes_read_opening()
+    );
+    let copied = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Copying)
+        .map(|sample| sample.total_bytes)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        copied.first(),
+        Some(&Some(bytes.len() as u64)),
+        "{copied:?}"
+    );
+
+    let capabilities = snapshot.capabilities();
+    assert!(capabilities.supports(ArchiveCapability::SaveCopy));
+    assert!(capabilities.supports(ArchiveCapability::Delete));
+    assert!(!capabilities.supports(ArchiveCapability::ReplaceArchive));
+    let reason = capabilities
+        .unavailable_reason(ArchiveCapability::ReplaceArchive)
+        .unwrap_or_default();
+    assert!(reason.contains("joined from 3 parts"), "{reason}");
+    let location = snapshot.location.as_ref().unwrap();
+    assert_eq!(location.read_only_reason(), None);
+
+    let removed = BTreeSet::from([entry(&snapshot, "note.txt")]);
+    let edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &Renames::new(),
+        utf8: &Utf8Conversions::new(),
+        archive_comment: None,
+        new_folders: &NO_NEW_FOLDERS,
+        files: &NO_STAGED_FILES,
+    };
+    let cancel = CancellationToken::new();
+    assert!(matches!(
+        save_archive(
+            &snapshot,
+            edits,
+            SaveTarget::ReplaceSource,
+            &StreamLimits::default(),
+            &cancel,
+        ),
+        Err(ArchiveError::Unsupported(reason)) if reason.contains("joined from 3 parts")
+    ));
+    let copy = folder.0.join("Backup copy.zip");
+    let saved = save_archive(
+        &snapshot,
+        edits,
+        SaveTarget::NewFile(&copy),
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(saved.snapshot.entries.len(), 1);
+    let reopened = open_archive(
+        &copy,
+        &policy,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        read_entry(&reopened, entry(&reopened, "payload.bin")).unwrap(),
+        noise
+    );
+    for (part, bytes) in parts.iter().zip(&original) {
+        assert_eq!(&fs::read(part).unwrap(), bytes, "{}", part.display());
+    }
+    // The copy is listed with the private copies, so a process ending on
+    // a signal removes it.
+    let copied = snapshot
+        .origin
+        .as_ref()
+        .unwrap()
+        .source
+        .host_window()
+        .unwrap()
+        .unwrap()
+        .path;
+    assert!(super::remove_listed_at(&copied));
+    assert!(!copied.exists());
+}
+
+/// Limits the caller set, as a script's --max-read-bytes does, hold the
+/// copy of a split's parts too, and what the open read is what the budget
+/// was charged.
+#[test]
+fn a_split_copy_is_held_to_the_limits_a_caller_set() {
+    let folder = Folder::new();
+    let bytes = zip(&[("payload.bin", &[7_u8; 60_000]), ("note.txt", b"kept")]);
+    let size = bytes.len().div_ceil(3);
+    let parts: Vec<PathBuf> = bytes
+        .chunks(size)
+        .enumerate()
+        .map(|(index, chunk)| folder.write(&format!("Backup.zip.{:03}", index + 1), chunk))
+        .collect();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let open = |max_read_bytes: u64| {
+        let cancel = CancellationToken::new();
+        let budget = TraversalBudget::new(
+            TraversalLimits {
+                max_read_bytes,
+                ..TraversalLimits::default()
+            },
+            &cancel,
+        );
+        let request = OpenRequest::new(&policy, &limits, &budget);
+        builtin_registry()
+            .open_request(&parts[0], &request)
+            .map(|snapshot| (snapshot, budget.usage()))
+    };
+    let refused = open(bytes.len() as u64 / 2);
+    assert!(
+        matches!(refused, Err(ArchiveError::LimitExceeded(_))),
+        "{refused:?}"
+    );
+    let (snapshot, usage) = open(u64::MAX).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    // The copy was made under the caller's budget.
+    assert!(usage.peak_temp_bytes >= bytes.len() as u64, "{usage:?}");
+    assert!(usage.read_bytes > bytes.len() as u64, "{usage:?}");
+    assert_eq!(snapshot.bytes_read_opening(), Some(usage.read_bytes));
+}
+
+#[test]
+fn changing_the_enclosing_file_invalidates_nested_snapshots() {
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let outer = zip(&[("inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let grandchild_source = child.location.clone();
+    child.check_backing().unwrap();
+    replace(
+        &path,
+        &zip(&[("inner.zip", &zip(&[("deep.txt", b"DEEP")]))]),
+    );
+    assert_eq!(child.check_backing(), Err(ArchiveError::SourceChanged));
+    assert_eq!(
+        read_entry(&child, 0).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    // Asking whether an entry can be read uses only retained metadata, so
+    // an interface can ask while drawing; the operations that read find
+    // the change when they start.
+    child
+        .check_entry(crate::archive::EntryAccess::Extract, 0)
+        .unwrap();
+    child
+        .check_entry(crate::archive::EntryAccess::Preview, 0)
+        .unwrap();
+    assert_eq!(
+        crate::archive::preview_entry(
+            &child,
+            0,
+            &ArchiveLimits::default(),
+            &CancellationToken::new()
+        )
+        .unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    assert_eq!(
+        begin_stream(&child, &StreamLimits::default(), &CancellationToken::new())
+            .err()
+            .unwrap(),
+        ArchiveError::SourceChanged
+    );
+    assert_eq!(
+        nested(&parent, 0, &budget, None).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    assert!(grandchild_source.is_some());
+}
+
+/// A parent read straight from its file with no private copy behind it,
+/// such as a listing from Scan for Entries or the copy a save wrote, still
+/// links its children to that file.
+#[test]
+fn a_child_of_a_parent_without_a_recorded_source_still_notices_changes() {
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let path = folder.write("outer.zip", &zip(&[("inner.zip", &inner)]));
+    let parent = crate::archive::scan_entries(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(parent.origin.is_none());
+    let child = nested(&parent, 0, &budget(), None).unwrap();
+    child.check_backing().unwrap();
+    replace(
+        &path,
+        &zip(&[("inner.zip", &zip(&[("deep.txt", b"DEEP")]))]),
+    );
+    assert_eq!(child.check_backing(), Err(ArchiveError::SourceChanged));
+    assert_eq!(
+        read_entry(&child, 0).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+#[test]
+fn a_gzip_of_a_zip_is_decoded_sequentially_into_one_spool() {
+    let folder = Folder::new();
+    let inner = zip(&[("in.txt", b"inside the stream")]);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&inner).unwrap();
+    let path = folder.write("inner.zip.gz", &encoder.finish().unwrap());
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    assert_eq!(parent.capabilities().format.id, "gzip");
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    assert_eq!(read_entry(&child, 0).unwrap(), b"inside the stream");
+    assert_eq!(
+        child.nesting_path(" › "),
+        format!("inner.zip.gz › {}", parent.entries[0].name.display)
+    );
+}
+
+// Sidecars.
+
+fn request<'a>(kind: SidecarKind, name: &str, chain: &'a [sidecar::FileKey]) -> SidecarRequest<'a> {
+    SidecarRequest {
+        kind,
+        reference: SidecarReference::Stored(name.into()),
+        chain,
+        expect: None,
+    }
+}
+
+#[test]
+fn sidecars_resolve_plain_names_beside_the_selected_file_only() {
+    let folder = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    folder.write("set.part2.rar", b"second");
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    let resolved = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(resolved.path, folder.0.join("set.part2.rar"));
+    assert_eq!(resolved.source().len(), 6);
+    let derived = SidecarRequest {
+        kind: volume,
+        reference: SidecarReference::Derived("set.part2.rar".into()),
+        chain: &[],
+        expect: Some(resolved.seal.clone()),
+    };
+    assert_eq!(
+        resolver.resolve(&derived, &budget).unwrap().key,
+        resolved.key
+    );
+
+    match resolver.resolve(&request(volume, "set.part3.rar", &[]), &budget) {
+        Err(ArchiveError::MissingSidecar {
+            kind,
+            reference,
+            searched,
+            native,
+        }) => {
+            assert_eq!(kind, "volume 2");
+            assert_eq!(reference, "set.part3.rar");
+            assert_eq!(*native, "set.part3.rar");
+            assert_eq!(searched, [folder.0.to_string_lossy().into_owned()]);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Nothing resolves without a root.
+    let none = SidecarResolver::new(SidecarPolicy::none());
+    assert!(matches!(
+        none.resolve(&request(volume, "set.part2.rar", &[]), &budget),
+        Err(ArchiveError::MissingSidecar { .. })
+    ));
+}
+
+#[test]
+fn sidecar_traversal_absolute_and_device_names_are_refused_before_opening() {
+    let folder = Folder::new();
+    let first = folder.write("set.rar", b"first");
+    fs::create_dir(folder.0.join("sub")).unwrap();
+    folder.write("sub/inner.r00", b"inner");
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    for name in [
+        "../set.r00",
+        "..",
+        ".",
+        "sub/inner.r00",
+        "sub\\inner.r00",
+        "/etc/passwd",
+        "\\\\server\\share\\x.r00",
+        "C:\\set.r00",
+        "c:set.r00",
+        "set.r00:stream",
+        "CON",
+        "nul.r00",
+        "COM1.rar",
+        "LPT9",
+        "con .r00",
+        "set.r00.",
+        "a\0b",
+        "a\nb",
+        "",
+        "a?b",
+    ] {
+        match resolver.resolve(
+            &request(SidecarKind::Volume { index: 1 }, name, &[]),
+            &budget,
+        ) {
+            Err(ArchiveError::SidecarDenied { selectable, .. }) => {
+                assert!(!selectable, "{name:?}");
+            }
+            other => panic!("{name:?}: {other:?}"),
+        }
+        assert!(validate_sidecar_name(name).is_err(), "{name:?}");
+    }
+    assert!(validate_sidecar_name("set.r00").is_ok());
+    assert!(validate_sidecar_name("CONFIG.rar").is_ok());
+    assert!(validate_sidecar_name("COM10.rar").is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn sidecar_links_are_not_followed_and_need_an_explicit_choice() {
+    let folder = Folder::new();
+    let outside = Folder::new();
+    let secret = outside.write("secret.bin", b"secret");
+    let first = folder.write("set.part1.rar", b"first");
+    std::os::unix::fs::symlink(&secret, folder.0.join("set.part2.rar")).unwrap();
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    let resolver = SidecarResolver::new(policy.clone());
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    match resolver.resolve(&request(volume, "set.part2.rar", &[]), &budget) {
+        Err(ArchiveError::SidecarDenied {
+            selectable, reason, ..
+        }) => {
+            assert!(selectable);
+            assert!(reason.contains("link"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The user chose that file for that reference: it is followed.
+    policy.approve(
+        &SidecarReference::Stored("set.part2.rar".into()),
+        folder.0.join("set.part2.rar"),
+    );
+    let resolver = SidecarResolver::new(policy);
+    let resolved = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(resolved.source().len(), 6);
+    // A root that is a link to a folder is opened once, as chosen; a
+    // folder link inside it is still refused, as a name with a folder.
+    assert!(matches!(
+        resolver.resolve(&request(volume, "set.part3.rar", &[]), &budget),
+        Err(ArchiveError::MissingSidecar { .. })
+    ));
+}
+
+/// A file the user chose for a name is used as chosen, before a file
+/// beside the archive under that name, and opening it again opens the
+/// chosen file even after a file with the name appears beside the archive
+/// (#84 review).
+#[test]
+fn a_file_chosen_for_its_name_wins_over_one_beside_the_archive() {
+    let folder = Folder::new();
+    let elsewhere = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    let chosen_path = elsewhere.write("right.bin", b"right file");
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    policy.approve(
+        &SidecarReference::Derived("set.part2.rar".into()),
+        chosen_path.clone(),
+    );
+    let resolver = SidecarResolver::new(policy);
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    let chosen = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(chosen.path, chosen_path);
+    assert_eq!(chosen.found, SidecarFound::Chosen);
+    folder.write("set.part2.rar", b"a wrong file beside");
+    let again = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(again.path, chosen_path);
+    let mut expect = request(volume, "set.part2.rar", &[]);
+    expect.expect = Some(chosen.seal.clone());
+    let reopened = resolver
+        .reopen(&expect, &chosen.path, chosen.found, &budget)
+        .unwrap();
+    assert_eq!(reopened.path, chosen_path);
+    assert_eq!(reopened.source().len(), 10);
+}
+
+/// A file found beside the archive is opened again by the path it was
+/// found at, never resolved anew: a choice made since for its name, or a
+/// file put in another root, does not take its place, and a replaced file
+/// is a changed source (#84 review).
+#[test]
+fn a_file_found_beside_the_archive_is_opened_again_where_it_was() {
+    let folder = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    folder.write("set.part2.rar", b"second");
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    let found = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    assert_eq!(found.found, SidecarFound::Root(0));
+    let mut expect = request(volume, "set.part2.rar", &[]);
+    expect.expect = Some(found.seal.clone());
+    let reopened = resolver
+        .reopen(&expect, &found.path, found.found, &budget)
+        .unwrap();
+    assert_eq!(reopened.path, found.path);
+    assert_eq!(reopened.key, found.key);
+    fs::remove_file(&found.path).unwrap();
+    folder.write("set.part2.rar", b"other!");
+    assert!(matches!(
+        resolver.reopen(&expect, &found.path, found.found, &budget),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+#[test]
+fn backing_files_cycles_and_replaced_sidecars_are_refused() {
+    let folder = Folder::new();
+    let child = folder.write("child.vhd", b"child");
+    folder.write("base.vhd", b"base");
+    let budget = budget();
+    let mut policy = SidecarPolicy::siblings_of(&child);
+    let resolver = SidecarResolver::new(policy.clone());
+    // A backing file is opened only once chosen.
+    match resolver.resolve(&request(SidecarKind::BackingFile, "base.vhd", &[]), &budget) {
+        Err(ArchiveError::SidecarDenied { selectable, .. }) => assert!(selectable),
+        other => panic!("{other:?}"),
+    }
+    policy.backing_files_in_roots = true;
+    let resolver = SidecarResolver::new(policy.clone());
+    let base = resolver
+        .resolve(&request(SidecarKind::BackingFile, "base.vhd", &[]), &budget)
+        .unwrap();
+
+    // A file that refers back to one already in the chain is a cycle.
+    let child_key = sidecar::FileKey::of(&fs::File::open(&child).unwrap()).unwrap();
+    let chain = [child_key, base.key];
+    match resolver.resolve(
+        &request(SidecarKind::BackingFile, "child.vhd", &chain),
+        &budget,
+    ) {
+        Err(ArchiveError::SidecarDenied {
+            selectable, reason, ..
+        }) => {
+            assert!(!selectable);
+            assert!(reason.contains("cycle"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // Even when the user chose it.
+    policy.approve(&SidecarReference::Stored("child.vhd".into()), child.clone());
+    let resolver = SidecarResolver::new(policy);
+    assert!(matches!(
+        resolver.resolve(
+            &request(SidecarKind::BackingFile, "child.vhd", &chain),
+            &budget
+        ),
+        Err(ArchiveError::SidecarDenied { .. })
+    ));
+
+    // A sidecar replaced since it was first resolved no longer matches.
+    let expected = base.seal.clone();
+    drop(base);
+    replace(&folder.0.join("base.vhd"), b"other base");
+    let again = SidecarRequest {
+        expect: Some(expected),
+        ..request(SidecarKind::BackingFile, "base.vhd", &[])
+    };
+    assert_eq!(
+        resolver.resolve(&again, &budget).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+#[test]
+fn open_sidecar_handles_are_bounded() {
+    let folder = Folder::new();
+    let first = folder.write("v.rar", b"0");
+    folder.write("v.r00", b"1");
+    folder.write("v.r01", b"2");
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    policy.max_open_handles = 1;
+    let resolver = SidecarResolver::new(policy);
+    let budget = budget();
+    let held = resolver
+        .resolve(
+            &request(SidecarKind::Volume { index: 1 }, "v.r00", &[]),
+            &budget,
+        )
+        .unwrap();
+    assert_eq!(budget.open_file_handles(), 1);
+    assert!(matches!(
+        resolver.resolve(
+            &request(SidecarKind::Volume { index: 2 }, "v.r01", &[]),
+            &budget
+        ),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    drop(held);
+    assert_eq!(budget.open_file_handles(), 0);
+    resolver
+        .resolve(
+            &request(SidecarKind::Volume { index: 2 }, "v.r01", &[]),
+            &budget,
+        )
+        .unwrap();
+
+    // The bound belongs to the traversal, and a handle reopened from a
+    // resolved file takes a place too: another resolver under the same
+    // budget gets no fresh allowance.
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    policy.max_open_handles = 2;
+    let second = SidecarResolver::new(policy);
+    let held = second
+        .resolve(
+            &request(SidecarKind::Volume { index: 1 }, "v.r00", &[]),
+            &budget,
+        )
+        .unwrap();
+    let window = held.source().host_window().unwrap().unwrap();
+    assert_eq!(budget.open_file_handles(), 2);
+    for resolving in [&resolver, &second] {
+        assert!(matches!(
+            resolving.resolve(
+                &request(SidecarKind::Volume { index: 2 }, "v.r01", &[]),
+                &budget
+            ),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+    }
+    assert!(matches!(
+        held.source().host_window().unwrap(),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    drop(window);
+    assert_eq!(budget.open_file_handles(), 1);
+    drop(held);
+    assert_eq!(budget.open_file_handles(), 0);
+}
+
+/// A sidecar rewritten in place with its old length and modification time
+/// no longer matches the seal it was resolved with.
+#[test]
+fn a_sidecar_seal_covers_the_change_time() {
+    let folder = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    let second = folder.write("set.part2.rar", b"second");
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    let volume = SidecarKind::Volume { index: 1 };
+    let resolved = resolver
+        .resolve(&request(volume, "set.part2.rar", &[]), &budget)
+        .unwrap();
+    let seal = resolved.seal.clone();
+    drop(resolved);
+    let modified = fs::metadata(&second).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let file = fs::OpenOptions::new().write(true).open(&second).unwrap();
+    (&file).write_all(b"SECOND").unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    let again = SidecarRequest {
+        expect: Some(seal),
+        ..request(volume, "set.part2.rar", &[])
+    };
+    assert_eq!(
+        resolver.resolve(&again, &budget).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+/// A FIFO, chosen or found, is refused at once instead of waiting for a
+/// writer; a second name for a file elsewhere needs the user's choice.
+#[cfg(unix)]
+#[test]
+fn sidecar_fifos_are_refused_without_blocking_and_hard_links_need_a_choice() {
+    let folder = Folder::new();
+    let outside = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    let fifo = folder.0.join("set.part2.rar");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let secret = outside.write("secret.bin", b"secret");
+    fs::hard_link(&secret, folder.0.join("set.part3.rar")).unwrap();
+    let budget = budget();
+    let started = Instant::now();
+    let mut policy = SidecarPolicy::siblings_of(&first);
+    let resolver = SidecarResolver::new(policy.clone());
+    assert!(matches!(
+        resolver.resolve(
+            &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+            &budget
+        ),
+        Err(ArchiveError::SidecarDenied {
+            selectable: false,
+            ..
+        })
+    ));
+    match resolver.resolve(
+        &request(SidecarKind::Volume { index: 2 }, "set.part3.rar", &[]),
+        &budget,
+    ) {
+        Err(ArchiveError::SidecarDenied {
+            selectable, reason, ..
+        }) => {
+            assert!(selectable);
+            assert!(reason.contains("2 names"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+    policy.approve(&SidecarReference::Stored("set.part2.rar".into()), fifo);
+    policy.approve(
+        &SidecarReference::Stored("set.part3.rar".into()),
+        folder.0.join("set.part3.rar"),
+    );
+    let resolver = SidecarResolver::new(policy);
+    assert!(matches!(
+        resolver.resolve(
+            &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+            &budget
+        ),
+        Err(ArchiveError::SidecarDenied { .. })
+    ));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    // The user chose the linked file: it is followed.
+    let chosen = resolver
+        .resolve(
+            &request(SidecarKind::Volume { index: 2 }, "set.part3.rar", &[]),
+            &budget,
+        )
+        .unwrap();
+    assert_eq!(chosen.source().len(), 6);
+}
+
+/// A file found beside an archive that is later named by a link, even to
+/// the same unchanged file, or replaced by a FIFO is changed: checking it
+/// neither follows the link nor waits for a writer. A FIFO selected as an
+/// archive is refused at once too.
+#[cfg(unix)]
+#[test]
+fn a_resolved_file_named_by_a_link_or_a_fifo_later_is_changed_without_blocking() {
+    let folder = Folder::new();
+    let root = folder.0.join("a");
+    fs::create_dir(&root).unwrap();
+    let first = root.join("set.part1.rar");
+    fs::write(&first, b"first").unwrap();
+    fs::write(root.join("set.part2.rar"), b"second").unwrap();
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    let budget = budget();
+    let resolved = resolver
+        .resolve(
+            &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+            &budget,
+        )
+        .unwrap();
+    let source = resolved.source();
+    source.check_unchanged().unwrap();
+    // Moving the folder leaves the file as it was; the old path now holds
+    // a link to it.
+    fs::rename(&root, folder.0.join("b")).unwrap();
+    fs::create_dir(&root).unwrap();
+    std::os::unix::fs::symlink(folder.0.join("b/set.part2.rar"), root.join("set.part2.rar"))
+        .unwrap();
+    assert_eq!(source.check_unchanged(), Err(ArchiveError::SourceChanged));
+    assert!(matches!(
+        source.host_window(),
+        Some(Err(ArchiveError::SourceChanged))
+    ));
+
+    fs::remove_file(root.join("set.part2.rar")).unwrap();
+    let fifo = root.join("set.part2.rar");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let started = Instant::now();
+    assert_eq!(source.check_unchanged(), Err(ArchiveError::SourceChanged));
+    assert!(HostFile::open_selected(&fifo).is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+/// A folder the resolver may not read is a refusal the user can resolve by
+/// choosing the file, not a missing file.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_root_is_reported_as_a_refusal() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let folder = Folder::new();
+    let locked = folder.0.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("set.part2.rar"), b"second").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&locked.join("set.part1.rar")));
+    let result = resolver.resolve(
+        &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+        &budget(),
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    match result {
+        Err(ArchiveError::SidecarDenied {
+            selectable, reason, ..
+        }) => {
+            assert!(selectable);
+            // macOS refuses to open the folder itself. Linux opens a handle
+            // to it without read permission and refuses the file inside.
+            assert!(
+                reason.contains("may not read the folder")
+                    || reason.contains("could not be opened: Permission denied"),
+                "{reason}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+// Measurement.
+
+/// Tells a measurement's child process which fixture to open. The parent
+/// builds the fixture, so the child's peak memory is that of the opens.
+const MEASURED_FIXTURE: &str = "ARCFORGE_MEASURED_FIXTURE";
+
+/// The resident set's high-water mark, where /proc reports it.
+fn peak_resident_bytes() -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|line| line.starts_with("VmHWM:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
+fn resident_bytes() -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
+/// Write a ZIP of one stored entry, `payload.bin`, of `payload` bytes of
+/// `a`, a mebibyte at a time.
+fn write_stored_zip(out: &mut impl std::io::Write, payload: usize) {
+    let chunk = vec![0x61_u8; 1 << 20];
+    let crc = {
+        let mut hasher = crc32fast::Hasher::new();
+        for _ in 0..payload / chunk.len() {
+            hasher.update(&chunk);
+        }
+        hasher.finalize()
+    };
+    let name = b"payload.bin";
+    let mut header = b"PK\x03\x04".to_vec();
+    for word in [20_u16, 0x800, 0, 0, 0x21] {
+        header.extend_from_slice(&word.to_le_bytes());
+    }
+    for word in [crc, payload as u32, payload as u32] {
+        header.extend_from_slice(&word.to_le_bytes());
+    }
+    header.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    header.extend_from_slice(&0_u16.to_le_bytes());
+    header.extend_from_slice(name);
+    out.write_all(&header).unwrap();
+    for _ in 0..payload / chunk.len() {
+        out.write_all(&chunk).unwrap();
+    }
+    let mut central = b"PK\x01\x02".to_vec();
+    for word in [0x0314_u16, 20, 0x800, 0, 0, 0x21] {
+        central.extend_from_slice(&word.to_le_bytes());
+    }
+    for word in [crc, payload as u32, payload as u32] {
+        central.extend_from_slice(&word.to_le_bytes());
+    }
+    for word in [name.len() as u16, 0, 0, 0, 0] {
+        central.extend_from_slice(&word.to_le_bytes());
+    }
+    central.extend_from_slice(&(0o100644_u32 << 16).to_le_bytes());
+    central.extend_from_slice(&0_u32.to_le_bytes());
+    central.extend_from_slice(name);
+    let directory = (header.len() + payload) as u32;
+    out.write_all(&central).unwrap();
+    let mut end = b"PK\x05\x06\0\0\0\0\x01\0\x01\0".to_vec();
+    end.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    end.extend_from_slice(&directory.to_le_bytes());
+    end.extend_from_slice(&0_u16.to_le_bytes());
+    out.write_all(&end).unwrap();
+    out.flush().unwrap();
+}
+
+/// `length` bytes of words from a vocabulary of 1,024, as in a log or a
+/// text file: RAR packs them to about a third and decodes them at the pace
+/// of real text, not of a run of zeros.
+fn write_text(out: &mut impl std::io::Write, length: usize) {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let words: Vec<Vec<u8>> = (0..1024)
+        .map(|_| {
+            let letters = 3 + next() % 7;
+            let mut word: Vec<u8> = (0..letters).map(|_| b'a' + (next() % 26) as u8).collect();
+            word.push(if next() % 9 == 0 { b'\n' } else { b' ' });
+            word
+        })
+        .collect();
+    let mut buffer = Vec::with_capacity(1 << 20);
+    let mut written = 0;
+    while written < length {
+        buffer.clear();
+        while buffer.len() < (1 << 20) - 16 {
+            buffer.extend_from_slice(&words[(next() % 1024) as usize]);
+        }
+        let take = buffer.len().min(length - written);
+        out.write_all(&buffer[..take]).unwrap();
+        written += take;
+    }
+    out.flush().unwrap();
+}
+
+/// When a measurement cancels its second open.
+#[derive(Clone, Copy)]
+enum CancelWhile {
+    /// Copying the entry: a quarter of the full open's time in.
+    Copying,
+    /// Decoding the members before the entry: halfway to the time the full
+    /// open's copy got its first byte.
+    Skipping,
+}
+
+/// Build a fixture with `build` and measure, in a child process of this
+/// test binary, a nested open of its entry `wanted`, which holds a ZIP of
+/// one `payload`-byte entry. The child reports its own peak resident set
+/// from /proc on Linux; on macOS `/usr/bin/time -l` reports it.
+fn measure_in_child(
+    test: &str,
+    wanted: &str,
+    payload: u64,
+    during: CancelWhile,
+    build: impl FnOnce(&Folder) -> PathBuf,
+) {
+    if let Some(path) = std::env::var_os(MEASURED_FIXTURE) {
+        measure_nested_open(Path::new(&path), wanted, payload, during);
+        return;
+    }
+    let folder = Folder::new();
+    let path = build(&folder);
+    println!(
+        "measure: {} is {} bytes",
+        path.file_name().unwrap().to_string_lossy(),
+        fs::metadata(&path).unwrap().len()
+    );
+    let binary = std::env::current_exe().unwrap();
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("/usr/bin/time");
+        command.arg("-l").arg(binary);
+        command
+    } else {
+        std::process::Command::new(binary)
+    };
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let output = command
+        .arg(format!("{module}::{test}"))
+        .args(["--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(MEASURED_FIXTURE, &path)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    // The child's first line follows the harness's name of the test.
+    for line in stdout
+        .lines()
+        .filter_map(|line| line.find("measure:").map(|at| &line[at..]))
+    {
+        println!("{line}");
+    }
+    if let Some(peak) = stderr
+        .lines()
+        .find(|line| line.ends_with("maximum resident set size"))
+        .and_then(|line| line.split_whitespace().next())
+    {
+        println!("measure: child process peak resident {peak} bytes");
+    }
+}
+
+/// A nested open of `id` that notes in `first_copy` when its copy writes
+/// its first byte.
+fn nested_noting_copy(
+    parent: &ArchiveSnapshot,
+    id: EntryId,
+    budget: &TraversalBudget,
+    first_copy: &Arc<std::sync::Mutex<Option<Instant>>>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, budget);
+    let noted = Arc::clone(first_copy);
+    request.progress = OpenProgressSink::new(move |progress| {
+        if progress.phase == OpenPhase::Copying && progress.bytes > 0 {
+            noted.lock().unwrap().get_or_insert_with(Instant::now);
+        }
+    });
+    builtin_registry().open_nested(parent, id, &request)
+}
+
+/// The full nested open of `wanted`, then the same open canceled `during`
+/// one of its phases.
+fn measure_nested_open(path: &Path, wanted: &str, payload: u64, during: CancelWhile) {
+    let resident_before = resident_bytes();
+    let budget = budget();
+    let parent = open(path, &budget, None).unwrap();
+    let id = entry(&parent, wanted);
+    let first_copy = Arc::new(std::sync::Mutex::new(None));
+    let started = Instant::now();
+    let child = nested_noting_copy(&parent, id, &budget, &first_copy).unwrap();
+    let full = started.elapsed();
+    let before_copy = first_copy.lock().unwrap().unwrap().duration_since(started);
+    assert_eq!(child.entries.len(), 1);
+    assert_eq!(child.entries[0].size, payload);
+    let usage = budget.usage();
+    drop(child);
+    drop(parent);
+
+    let cancel = CancellationToken::new();
+    let cancelled_budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let parent = open(path, &cancelled_budget, None).unwrap();
+    let after = match during {
+        CancelWhile::Copying => full / 4,
+        CancelWhile::Skipping => before_copy / 2,
+    };
+    let first_copy = Arc::new(std::sync::Mutex::new(None));
+    let canceller = {
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            let at = Instant::now();
+            cancel.cancel();
+            at
+        })
+    };
+    let outcome = nested_noting_copy(&parent, id, &cancelled_budget, &first_copy);
+    let returned = Instant::now();
+    let cancelled_at = canceller.join().unwrap();
+    assert_eq!(
+        outcome.err(),
+        Some(ArchiveError::Cancelled),
+        "the nested open finished before it was canceled"
+    );
+    let copying = first_copy
+        .lock()
+        .unwrap()
+        .is_some_and(|first| first < cancelled_at);
+    assert_eq!(copying, matches!(during, CancelWhile::Copying));
+    let latency = returned.duration_since(cancelled_at);
+    let cancelled_usage = cancelled_budget.usage();
+    assert_eq!(cancelled_usage.temp_bytes, 0);
+
+    println!(
+        "measure: full nested open {:.3} s, the copy's first byte {:.3} s in, decoded {} bytes, read {} bytes",
+        full.as_secs_f64(),
+        before_copy.as_secs_f64(),
+        usage.decoded_bytes,
+        usage.read_bytes
+    );
+    println!(
+        "measure: peak temporary disk {} bytes, peak budgeted memory {} bytes",
+        usage.peak_temp_bytes, usage.peak_memory_bytes
+    );
+    println!(
+        "measure: canceled {:.3} s in, while {}, latency {:.3} ms, temporary disk after {} bytes",
+        after.as_secs_f64(),
+        if copying {
+            "copying"
+        } else {
+            "decoding the members before the entry"
+        },
+        latency.as_secs_f64() * 1000.0,
+        cancelled_usage.temp_bytes
+    );
+    if let (Some(before), Some(peak)) = (resident_before, peak_resident_bytes()) {
+        println!("measure: resident before {before} bytes, process peak {peak} bytes");
+    }
+    assert!(latency < Duration::from_secs(1), "{latency:?}");
+}
+
+/// Cancellation latency, peak temporary disk and memory for a nested open
+/// of a 512 MiB ZIP inside a gzip stream, which can only be decoded in
+/// order. Run alone, in release: `cargo test --release -p arcforge-core --lib
+/// measure_sequential_nested_open -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore = "measurement; writes 512 MiB to the temporary folder"]
+fn measure_sequential_nested_open() {
+    const PAYLOAD: usize = 512 << 20;
+    measure_in_child(
+        "measure_sequential_nested_open",
+        "big.zip",
+        PAYLOAD as u64,
+        CancelWhile::Copying,
+        |folder| {
+            let path = folder.0.join("big.zip.gz");
+            let file = fs::File::create(&path).unwrap();
+            let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+            write_stored_zip(&mut encoder, PAYLOAD);
+            encoder.finish().unwrap();
+            path
+        },
+    );
+}
+
+/// The same for a 128 MiB ZIP in a solid RAR after 256 MiB of text, which
+/// the open decodes, and discards, before the ZIP. The cancel comes while
+/// it decodes the text. Run alone, in release: `cargo test --release
+/// -p arcforge-core --lib measure_solid_rar_nested_open -- --ignored
+/// --nocapture --test-threads=1`.
+#[test]
+#[ignore = "measurement; writes 384 MiB to the temporary folder"]
+fn measure_solid_rar_nested_open() {
+    const PREFIX: usize = 256 << 20;
+    const PAYLOAD: usize = 128 << 20;
+    measure_in_child(
+        "measure_solid_rar_nested_open",
+        "big.zip",
+        PAYLOAD as u64,
+        CancelWhile::Skipping,
+        |folder| {
+            use crate::archive::{
+                CreateFormat, CreateOptions, InputLimits, create_archive, plan_new_archive_inputs,
+            };
+            let prefix = folder.0.join("a.txt");
+            write_text(
+                &mut std::io::BufWriter::new(fs::File::create(&prefix).unwrap()),
+                PREFIX,
+            );
+            let inner = folder.0.join("big.zip");
+            write_stored_zip(
+                &mut std::io::BufWriter::new(fs::File::create(&inner).unwrap()),
+                PAYLOAD,
+            );
+            let inputs = plan_new_archive_inputs(
+                &[prefix.clone(), inner.clone()],
+                &InputLimits::from(&StreamLimits::user_started()),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            let destination = folder.0.join("solid.rar");
+            let started = Instant::now();
+            create_archive(
+                &inputs,
+                &destination,
+                &CreateOptions {
+                    format: CreateFormat::Rar(crate::archive::rar::RarWriteOptions {
+                        version: crate::archive::rar::RarVersion::Rar5,
+                        level: 1,
+                        solid: true,
+                        volume_size: None,
+                    }),
+                    ..CreateOptions::default()
+                },
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+            println!(
+                "measure: the fixture took {:.1} s to write",
+                started.elapsed().as_secs_f64()
+            );
+            fs::remove_file(prefix).unwrap();
+            fs::remove_file(inner).unwrap();
+            destination
+        },
+    );
+}
+
+// A solid RAR whose wanted entry follows a large member (#53, review
+// finding 1).
+
+/// A solid RAR 5 of `a.bin`, `prefix` zero bytes, then `b.zip`, a ZIP of
+/// one file, written by ArcForge's own RAR writer.
+fn solid_rar(folder: &Folder, prefix: usize) -> PathBuf {
+    use crate::archive::{
+        CreateFormat, CreateOptions, InputLimits, create_archive, plan_new_archive_inputs,
+    };
+    let big = folder.write("a.bin", &vec![0; prefix]);
+    let inner = folder.write("b.zip", &zip(&[("deep.txt", b"deep data\n")]));
+    let inputs = plan_new_archive_inputs(
+        &[big, inner],
+        &InputLimits::from(&StreamLimits::default()),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let destination = folder.0.join("solid.rar");
+    create_archive(
+        &inputs,
+        &destination,
+        &CreateOptions {
+            format: CreateFormat::Rar(crate::archive::rar::RarWriteOptions {
+                version: crate::archive::rar::RarVersion::Rar5,
+                level: 1,
+                solid: true,
+                volume_size: None,
+            }),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    destination
+}
+
+const SOLID_PREFIX: usize = 32 << 20;
+
+#[test]
+fn decoding_the_members_before_an_entry_reports_progress_and_can_be_canceled() {
+    let folder = Folder::new();
+    let path = solid_rar(&folder, SOLID_PREFIX);
+    let cancel = CancellationToken::new();
+    let parent = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let wanted = parent
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == "b.zip")
+        .unwrap()
+        .id;
+
+    // Before any byte of b.zip arrives, the stream reports the members it
+    // decodes to reach it, and a cancellation then stops it. The second
+    // round starts waiting for b.zip only once the producer has counted
+    // those members, as on a loaded machine, where the report was once
+    // never made.
+    for ahead in [false, true] {
+        let _ahead = ahead.then(crate::archive::rar::stream_test_hooks::producer_ahead);
+        let cancel = CancellationToken::new();
+        let mut stream = begin_stream(&parent, &StreamLimits::user_started(), &cancel).unwrap();
+        let mut seen = 0;
+        let mut sink = Vec::new();
+        let started = Instant::now();
+        let result = stream.copy_entry(wanted, &mut sink, &mut |progress| {
+            if progress.bytes_discarded > 0 && progress.entry_bytes_written == 0 {
+                seen = progress.bytes_discarded;
+                cancel.cancel();
+            }
+        });
+        assert!(
+            matches!(result, Err(ArchiveError::Cancelled)),
+            "ahead {ahead}: {result:?}"
+        );
+        assert_eq!(seen, SOLID_PREFIX as u64, "ahead {ahead}");
+        assert!(sink.is_empty(), "ahead {ahead}");
+        assert_eq!(stream.totals().bytes_discarded, SOLID_PREFIX as u64);
+        drop(stream);
+        eprintln!(
+            "solid prefix canceled after {:?} (ahead {ahead})",
+            started.elapsed()
+        );
+    }
+
+    // Without a cancellation the entry opens, and the members decoded to
+    // reach it count as decoded bytes of the traversal.
+    let cancel = CancellationToken::new();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let child = nested(&parent, wanted, &budget, None).unwrap();
+    assert_eq!(child.entries.len(), 1);
+    assert!(
+        budget.usage().decoded_bytes >= SOLID_PREFIX as u64,
+        "{:?}",
+        budget.usage()
+    );
+}
+
+/// Run `work` on a thread and fail if it has not returned within ten
+/// seconds, as an open that waits on a FIFO for a writer never does.
+#[cfg(unix)]
+fn within_seconds<T: Send + 'static>(what: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap_or_else(|_| panic!("{what} waited on the FIFO"))
+}
+
+/// A FIFO chosen as the archive, or as a file to split, is refused at
+/// once: opening it, saying why it failed, splitting it and checking a
+/// stamp do not wait for a writer (#84).
+#[cfg(unix)]
+#[test]
+fn a_fifo_chosen_as_the_archive_is_never_waited_on() {
+    let folder = Folder::new();
+    let fifo = folder.0.join("archive.zip");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let path = fifo.clone();
+    let opened = within_seconds("opening", move || {
+        open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+    });
+    let error = opened.unwrap_err();
+    let path = fifo.clone();
+    let diagnosis = within_seconds("the diagnosis", move || {
+        crate::archive::diagnose_open(&path, &error)
+    });
+    assert!(!diagnosis.technical.is_empty());
+    let path = fifo.clone();
+    let base = folder.0.join("parts");
+    let split = within_seconds("splitting", move || {
+        crate::archive::split_file(
+            &path,
+            &base,
+            1024,
+            &CancellationToken::new(),
+            &crate::archive::WorkProgressSink::default(),
+        )
+    });
+    assert!(split.is_err());
+    let path = fifo.clone();
+    let stamp = within_seconds("the stamp", move || {
+        crate::archive::provider::SourceStamp::of_path(&path)
+    });
+    assert!(stamp.is_err());
+    let path = fifo.clone();
+    let identity = within_seconds("the identity", move || super::identity_at(&path));
+    // Opened without waiting; never the identity of an opened archive.
+    assert!(identity.is_ok());
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
+}
+
+/// A file of a layout ArcForge does not read is refused with its reason
+/// inside another archive too: one volume of a RAR set, which opens only
+/// from its own files in a folder, a RAR recovery volume and the first
+/// file of a split ZIP. None of them opens as an archive of its own (#84).
+#[test]
+fn a_volume_a_recovery_volume_or_a_split_zip_file_inside_an_archive_is_refused() {
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50).volume_size(Some(4096));
+    // Bytes that do not compress, so the file spans the volumes.
+    let mut state = 0x9e37_79b9_u32;
+    let noise: Vec<u8> = (0..20_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    builder
+        .add_bytes(b"spans.bin".to_vec(), noise, None, None)
+        .unwrap();
+    let volumes = builder.build_volumes(None).unwrap();
+    assert!(volumes.len() > 1);
+    let mut recovery = b"Rar!\x1aRev".to_vec();
+    recovery.resize(512, 0);
+    let mut split = b"PK\x07\x08".to_vec();
+    split.extend_from_slice(&zip(&[("notes.txt", b"calm water")])[..40]);
+    let folder = Folder::new();
+    let path = folder.write(
+        "outer.zip",
+        &zip(&[
+            ("Holiday.part1.rar", &volumes[0]),
+            ("Holiday.part1.rev", &recovery),
+            ("Notes.z01", &split),
+        ]),
+    );
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    for (name, layout) in [
+        ("Holiday.part1.rar", UnsupportedLayout::EnclosedRarVolume),
+        ("Holiday.part1.rev", UnsupportedLayout::RarRecoveryVolume),
+        ("Notes.z01", UnsupportedLayout::SplitZip),
+    ] {
+        let error = nested(&parent, entry(&parent, name), &budget, None).unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::UnsupportedLayout(found) if found == layout),
+            "{name}: {error:?}"
+        );
+        let failure = crate::archive::diagnose_open(Path::new(name), &error).failure;
+        assert_eq!(
+            failure,
+            crate::archive::OpenFailure::UnsupportedLayout { layout }
+        );
+        assert_eq!(failure.exit_code(), 7);
+    }
+}

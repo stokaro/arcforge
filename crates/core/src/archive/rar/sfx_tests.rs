@@ -399,20 +399,51 @@ fn a_self_extracting_rar_with_encrypted_headers_asks_for_its_password() {
 }
 
 #[test]
-fn a_volume_after_a_program_says_it_is_one_part_of_a_set() {
-    // WinRAR names the first part of a self-extracting set name.part1.exe.
+fn a_self_extracting_first_volume_opens_its_set_from_any_volume() {
+    // WinRAR names the first part of a self-extracting set name.part1.exe,
+    // and the parts after it name.part2.rar and on (#84).
     let archive = fs::read(fixture("rar50/htb_multivol.part1.rar")).unwrap();
+    let expected = extract_all(&open(&fixture("rar50/htb_multivol.part1.rar")).unwrap());
     for kind in Stub::ALL {
         let scratch = Scratch::new();
         let (path, _) = self_extracting(&scratch.0, "set.part1.exe", kind, 70_013, &archive);
-        let error = open(&path).expect_err("a volume set does not open yet");
+        let error = open(&path).expect_err("the later volumes are not there yet");
         assert!(
-            matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("RAR volume set")),
+            matches!(&error, ArchiveError::MissingSidecar { kind, reference, .. }
+                if kind == "volume 2" && reference == "set.part2.rar"),
             "{kind:?}: {error:?}"
         );
-        assert_eq!(
-            diagnose_open(&path, &error).failure.type_example(),
-            None,
+        assert!(
+            matches!(
+                diagnose_open(&path, &error).failure,
+                OpenFailure::MissingSidecar { .. }
+            ),
+            "{kind:?}"
+        );
+        for part in [2, 3] {
+            fs::copy(
+                fixture(&format!("rar50/htb_multivol.part{part}.rar")),
+                scratch.0.join(format!("set.part{part}.rar")),
+            )
+            .unwrap();
+        }
+        let from_program = open(&path).unwrap_or_else(|error| panic!("{kind:?}: {error:?}"));
+        assert_eq!(extract_all(&from_program), expected, "{kind:?}");
+        // The last volume finds the program first.
+        let from_last = open(&scratch.0.join("set.part3.rar")).unwrap();
+        assert_eq!(extract_all(&from_last), expected, "{kind:?}");
+        let properties = archive_properties(
+            &from_last,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert!(
+            properties
+                .format_details
+                .iter()
+                .any(|detail| detail.label == "Self-extracting"),
             "{kind:?}"
         );
     }

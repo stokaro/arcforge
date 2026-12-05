@@ -12,6 +12,7 @@ use serde::Serialize;
 use super::rar::RarWriteOptions;
 use super::sevenz::SevenZipWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
+use super::tar::TarWriteOptions;
 use super::{
     ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, NewArchiveInputs,
     StreamLimits,
@@ -50,6 +51,8 @@ pub enum CreateFormat {
     Rar(RarWriteOptions),
     /// A standalone 7z archive (#78).
     SevenZip(SevenZipWriteOptions),
+    /// A TAR, raw or inside a compressed stream (#79).
+    Tar(TarWriteOptions),
 }
 
 impl CreateFormat {
@@ -73,6 +76,7 @@ impl CreateFormat {
             Self::Stream(options) => options.format.extension(),
             Self::Rar(_) => "rar",
             Self::SevenZip(_) => "7z",
+            Self::Tar(options) => options.extension(),
         }
     }
 }
@@ -137,6 +141,14 @@ pub struct CreateReport {
     pub skipped: usize,
     pub bytes_written: u64,
     pub post_commit_warnings: Vec<String>,
+    /// Every volume of a new volume set, the first one the destination;
+    /// empty for one file. JSON gives each as a display path and its native
+    /// bytes, as the inventory's `source` does.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "super::inventory::native_paths"
+    )]
+    pub volumes: Vec<std::path::PathBuf>,
 }
 
 #[derive(Debug)]
@@ -146,10 +158,12 @@ pub struct CreatedArchive {
     pub snapshot: ArchiveSnapshot,
 }
 
-/// Check a confirmed input plan and its options before choosing an output.
+/// Check a confirmed input plan and its options before choosing an output;
+/// `encrypted` says whether a password will be given.
 pub fn check_creation_options(
     inputs: &NewArchiveInputs,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
@@ -162,12 +176,27 @@ pub fn check_creation_options(
         CreateFormat::Stream(stream) => {
             super::stream::check_stream_creation(inputs, stream, options.skip_problems, cancel)
         }
-        // Nor to a RAR archive: it has no time or size limit, reports
-        // progress and stops when cancelled.
+        // Nor to a RAR archive or a TAR: each has no limit unless the caller
+        // sets one, reports progress and stops when canceled.
         CreateFormat::Rar(rar) => {
-            super::rar::check_rar_creation(inputs, rar, options.skip_problems, cancel)
+            super::rar::check_rar_creation(inputs, rar, encrypted, options.skip_problems, cancel)?;
+            check_created_entries(inputs, limits, "RAR creation")
+        }
+        CreateFormat::Tar(tar) => {
+            super::tar::check_tar_creation(inputs, tar, options.skip_problems, cancel)?;
+            check_created_entries(inputs, limits, "TAR creation")
         }
     }
+}
+
+/// Check the entries a RAR or TAR create adds against the limits the
+/// caller set, if any.
+fn check_created_entries(
+    inputs: &NewArchiveInputs,
+    limits: &StreamLimits,
+    what: &str,
+) -> Result<(), ArchiveError> {
+    super::write_budget::check_entries(limits, what, inputs.staged().map(|(_, input)| input.size))
 }
 
 /// Check the plan, options, budgets, and the currently selected filename.
@@ -176,15 +205,17 @@ pub fn check_creation(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    check_creation_options(inputs, options, limits, cancel)?;
+    check_creation_options(inputs, options, encrypted, limits, cancel)?;
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
-        CreateFormat::Rar(_) => super::rar::new_rar_destination(destination).map(|_| ()),
+        CreateFormat::Rar(rar) => super::rar::new_rar_destination(destination, &rar).map(|_| ()),
         CreateFormat::SevenZip(_) => super::sevenz::new_destination(destination).map(|_| ()),
+        CreateFormat::Tar(_) => super::tar::new_tar_destination(destination).map(|_| ()),
     }
 }
 
@@ -243,14 +274,30 @@ pub fn create_archive_encrypted(
             cancel,
             progress,
         ),
-        CreateFormat::Rar(rar) => super::rar::create_rar(
-            inputs,
-            destination,
-            rar,
-            encryption,
-            options.skip_problems,
-            cancel,
-            progress,
-        ),
+        CreateFormat::Rar(rar) => {
+            check_created_entries(inputs, limits, "RAR creation")?;
+            super::rar::create_rar(
+                inputs,
+                destination,
+                rar,
+                encryption,
+                options.skip_problems,
+                limits,
+                cancel,
+                progress,
+            )
+        }
+        CreateFormat::Tar(tar) => {
+            check_created_entries(inputs, limits, "TAR creation")?;
+            super::tar::create_tar(
+                inputs,
+                destination,
+                tar,
+                options.skip_problems,
+                limits,
+                cancel,
+                progress,
+            )
+        }
     }
 }

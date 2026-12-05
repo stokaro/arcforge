@@ -29,6 +29,7 @@ use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, FilenamePolicy, InputAction, NewArchiveInputs, StagedInput,
 };
+use super::decode::GzipFields;
 use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
 /// The format and level a new stream is written with.
@@ -130,14 +131,11 @@ pub(in crate::archive) const STREAM_EXTRACT_POLICY: MetadataPolicy = MetadataPol
     }],
 );
 
-/// The one file a stream can hold, after the same plan checks as a ZIP.
-fn single_input<'a>(
-    inputs: &'a NewArchiveInputs,
+/// Whether this build writes `options`: a format it writes, at a level
+/// the format's encoder takes.
+pub(in crate::archive) fn check_write_options(
     options: &StreamWriteOptions,
-    skip_problems: bool,
-    cancel: &CancellationToken,
-) -> Result<&'a StagedInput, ArchiveError> {
-    cancel.check()?;
+) -> Result<(), ArchiveError> {
     let StreamWriteOptions { format, level } = *options;
     let Some(levels) = format.levels() else {
         return Err(ArchiveError::Unsupported(format!(
@@ -159,6 +157,19 @@ fn single_input<'a>(
             },
         ));
     }
+    Ok(())
+}
+
+/// The one file a stream can hold, after the same plan checks as a ZIP.
+fn single_input<'a>(
+    inputs: &'a NewArchiveInputs,
+    options: &StreamWriteOptions,
+    skip_problems: bool,
+    cancel: &CancellationToken,
+) -> Result<&'a StagedInput, ArchiveError> {
+    cancel.check()?;
+    check_write_options(options)?;
+    let format = options.format;
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()
         && let InputAction::Skip { reason } = &problem.action
@@ -207,7 +218,7 @@ pub(in crate::archive) fn new_stream_destination(
 }
 
 /// A writer that keeps the first error, for encoders that hide them.
-struct Recorded<W: Write> {
+pub(in crate::archive) struct Recorded<W: Write> {
     inner: W,
     error: Option<io::Error>,
 }
@@ -245,7 +256,7 @@ impl<W: Write> Recorded<W> {
     }
 }
 
-enum Encoder<W: Write> {
+pub(in crate::archive) enum Encoder<W: Write> {
     Gzip(flate2::write::GzEncoder<W>),
     Zlib(flate2::write::ZlibEncoder<W>),
     Bzip2(bzip2::write::BzEncoder<W>),
@@ -256,16 +267,65 @@ enum Encoder<W: Write> {
     Brotli(Box<brotli::CompressorWriter<W>>),
 }
 
+/// What a stream written again keeps of the one it replaces, when a TAR
+/// inside it is saved: the gzip header, the XZ check and the LZMA2 or
+/// lzip dictionary.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::archive) struct KeptHeader {
+    pub gzip: Option<GzipFields>,
+    pub xz_check: Option<u8>,
+    pub dictionary: Option<u32>,
+}
+
+/// The XZ check type with `id`, among those the writer computes.
+pub(in crate::archive) fn xz_check_type(id: u8) -> Option<lzma_rust2::CheckType> {
+    match id {
+        0x01 => Some(lzma_rust2::CheckType::Crc32),
+        0x04 => Some(lzma_rust2::CheckType::Crc64),
+        0x0a => Some(lzma_rust2::CheckType::Sha256),
+        _ => None,
+    }
+}
+
+/// The largest dictionary a stream written again keeps: preset 6's, which
+/// the levels the writer offers stop at. A larger one would need hundreds
+/// of MiB to encode.
+pub(in crate::archive) const MAX_KEPT_DICTIONARY: u32 = 8 << 20;
+
+impl KeptHeader {
+    fn dictionary(&self) -> Option<u32> {
+        self.dictionary
+            .filter(|size| (4096..=MAX_KEPT_DICTIONARY).contains(size))
+    }
+}
+
 impl<W: Write> Encoder<W> {
-    fn new(format: StreamFormat, level: u32, inner: W) -> Result<Self, ArchiveError> {
+    fn new(
+        format: StreamFormat,
+        level: u32,
+        inner: W,
+        kept: Option<&KeptHeader>,
+    ) -> Result<Self, ArchiveError> {
         Ok(match format {
             // No name, no time and an "unknown" operating system, as
-            // `gzip -n` writes, so the bytes depend only on the data.
-            StreamFormat::Gzip => Self::Gzip(
-                flate2::GzBuilder::new()
-                    .operating_system(255)
-                    .write(inner, flate2::Compression::new(level)),
-            ),
+            // `gzip -n` writes, so the bytes depend only on the data, unless
+            // a rewrite keeps the source's header.
+            StreamFormat::Gzip => {
+                let mut builder = flate2::GzBuilder::new().operating_system(255);
+                if let Some(header) = kept.and_then(|kept| kept.gzip.as_ref()) {
+                    builder = builder.mtime(header.modified).operating_system(header.os);
+                    if let Some(name) = &header.name {
+                        builder = builder.filename(name.clone());
+                    }
+                    if let Some(comment) = &header.comment {
+                        builder = builder.comment(comment.clone());
+                    }
+                    if let Some(extra) = &header.extra {
+                        builder = builder.extra(extra.clone());
+                    }
+                }
+                Self::Gzip(builder.write(inner, flate2::Compression::new(level)))
+            }
             StreamFormat::Zlib => Self::Zlib(flate2::write::ZlibEncoder::new(
                 inner,
                 flate2::Compression::new(level),
@@ -274,14 +334,27 @@ impl<W: Write> Encoder<W> {
                 inner,
                 bzip2::Compression::new(level),
             )),
-            StreamFormat::Xz => Self::Xz(Box::new(
-                lzma_rust2::XzWriter::new(inner, lzma_rust2::XzOptions::with_preset(level))
-                    .map_err(ArchiveError::from)?,
-            )),
-            StreamFormat::Lzip => Self::Lzip(Box::new(lzma_rust2::LzipWriter::new(
-                inner,
-                lzma_rust2::LzipOptions::with_preset(level),
-            ))),
+            StreamFormat::Xz => {
+                let mut options = lzma_rust2::XzOptions::with_preset(level);
+                if let Some(kept) = kept {
+                    if let Some(check) = kept.xz_check.and_then(xz_check_type) {
+                        options.set_check_sum_type(check);
+                    }
+                    if let Some(size) = kept.dictionary() {
+                        options.lzma_options.dict_size = size;
+                    }
+                }
+                Self::Xz(Box::new(
+                    lzma_rust2::XzWriter::new(inner, options).map_err(ArchiveError::from)?,
+                ))
+            }
+            StreamFormat::Lzip => {
+                let mut options = lzma_rust2::LzipOptions::with_preset(level);
+                if let Some(size) = kept.and_then(KeptHeader::dictionary) {
+                    options.lzma_options.dict_size = size;
+                }
+                Self::Lzip(Box::new(lzma_rust2::LzipWriter::new(inner, options)))
+            }
             StreamFormat::Brotli => Self::Brotli(Box::new(brotli::CompressorWriter::new(
                 inner,
                 64 * 1024,
@@ -317,6 +390,118 @@ impl<W: Write> Encoder<W> {
             Self::Lzip(encoder) => (*encoder).finish(),
             Self::Brotli(encoder) => Ok((*encoder).into_inner()),
         }
+    }
+}
+
+/// A writer that compresses what it is given into a sink, for a TAR
+/// written inside a stream. Zstandard's encoder pulls its input, so it runs
+/// on a thread fed through a channel.
+pub(in crate::archive) enum CompressWriter<W: Write + Send + 'static> {
+    Push(Encoder<Recorded<W>>),
+    Zstd {
+        sender: Option<SyncSender<Vec<u8>>>,
+        thread: Option<std::thread::JoinHandle<io::Result<W>>>,
+        buffer: Vec<u8>,
+    },
+}
+
+/// What the Zstandard thread gets at a time.
+const ZSTD_CHUNK: usize = 256 * 1024;
+
+impl<W: Write + Send + 'static> CompressWriter<W> {
+    pub(in crate::archive) fn new(
+        options: &StreamWriteOptions,
+        sink: W,
+        kept: Option<&KeptHeader>,
+    ) -> Result<Self, ArchiveError> {
+        check_write_options(options)?;
+        if options.format != StreamFormat::Zstd {
+            return Ok(Self::Push(Encoder::new(
+                options.format,
+                options.level,
+                Recorded {
+                    inner: sink,
+                    error: None,
+                },
+                kept,
+            )?));
+        }
+        let (sender, receiver) = sync_channel::<Vec<u8>>(4);
+        let thread = std::thread::Builder::new()
+            .name("zstd-encode".into())
+            .spawn(move || {
+                let mut source = ChannelReader {
+                    receiver,
+                    chunk: Vec::new(),
+                    offset: 0,
+                };
+                let mut target = Recorded {
+                    inner: sink,
+                    error: None,
+                };
+                ruzstd::encoding::compress(
+                    &mut source,
+                    &mut target,
+                    ruzstd::encoding::CompressionLevel::Fastest,
+                );
+                target.into_result()
+            })
+            .map_err(|error| ArchiveError::Io(format!("could not start the encoder: {error}")))?;
+        Ok(Self::Zstd {
+            sender: Some(sender),
+            thread: Some(thread),
+            buffer: Vec::with_capacity(ZSTD_CHUNK),
+        })
+    }
+
+    /// End the stream and return the sink, or the first error writing it.
+    pub(in crate::archive) fn finish(self) -> Result<W, ArchiveError> {
+        match self {
+            Self::Push(encoder) => Ok(encoder.finish()?.into_result()?),
+            Self::Zstd {
+                sender,
+                thread,
+                buffer,
+            } => {
+                let sender = sender.expect("open until finished");
+                if !buffer.is_empty() {
+                    sender
+                        .send(buffer)
+                        .map_err(|_| ArchiveError::Io("the Zstandard encoder stopped".into()))?;
+                }
+                drop(sender);
+                thread
+                    .expect("joined once")
+                    .join()
+                    .map_err(|_| ArchiveError::Io("the Zstandard encoder stopped".into()))?
+                    .map_err(ArchiveError::from)
+            }
+        }
+    }
+}
+
+impl<W: Write + Send + 'static> Write for CompressWriter<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Push(encoder) => encoder.writer().write(bytes),
+            Self::Zstd { sender, buffer, .. } => {
+                let taken = bytes.len().min(ZSTD_CHUNK - buffer.len());
+                buffer.extend_from_slice(&bytes[..taken]);
+                if buffer.len() == ZSTD_CHUNK {
+                    let chunk = std::mem::replace(buffer, Vec::with_capacity(ZSTD_CHUNK));
+                    sender
+                        .as_ref()
+                        .ok_or_else(|| io::Error::other("the Zstandard encoder is finished"))?
+                        .send(chunk)
+                        .map_err(|_| io::Error::other("the Zstandard encoder stopped"))?;
+                }
+                Ok(taken)
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -378,6 +563,7 @@ fn encode_input<W: Write + Send>(
                 inner: sink,
                 error: None,
             },
+            None,
         )?;
         copy_verified(input, cancel, |chunk| {
             encoder.writer().write_all(chunk)?;
@@ -472,7 +658,7 @@ pub fn create_stream(
     let input = single_input(inputs, options, skip_problems, cancel)?;
     let target = new_stream_destination(destination)?;
     let staging = StagingZip::new(&target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -491,6 +677,8 @@ pub fn create_stream(
         .map_err(|error| ArchiveError::from(error.into_error()))?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);
@@ -544,13 +732,7 @@ pub fn create_stream(
     // Open the verified stage under its new name before publishing, as the
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let snapshot = open_created(
-        ProviderSource {
-            path: target.path.clone(),
-            file: staged,
-        },
-        cancel,
-    )?;
+    let snapshot = open_created(ProviderSource::new(target.path.clone(), staged), cancel)?;
 
     sample.phase = CreatePhase::Publishing;
     sample.entries_done = 1;
@@ -570,6 +752,7 @@ pub fn create_stream(
             skipped: inputs.preview().summary().skipped,
             bytes_written,
             post_commit_warnings: warning.into_iter().collect(),
+            volumes: Vec::new(),
         },
         metadata_policy: STREAM_CREATE_POLICY,
         snapshot,

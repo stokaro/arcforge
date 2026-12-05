@@ -190,7 +190,7 @@ pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
 
 #[derive(Default)]
 pub(super) struct WriteLimitsDialog {
-    alert: Option<(NativeAlertFuture, Waker, ZipWriteProfile)>,
+    alert: Option<(NativeAlertFuture, Waker, [ZipWriteProfile; 2])>,
 }
 
 #[derive(Default)]
@@ -204,7 +204,7 @@ fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
         detail: "This removes ArcForge’s saved appearance, panes, view preferences and custom Favorites. Archives and settings owned by newer versions are not removed.".into(),
         details: None,
         actions: vec![AlertAction {
-            label: "Reset Settings",
+            label: "Reset Settings".into(),
             access_key: 'R',
         }],
         close_requested: None,
@@ -218,59 +218,81 @@ fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
 
 fn profile_name(profile: ZipWriteProfile) -> &'static str {
     match profile {
+        ZipWriteProfile::NoLimits => "No Limits",
         ZipWriteProfile::Standard => "Standard",
         ZipWriteProfile::LargeArchives => "Large Archives",
     }
 }
 
 pub(super) fn write_profile_summary(profile: ZipWriteProfile) -> String {
+    if profile == ZipWriteProfile::NoLimits {
+        return profile_name(profile).to_owned();
+    }
     let limit = profile.limits().max_entry_bytes / (1024 * 1024 * 1024);
     format!("{} · {limit} GiB per entry", profile_name(profile))
 }
 
+/// The ZIP Write Limits alert for the `current` profile, and the two other
+/// profiles its actions choose, in the order of the actions.
 pub(super) fn write_limits_alert(
     current: ZipWriteProfile,
     appearance: Appearance,
-) -> (NativeAlert, ZipWriteProfile) {
+) -> (NativeAlert, [ZipWriteProfile; 2]) {
     fn describe(profile: ZipWriteProfile) -> String {
+        if profile == ZipWriteProfile::NoLimits {
+            return format!(
+                "{} · no entry, size, read or time limit. The disk keeps its free-space reserve, and Stop ends the write.",
+                profile_name(profile)
+            );
+        }
         let limits = profile.limits();
         let gib = 1024 * 1024 * 1024;
+        let entries = if limits.max_entries == u64::MAX {
+            "any number of entries".to_owned()
+        } else {
+            format!(
+                "up to {} entries",
+                super::open_failure::group_digits(limits.max_entries)
+            )
+        };
         format!(
-            "{} · {} GiB per entry, {} GiB total, {} GiB read, {} minutes, up to {} entries.",
+            "{} · {} GiB per entry, {} GiB total, {} GiB read, {} minutes, {entries}.",
             profile_name(profile),
             limits.max_entry_bytes / gib,
             limits.max_total_bytes / gib,
             limits.max_read_bytes / gib,
             limits.operation_timeout.as_secs() / 60,
-            limits.max_entries,
         )
     }
-    let (alternative, action) = match current {
-        ZipWriteProfile::Standard => (
-            ZipWriteProfile::LargeArchives,
-            AlertAction {
-                label: "Use Large Archives",
-                access_key: 'L',
-            },
-        ),
-        ZipWriteProfile::LargeArchives => (
-            ZipWriteProfile::Standard,
-            AlertAction {
-                label: "Use Standard",
-                access_key: 'S',
-            },
-        ),
-    };
+    fn action(profile: ZipWriteProfile) -> AlertAction {
+        let (label, access_key) = match profile {
+            ZipWriteProfile::NoLimits => ("Remove Limits", 'R'),
+            ZipWriteProfile::Standard => ("Use Standard", 'S'),
+            ZipWriteProfile::LargeArchives => ("Use Large Archives", 'L'),
+        };
+        AlertAction {
+            label: label.into(),
+            access_key,
+        }
+    }
+    let mut others = ZipWriteProfile::ALL
+        .into_iter()
+        .filter(|profile| *profile != current);
+    let alternatives = [
+        others.next().expect("three profiles"),
+        others.next().expect("three profiles"),
+    ];
     (
         NativeAlert {
             question: "ZIP Write Limits".into(),
             detail: format!(
-                "Active · {}\n\n{}\n\nApplies to New Archive, Add and Replace, and Save.",
+                "Active · {}\n\n{}\n\n{}\n\nApplies to New Archive, Add and Replace, and Save.",
                 describe(current),
-                describe(alternative),
+                describe(alternatives[0]),
+                describe(alternatives[1]),
             ),
             details: None,
-            actions: vec![action],
+            actions: alternatives.map(action).into(),
             close_requested: None,
             loses_data: false,
             destructive: None,
@@ -278,7 +300,7 @@ pub(super) fn write_limits_alert(
             dismiss: Dismiss::Cancel,
             appearance,
         },
-        alternative,
+        alternatives,
     )
 }
 
@@ -341,12 +363,12 @@ impl ArchiveWorkspace {
             return;
         };
         if dialog.alert.is_none() {
-            let (alert, alternative) = write_limits_alert(self.zip_write_profile, self.appearance);
+            let (alert, alternatives) = write_limits_alert(self.zip_write_profile, self.appearance);
             dialog.alert = present_alert(&mut self.native_alerts, alert, parent).map(|future| {
                 (
                     future,
                     Waker::from(Arc::new(PickerRepaint(context.clone()))),
-                    alternative,
+                    alternatives,
                 )
             });
             if dialog.alert.is_none() {
@@ -355,15 +377,15 @@ impl ArchiveWorkspace {
                 return;
             }
         }
-        let (future, waker, alternative) = dialog.alert.as_mut().expect("alert was presented");
+        let (future, waker, alternatives) = dialog.alert.as_mut().expect("alert was presented");
         if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
-            let alternative = *alternative;
+            let alternatives = *alternatives;
             self.write_limits_dialog = None;
             match answer {
-                NativeAlertAnswer::Action(0) => {
-                    self.status =
-                        format!("ZIP write limits · {}", write_profile_summary(alternative));
-                    self.set_zip_write_profile(alternative, context);
+                NativeAlertAnswer::Action(index) if index < alternatives.len() => {
+                    let chosen = alternatives[index];
+                    self.status = format!("ZIP write limits · {}", write_profile_summary(chosen));
+                    self.set_zip_write_profile(chosen, context);
                 }
                 NativeAlertAnswer::Unavailable(reason) => {
                     self.error = Some(escape_display(&format!(

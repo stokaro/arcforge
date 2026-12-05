@@ -1,7 +1,13 @@
 //! Say why a file did not open, from its content, and offer only the next
 //! steps that can work for it (#150): Scan for Entries for a ZIP without a
 //! usable end or directory, Open in Default App for a file that is not an
-//! archive ArcForge reads, and showing the file in the file manager.
+//! archive ArcForge reads, and showing the file in the file manager. A file
+//! with an archive that does not start it, or with more than one, is opened
+//! as the one the user chooses (#53), with one button per interpretation;
+//! the same alert offers the other interpretations of a file that opened.
+//! A missing or refused part of an archive, such as a volume of a set, is
+//! chosen in the platform's open panel and the archive opened again with
+//! it (#84).
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -9,6 +15,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::source::Interpretation;
 use arcforge_core::archive::{ArchiveError, OpenDiagnosis, OpenFailure, diagnose_open};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -27,6 +34,12 @@ pub(super) struct OpenFailed {
     /// The document generation the failure belongs to. Opening or
     /// reverting anything since makes the alert's Scan for Entries stale.
     pub generation: u64,
+    /// The interpretation the failed open was asked for, which a password
+    /// retry keeps.
+    pub open_as: Option<String>,
+    /// The file opened, and the alert offers the other ways to read it
+    /// (File > Open As) instead of reporting a failure.
+    pub reopen: bool,
 }
 
 impl OpenFailed {
@@ -37,7 +50,34 @@ impl OpenFailed {
             path: path.to_owned(),
             diagnosis: diagnose_open(path, error),
             generation: 0,
+            open_as: None,
+            reopen: false,
         }
+    }
+
+    /// The other ways to read the open document `snapshot`, offered with the
+    /// same buttons as a file that needs a choice.
+    pub(super) fn other_interpretations(
+        snapshot: &arcforge_core::archive::ArchiveSnapshot,
+        generation: u64,
+    ) -> Option<Self> {
+        let layer = snapshot.location.as_ref()?.current()?;
+        if layer.alternatives.is_empty() {
+            return None;
+        }
+        Some(Self {
+            path: snapshot.path().to_owned(),
+            diagnosis: arcforge_core::archive::OpenDiagnosis {
+                failure: OpenFailure::InterpretationRequired {
+                    interpretations: layer.alternatives.clone(),
+                    content: None,
+                },
+                technical: format!("opened as {}", layer.interpretation.id),
+            },
+            generation,
+            open_as: None,
+            reopen: true,
+        })
     }
 
     fn name(&self) -> String {
@@ -50,16 +90,76 @@ impl OpenFailed {
     pub(super) fn actions(&self, can_reveal: bool, can_list: bool) -> Vec<FailureAction> {
         let failure = &self.diagnosis.failure;
         let mut actions = Vec::new();
+        if self.sidecar().is_some() {
+            actions.push(FailureAction::ChooseFile);
+        }
+        // One button per way to read the file, in detection order. The
+        // Windows task dialog, the GTK helper, zenity and the macOS NSAlert
+        // sheet show any number of buttons.
+        if let OpenFailure::InterpretationRequired {
+            interpretations, ..
+        } = failure
+        {
+            let places: Vec<_> = interpretations
+                .iter()
+                .map(|item| (item.label.as_str(), item.offset))
+                .collect();
+            let labels = open_as_labels(&places, cfg!(target_os = "windows"));
+            for (index, (interpretation, label)) in interpretations.iter().zip(labels).enumerate() {
+                actions.push(FailureAction::OpenAs {
+                    index,
+                    label,
+                    access_key: interpretation.label.chars().next().unwrap_or('O'),
+                });
+            }
+        }
+        if self.reopen {
+            return actions;
+        }
         if failure.can_scan() {
             actions.push(FailureAction::ScanEntries);
         }
         if can_list && failure.type_example().is_some() {
             actions.push(FailureAction::OpenInDefaultApp);
         }
-        if can_reveal {
+        // Showing the file is offered beside at most one other step, so
+        // the alert stays short.
+        if can_reveal && actions.len() < 2 {
             actions.push(FailureAction::Reveal);
         }
         actions
+    }
+
+    /// The part a Choose File… button chooses a file for, a missing one or
+    /// one refused in a way that choosing it answers: what it is, its name
+    /// for people and its name as the file system has it.
+    fn sidecar(&self) -> Option<(&str, &str, &std::ffi::OsStr)> {
+        match &self.diagnosis.failure {
+            OpenFailure::MissingSidecar {
+                kind,
+                reference,
+                native,
+                ..
+            }
+            | OpenFailure::SidecarDenied {
+                kind,
+                reference,
+                native,
+                selectable: true,
+                ..
+            } if !native.is_empty() => Some((kind, reference, native)),
+            _ => None,
+        }
+    }
+
+    /// The interpretation an Open As button stands for.
+    fn interpretation(&self, index: usize) -> Option<&Interpretation> {
+        match &self.diagnosis.failure {
+            OpenFailure::InterpretationRequired {
+                interpretations, ..
+            } => interpretations.get(index),
+            _ => None,
+        }
     }
 
     pub(super) fn native_alert(
@@ -67,24 +167,114 @@ impl OpenFailed {
         actions: &[FailureAction],
         appearance: arcforge_core::settings::Appearance,
     ) -> NativeAlert {
+        let (question, detail, details) = if self.reopen {
+            let others = match &self.diagnosis.failure {
+                OpenFailure::InterpretationRequired {
+                    interpretations, ..
+                } => interpretations
+                    .iter()
+                    .map(Interpretation::description)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                _ => String::new(),
+            };
+            (
+                format!("Open “{}” another way?", self.name()),
+                format!(
+                    "It can also be read as {others}. An archive that does not start the file opens read-only."
+                ),
+                None,
+            )
+        } else {
+            (
+                self.diagnosis.failure.summary(&self.name()),
+                self.diagnosis.failure.explanation(),
+                Some(self.diagnosis.technical.clone()),
+            )
+        };
+        // A file with an archive inside it asks how to read it: nothing
+        // failed, so the alert asks a question rather than reporting an
+        // error, and Windows shows it without the error icon.
+        let kind = if matches!(
+            self.diagnosis.failure,
+            OpenFailure::InterpretationRequired { .. }
+        ) {
+            AlertKind::Question
+        } else {
+            AlertKind::Error
+        };
         NativeAlert {
-            question: self.diagnosis.failure.summary(&self.name()),
-            detail: self.diagnosis.failure.explanation(),
-            details: Some(self.diagnosis.technical.clone()),
+            question,
+            detail,
+            details,
             actions: actions.iter().map(|action| action.alert_action()).collect(),
             close_requested: None,
             loses_data: false,
             destructive: None,
-            kind: AlertKind::Error,
+            kind,
             dismiss: Dismiss::Cancel,
             appearance,
         }
     }
 }
 
+/// The most buttons rfd's AppKit alert has besides Cancel. An alert with
+/// more goes to the shell's NSAlert sheet, which stacks any number.
+const RFD_ACTIONS: usize = 2;
+
+/// The Open As buttons for interpretations given as (format label,
+/// offset), in Windows sentence case or the title case of macOS and GNOME:
+/// each by its format, and by where it starts when another has the same
+/// format, so no two buttons read alike.
+pub(super) fn open_as_labels(places: &[(&str, u64)], windows: bool) -> Vec<String> {
+    places
+        .iter()
+        .map(|&(label, offset)| {
+            let format = match label {
+                "" if windows => "archive",
+                "" => "Archive",
+                label => label,
+            };
+            if places.iter().filter(|other| other.0 == label).count() == 1 {
+                format!("Open as {format}")
+            } else if windows {
+                format!("Open as {format} at byte {}", group_digits(offset))
+            } else {
+                format!("Open as {format} at Byte {}", group_digits(offset))
+            }
+        })
+        .collect()
+}
+
+/// Whether an alert with `actions` buttons goes to the shell's review
+/// sheet: only in place of rfd, whose AppKit alert has room for two.
+pub(super) fn needs_review_sheet(has_presenter: bool, has_sheet: bool, actions: usize) -> bool {
+    !has_presenter && has_sheet && actions > RFD_ACTIONS
+}
+
+/// `value` with a comma between each group of three digits.
+pub(super) fn group_digits(value: u64) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 /// A step the alert offers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum FailureAction {
+    /// Open the file as the interpretation at `index` of the failure's
+    /// list, read-only when the archive does not start the file.
+    OpenAs {
+        index: usize,
+        label: String,
+        access_key: char,
+    },
     /// List the entries from their local headers, read-only.
     ScanEntries,
     /// Hand the file to the usual application for what it contains: a PDF
@@ -93,15 +283,19 @@ pub(super) enum FailureAction {
     OpenInDefaultApp,
     /// Show the file in Finder, Explorer or the file manager.
     Reveal,
+    /// Choose the missing or refused part, such as a volume of a set, in
+    /// an open panel and open the archive again with it.
+    ChooseFile,
 }
 
 impl FailureAction {
     /// The button label in each platform's capitalization and wording:
     /// title case on macOS and GNOME, sentence case on Windows, and each
     /// file manager's own name for showing a file.
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(&self) -> &str {
         let windows = cfg!(target_os = "windows");
         match self {
+            Self::OpenAs { label, .. } => label,
             Self::ScanEntries if windows => "Scan for entries",
             Self::ScanEntries => "Scan for Entries",
             Self::OpenInDefaultApp if windows => "Open in default app",
@@ -109,17 +303,21 @@ impl FailureAction {
             Self::Reveal if cfg!(target_os = "macos") => "Show in Finder",
             Self::Reveal if windows => "Open file location",
             Self::Reveal => "Show in Folder",
+            Self::ChooseFile if windows => "Choose file…",
+            Self::ChooseFile => "Choose File…",
         }
     }
 
-    fn alert_action(self) -> AlertAction {
+    fn alert_action(&self) -> AlertAction {
         AlertAction {
-            label: self.label(),
+            label: self.label().to_owned().into(),
             access_key: match self {
+                Self::OpenAs { access_key, .. } => *access_key,
                 Self::ScanEntries => 'S',
                 Self::OpenInDefaultApp => 'O',
                 Self::Reveal if cfg!(target_os = "windows") => 'l',
                 Self::Reveal => 'F',
+                Self::ChooseFile => 'C',
             },
         }
     }
@@ -145,6 +343,35 @@ pub(super) fn open_by_content(
         .or_else(|| listed.first())
         .ok_or("no application on this computer opens this kind of file")?;
     applications.open(path, example, chosen)
+}
+
+/// The part of an archive the open panel chooses a file for, and how to
+/// open the archive again once it is chosen.
+#[derive(Clone, Debug)]
+pub(super) struct SidecarChoice {
+    /// The archive that did not open.
+    pub path: PathBuf,
+    /// What the part is to the archive, such as "volume 2".
+    pub kind: String,
+    /// The name the archive needs it under, for people.
+    pub reference: String,
+    /// The same name as the file system has it, which the chosen file is
+    /// given under: on Linux it need not be UTF-8.
+    pub native: std::ffi::OsString,
+    pub generation: u64,
+    pub open_as: Option<String>,
+}
+
+impl SidecarChoice {
+    /// The open panel's title: what is chosen and for which archive.
+    pub(super) fn panel_title(&self) -> String {
+        format!(
+            "Choose “{}”, {} of “{}”",
+            self.reference,
+            self.kind,
+            archive_label(&self.path)
+        )
+    }
 }
 
 type Answer = Pin<Box<dyn Future<Output = Option<FailureAction>> + Send>>;
@@ -182,21 +409,53 @@ impl ArchiveWorkspace {
                 super::password_prompt::Purpose::Open {
                     path: failed.path,
                     generation: failed.generation,
+                    open_as: failed.open_as,
                 },
                 retry,
             );
             return;
         }
         let failure = &failed.diagnosis.failure;
-        self.status = failure.summary(&failed.name());
-        self.error = Some(format!(
-            "{} Technical detail: {}",
-            failure.explanation(),
-            failed.diagnosis.technical
-        ));
-        if !self.failure_actions(&failed).is_empty()
-            && !matches!(self.open_failure, Some(Pending::Asking { .. }))
+        // Files chosen for the archive's parts stay for the open that asks
+        // for the next one, a password or a way to read it. Any other
+        // failure may come from a wrong choice, so the next open starts
+        // without them and can ask again.
+        if !matches!(
+            failure,
+            OpenFailure::MissingSidecar { .. }
+                | OpenFailure::SidecarDenied { .. }
+                | OpenFailure::InterpretationRequired { .. }
+                | OpenFailure::PasswordRequired { .. }
+                | OpenFailure::WrongPassword { .. }
+        ) && self
+            .sidecar_files
+            .as_ref()
+            .is_some_and(|(path, _)| *path == failed.path)
         {
+            self.sidecar_files = None;
+        }
+        // A file refused for a name may be one the user chose, which is
+        // used before any file beside the archive: it is dropped, so the
+        // next open looks beside the archive again or asks for the file.
+        if let OpenFailure::SidecarDenied { native, .. } = failure
+            && let Some((path, files)) = &mut self.sidecar_files
+            && *path == failed.path
+        {
+            files.retain(|(chosen, _)| chosen != native);
+        }
+        self.status = failure.summary(&failed.name());
+        let asks = !self.failure_actions(&failed).is_empty();
+        // A choice of how to read the file is the alert's question, not an
+        // error: the error bar would repeat the alert behind it.
+        self.error = (!asks || !matches!(failure, OpenFailure::InterpretationRequired { .. }))
+            .then(|| {
+                format!(
+                    "{} Technical detail: {}",
+                    failure.explanation(),
+                    failed.diagnosis.technical
+                )
+            });
+        if asks && !matches!(self.open_failure, Some(Pending::Asking { .. })) {
             self.open_failure = Some(Pending::Ask(Box::new(failed)));
         }
     }
@@ -238,13 +497,27 @@ impl ArchiveWorkspace {
         {
             let actions = self.failure_actions(&failed);
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
-            let alert = failed.native_alert(&actions, self.appearance);
-            let Some(answer) = present_alert(&mut self.native_alerts, alert, parent) else {
+            let mut alert = failed.native_alert(&actions, self.appearance);
+            // Without a presenter, rfd's AppKit alert has room for two
+            // buttons beside Cancel; more go to the shell's review sheet,
+            // which shows them all. Its accessory text is for lists, so the
+            // technical detail stays in the window.
+            let presenter = if needs_review_sheet(
+                self.native_alerts.is_some(),
+                self.native_input_review.is_some(),
+                actions.len(),
+            ) {
+                alert.details = None;
+                &mut self.native_input_review
+            } else {
+                &mut self.native_alerts
+            };
+            let Some(answer) = present_alert(presenter, alert, parent) else {
                 return;
             };
             let future: Answer = Box::pin(async move {
                 match answer.await {
-                    NativeAlertAnswer::Action(index) => actions.get(index).copied(),
+                    NativeAlertAnswer::Action(index) => actions.get(index).cloned(),
                     NativeAlertAnswer::Cancel => None,
                     NativeAlertAnswer::Unavailable(reason) => {
                         eprintln!("arcforge: the native alert could not be shown: {reason}");
@@ -293,6 +566,8 @@ impl ArchiveWorkspace {
                 how: super::jobs::OpenAs::Scan,
                 mode: self.view_mode,
                 password: None,
+                open_as: None,
+                sidecars: Vec::new(),
             },
             true,
             &format!("Scanning “{name}” for entries…"),
@@ -309,6 +584,35 @@ impl ArchiveWorkspace {
         let name = failed.name();
         match action {
             None => {}
+            Some(FailureAction::OpenAs { index, .. }) if failed.reopen => {
+                let Some(interpretation) = failed.interpretation(index) else {
+                    return;
+                };
+                let id = interpretation.id.clone();
+                self.reopen_as(&failed.path, failed.generation, id, context);
+            }
+            Some(FailureAction::OpenAs { index, .. }) => {
+                let Some(interpretation) = failed.interpretation(index) else {
+                    return;
+                };
+                // Like Scan for Entries, this replaces only the failed
+                // open's own empty window.
+                if failed.generation != self.generation || self.document.is_some() {
+                    self.status = format!("“{name}” was not opened: another archive was opened.");
+                    return;
+                }
+                if !self.workspace_idle() {
+                    self.status =
+                        format!("“{name}” was not opened: wait for the current task to finish.");
+                    return;
+                }
+                self.open_document_with(
+                    failed.path.clone(),
+                    None,
+                    Some(interpretation.id.clone()),
+                    context,
+                );
+            }
             Some(FailureAction::ScanEntries) => {
                 // Scanning replaces the document. Only the failed open's own
                 // empty window may be replaced, never an archive opened
@@ -337,6 +641,29 @@ impl ArchiveWorkspace {
                         .map_err(|error| format!("“{name}” could not be opened: {error}"))
                 });
             }
+            Some(FailureAction::ChooseFile) => {
+                let Some((kind, reference, native)) = failed.sidecar() else {
+                    return;
+                };
+                if failed.generation != self.generation || self.document.is_some() {
+                    self.status = format!("“{name}” was not opened: another archive was opened.");
+                    return;
+                }
+                if !self.workspace_idle() {
+                    self.status =
+                        format!("“{name}” was not opened: wait for the current task to finish.");
+                    return;
+                }
+                self.sidecar_choice = Some(SidecarChoice {
+                    path: failed.path.clone(),
+                    kind: kind.to_owned(),
+                    reference: reference.to_owned(),
+                    native: native.to_owned(),
+                    generation: failed.generation,
+                    open_as: failed.open_as.clone(),
+                });
+                self.native_picker_request = Some(super::NativePickerPurpose::Sidecar);
+            }
             Some(FailureAction::Reveal) => {
                 let Some(desktop) = self.help.desktop.clone() else {
                     return;
@@ -351,8 +678,139 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The open panel of Choose File… closed. A chosen file is used for the
+    /// part's name, with any chosen before for the same archive, and the
+    /// archive opens again on the worker.
+    pub(super) fn sidecar_chosen(&mut self, chosen: Option<PathBuf>, context: &egui::Context) {
+        let Some(choice) = self.sidecar_choice.take() else {
+            return;
+        };
+        let name = archive_label(&choice.path);
+        let Some(file) = chosen else {
+            self.status = format!("“{name}” was not opened: no file was chosen.");
+            return;
+        };
+        if choice.generation != self.generation || self.document.is_some() {
+            self.status = format!("“{name}” was not opened: another archive was opened.");
+            return;
+        }
+        let files = match &mut self.sidecar_files {
+            Some((path, files)) if *path == choice.path => files,
+            slot => &mut slot.insert((choice.path.clone(), Vec::new())).1,
+        };
+        files.retain(|(native, _)| *native != choice.native);
+        files.push((choice.native, file));
+        // An archive whose list of entries is encrypted asks for its
+        // password again: the failed open's is not kept.
+        self.open_document_with(choice.path, None, choice.open_as, context);
+    }
+
     fn failure_actions(&self, failed: &OpenFailed) -> Vec<FailureAction> {
         failed.actions(self.help.desktop.is_some(), self.open_with.is_some())
+    }
+
+    /// File > Open As: ask which of the open document's other
+    /// interpretations to open, with the same native alert as a file that
+    /// needs a choice.
+    pub(super) fn offer_open_as(&mut self) {
+        if !self.toolbar_state().can_open_as
+            || matches!(self.open_failure, Some(Pending::Asking { .. }))
+        {
+            return;
+        }
+        let Some(document) = &self.document else {
+            return;
+        };
+        if let Some(offer) = OpenFailed::other_interpretations(&document.snapshot, self.generation)
+        {
+            self.open_failure = Some(Pending::Ask(Box::new(offer)));
+        }
+    }
+
+    /// The menu of the open document's other interpretations, for the
+    /// Info card's context menu: one item per interpretation.
+    pub(super) fn open_as_menu(&self) -> Vec<super::MenuEntry> {
+        let Some(document) = &self.document else {
+            return Vec::new();
+        };
+        let Some(offer) = OpenFailed::other_interpretations(&document.snapshot, self.generation)
+        else {
+            return Vec::new();
+        };
+        let enabled = self.toolbar_state().can_open_as;
+        offer
+            .actions(false, false)
+            .into_iter()
+            .filter_map(|action| {
+                let FailureAction::OpenAs { index, label, .. } = action else {
+                    return None;
+                };
+                let id = offer.interpretation(index)?.id.clone();
+                Some(super::row_menu::item(
+                    &label,
+                    enabled,
+                    None,
+                    super::MenuCommand::Workspace(super::WorkspaceCommand::OpenAsInterpretation(
+                        id,
+                    )),
+                ))
+            })
+            .collect()
+    }
+
+    /// Show the Open As items as the context menu of the Info card at
+    /// `card`, natively where the shell shows menus.
+    pub(super) fn info_card_context_menu(&mut self, ui: &egui::Ui, card: egui::Rect) {
+        if !card.is_positive() || !ui.rect_contains_pointer(card) {
+            return;
+        }
+        let opens = ui.input(|input| {
+            let pointer = &input.pointer;
+            let control = cfg!(target_os = "macos") && input.modifiers.ctrl;
+            if super::row_menu::OPENS_ON_PRESS {
+                pointer.button_pressed(egui::PointerButton::Secondary)
+                    || control && pointer.button_pressed(egui::PointerButton::Primary)
+            } else {
+                pointer.button_released(egui::PointerButton::Secondary)
+            }
+        });
+        if !opens {
+            return;
+        }
+        let entries = self.open_as_menu();
+        if entries.is_empty() {
+            return;
+        }
+        let anchor = ui.ctx().pointer_interact_pos().unwrap_or(card.left_top());
+        self.open_context_menu(entries, anchor);
+    }
+
+    /// Open the document's file again as interpretation `id`, replacing it.
+    /// Only a document without staged changes, still the one the choice was
+    /// made for, is replaced.
+    pub(super) fn reopen_as(
+        &mut self,
+        path: &Path,
+        generation: u64,
+        id: String,
+        context: &egui::Context,
+    ) {
+        let name = archive_label(path);
+        let current = self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.snapshot.path() == path);
+        if generation != self.generation || !current {
+            self.status = format!("“{name}” was not opened again: another archive was opened.");
+            return;
+        }
+        if !self.toolbar_state().can_open_as {
+            self.status = format!(
+                "“{name}” was not opened again: save or discard the changes, and wait for the current task to finish."
+            );
+            return;
+        }
+        self.open_document_with(path.to_owned(), None, Some(id), context);
     }
 
     /// Run a desktop hand-off off the event loop; its error, if any, comes

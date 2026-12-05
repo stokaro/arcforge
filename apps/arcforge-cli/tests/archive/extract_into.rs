@@ -262,3 +262,146 @@ fn placement_options_are_checked_before_anything_is_opened() {
     assert_eq!(names(&destination), ["folder", "hello.txt"]);
     assert_eq!(names(&destination.join("folder")), ["keep.txt"]);
 }
+
+/// Ctrl+C or SIGTERM during an extraction cancels it, and its report gives
+/// the status the shell then sees: 130 for SIGINT and 143 for SIGTERM
+/// (#458).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_signal_during_an_extraction_reports_the_status_the_shell_sees() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::time::{Duration, Instant};
+
+    use rustix::process::Signal;
+
+    use super::nested::sparse_zip;
+
+    /// Whether a file under `folder` has data in it yet.
+    fn writing(folder: &Path) -> bool {
+        fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|item| {
+                let path = item.path();
+                if path.is_dir() {
+                    writing(&path)
+                } else {
+                    fs::metadata(&path).is_ok_and(|data| data.len() > 0)
+                }
+            })
+    }
+
+    let fixture = Fixture::new();
+    let archive = fixture.0.join("sparse.zip");
+    sparse_zip(&archive, "target", 1 << 30);
+    for (signal, number, code) in [(Signal::INT, 2, 130), (Signal::TERM, 15, 143)] {
+        let destination = fixture.0.join(format!("out-{number}"));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["extract", "--json", "--output"])
+            .arg(&destination)
+            .arg("--")
+            .arg(&archive)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while !writing(&destination) {
+            if let Some(status) = child.try_wait().unwrap() {
+                let mut stderr = String::new();
+                std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+                panic!("the extraction ended before it wrote anything: {status} {stderr}");
+            }
+            assert!(Instant::now() < deadline, "the extraction wrote nothing");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        rustix::process::kill_process(rustix::process::Pid::from_child(&child), signal).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(
+            output.status.signal(),
+            Some(number),
+            "{}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(report["data"]["exit_code"], code, "{report}");
+        assert_eq!(
+            report["data"]["extraction"]["status"], "cancelled",
+            "{report}"
+        );
+        assert_eq!(report["data"]["error"]["kind"], "cancelled", "{report}");
+    }
+}
+
+/// Ctrl+C while a replacement is staged in the session folder, because
+/// other accounts can write to the destination, removes the stage with the
+/// private copies, and then the session folder. The old file stays.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn an_interrupt_removes_a_stage_in_the_session_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::time::{Duration, Instant};
+
+    use super::nested::{session_folders, sparse_zip, work_folders};
+
+    let fixture = Fixture::new();
+    let temporary = fixture.0.join("tmp");
+    fs::create_dir(&temporary).unwrap();
+    let archive = fixture.0.join("sparse.zip");
+    sparse_zip(&archive, "target", 1 << 30);
+    let destination = fixture.0.join("shared");
+    fs::create_dir(&destination).unwrap();
+    fs::write(destination.join("target"), b"old").unwrap();
+    fs::set_permissions(&destination, fs::Permissions::from_mode(0o777)).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("extract")
+        .args(["--into", destination.to_str().unwrap()])
+        .args(["--if-exists", "replace", "--"])
+        .arg(&archive)
+        .env("TMPDIR", &temporary)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let staging = |temporary: &Path| {
+        work_folders(temporary).iter().any(|folder| {
+            fs::read_dir(folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|stage| {
+                    fs::metadata(stage.path().join("payload.part")).is_ok_and(|data| data.len() > 0)
+                })
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !staging(&temporary) {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+            panic!("the command ended before it staged the replacement: {status} {stderr}");
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no stage appeared in the session folder"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    rustix::process::kill_process(
+        rustix::process::Pid::from_child(&child),
+        rustix::process::Signal::INT,
+    )
+    .unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(2), "{status}");
+    assert_eq!(
+        session_folders(&temporary),
+        Vec::<PathBuf>::new(),
+        "the stage kept the session folder"
+    );
+    assert_eq!(names(&destination), ["target"]);
+    assert_eq!(fs::read(destination.join("target")).unwrap(), b"old");
+}

@@ -60,6 +60,22 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   to the enabled button, and returns null for the consumed event or the live
   event otherwise. The sheet's completion handler removes the monitor once.
   [Local event monitors](https://developer.apple.com/documentation/appkit/nsevent/addlocalmonitorforevents(matching:handler:))
+- Document alerts (`show_alert`) are an `NSAlert` of ArcForge, never a
+  CoreFoundation user notification, which would belong to the system and
+  outlive the process. With the window that holds the parent view, the
+  alert is a sheet that shares the review sheet's completion handler,
+  #434 key monitor and close-request timer. Without one, it is modal to
+  the application: a one-shot main-run-loop timer in the default mode,
+  with one retained target that holds the alert and the answer, calls
+  `runModal` after the current event has been handled, so winit's event
+  handler is never entered again from inside it. A second timer in
+  `NSModalPanelRunLoopMode` polls the close request and calls `abortModal`
+  only while the alert's own window is the application's modal window.
+  When `runModal` returns, that timer is invalidated and the key monitor
+  removed before the answer is delivered. The unsafe calls are the timer
+  creation and scheduling, the appearance-name constants for an alert
+  without a window, and the monitor removal.
+  [abortModal](https://developer.apple.com/documentation/appkit/nsapplication/abortmodal())
 - Capture-only Escape builds one key-down event for the verified attached
   alert sheet's window number and passes it to `NSApplication`'s
   `sendEvent:`, the path a real key press takes; it posts nothing to the

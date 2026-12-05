@@ -11,6 +11,7 @@ use zip::write::FullFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::SpaceChecked;
 use super::super::zip_metadata::EntryTime;
 use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
@@ -56,7 +57,7 @@ pub(in crate::archive) fn create_zip_at(
     let id = snapshot_id()?;
     let descriptor = ZipProvider.descriptor();
     let staging = StagingZip::new(target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     let mut progress_sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -68,7 +69,9 @@ pub(in crate::archive) fn create_zip_at(
     // Data descriptors carry the actual compressed sizes. Auto can choose a
     // wide descriptor after compression without reserving a ZIP64 header
     // for a file whose actual sizes both fit the classic fields.
-    let writer = ZipWriter::new_stream(BufWriter::new(file));
+    // With No Limits nothing else bounds the write: the stage keeps the
+    // free-space reserve of its volume, as extraction does.
+    let writer = ZipWriter::new_stream(BufWriter::new(SpaceChecked::new(file)));
     let auto_zip64 = options.size_mode == ZipSizeMode::AllowZip64;
     let mut writer = if auto_zip64 {
         let mut writer = writer.set_auto_large_file();
@@ -120,19 +123,24 @@ pub(in crate::archive) fn create_zip_at(
     }
     cancel.check()?;
     remaining_time(started, limits)?;
-    let mut file = writer.finish().map_err(zip_error)?.into_inner();
-    file.flush()?;
+    let mut file = writer
+        .finish()
+        .map_err(zip_error)?
+        .into_inner()
+        .into_inner()
+        .map_err(|error| ArchiveError::from(error.into_error()))?
+        .finish()?;
     let mut remaining_reads = limits.max_read_bytes;
-    let written_len = file.get_ref().metadata()?.len();
+    let written_len = file.metadata()?.len();
     let bytes_written = if auto_zip64 {
         let (length, reads) = normalize_creation_footer(
-            file.get_mut(),
+            &mut file,
             written_len,
             entries.len() as u64,
             remaining_reads,
         )?;
         remaining_reads = verification_remaining(remaining_reads, reads)?;
-        file.get_ref().set_len(length)?;
+        file.set_len(length)?;
         length
     } else if written_len > MAX_CLASSIC_FILE_BYTES {
         return Err(ArchiveError::LimitExceeded(
@@ -141,7 +149,9 @@ pub(in crate::archive) fn create_zip_at(
     } else {
         written_len
     };
-    crate::durable::sync_all(file.get_ref())?;
+    crate::durable::sync_all(&file)?;
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);
@@ -174,7 +184,7 @@ pub(in crate::archive) fn create_zip_at(
             .iter()
             .any(|record| creation_versions(record).needs_patch())
     {
-        remaining_reads = verification_remaining(remaining_reads, opened.bytes_read)?;
+        remaining_reads = verification_remaining(remaining_reads, opened.source.opened_read)?;
         // Normalize headers in the private stage bound to the discovered file.
         let mut patch = staging.open_file_to_patch(&identity, &opened.source.stamp)?;
         let file = patch.as_file_mut();
@@ -199,7 +209,8 @@ pub(in crate::archive) fn create_zip_at(
 
     let mut verifier_limits = limits.clone();
     verifier_limits.operation_timeout = remaining_time(started, limits)?;
-    verifier_limits.max_read_bytes = verification_remaining(remaining_reads, opened.bytes_read)?;
+    verifier_limits.max_read_bytes =
+        verification_remaining(remaining_reads, opened.source.opened_read)?;
     let verification_reads = verify_contents(
         &opened,
         &entries,
@@ -219,7 +230,7 @@ pub(in crate::archive) fn create_zip_at(
     cancel.check()?;
     remaining_time(started, limits)?;
     staging.publish(&identity)?;
-    let post_commit_warnings = staging.finish_publication(&mut opened.source, &identity);
+    let post_commit_warnings = staging.finish_publication(&mut opened.source, identity);
     let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
     let report = CreateReport {
         destination: target.path.to_string_lossy().into_owned(),
@@ -228,7 +239,8 @@ pub(in crate::archive) fn create_zip_at(
         folders,
         skipped: inputs.preview().summary().skipped,
         bytes_written,
-        post_commit_warnings: post_commit_warnings.into_iter().collect(),
+        post_commit_warnings,
+        volumes: Vec::new(),
     };
     let metadata_reads = limits.max_read_bytes - verifier_limits.max_read_bytes;
     let total_reads = metadata_reads + verification_reads;
@@ -259,18 +271,17 @@ fn read_staged_zip(
     cancel: &CancellationToken,
 ) -> Result<OpenedZip, ArchiveError> {
     read_zip(
-        super::ProviderSource {
-            path: staging.path(),
-            file: staging.open_file()?,
-        },
+        super::ProviderSource::new(staging.path(), staging.open_file()?),
         policy,
+        // Only the creation's own limits bound reading its listing back.
         &ArchiveLimits {
             max_entries: limits.max_entries,
             max_read_bytes,
             operation_timeout: remaining_time(started, limits)?,
-            ..ArchiveLimits::default()
+            ..ArchiveLimits::user_started()
         },
         cancel,
+        &super::super::OpenProgressSink::default(),
         #[cfg(test)]
         None,
     )
@@ -480,16 +491,10 @@ pub(in crate::archive) fn check_zip_creation(
             "new ZIP entry count would require ZIP64".into(),
         ));
     }
-    // Both headers carry the name, a timestamp and at most three wide
-    // fields. Leave room for the end records as well.
-    let mut metadata = 98_u64;
-    let max_metadata = ArchiveLimits::default().max_metadata_bytes;
-    for (path, input) in inputs.staged() {
+    // The headers' size has no limit of its own: they hold the planned
+    // names, which the input plan and the write profile's entry limit bound.
+    for (_, input) in inputs.staged() {
         cancel.check()?;
-        metadata = metadata.saturating_add((path.len() as u64).saturating_mul(2) + 142);
-        if metadata > max_metadata {
-            return Err(ArchiveError::LimitExceeded("new ZIP metadata bytes".into()));
-        }
         if input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded("new ZIP entry size".into()));
         }

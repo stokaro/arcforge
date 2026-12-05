@@ -71,6 +71,64 @@ pub(super) fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
 }
 
 #[test]
+fn canceling_while_rar_headers_are_read_stops_the_open() {
+    use super::super::{OpenPhase, OpenProgressSink, open_archive_with_progress};
+    let cancel = CancellationToken::new();
+    let phases = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let cancel = cancel.clone();
+        let phases = std::sync::Arc::clone(&phases);
+        OpenProgressSink::new(move |sample| {
+            phases.lock().unwrap().push(sample.phase);
+            cancel.cancel();
+        })
+    };
+    let opened = open_archive_with_progress(
+        &fixture("rar50/multifile.rar"),
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &cancel,
+        None,
+        &sink,
+    );
+    assert!(matches!(opened, Err(ArchiveError::Cancelled)), "{opened:?}");
+    // The first report comes while the headers are read, and nothing is
+    // listed after Cancel.
+    assert_eq!(phases.lock().unwrap()[0], OpenPhase::Reading);
+    assert!(!phases.lock().unwrap().contains(&OpenPhase::Listing));
+}
+
+#[test]
+fn a_user_started_rar_open_reports_reading_and_listing() {
+    use super::super::{OpenPhase, OpenProgress, OpenProgressSink, open_archive_with_progress};
+    let path = fixture("rar50/multifile.rar");
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = std::sync::Arc::clone(&seen);
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let snapshot = open_archive_with_progress(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 3);
+    let seen = seen.lock().unwrap();
+    let length = fs::metadata(&path).unwrap().len();
+    assert!(seen.iter().any(|sample| sample.phase == OpenPhase::Reading
+        && sample.total_bytes == Some(length)
+        && sample.bytes <= length));
+    assert_eq!(
+        seen.last(),
+        Some(&OpenProgress::entries(OpenPhase::Listing, 3, Some(3)))
+    );
+}
+
+#[test]
 fn a_rar5_archive_lists_with_sizes_checksums_and_the_rars_provider() {
     let snapshot = open(&fixture("rar50/multifile.rar")).unwrap();
     assert_eq!(snapshot.capabilities().provider, "rars");
@@ -359,17 +417,18 @@ fn encrypted_headers_need_a_password_to_open() {
 }
 
 #[test]
-fn a_volume_is_refused_with_the_volume_issue() {
-    let path = fixture("rar50/multivol.part1.rar");
-    let error = open(&path).unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("#84")),
-        "{error:?}"
+fn a_volume_set_opens_as_one_archive() {
+    // The fixture folder holds the whole set; the volume sets themselves
+    // are tested in `volume_tests`.
+    let snapshot = open(&fixture("rar50/multivol.part2.rar")).unwrap();
+    assert_eq!(
+        snapshot.entries.len(),
+        open(&fixture("rar50/multivol.part1.rar"))
+            .unwrap()
+            .entries
+            .len()
     );
-    assert!(matches!(
-        diagnose_open(&path, &error).failure,
-        OpenFailure::Other { .. }
-    ));
+    assert!(snapshot.capabilities().format.multi_disk);
 }
 
 #[test]
@@ -833,6 +892,7 @@ pub(super) fn rar_options(version: RarVersion, level: u8, solid: bool) -> Create
             version,
             level,
             solid,
+            volume_size: None,
         }),
         ..CreateOptions::default()
     }
@@ -1106,6 +1166,53 @@ fn creating_a_rar_stops_when_cancelled_in_any_phase_and_refuses_an_existing_file
     assert_eq!(fs::read(&existing).unwrap(), b"keep");
 }
 
+/// A new RAR archive or volume set has no size limit, so it keeps the
+/// free-space reserve of the volume it is written to, in RAR 5 and RAR 4
+/// alike: a single archive through rars's cancellation poll, since rars
+/// writes the file itself, and each volume through the same check as a ZIP
+/// stage. A write that would go below the reserve is refused and leaves
+/// nothing behind.
+#[test]
+fn a_new_rar_and_a_rar_volume_set_keep_the_free_space_reserve() {
+    use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
+
+    let scratch = Scratch::new();
+    let (root, _) = sample_folder(&scratch, false);
+    let inputs = plan(std::slice::from_ref(&root));
+    let _space = test_space::set(FREE_SPACE_RESERVE);
+    for version in [RarVersion::Rar5, RarVersion::Rar4] {
+        for volume_size in [None, Some(4 * 1024)] {
+            let case = format!("{version:?} {volume_size:?}");
+            let options = CreateOptions {
+                format: CreateFormat::Rar(RarWriteOptions {
+                    version,
+                    level: 3,
+                    solid: false,
+                    volume_size,
+                }),
+                ..CreateOptions::default()
+            };
+            let result = create_archive(
+                &inputs,
+                &scratch.0.join("new.rar"),
+                &options,
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            );
+            assert!(
+                matches!(result, Err(ArchiveError::InsufficientSpace { .. })),
+                "{case}: {result:?}"
+            );
+            let left: Vec<_> = fs::read_dir(&scratch.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(left, [std::ffi::OsString::from("Field Notes")], "{case}");
+        }
+    }
+}
+
 /// Smallest packs RAR 5 with rars's own search at level 5, which the archive
 /// records as RAR's Best; RAR 4 offers RAR's levels only.
 #[test]
@@ -1185,6 +1292,7 @@ fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
             version,
             level,
             solid,
+            volume_size: None,
         }
         .warning()
     };
@@ -1197,3 +1305,36 @@ fn only_solid_rar4_warns_that_libarchive_cannot_open_it() {
 }
 
 mod links;
+
+#[test]
+fn a_preview_says_beforehand_when_a_solid_member_before_it_is_too_large() {
+    let snapshot = open(&fixture("rar50/solid.rar")).unwrap();
+    let skipped = snapshot.entries[0].size;
+    assert!(skipped > 1);
+    let defaults = ArchiveLimits::default();
+    assert!(snapshot.preview_within(0, &defaults));
+    assert!(snapshot.preview_within(1, &defaults));
+    // The first member decodes nothing before it; the second needs the
+    // first decoded, which is larger than this preview size limit.
+    let tight = ArchiveLimits {
+        max_preview_bytes: skipped - 1,
+        ..defaults
+    };
+    assert!(snapshot.entries[1].size <= tight.max_preview_bytes);
+    assert!(snapshot.preview_within(0, &tight));
+    assert!(!snapshot.preview_within(1, &tight));
+    let refused = preview_entry(&snapshot, 1, &tight, &CancellationToken::new());
+    assert!(
+        matches!(refused, Err(ArchiveError::LimitExceeded(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_rar_open_says_how_many_bytes_it_read() {
+    let path = fixture("rar50/multifile.rar");
+    let length = fs::metadata(&path).unwrap().len();
+    let snapshot = open(&path).unwrap();
+    let read = snapshot.bytes_read_opening().unwrap();
+    assert!(read > 0 && read <= length * 2, "{read} of {length}");
+}

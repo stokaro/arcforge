@@ -142,6 +142,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+      # The TAR interoperability tests read every archive ArcForge writes
+      # with GNU tar, bsdtar and Python's tarfile, and fail in CI when one
+      # is missing. GNU tar runs the compressors as programs.
+      - name: Install the TAR readers
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y libarchive-tools tar python3 xz-utils bzip2 zstd
+          else
+            command -v gtar >/dev/null || brew install gnu-tar
+            command -v zstd >/dev/null || brew install zstd
+          fi
+          for tool in python3 bzip2 xz zstd; do "$tool" --version | head -n 1; done
+          if command -v gtar >/dev/null; then gtar --version | head -n 1; else tar --version | head -n 1; fi
+          bsdtar --version
       - name: Install Linux native capture display
         if: runner.os == 'Linux'
         run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool

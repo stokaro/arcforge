@@ -236,8 +236,8 @@ impl ArchiveWorkspace {
     }
 
     /// The alert of scene 83 or 84 closes before the `next` scene starts,
-    /// or before the capture ends when it is the last scene (`None`), as
-    /// scene 84 is on Windows and Linux. `Ok(false)` waits for the
+    /// or before the capture ends when it is the last scene (`None`).
+    /// Scenes 87 and 88 follow scene 84 now. `Ok(false)` waits for the
     /// observer's answer. Once the alert is closed, the capture undoes what
     /// the scene did, whatever the answer was; an error reports an answer
     /// other than Cancel (or Discard for scene 84) and anything that could
@@ -344,7 +344,7 @@ impl ArchiveWorkspace {
 fn labels(actions: &[crate::lifecycle::AlertAction]) -> Vec<String> {
     actions
         .iter()
-        .map(|action| action.label.to_owned())
+        .map(|action| action.label.clone().into_owned())
         .collect()
 }
 

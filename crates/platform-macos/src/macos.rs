@@ -10,10 +10,10 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAppearanceCustomization, NSApplication,
-    NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace,
-    NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
-    NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
+    NSAlertFirstButtonReturn, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
+    NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSControl, NSControlSize,
+    NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
     NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSScrollView, NSSearchField,
     NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
     NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTextView,
@@ -40,6 +40,7 @@ use crate::{
     InputReview, MenuItem, MoveItem, State,
 };
 
+mod alert;
 mod file_icons;
 mod filename_review;
 mod open_path;
@@ -47,6 +48,7 @@ mod password;
 mod quick_look;
 mod settings;
 mod sidebar_surface;
+pub use alert::show_alert;
 pub use file_icons::{
     disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon,
@@ -110,14 +112,10 @@ pub fn review_inputs(
         answer(None);
         return Ok(());
     }
-    let RawWindowHandle::AppKit(handle) = parent else {
+    if !matches!(parent, RawWindowHandle::AppKit(_)) {
         return Err("input review requires an AppKit window".into());
-    };
-    let window = NSApplication::sharedApplication(mtm)
-        .windows()
-        .into_iter()
-        .find(|window| window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
-        .ok_or("could not find the archive window")?;
+    }
+    let window = alert::owning_window(mtm, parent).ok_or("could not find the archive window")?;
     present_input_review(window, review, answer);
     Ok(())
 }
@@ -128,14 +126,7 @@ fn present_input_review(
     answer: impl FnOnce(Option<usize>) + 'static,
 ) {
     let mtm = window.mtm();
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(review.heading));
-    alert.setInformativeText(&NSString::from_str(review.summary));
-    alert.setAlertStyle(if review.warning {
-        NSAlertStyle::Warning
-    } else {
-        NSAlertStyle::Informational
-    });
+    let alert = alert::new_alert(mtm, review.heading, review.summary, review.warning);
 
     if !review.entries.is_empty() {
         let width = 460.0;
@@ -157,69 +148,9 @@ fn present_input_review(
         alert.setAccessoryView(Some(&scroll));
     }
 
-    let mut order = Vec::new();
-    let default_action = review.actions.first().filter(|_| !review.cancel_is_default);
-    if let Some(first) = default_action {
-        alert.addButtonWithTitle(&NSString::from_str(first));
-        order.push(Some(0));
-    }
-    alert.addButtonWithTitle(&NSString::from_str(review.dismiss));
-    order.push(None);
-    for (index, title) in review
-        .actions
-        .iter()
-        .enumerate()
-        .skip(usize::from(default_action.is_some()))
-    {
-        alert.addButtonWithTitle(&NSString::from_str(title));
-        order.push(Some(index));
-    }
-    // AppKit gives Return to the first button and Escape to a button titled
-    // Cancel. A Cancel added first gets only Escape, which leaves the sheet
-    // without a default button (#434). Give it Return, which makes it the
-    // window's default button with the accent fill, and keep Escape and
-    // Command-period on it with a key monitor, as the save panel's replace
-    // confirmation does.
-    let cancel_keys = alert
-        .buttons()
-        .firstObject()
-        .filter(|first| first.keyEquivalent().to_string() == ESCAPE)
-        .and_then(|cancel| {
-            cancel.setKeyEquivalent(&NSString::from_str("\r"));
-            monitor_cancel_keys(&alert.window(), &cancel)
-        });
-    let cancel_keys = Cell::new(cancel_keys);
-    let answer = RefCell::new(Some(answer));
-    let held = alert.clone();
-    let dismissal = review
-        .close_requested
-        .map(|requested| sheet_dismissal_timer(mtm, window.clone(), alert.window(), requested));
-    let stop = dismissal.clone();
-    let handler = RcBlock::new(move |response: isize| {
-        // AppKit retains the block until it ends the sheet. Keep the alert
-        // and its accessory controls alive through the response.
-        let _held = &held;
-        if let Some(monitor) = cancel_keys.take() {
-            // SAFETY: The token from the matching registration, removed
-            // once: take() leaves None for any later call.
-            unsafe { NSEvent::removeMonitor(&monitor) };
-        }
-        if let Some(timer) = &stop {
-            timer.invalidate();
-        }
-        let index = response
-            .checked_sub(1000)
-            .and_then(|index| usize::try_from(index).ok())
-            .and_then(|index| order.get(index).copied().flatten());
-        if let Some(answer) = answer.borrow_mut().take() {
-            answer(index);
-        }
-    });
-    alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
-    if let Some(timer) = dismissal {
-        // SAFETY: Scheduled only on the AppKit main thread in the common modes.
-        unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
-    }
+    let buttons = crate::alert_buttons(review.actions.len(), review.cancel_is_default);
+    alert::add_buttons(&alert, &buttons, review.actions, review.dismiss);
+    alert::begin_sheet(window, alert, buttons, review.close_requested, answer);
 }
 
 /// The key equivalent AppKit gives a button titled Cancel.
@@ -419,6 +350,7 @@ enum Action {
     FoldersFirst,
     OpenSelectedFolder,
     GoToEnclosingFolder,
+    OpenAs,
 }
 
 impl Action {
@@ -501,6 +433,7 @@ impl Action {
             74 => Self::FoldersFirst,
             75 => Self::OpenSelectedFolder,
             76 => Self::GoToEnclosingFolder,
+            77 => Self::OpenAs,
             _ => return None,
         })
     }
@@ -532,6 +465,7 @@ impl Action {
             Self::Save => state.can_save || state.can_save_as,
             Self::SaveAs => state.can_save_as,
             Self::Reopen => state.can_reopen,
+            Self::OpenAs => state.can_open_as,
             Self::FilenameEncoding => state.can_filename_encoding,
             Self::PortableCleanup => state.can_cleanup,
             Self::ConvertFilenamesToUtf8 => state.can_convert_filenames,
@@ -612,6 +546,7 @@ impl Action {
             Self::Save => Command::Save,
             Self::SaveAs => Command::SaveAs,
             Self::Reopen => Command::ReopenArchive,
+            Self::OpenAs => Command::OpenAs,
             Self::FilenameEncoding => Command::FilenameEncoding,
             Self::ConvertFilenamesToUtf8 => Command::ConvertFilenamesToUtf8,
             Self::ExportArchiveCsv => Command::ExportArchiveCsv,
@@ -1633,6 +1568,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
     target.add_menu_item(&file, "Open…", "o", Action::Open);
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
+    // The other ways to read a file whose Info lists "Can also open as".
+    target.add_menu_item(&file, "Open As…", "", Action::OpenAs);
     target.add_menu_item(&file, "Close Archive", "w", Action::Close);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Extract All…", "r", Action::ExtractAll);
@@ -3403,8 +3340,9 @@ impl NativeShell {
         })
     }
 
-    /// A sheet attached to this exact window that is not a file panel: the
-    /// document alert that rfd presents with `beginSheetModalForWindow:`.
+    /// A sheet attached to this exact window that is not a file panel: a
+    /// document alert or review that `show_alert`, `review_inputs` or
+    /// `ask_password` presents with `beginSheetModalForWindow:`.
     #[cfg(feature = "native-capture")]
     fn owned_alert_sheet(&self) -> Option<Retained<NSWindow>> {
         let sheet = self.window.attachedSheet()?;

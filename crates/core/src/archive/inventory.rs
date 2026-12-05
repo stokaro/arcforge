@@ -41,6 +41,36 @@ struct NativePath {
     hex: String,
 }
 
+/// A path written to JSON for people and for programs: `display_path`
+/// is escaped text, which loses a name that is not valid UTF-8, and
+/// `native_path` its raw bytes, as the inventory's `source` has them.
+#[derive(Serialize)]
+struct PathRecord {
+    display_path: String,
+    native_path: NativePath,
+}
+
+/// Serialize a file name as the file system has it, `{encoding, hex}`,
+/// the shape of the inventory's `native_path`, so a script can pass back a
+/// name that is not UTF-8.
+pub(super) fn native_name<S: Serializer>(
+    name: &std::ffi::OsStr,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    NativePath::new(Path::new(name)).serialize(serializer)
+}
+
+/// Serialize paths as `{display_path, native_path}` records.
+pub(super) fn native_paths<S: Serializer>(
+    paths: &[std::path::PathBuf],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(paths.iter().map(|path| PathRecord {
+        display_path: escape_display(&path.to_string_lossy()),
+        native_path: NativePath::new(path),
+    }))
+}
+
 impl NativePath {
     fn new(path: &Path) -> Self {
         let mut hex = String::new();

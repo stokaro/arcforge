@@ -1,7 +1,9 @@
-//! Transactional, bounded previews of filename interpretation decisions.
+//! Transactional previews of filename interpretation decisions.
 //!
 //! Prepared sources remain private. Applying one revalidates source identity,
 //! policy and staged edits. Path readiness does not replace extraction preflight.
+//! A review the user starts has no entry, size or time limit: its memory
+//! grows with the opened listing, which bytes actually read bound.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -14,7 +16,7 @@ use super::extraction::{portable_collision_key, validate_portable_path};
 use super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidate,
-    NameProvenance, NameState, project_names, reinterpret,
+    NameProvenance, NameState, WorkProgress, WorkProgressSink, project_names, reinterpret,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -35,6 +37,25 @@ pub struct FilenameDecisionLimits {
     pub operation_timeout: Duration,
 }
 
+impl FilenameDecisionLimits {
+    /// Limits for a review the user started, watches and can cancel, in the
+    /// desktop's filename review and the CLI's filename commands: no entry,
+    /// size, read or time limit. The review's memory grows with the opened
+    /// listing, which the bytes read while opening bound.
+    pub fn user_started() -> Self {
+        Self {
+            max_entries: usize::MAX,
+            max_preview_bytes: usize::MAX,
+            max_path_nodes: usize::MAX,
+            max_read_bytes: u64::MAX,
+            operation_timeout: Duration::MAX,
+        }
+    }
+}
+
+/// The short budget the review had before it became user-started work. No
+/// caller uses it for work the user starts; explicit limits remain for
+/// scripts and tests.
 impl Default for FilenameDecisionLimits {
     fn default() -> Self {
         Self {
@@ -100,6 +121,7 @@ struct PreparedDecision {
 struct Budget<'a> {
     limits: &'a FilenameDecisionLimits,
     cancel: &'a CancellationToken,
+    progress: &'a WorkProgressSink,
     started: Instant,
     bytes: usize,
 }
@@ -125,15 +147,19 @@ impl Budget<'_> {
 
     fn verify_source(&self, source: &ArchiveSnapshot) -> Result<(), ArchiveError> {
         self.check()?;
+        self.progress.report(WorkProgress::verifying());
         // Two observations share this allowance; payload bytes are not hashed.
+        // Reading the listing again is part of the review: only the review's
+        // own limits bound it.
         source.session.verify_metadata(
             &ArchiveLimits {
+                max_entries: u64::try_from(self.limits.max_entries).unwrap_or(u64::MAX),
                 max_read_bytes: self.limits.max_read_bytes / 2,
                 operation_timeout: self
                     .limits
                     .operation_timeout
                     .saturating_sub(self.started.elapsed()),
-                ..ArchiveLimits::default()
+                ..ArchiveLimits::user_started()
             },
             self.cancel,
         )
@@ -149,6 +175,27 @@ pub fn preview_filename_decision(
     choice: FilenameChoice,
     limits: &FilenameDecisionLimits,
     cancel: &CancellationToken,
+) -> Result<FilenameDecisionPreview, ArchiveError> {
+    preview_filename_decision_with_progress(
+        source,
+        edits,
+        scope,
+        choice,
+        limits,
+        cancel,
+        &WorkProgressSink::default(),
+    )
+}
+
+/// [`preview_filename_decision`], reporting how far it has come.
+pub fn preview_filename_decision_with_progress(
+    source: &Arc<ArchiveSnapshot>,
+    edits: ArchiveEdits<'_>,
+    scope: &FilenameDecisionScope,
+    choice: FilenameChoice,
+    limits: &FilenameDecisionLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<FilenameDecisionPreview, ArchiveError> {
     cancel.check()?;
     check_counts(source, edits, scope, limits)?;
@@ -183,7 +230,7 @@ pub fn preview_filename_decision(
             }
         }
     }
-    preview_filename_policy(source, edits, scope, &policy, limits, cancel)
+    preview_filename_policy_with_progress(source, edits, scope, &policy, limits, cancel, progress)
 }
 
 /// Preview a complete explicit policy, including different per-entry choices.
@@ -195,9 +242,32 @@ pub fn preview_filename_policy(
     limits: &FilenameDecisionLimits,
     cancel: &CancellationToken,
 ) -> Result<FilenameDecisionPreview, ArchiveError> {
+    preview_filename_policy_with_progress(
+        source,
+        edits,
+        scope,
+        policy,
+        limits,
+        cancel,
+        &WorkProgressSink::default(),
+    )
+}
+
+/// [`preview_filename_policy`], reporting how far it has come: the two
+/// checks that the source is unchanged, and the entries reviewed.
+pub fn preview_filename_policy_with_progress(
+    source: &Arc<ArchiveSnapshot>,
+    edits: ArchiveEdits<'_>,
+    scope: &FilenameDecisionScope,
+    policy: &FilenamePolicy,
+    limits: &FilenameDecisionLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<FilenameDecisionPreview, ArchiveError> {
     let mut budget = Budget {
         limits,
         cancel,
+        progress,
         started: Instant::now(),
         bytes: 0,
     };
@@ -230,8 +300,9 @@ pub fn preview_filename_policy(
     let mut rows = Vec::new();
     let mut indexes = BTreeMap::new();
     let mut unresolved_entries = Vec::new();
-    for &id in &ids {
+    for (index, &id) in ids.iter().enumerate() {
         budget.check()?;
+        progress.entry(index, ids.len());
         let old = &before
             .entry(id)
             .ok_or(ArchiveError::EntryNotFound(id))?

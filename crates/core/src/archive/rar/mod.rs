@@ -29,14 +29,22 @@ mod rewrite;
 mod rewrite_tests;
 #[cfg(test)]
 mod sfx_tests;
+#[cfg(test)]
+mod split_tests;
 mod stream;
 #[cfg(test)]
+pub(in crate::archive) use stream::test_hooks as stream_test_hooks;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod volume_tests;
+mod volumes;
 
 pub(in crate::archive) use create::new_rar_destination;
 pub use create::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
-    RarVersion, RarWriteOptions, SOLID_RAR4_WARNING, check_rar_creation, create_rar,
+    RAR_VOLUME_SIZES, RAR4_ENCRYPTED_VOLUMES, RarVersion, RarWriteOptions, SOLID_RAR4_WARNING,
+    check_rar_creation, create_rar, volume_size_label,
 };
 
 use std::fmt::Write as _;
@@ -58,16 +66,19 @@ use sha2::{Digest, Sha256};
 
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
-    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource, WrittenArchive,
+    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProgramArchive, ProgramSearch,
+    ProviderSource, WrittenArchive,
 };
+use super::source::SidecarAccess;
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveStream, CancellationToken, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind,
     EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
-    ModifiedTime, NameProvenance, NameResolution, NameState, PasswordEvidence, PasswordStatus,
-    ProviderDescriptor, ProviderMetadataProperties, Publication, ReviewRewrite,
-    RewriteMetadataPreview, StreamLimits,
+    ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
+    OpenProgressSink, PasswordEvidence, PasswordStatus, ProviderDescriptor,
+    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits,
+    UnsupportedLayout,
 };
 
 /// The provider ID in descriptors and support records.
@@ -130,8 +141,9 @@ fn variant() -> FormatCapabilities {
         // Encrypted entries and headers open with the session's password
         // (#49).
         encrypted_content: true,
-        // A volume set is refused until #84 resolves its parts.
-        multi_disk: false,
+        // A volume set opens from any of its volumes, which are found by
+        // name beside it or chosen by the user (#84).
+        multi_disk: true,
         encrypted_headers: true,
         solid_streams: true,
         metadata_policies: vec![
@@ -165,6 +177,10 @@ impl ArchiveProvider for RarProvider {
         super::diagnosis::program_kind(prefix).is_some()
     }
 
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -176,6 +192,27 @@ impl ArchiveProvider for RarProvider {
         self.open_at(source, policy, limits, cancel, None, password)
     }
 
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_found(
+            source,
+            policy,
+            (limits, cancel),
+            None,
+            password,
+            progress,
+            None,
+        )?
+        .ok_or_else(no_archive_after_program)
+    }
+
     fn open_after_program(
         &self,
         source: ProviderSource,
@@ -184,7 +221,101 @@ impl ArchiveProvider for RarProvider {
         cancel: &CancellationToken,
         password: Option<&ArchivePassword>,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        self.open_found(source, policy, limits, cancel, None, password)
+        let progress = OpenProgressSink::default();
+        self.open_found(
+            source,
+            policy,
+            (limits, cancel),
+            None,
+            password,
+            &progress,
+            None,
+        )
+    }
+
+    fn open_after_program_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        self.open_found(
+            source,
+            policy,
+            (limits, cancel),
+            None,
+            password,
+            progress,
+            None,
+        )
+    }
+
+    /// A volume of a set opens the whole set, its other volumes resolved
+    /// through `sidecars` (#84). The open fails when the archive is not
+    /// there: a file that does not start with one and has none after a
+    /// program keeps the registry's diagnosis.
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        after_program: bool,
+        sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        let opened = self.open_found(
+            source,
+            policy,
+            (limits, cancel),
+            None,
+            password,
+            progress,
+            sidecars,
+        )?;
+        if after_program {
+            Ok(opened)
+        } else {
+            opened.map(Some).ok_or_else(no_archive_after_program)
+        }
+    }
+
+    /// The same search [`Self::open_after_program`] makes, for detection
+    /// (#53): it reads the program's first 8 MiB and the candidate headers.
+    fn locate_after_program(
+        &self,
+        file: &File,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        let token = ReadCancellation::from_flag(cancel.shared_flag());
+        let options = ArchiveReadOptions::new()
+            .with_cancellation(&token)
+            .with_max_header_count(limits.max_entries.saturating_add(16))
+            .with_max_header_bytes(limits.max_metadata_bytes);
+        let read = Arc::new(AtomicU64::new(0));
+        let archive = match after_program(
+            file,
+            &read,
+            options,
+            (limits, cancel),
+            &OpenProgressSink::default(),
+        ) {
+            Ok(Some((_, start))) => ProgramArchive::At(start),
+            Ok(None) => ProgramArchive::None,
+            Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. }) => {
+                ProgramArchive::Encrypted
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(ProgramSearch {
+            bytes_read: read.load(Ordering::Relaxed),
+            archive,
+        })
     }
 }
 
@@ -204,27 +335,40 @@ const SCAN_CHUNK: u64 = 1 << 20;
 /// checks every encrypted file's password check value while it parses with
 /// a password, so a password given for the files alone would otherwise
 /// refuse the whole archive when one file has another password.
+///
+/// `progress` receives how far into the archive the headers have been read.
 fn parse_at(
     file: &File,
     start: u64,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
+    progress: &OpenProgressSink,
 ) -> Result<Archive, rars::Error> {
+    let length = file
+        .metadata()
+        .ok()
+        .map(|metadata| metadata.len().saturating_sub(start));
+    let reporter = HeaderProgress::new(progress, length);
     let source = |file: &File| -> io::Result<Counted> {
         Ok(Counted {
             file: file.try_clone()?,
             read: Arc::clone(read),
             start,
+            position: None,
+            progress: reporter.clone(),
         })
     };
     let mut plain = options;
     plain.password = None;
-    match ArchiveReader::read_reader_with_options(source(file)?, plain) {
+    let result = match ArchiveReader::read_reader_with_options(source(file)?, plain) {
         Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
             ArchiveReader::read_reader_with_options(source(file)?, options)
         }
         result => result,
-    }
+    };
+    // rars keeps the reader for later reads of the archive's data.
+    reporter.stop();
+    result
 }
 
 /// The archive in `file` and where it starts: at the start of the file, or
@@ -234,8 +378,8 @@ fn locate(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
+    (limits, cancel): (&ArchiveLimits, &CancellationToken),
+    progress: &OpenProgressSink,
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let mut reader = file.try_clone()?;
     reader.rewind()?;
@@ -247,11 +391,11 @@ fn locate(
     if rars::detect_archive_family(&head).is_some() {
         // As before #423: after a RAR 1.3 signature at the start, rars still
         // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
-        let archive = parse_at(file, 0, read, options)
-            .map_err(|error| header_password_error(file, 0, &error))?;
+        let archive = parse_at(file, 0, read, options, progress)
+            .map_err(|error| map_header_error(file, 0, &error, read))?;
         return Ok(Some((archive, 0)));
     }
-    after_program(file, read, options, limits, cancel)
+    after_program(file, read, options, (limits, cancel), progress)
 }
 
 /// The first archive rars opens after a program, within the first 8 MiB
@@ -271,8 +415,8 @@ fn after_program(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
+    (limits, cancel): (&ArchiveLimits, &CancellationToken),
+    progress: &OpenProgressSink,
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let length = file.metadata()?.len();
     let scan_length = length.min(rars::SFX_SCAN_LIMIT as u64 + SIGNATURE_RAR5.len() as u64);
@@ -309,7 +453,7 @@ fn after_program(
         if weak && scan.get(28..32) != Some(&b"RSFX"[..]) {
             break;
         }
-        match parse_at(file, start as u64, read, options) {
+        match parse_at(file, start as u64, read, options, progress) {
             // A RAR 1.3 candidate that leads rars to a later signature is
             // not the archive it was tried as.
             Ok(archive)
@@ -326,7 +470,7 @@ fn after_program(
                         ErrorKind::Cancelled | ErrorKind::ResourceLimit
                     ) =>
             {
-                return Err(header_password_error(file, start as u64, &error));
+                return Err(map_header_error(file, start as u64, &error, read));
             }
             Err(_) => {}
         }
@@ -358,23 +502,35 @@ impl RarProvider {
         start: Option<u64>,
         password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        self.open_found(source, policy, limits, cancel, start, password)?
-            .ok_or_else(no_archive_after_program)
+        let progress = OpenProgressSink::default();
+        self.open_found(
+            source,
+            policy,
+            (limits, cancel),
+            start,
+            password,
+            &progress,
+            None,
+        )?
+        .ok_or_else(no_archive_after_program)
     }
 
     /// As [`Self::open_at`], with `None` when the file does not start with
     /// an archive and none follows a program. Every other failure is the
-    /// archive's own and is reported as it is.
+    /// archive's own and is reported as it is. A volume of a set opens the
+    /// set through `sidecars`; without them it is refused.
+    #[allow(clippy::too_many_arguments)]
     fn open_found(
         &self,
         source: ProviderSource,
         policy: &FilenamePolicy,
-        limits: &ArchiveLimits,
-        cancel: &CancellationToken,
+        (limits, cancel): (&ArchiveLimits, &CancellationToken),
         start: Option<u64>,
         password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+        sidecars: Option<&SidecarAccess>,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        let ProviderSource { path, file } = source;
+        let ProviderSource { path, file, meter } = source;
         let stamp = Stamp::of(&file)?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let mut options = ArchiveReadOptions::new()
@@ -383,11 +539,12 @@ impl RarProvider {
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.map(ArchivePassword::expose);
         let identity = Handle::from_file(file.try_clone()?)?;
-        let read = Arc::new(AtomicU64::new(0));
+        // Every header read adds to the source's meter as it is made.
+        let read = meter.counter();
         let (archive, start) = match start {
             Some(start) => {
-                let archive = parse_at(&file, start, &read, options)
-                    .map_err(|error| header_password_error(&file, start, &error))?;
+                let archive = parse_at(&file, start, &read, options, progress)
+                    .map_err(|error| map_header_error(&file, start, &error, &read))?;
                 if start != 0 && archive.sfx_offset() != 0 {
                     return Err(ArchiveError::InvalidArchive(
                         "the RAR archive does not start where it was written".into(),
@@ -395,24 +552,53 @@ impl RarProvider {
                 }
                 (archive, start)
             }
-            None => match locate(&file, &read, options, limits, cancel)? {
+            None => match locate(&file, &read, options, (limits, cancel), progress)? {
                 Some(found) => found,
                 None => return Ok(None),
             },
         };
         cancel.check()?;
-        if archive.is_volume() {
-            return Err(ArchiveError::Unsupported(
-                "this archive is one part of a RAR volume set; opening volume sets is planned in #84".into(),
-            ));
-        }
-        let members: Vec<ArchiveMember> = archive.members().collect();
+        let (archive, start, set) = if archive.is_volume() {
+            let Some(access) = sidecars else {
+                // A set opens only from its own files, where its other
+                // volumes are found beside the one selected.
+                return Err(ArchiveError::UnsupportedLayout(
+                    UnsupportedLayout::EnclosedRarVolume,
+                ));
+            };
+            // The set parses every volume, the selected one included,
+            // through readers of its own.
+            drop(archive);
+            let set = volumes::open_set(volumes::SetRequest {
+                path: &path,
+                file: file.try_clone()?,
+                start,
+                access,
+                options,
+                limits,
+                cancel,
+                read: &read,
+            })?;
+            (
+                set.archives[0].clone(),
+                set.first_start(),
+                Some(Arc::new(set)),
+            )
+        } else {
+            (archive, start, None)
+        };
+        let members: Vec<ArchiveMember> = match &set {
+            Some(set) => set.members()?,
+            None => archive.members().collect(),
+        };
         if members.len() as u64 > limits.max_entries {
             return Err(ArchiveError::LimitExceeded("archive entry count".into()));
         }
-        let detected = archive
-            .detect_legacy_name_encoding()
-            .and_then(filename_encoding);
+        let detected = match &set {
+            Some(set) => set.legacy_name_encoding(),
+            None => archive.detect_legacy_name_encoding(),
+        }
+        .and_then(filename_encoding);
         let mut warnings = Vec::new();
         let mut comment_read = CommentRead::Read;
         let mut comment_options = ArchiveReadOptions::new()
@@ -462,7 +648,8 @@ impl RarProvider {
         cancel.check()?;
         let facts = ArchiveFacts::of(&archive, &members, comment_read);
         let (sources, data) = resolve_references(&members);
-        let entries = build_entries(&members, &sources, policy, detected, cancel)?;
+        let solid_before = largest_before(&members, archive.is_solid());
+        let entries = build_entries(&members, &sources, policy, detected, cancel, progress)?;
         let compressed_size = members.iter().map(|member| member.meta.packed_size).sum();
         let uncompressed_size = members
             .iter()
@@ -480,7 +667,10 @@ impl RarProvider {
                 archive.header_damage().len()
             ));
         }
-        let edit_blocker = rewrite::editing_blocker(&archive, &members, &facts, comment_read);
+        let edit_blocker = match &set {
+            Some(_) => Some("it is a volume set, which ArcForge reads but does not edit".into()),
+            None => rewrite::editing_blocker(&archive, &members, &facts, comment_read),
+        };
         let mut disabled = Vec::new();
         if let Some(reason) = &edit_blocker {
             warnings.push(format!("Editing is turned off: {reason}."));
@@ -492,13 +682,20 @@ impl RarProvider {
                 .any(|member| member.meta.name_bytes().contains(separator))
         });
         let revision = metadata_revision(&stamp, start, &members, comment.as_deref());
+        let revision = match &set {
+            Some(set) => volume_set_revision(&revision, set),
+            None => revision,
+        };
         // Encrypted headers were read with the password, and rars checked
         // each encrypted file's check value as it parsed them.
         let checked = facts.headers_encrypted
-            && members
-                .iter()
-                .enumerate()
-                .any(|(index, member)| has_check_value(&archive, index, member));
+            && members.iter().enumerate().any(|(index, member)| {
+                let (archive, at) = match &set {
+                    Some(set) => set.first_part(index).unwrap_or((&archive, index)),
+                    None => (&archive, index),
+                };
+                has_check_value(archive, at, member)
+            });
         let needs_password = facts.needs_password();
         let headers_encrypted = facts.headers_encrypted;
         let session = RarSession {
@@ -510,15 +707,18 @@ impl RarProvider {
             members,
             sources,
             data,
+            solid_before,
             detected,
             comment,
             facts,
+            opened_read: read.load(Ordering::Relaxed),
             read,
             identity,
             revision: revision.clone(),
             edit_blocker,
             legacy_separator,
             password: Mutex::new(None),
+            volumes: set,
         };
         if let Some(password) = password {
             if headers_encrypted {
@@ -647,7 +847,7 @@ fn cipher_name(member: &ArchiveMember) -> &'static str {
 /// carries a password check value. RAR 5.21 and later write one; without it
 /// a wrong password shows only as a header checksum failure. `None` when
 /// the bytes there are not a RAR 5 archive encryption header.
-fn rar5_header_check_value(file: &File, start: u64) -> Option<bool> {
+fn rar5_header_check_value(file: &File, start: u64, read: &AtomicU64) -> Option<bool> {
     fn vint(bytes: &[u8], at: &mut usize) -> Option<u64> {
         let mut value = 0u64;
         for shift in (0..64).step_by(7) {
@@ -664,6 +864,7 @@ fn rar5_header_check_value(file: &File, start: u64) -> Option<bool> {
     let mut reader = file.try_clone().ok()?;
     reader.seek(SeekFrom::Start(start)).ok()?;
     let count = reader.read(&mut head).ok()?;
+    read.fetch_add(count as u64, Ordering::Relaxed);
     let head = &head[..count];
     if !head.starts_with(SIGNATURE_RAR5) {
         return None;
@@ -689,11 +890,18 @@ fn rar5_header_check_value(file: &File, start: u64) -> Option<bool> {
 /// The ArcForge error for a failure to read the headers at `start`: a
 /// wrong password says whether RAR 5's check value refused it, or only the
 /// decrypted headers' checksum did, which damage would also cause.
-fn header_password_error(file: &File, start: u64, error: &rars::Error) -> ArchiveError {
+/// Only diagnostic metadata is returned, never password bytes. Reading
+/// the check value adds to `read`.
+fn map_header_error(
+    file: &File,
+    start: u64,
+    error: &rars::Error,
+    read: &AtomicU64,
+) -> ArchiveError {
     match map_error(error, None) {
         ArchiveError::WrongPassword { entry_id, .. } => ArchiveError::WrongPassword {
             entry_id,
-            evidence: if rar5_header_check_value(file, start) == Some(true) {
+            evidence: if rar5_header_check_value(file, start, read) == Some(true) {
                 PasswordEvidence::CheckValue
             } else {
                 PasswordEvidence::Checksum
@@ -1183,11 +1391,18 @@ fn build_entries(
     policy: &FilenamePolicy,
     detected: Option<FilenameEncoding>,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     let mut entries = Vec::with_capacity(members.len());
+    let total = Some(members.len() as u64);
     for (index, member) in members.iter().enumerate() {
         if index % 1024 == 0 {
             cancel.check()?;
+            progress.report(OpenProgress::entries(
+                OpenPhase::Listing,
+                index as u64,
+                total,
+            ));
         }
         let id = index as EntryId;
         let kind = member_kind(member);
@@ -1242,6 +1457,11 @@ fn build_entries(
             link,
         });
     }
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        entries.len() as u64,
+        total,
+    ));
     Ok(entries)
 }
 
@@ -1284,6 +1504,31 @@ fn metadata_revision(
     }
     if let Some(comment) = comment {
         revision.update(comment);
+    }
+    hex(&revision.finalize())
+}
+
+/// A volume set's revision: the members' revision, bound to every
+/// volume's name, length and time, so a changed or replaced volume gives
+/// another revision.
+fn volume_set_revision(members: &str, set: &volumes::VolumeSet) -> String {
+    let mut revision = Sha256::new();
+    revision.update(b"rar-volume-set\0");
+    revision.update(members.as_bytes());
+    for volume in &set.volumes {
+        revision.update(b"\0");
+        revision.update(volume.name.as_bytes());
+        revision.update(volume.length.to_le_bytes());
+        revision.update(volume.start.to_le_bytes());
+        if let Ok(modified) = std::fs::metadata(volume.file.path())
+            .and_then(|metadata| metadata.modified())
+            .map(|time| {
+                time.duration_since(SystemTime::UNIX_EPOCH)
+                    .unwrap_or_default()
+            })
+        {
+            revision.update(modified.as_nanos().to_le_bytes());
+        }
     }
     hex(&revision.finalize())
 }
@@ -1383,12 +1628,18 @@ pub(super) struct RarSession {
     sources: Vec<Option<usize>>,
     /// For each member, the member whose data it reads.
     data: Vec<Option<usize>>,
+    /// For each member, the largest earlier file a read of it decodes
+    /// first: in a solid archive, rars decodes every file before the one
+    /// it reads, each under the preview's size limit.
+    solid_before: Vec<u64>,
     detected: Option<FilenameEncoding>,
     comment: Option<Vec<u8>>,
     facts: ArchiveFacts,
     /// Bytes rars has read from the archive file, for the read totals and
     /// the read limit of a stream.
     read: Arc<AtomicU64>,
+    /// What `read` was when the open ended.
+    opened_read: u64,
     /// The opened file, to check that the path still names it.
     identity: Handle,
     /// The metadata revision the snapshot carries.
@@ -1402,6 +1653,10 @@ pub(super) struct RarSession {
     /// value accepted it. Shared with the snapshots and reader threads of
     /// this document only; zeroed when the last of them drops it.
     password: Mutex<Option<SessionPassword>>,
+    /// The volumes, when the archive is a volume set (#84). `archive` is
+    /// then its first volume, and `members` the set's members with each
+    /// split member folded into one.
+    volumes: Option<Arc<volumes::VolumeSet>>,
 }
 
 /// The password a session keeps.
@@ -1420,13 +1675,54 @@ struct Counted {
     file: File,
     read: Arc<AtomicU64>,
     start: u64,
+    /// Where in the archive the next read starts, once a seek has said.
+    position: Option<u64>,
+    progress: HeaderProgress,
 }
 
 impl Read for Counted {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.file.read(buffer)?;
         self.read.fetch_add(count as u64, Ordering::Relaxed);
+        if let Some(position) = &mut self.position {
+            *position = position.saturating_add(count as u64);
+            self.progress.report(*position);
+        }
         Ok(count)
+    }
+}
+
+/// How far into the archive rars has read headers while it opens. The
+/// readers rars keeps for later reads hold a clone, so [`Self::stop`] lets
+/// go of the sink once the headers are read.
+#[derive(Clone, Default)]
+struct HeaderProgress(Option<Arc<HeaderSink>>);
+
+/// The open's sink and the archive's length, until the headers are read.
+type HeaderSink = Mutex<Option<(OpenProgressSink, Option<u64>)>>;
+
+impl HeaderProgress {
+    fn new(sink: &OpenProgressSink, length: Option<u64>) -> Self {
+        Self(
+            sink.is_active()
+                .then(|| Arc::new(Mutex::new(Some((sink.clone(), length))))),
+        )
+    }
+
+    fn report(&self, position: u64) {
+        let Some(shared) = &self.0 else {
+            return;
+        };
+        if let Some((sink, length)) = &*shared.lock().unwrap_or_else(PoisonError::into_inner) {
+            let position = length.map_or(position, |length| position.min(length));
+            sink.report(OpenProgress::bytes(OpenPhase::Reading, position, *length));
+        }
+    }
+
+    fn stop(&self) {
+        if let Some(shared) = &self.0 {
+            shared.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
     }
 }
 
@@ -1440,34 +1736,70 @@ impl Seek for Counted {
             }
             relative => relative,
         };
-        self.file.seek(to)?.checked_sub(self.start).ok_or_else(|| {
+        let position = self.file.seek(to)?.checked_sub(self.start).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "seek before the start of the archive",
             )
-        })
+        })?;
+        self.position = Some(position);
+        Ok(position)
     }
 }
 
 impl RarSession {
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
-        let file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-        if Stamp::of(&file)? == self.stamp {
-            Ok(())
-        } else {
-            Err(ArchiveError::SourceChanged)
+        {
+            let file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+            if Stamp::of(&file)? != self.stamp {
+                return Err(ArchiveError::SourceChanged);
+            }
+        }
+        match &self.volumes {
+            Some(set) => set.check_unchanged(),
+            None => Ok(()),
         }
     }
 
     /// Open the archive's path again and check that it still names the
     /// opened, unchanged file. The new handle has a file offset of its own.
+    /// For a volume set every volume is checked the same way.
     fn reopen(&self) -> Result<File, ArchiveError> {
-        let file = File::open(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        let file =
+            super::source::open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         if Handle::from_file(file.try_clone()?)? != self.identity || Stamp::of(&file)? != self.stamp
         {
             return Err(ArchiveError::SourceChanged);
         }
+        if let Some(set) = &self.volumes {
+            set.check_unchanged()?;
+        }
         Ok(file)
+    }
+
+    /// The archive whose file headers list member `index`'s first part,
+    /// and the member's place among them.
+    fn first_part(&self, index: usize) -> (&Archive, usize) {
+        self.volumes
+            .as_deref()
+            .and_then(|set| set.first_part(index))
+            .unwrap_or((&self.archive, index))
+    }
+
+    /// The RAR 5 file header of member `index`'s first part.
+    fn rar5_header(&self, index: usize) -> Option<&rars::rar50::FileHeader> {
+        let member = self.members.get(index)?;
+        let (archive, at) = self.first_part(index);
+        rar5_file(archive, at, member)
+    }
+
+    /// Whether member `index` carries a password check value.
+    fn has_check_value(&self, index: usize) -> bool {
+        let Some(member) = self.members.get(index) else {
+            return false;
+        };
+        let (archive, at) = self.first_part(index);
+        has_check_value(archive, at, member)
     }
 
     fn member(&self, id: EntryId) -> Result<&ArchiveMember, ArchiveError> {
@@ -1533,9 +1865,10 @@ impl RarSession {
         if member.meta.is_encrypted && self.password().is_none() {
             return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
         }
-        if member.meta.is_split_before || member.meta.is_split_after {
+        if self.volumes.is_none() && (member.meta.is_split_before || member.meta.is_split_after) {
             return Err(ArchiveError::Unsupported(
-                "the entry continues in another volume; volume sets are planned in #84".into(),
+                "the entry continues in another volume of a set this archive was not opened with"
+                    .into(),
             ));
         }
         if let Some(required) = dictionary_bytes(member).filter(|&size| size > DICTIONARY_LIMIT) {
@@ -1581,7 +1914,7 @@ impl RarSession {
         let (Ok(index), Some(password)) = (self.data_index_unchecked(id), self.password()) else {
             return error;
         };
-        let Some(file) = rar5_file(&self.archive, index, &self.members[index]) else {
+        let Some(file) = self.rar5_header(index) else {
             return error;
         };
         match file.password_matches(password.expose()) {
@@ -1620,6 +1953,11 @@ impl RarSession {
         if start != 0 {
             push("Self-extracting", "Yes".to_owned());
             push("Archive starts at", format!("byte {}", grouped(start)));
+        }
+        if let Some(set) = &self.volumes {
+            for (label, value) in set.details() {
+                push(label, value);
+            }
         }
         push("Solid", if facts.solid { "Yes" } else { "No" }.to_owned());
         push(
@@ -1678,6 +2016,13 @@ impl RarSession {
         };
         let mut details = Vec::new();
         let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        if let Some(set) = &self.volumes
+            && let Some((label, value)) = usize::try_from(id)
+                .ok()
+                .and_then(|index| set.member_details(index))
+        {
+            push(label, value);
+        }
         if let Some(level) = method_level(member).filter(|_| !member.meta.is_directory) {
             push(
                 "Method",
@@ -1776,7 +2121,28 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
+/// For each member, the largest file before it, when the archive is solid:
+/// a read of one file decodes every file before it, and each of those is
+/// held to the output limit of the read.
+fn largest_before(members: &[ArchiveMember], solid: bool) -> Vec<u64> {
+    let mut largest = 0_u64;
+    members
+        .iter()
+        .map(|member| {
+            let before = largest;
+            if solid && member.meta.has_payload() {
+                largest = largest.max(member.meta.unpacked_size);
+            }
+            before
+        })
+        .collect()
+}
+
 impl ArchiveSession for RarSession {
+    fn source_length(&self) -> Option<u64> {
+        self.volumes.as_ref().map(|set| set.total_length())
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let legacy = self
             .members
@@ -1794,7 +2160,11 @@ impl ArchiveSession for RarSession {
         });
         ProviderMetadataProperties {
             header_encrypted: entry.is_none().then_some(self.facts.headers_encrypted),
-            volume_count: entry.is_none().then_some(1),
+            volume_count: entry.is_none().then(|| {
+                self.volumes.as_ref().map_or(1, |set| {
+                    u32::try_from(set.volumes.len()).unwrap_or(u32::MAX)
+                })
+            }),
             comment_encoding: decoded_comment
                 .as_ref()
                 .filter(|_| entry.is_none())
@@ -1827,9 +2197,19 @@ impl ArchiveSession for RarSession {
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.as_ref().map(ArchivePassword::expose);
-        let archive = parse_at(&file, self.start, &Arc::default(), options)
-            .map_err(|error| header_password_error(&file, self.start, &error))?;
-        let members: Vec<ArchiveMember> = archive.members().collect();
+        let members: Vec<ArchiveMember> = match &self.volumes {
+            Some(set) => set.reparse(options)?,
+            None => parse_at(
+                &file,
+                self.start,
+                &Arc::default(),
+                options,
+                &OpenProgressSink::default(),
+            )
+            .map_err(|error| map_header_error(&file, self.start, &error, &AtomicU64::new(0)))?
+            .members()
+            .collect(),
+        };
         if members != self.members {
             return Err(ArchiveError::SourceChanged);
         }
@@ -1869,15 +2249,11 @@ impl ArchiveSession for RarSession {
         // check value can say whether the password is right.
         let wanted = entry
             .and_then(|id| self.data_index_unchecked(id).ok())
-            .filter(|&index| has_check_value(&self.archive, index, &self.members[index]));
-        let candidate = wanted.or_else(|| {
-            (0..self.members.len())
-                .find(|&index| has_check_value(&self.archive, index, &self.members[index]))
-        });
+            .filter(|&index| self.has_check_value(index));
+        let candidate =
+            wanted.or_else(|| (0..self.members.len()).find(|&index| self.has_check_value(index)));
         cancel.check()?;
-        let checked = match candidate
-            .and_then(|index| rar5_file(&self.archive, index, &self.members[index]))
-        {
+        let checked = match candidate.and_then(|index| self.rar5_header(index)) {
             Some(file) => match file
                 .password_matches(password.expose())
                 .map_err(|error| map_error(&error, entry))?
@@ -1925,7 +2301,27 @@ impl ArchiveSession for RarSession {
         cancel: &CancellationToken,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         policy.validate().map_err(ArchiveError::Unsupported)?;
-        build_entries(&self.members, &self.sources, policy, self.detected, cancel)
+        build_entries(
+            &self.members,
+            &self.sources,
+            policy,
+            self.detected,
+            cancel,
+            &OpenProgressSink::default(),
+        )
+    }
+
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
+    fn preview_within(&self, entry: EntryId, limits: &ArchiveLimits) -> bool {
+        let Ok((index, _)) = self.data_member(entry) else {
+            return true;
+        };
+        self.solid_before
+            .get(index)
+            .is_none_or(|&bytes| bytes <= limits.max_preview_bytes)
     }
 
     fn preview(
@@ -1958,11 +2354,12 @@ impl ArchiveSession for RarSession {
                     .max(limits.max_read_bytes),
             );
         options.password = password.as_ref().map(ArchivePassword::expose);
-        let bytes = self
-            .archive
-            .read_member_at_with_options(index, options)
-            .map_err(|error| self.password_failure(map_error(&error, Some(entry))))?
-            .ok_or(ArchiveError::EntryNotFound(entry))?;
+        let bytes = match &self.volumes {
+            Some(set) => volumes::read_member(set, index, options),
+            None => self.archive.read_member_at_with_options(index, options),
+        }
+        .map_err(|error| self.password_failure(map_error(&error, Some(entry))))?
+        .ok_or(ArchiveError::EntryNotFound(entry))?;
         self.check_unchanged()?;
         cancel.check()?;
         Ok(bytes)
@@ -2006,7 +2403,8 @@ impl ArchiveSession for RarSession {
         .map(|reason| format!("this RAR archive cannot be edited: {reason}"))
     }
 
-    fn save_limits(&self, _requested: &StreamLimits) -> StreamLimits {
+    /// The ZIP write profile does not cover this save.
+    fn save_limits(&self, _profile: &StreamLimits) -> StreamLimits {
         StreamLimits::user_started()
     }
 
@@ -2028,9 +2426,10 @@ impl ArchiveSession for RarSession {
         edits: ArchiveEdits<'_>,
         destination: &Path,
         publication: Publication,
-        _limits: &StreamLimits,
+        limits: &StreamLimits,
         cancel: &CancellationToken,
         review: Option<&ReviewRewrite<'_>>,
+        progress: &super::WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
         rewrite::save(
             self,
@@ -2038,8 +2437,10 @@ impl ArchiveSession for RarSession {
             edits,
             destination,
             publication,
+            limits,
             cancel,
             review,
+            progress,
         )
     }
 }

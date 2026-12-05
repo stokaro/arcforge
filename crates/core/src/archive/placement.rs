@@ -138,6 +138,18 @@ pub enum SkipReason {
     /// The system refused to create the link, for example a symbolic link
     /// on Windows without Developer Mode. A warning gives the reason.
     LinkNotCreated,
+    /// A device, FIFO or socket, which extraction never creates.
+    SpecialFile,
+    /// An entry of a type that has no file to create, such as a Solaris
+    /// ACL or a GNU volume header in a TAR.
+    UnknownType,
+    /// A hard link whose file is not in the archive, or names a folder or
+    /// a device.
+    LinkUnresolved,
+    /// A later entry of an archive that replaces earlier copies, such as a
+    /// TAR appended to with `tar -r`, has the same path. The later entry
+    /// is extracted, as `tar` does.
+    Superseded,
 }
 
 /// Why an output stops the extraction until it gets another choice.
@@ -154,6 +166,11 @@ pub enum BlockReason {
     /// The archive being extracted, or another name for the same file, is at
     /// the path. It is never replaced.
     SourceArchive,
+    /// The choice replaces the existing item, which needs a private stage on
+    /// the destination's mount, and no folder there can hold one safely.
+    /// Skip or Keep Both resolve it. A warning names the folder and says
+    /// why each candidate was refused.
+    StageUnavailable,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

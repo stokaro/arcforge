@@ -33,9 +33,12 @@ pub(crate) fn install_file_icons(
     let _ = (workspace, context);
 }
 
-/// Ask document questions with ArcForge's own platform dialog: the Windows
-/// task dialog, or on Linux the libadwaita dialog of ArcForge's GTK helper
-/// (zenity when the helper is missing). macOS keeps rfd's AppKit sheet. Open With lists the platform's applications.
+/// Ask document questions with ArcForge's own platform dialog: an AppKit
+/// `NSAlert` sheet on macOS, the Windows task dialog, or on Linux the
+/// libadwaita dialog of ArcForge's GTK helper (zenity when the helper is
+/// missing). Each belongs to the ArcForge window or process, never to a
+/// system notification service. Open With lists the platform's
+/// applications.
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
@@ -45,13 +48,48 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
         workspace.set_open_path_presenter(linux_open_path);
     }
 
+    // An NSAlert of ArcForge: a sheet on the archive window, or modal to
+    // the application when there is no window.
+    #[cfg(target_os = "macos")]
+    workspace.set_native_alerts(Box::new(|alert, parent| {
+        use arcforge_platform_macos::{Alert, show_alert};
+        use arcforge_ui_egui::{AlertKind, NativeAlertAnswer, answer_from_callback};
+        answer_from_callback(|answer| {
+            let actions: Vec<_> = alert
+                .actions
+                .iter()
+                .map(|action| action.label.as_ref())
+                .collect();
+            show_alert(
+                parent.window,
+                Alert {
+                    question: &alert.question,
+                    detail: &alert.detail,
+                    actions: &actions,
+                    dismiss: alert.dismiss.label(),
+                    // Cancel when the choice loses data, OK after a report.
+                    dismiss_is_default: alert.default_action().is_none(),
+                    warning: alert.kind != AlertKind::Question,
+                    appearance: mac_appearance(alert.appearance),
+                    close_requested: alert.close_requested,
+                },
+                move |index| {
+                    answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
+                },
+            )
+        })
+    }));
     #[cfg(target_os = "macos")]
     workspace.set_native_input_review(Box::new(|alert, parent| {
         use arcforge_platform_macos::{InputReview, review_inputs};
         use arcforge_ui_egui::{AlertKind, Dismiss, NativeAlertAnswer, answer_from_callback};
         answer_from_callback(|answer| {
             let window = parent.window.ok_or("the archive window is unavailable")?;
-            let actions: Vec<_> = alert.actions.iter().map(|action| action.label).collect();
+            let actions: Vec<_> = alert
+                .actions
+                .iter()
+                .map(|action| action.label.as_ref())
+                .collect();
             review_inputs(
                 window,
                 InputReview {
@@ -226,7 +264,7 @@ mod windows_alerts {
             buttons: alert
                 .actions
                 .iter()
-                .map(|action| with_access_key(action.label, action.access_key))
+                .map(|action| with_access_key(&action.label, action.access_key))
                 .collect(),
             cancel: alert.dismiss.label().into(),
             // Return must not lose data: Discard and Revert default to
@@ -587,8 +625,11 @@ impl NativeShell {
                         }
                         arcforge_platform_macos::Command::ResetWorkspaceSettings => {
                             if let Some(alert) = workspace.settings_reset_confirmation() {
-                                let actions: Vec<_> =
-                                    alert.actions.iter().map(|action| action.label).collect();
+                                let actions: Vec<_> = alert
+                                    .actions
+                                    .iter()
+                                    .map(|action| action.label.as_ref())
+                                    .collect();
                                 shell.confirm_settings_reset(
                                     arcforge_platform_macos::InputReview {
                                         heading: &alert.question,
@@ -1374,6 +1415,7 @@ fn workspace_command(
         Native::PortableCleanup => Workspace::PortableCleanup,
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
+        Native::OpenAs => Workspace::OpenAs,
         Native::OpenSettings => Workspace::OpenSettings,
         Native::ReviewSettingsFilenameFallback {
             generation,
@@ -1501,6 +1543,15 @@ fn workspace_command(
 }
 
 #[cfg(target_os = "macos")]
+fn mac_appearance(appearance: arcforge_ui_egui::Appearance) -> arcforge_platform_macos::Appearance {
+    match appearance {
+        arcforge_ui_egui::Appearance::System => arcforge_platform_macos::Appearance::System,
+        arcforge_ui_egui::Appearance::Light => arcforge_platform_macos::Appearance::Light,
+        arcforge_ui_egui::Appearance::Dark => arcforge_platform_macos::Appearance::Dark,
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn egui_to_native_points(points: u16, zoom: f32) -> u16 {
     (f32::from(points) * zoom.max(0.01))
         .round()
@@ -1525,6 +1576,7 @@ fn native_state(
         can_save: state.can_save,
         can_save_as: state.can_save_as,
         can_reopen: state.can_reopen,
+        can_open_as: state.can_open_as,
         can_filename_encoding: state.can_filename_encoding,
         can_cleanup: state.can_cleanup,
         can_convert_filenames: state.can_convert_filenames,
@@ -1573,11 +1625,7 @@ fn native_state(
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,
-        appearance: match state.appearance {
-            arcforge_ui_egui::Appearance::System => arcforge_platform_macos::Appearance::System,
-            arcforge_ui_egui::Appearance::Light => arcforge_platform_macos::Appearance::Light,
-            arcforge_ui_egui::Appearance::Dark => arcforge_platform_macos::Appearance::Dark,
-        },
+        appearance: mac_appearance(state.appearance),
         hidden_files_visible: state.hidden_files_visible,
         can_reveal_settings: state.can_reveal_settings,
         can_move_archive: state.can_move_archive,

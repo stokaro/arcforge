@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::copy::Sensitivity;
 use super::session::{Session, SessionError, write_atomic};
-use super::{RECORD_FORMAT, now_ms, private};
+use super::{RECORD_FORMAT, now_ms};
 
 pub(super) const FOLDER_PREFIX: &str = "work-";
 pub(super) const FOLDER_RECORD: &str = "work.json";
@@ -35,12 +35,27 @@ static PROCESS: Mutex<Weak<Session>> = Mutex::new(Weak::new());
 /// ends, and its folder is removed, when the last holder drops it.
 pub fn process_session() -> Result<Arc<Session>, SessionError> {
     let mut slot = PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(session) = slot.upgrade() {
+    if let Some(session) = slot.upgrade().filter(|session| !session.has_ended()) {
         return Ok(session);
     }
     let session = Session::start_default()?;
     *slot = Arc::downgrade(&session);
     Ok(session)
+}
+
+/// End the session of this process now, if one is running, for a process
+/// that is about to exit while something may still hold the session, such
+/// as on Ctrl+C: see [`Session::end`]. Remove the private folders first,
+/// as `source::remove_private_copies` does for spools; a session that
+/// still holds one keeps its folder for the next startup scan. Returns
+/// `true` when no folder of this process's session remains. It never
+/// starts a session and never touches another one.
+pub fn end_process_session() -> bool {
+    let session = PROCESS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .upgrade();
+    session.is_none_or(|session| session.end())
 }
 
 /// A private folder of a session, removed with everything in it when the
@@ -86,7 +101,7 @@ impl Session {
             ));
         }
         let name = format!("{FOLDER_PREFIX}{}", self.next_number());
-        let dir = private::create_private(self.dir(), self.path(), &name)?;
+        let (parent, dir) = self.create_folder(&name)?;
         let record = FolderRecord {
             format: RECORD_FORMAT,
             purpose: purpose.to_owned(),
@@ -96,7 +111,7 @@ impl Session {
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
         if let Err(error) = write_atomic(&dir, FOLDER_RECORD, &bytes) {
             drop(dir);
-            if self.dir().remove_dir_all(&name).is_err() {
+            if parent.remove_dir_all(&name).is_err() {
                 self.leave(name);
             }
             return Err(error);
@@ -137,7 +152,11 @@ impl Drop for PrivateFolder {
     fn drop(&mut self) {
         // Windows refuses to remove a folder while a handle to it is open.
         drop(self.dir.take());
-        if self.session.dir().remove_dir_all(&self.name).is_err() {
+        let removed = self
+            .session
+            .dir()
+            .and_then(|dir| dir.remove_dir_all(&self.name));
+        if removed.is_err() {
             self.session.leave(self.name.clone());
         }
     }

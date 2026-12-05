@@ -12,17 +12,18 @@ use sevenz_rust2::encoder_options::Lzma2Options;
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime};
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::SpaceChecked;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
 use super::super::registry::snapshot_id;
 use super::super::{
     ArchiveCapabilities, ArchiveSnapshot, CreatePhase, CreateProgress, CreateReport,
-    CreatedArchive, InputAction, NewArchiveInputs, StagedInput, StreamLimits,
+    CreatedArchive, InputAction, NewArchiveInputs, OpenProgressSink, StagedInput, StreamLimits,
 };
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
-    HEADER_MEMORY_KIB, MetadataAction, MetadataField, MetadataOperation, MetadataPolicy,
-    MetadataRule, MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, header_error,
-    open_source,
+    MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
+    MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, USER_HEADER_MEMORY_KIB,
+    header_error, open_source,
 };
 
 pub const SEVENZ_LEVELS: RangeInclusive<u8> = 0..=9;
@@ -132,22 +133,23 @@ pub(in crate::archive) fn check_creation(
             "none of the selected inputs can be added; review the input plan".into(),
         ));
     }
-    let archive_limits = ArchiveLimits::default();
-    if summary.added as u64 > limits.max_entries.min(archive_limits.max_entries)
-        || summary.bytes > limits.max_total_bytes
-    {
+    // Only the write limits bound the entries and bytes: with
+    // `StreamLimits::user_started` a 7z takes any number of them.
+    if summary.added as u64 > limits.max_entries || summary.bytes > limits.max_total_bytes {
         return Err(ArchiveError::LimitExceeded(
             "7z creation entries or bytes".into(),
         ));
     }
 
-    // The writer collects its header in memory. Allow space for each name
-    // and conservatively account for its entry, block, dates and checksums.
+    // The writer collects its header in memory, and the archive must open
+    // again when the user opens it. Allow space for each name and
+    // conservatively account for its entry, block, dates and checksums,
+    // within the header allowance of an open the user starts.
     let mut header_bytes = 128_usize;
     for (name, input) in inputs.staged() {
         cancel.check()?;
         header_bytes = header_bytes.saturating_add(128 + name.encode_utf16().count() * 2);
-        if header_bytes > HEADER_MEMORY_KIB * 1024 || input.size > limits.max_entry_bytes {
+        if header_bytes > USER_HEADER_MEMORY_KIB * 1024 || input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "7z creation metadata or entry size".into(),
             ));
@@ -181,8 +183,11 @@ pub(in crate::archive) fn create_archive(
     control()?;
     let target = new_destination(destination)?;
     let stage = StagingZip::new(&target)?;
-    let (file, identity) = stage.create_file()?;
-    let mut writer = ArchiveWriter::new(file.into_std()).map_err(header_error)?;
+    let file = stage.create_file()?;
+    // With no limit set nothing else bounds the write: the stage keeps the
+    // free-space reserve of its volume, as extraction does.
+    let mut writer =
+        ArchiveWriter::new(SpaceChecked::new(file.into_std())).map_err(header_error)?;
     let summary = inputs.preview().summary();
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
@@ -250,25 +255,26 @@ pub(in crate::archive) fn create_archive(
         progress(sample);
     }
     control()?;
-    let file = writer.finish()?;
+    let file = writer.finish()?.finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let identity = Handle::from_file(file.try_clone()?)?;
     drop(file);
     #[cfg(windows)]
     let identity = stage.seal_for_review(identity)?;
+    // Only the creation's own limits bound reading its listing back.
     let archive_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: remaining_time()?,
-        ..ArchiveLimits::default()
+        ..ArchiveLimits::user_started()
     };
     let (contents, mut session, metadata_reads) = open_source(
-        ProviderSource {
-            path: stage.path(),
-            file: stage.open_file()?,
-        },
+        ProviderSource::new(stage.path(), stage.open_file()?),
         Some(&stage),
         &archive_limits,
         cancel,
+        &OpenProgressSink::default(),
     )?;
     if session.identity != identity {
         return Err(ArchiveError::DestinationChanged);
@@ -319,8 +325,8 @@ pub(in crate::archive) fn create_archive(
     stream.finish()?;
 
     let id = snapshot_id()?;
-    // Keep subsequent reads on the same limits as an ordinary open.
-    session.limits = ArchiveLimits::default();
+    // Keep subsequent reads on the same limits as an open the user started.
+    session.limits = ArchiveLimits::user_started();
     let descriptor = SevenZipProvider.descriptor();
     let capabilities = ArchiveCapabilities::new(&descriptor, descriptor.variants[0].clone());
     sample.phase = CreatePhase::Publishing;
@@ -361,6 +367,7 @@ pub(in crate::archive) fn create_archive(
             folders,
             skipped: summary.skipped,
             bytes_written,
+            volumes: Vec::new(),
             post_commit_warnings: warning.into_iter().collect(),
         },
         metadata_policy: SEVENZ_CREATE_POLICY,

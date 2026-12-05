@@ -1,0 +1,172 @@
+//! Progress of opening an archive, on stderr when it is a terminal.
+
+use std::io::{self, IsTerminal, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use arcforge_core::archive::{OpenPhase, OpenProgress, OpenProgressSink};
+
+/// An open that ends within this time shows no progress line.
+const QUIET_START: Duration = Duration::from_millis(300);
+
+/// One progress line on stderr, rewritten in place, while an archive opens.
+/// Without a terminal on stderr, as in a script or a pipe, nothing is shown.
+pub(crate) struct TerminalProgress {
+    sink: OpenProgressSink,
+    /// How many characters the line shown has, 0 when none is.
+    shown: Arc<AtomicUsize>,
+}
+
+impl TerminalProgress {
+    pub(crate) fn new() -> Self {
+        let shown = Arc::new(AtomicUsize::new(0));
+        if !io::stderr().is_terminal() {
+            return Self {
+                sink: OpenProgressSink::default(),
+                shown,
+            };
+        }
+        let started = Instant::now();
+        let sink = {
+            let shown = Arc::clone(&shown);
+            OpenProgressSink::new(move |sample| {
+                if started.elapsed() < QUIET_START {
+                    return;
+                }
+                let (line, width) = rewrite(shown.load(Ordering::Relaxed), &status(&sample));
+                let mut stderr = io::stderr().lock();
+                let _ = stderr.write_all(line.as_bytes());
+                let _ = stderr.flush();
+                shown.store(width, Ordering::Relaxed);
+            })
+        };
+        Self { sink, shown }
+    }
+
+    pub(crate) fn sink(&self) -> &OpenProgressSink {
+        &self.sink
+    }
+
+    /// Erase the progress line, if one is shown, so that what follows
+    /// starts on a clean line.
+    pub(crate) fn clear(&self) {
+        let width = self.shown.swap(0, Ordering::Relaxed);
+        if width != 0 {
+            let mut stderr = io::stderr().lock();
+            let _ = stderr.write_all(erase(width).as_bytes());
+            let _ = stderr.flush();
+        }
+    }
+}
+
+/// What rewrites a line of `previous` characters with `text`, and the new
+/// line's width. Only a carriage return and spaces: a Windows console
+/// that does not process escape sequences prints them as text, and turning
+/// that processing on would take a Win32 call in a crate without unsafe
+/// code.
+pub(crate) fn rewrite(previous: usize, text: &str) -> (String, usize) {
+    let width = text.chars().count();
+    let padding = previous.saturating_sub(width);
+    (format!("\r{text}{:padding$}", ""), width)
+}
+
+/// What blanks a line of `width` characters and returns to its start.
+pub(crate) fn erase(width: usize) -> String {
+    format!("\r{:width$}\r", "")
+}
+
+impl Drop for TerminalProgress {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+fn status(sample: &OpenProgress) -> String {
+    let entries = match sample.total_entries {
+        Some(total) => format!("{} of {total} entries", sample.entries),
+        None => format!("{} entries", sample.entries),
+    };
+    let mib = |bytes: u64| format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
+    let bytes = match sample.total_bytes {
+        Some(total) if total != 0 && sample.bytes <= total => {
+            format!("{} of {}", mib(sample.bytes), mib(total))
+        }
+        _ => mib(sample.bytes),
+    };
+    match sample.phase {
+        OpenPhase::Reading => match (sample.total_entries, sample.entries) {
+            (Some(_), _) => format!("Reading archive metadata… {entries}"),
+            (None, 0) => format!("Reading archive metadata… {bytes}"),
+            (None, _) => format!("Reading archive metadata… {entries} · {bytes}"),
+        },
+        OpenPhase::Checking => format!("Checking entry headers… {entries}"),
+        OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
+        OpenPhase::Listing => format!("Reading names… {entries}"),
+        OpenPhase::Copying => format!("Copying the archive to a private file… {bytes}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_is_rewritten_without_escape_sequences() {
+        let (first, width) = rewrite(0, "Reading names… 10 of 20 entries");
+        assert_eq!(first, "\rReading names… 10 of 20 entries");
+        assert_eq!(width, 31);
+        // A shorter line pads over what is left of the longer one.
+        let (second, width) = rewrite(width, "Reading names… 9");
+        assert_eq!(second, format!("\rReading names… 9{}", " ".repeat(15)));
+        assert_eq!(width, 16);
+        assert_eq!(erase(width), format!("\r{}\r", " ".repeat(16)));
+        assert!(!first.contains('\x1b') && !second.contains('\x1b') && !erase(3).contains('\x1b'));
+    }
+
+    #[test]
+    fn status_names_the_phase_and_how_far_it_is() {
+        assert_eq!(
+            status(&OpenProgress::bytes(
+                OpenPhase::Reading,
+                1024 * 1024,
+                Some(4 * 1024 * 1024)
+            )),
+            "Reading archive metadata… 1.0 MiB of 4.0 MiB"
+        );
+        assert_eq!(
+            status(&OpenProgress {
+                bytes: 512,
+                total_bytes: Some(4096),
+                ..OpenProgress::entries(OpenPhase::Reading, 0, Some(10))
+            }),
+            "Reading archive metadata… 0 of 10 entries"
+        );
+        assert_eq!(
+            status(&OpenProgress::entries(OpenPhase::Checking, 5, Some(10))),
+            "Checking entry headers… 5 of 10 entries"
+        );
+        assert_eq!(
+            status(&OpenProgress {
+                entries: 3,
+                ..OpenProgress::bytes(OpenPhase::Reading, 0, Some(1024 * 1024))
+            }),
+            "Reading archive metadata… 3 entries · 0.0 MiB of 1.0 MiB"
+        );
+        let copying = status(&OpenProgress::bytes(
+            OpenPhase::Copying,
+            2 * 1024 * 1024,
+            Some(8 * 1024 * 1024),
+        ));
+        assert_eq!(
+            copying,
+            "Copying the archive to a private file… 2.0 MiB of 8.0 MiB"
+        );
+        // The copy's line is rewritten like the others: the inner archive's
+        // shorter listing line that follows pads over it, without escapes.
+        let (line, width) = rewrite(0, &copying);
+        let (next, _) = rewrite(width, "Reading names… 1");
+        assert!(!line.contains('\x1b') && !next.contains('\x1b'));
+        assert_eq!(next.chars().count(), 1 + width);
+    }
+}

@@ -1,0 +1,16 @@
+//! TAR reading, writing and rewriting, with fixtures built at test time:
+//! headers assembled here byte by byte, archives from this module's own
+//! writer, and archives from the system's `tar` where one is installed.
+
+mod detection;
+mod failures;
+mod fixtures;
+mod headers;
+mod interop;
+mod large;
+mod links;
+mod read;
+mod retention;
+mod rewrite;
+mod stream_save;
+mod write;

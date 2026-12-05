@@ -557,11 +557,11 @@ mod tests {
         let observed = json!({
             "zip_write_limits": {
                 "question": "ZIP Write Limits",
-                "actions": ["Use Large Archives"],
+                "actions": ["Use Standard", "Use Large Archives"],
             }
         });
         let buttons = alert_buttons(&observed);
-        assert_eq!(buttons, ["Use Large Archives", "Cancel"]);
+        assert_eq!(buttons, ["Use Standard", "Use Large Archives", "Cancel"]);
         assert_eq!(
             alert_title(&observed, "ZIP Write Limits"),
             cfg!(target_os = "linux")
@@ -572,7 +572,7 @@ mod tests {
         alert["window_role"] = json!("alert");
         alert["dialog_backend"] = json!("TaskDialogIndirect");
         alert["button_labels"] = json!(buttons);
-        alert["button_ids"] = json!([100, 2]);
+        alert["button_ids"] = json!([100, 101, 2]);
         assert!(
             validate_report(
                 &alert,

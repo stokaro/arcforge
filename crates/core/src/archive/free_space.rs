@@ -1,10 +1,14 @@
-//! Free space on the volume that extraction writes to.
+//! Free space on the volume that extraction or an archive write goes to.
 //!
-//! Work the user starts and can cancel, such as Extract, has no size limit.
-//! What keeps a decompression bomb from filling the disk is this check: a
-//! write stops while the volume's reserve is still free.
+//! Work the user starts and can cancel, such as Extract, a RAR write, a
+//! split or a ZIP save with No Limits, has no size limit. What keeps a decompression bomb or a very
+//! large write from filling the disk is this check: a write stops while the
+//! volume's reserve is still free.
 
-use std::io;
+use std::io::{self, Seek, SeekFrom, Write};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::ArchiveError;
 
@@ -16,7 +20,7 @@ pub const FREE_SPACE_RESERVE: u64 = 256 * 1024 * 1024;
 
 /// Bytes written between two free-space queries. A write can go this far
 /// below the reserve before the next query stops it.
-const CHECK_INTERVAL: u64 = 32 * 1024 * 1024;
+pub(crate) const CHECK_INTERVAL: u64 = 32 * 1024 * 1024;
 
 /// Free space on one volume, and what extraction leaves free there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +128,165 @@ impl io::Write for SpaceGuard<'_> {
     }
 }
 
+/// A handle whose volume [`volume_space`] can ask about.
+#[cfg(unix)]
+pub(crate) trait OnVolume: std::os::fd::AsFd {}
+#[cfg(unix)]
+impl<T: std::os::fd::AsFd> OnVolume for T {}
+#[cfg(windows)]
+pub(crate) trait OnVolume: std::os::windows::io::AsHandle {}
+#[cfg(windows)]
+impl<T: std::os::windows::io::AsHandle> OnVolume for T {}
+
+/// A stage file that keeps the free-space reserve of its volume: every
+/// [`CHECK_INTERVAL`] bytes it checks the space left before writing more.
+/// A TAR or ZIP write, a RAR volume, a split's part or a joined file, none
+/// of which has a size limit, stops there instead of filling the disk.
+pub(crate) struct SpaceChecked<F = std::fs::File> {
+    file: F,
+    unchecked: u64,
+}
+
+impl<F> SpaceChecked<F> {
+    pub(crate) fn new(file: F) -> Self {
+        Self {
+            file,
+            // The first write queries.
+            unchecked: CHECK_INTERVAL,
+        }
+    }
+
+    pub(crate) fn get_mut(&mut self) -> &mut F {
+        &mut self.file
+    }
+
+    pub(crate) fn finish(self) -> Result<F, ArchiveError> {
+        Ok(self.file)
+    }
+}
+
+impl<F: Write + OnVolume> Write for SpaceChecked<F> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.unchecked >= CHECK_INTERVAL {
+            self.unchecked = 0;
+            if let Some(space) = volume_space(&self.file)
+                && space.available < space.reserve.saturating_add(bytes.len() as u64)
+            {
+                return Err(io::Error::other(space.shortage(None)));
+            }
+        }
+        let written = self.file.write(bytes)?;
+        self.unchecked = self.unchecked.saturating_add(written as u64);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl<F: Seek> Seek for SpaceChecked<F> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.file.seek(position)
+    }
+}
+
+/// Most time between two free-space queries of a [`SpaceWatch`]. A writer
+/// that keeps the disk busy writes about [`CHECK_INTERVAL`] in it.
+const WATCH_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Keeps the free-space reserve for a writer that writes a plain file
+/// itself and polls for cancellation as it works, as rars does: it takes
+/// only a `std::fs::File` for an archive it seeks back in, so a
+/// [`SpaceChecked`] cannot sit between them. The writer's poll asks
+/// [`exhausted`](Self::exhausted) instead, from any of its threads, and
+/// stops once the volume has no more than its reserve free. The query asks
+/// the volume itself, so what the writer spools or stages beside the
+/// output counts too.
+///
+/// The watch holds the folder the output goes in, never the output itself.
+/// A duplicate of the handle the output is written through would keep the
+/// file open for writing as long as the watch lives, and while it does
+/// Windows refuses any open that denies others writing, such as the one
+/// that seals a stage for review.
+pub(crate) struct SpaceWatch {
+    /// A second handle to the destination folder.
+    volume: VolumeHandle,
+    started: Instant,
+    /// When the next query is due, in nanoseconds after `started`.
+    due: AtomicU64,
+    stopped: AtomicBool,
+    failure: Mutex<Option<ArchiveError>>,
+    /// The space a test set on the thread that made the watch, since the
+    /// writer polls from threads of its own.
+    #[cfg(test)]
+    space: Option<Space>,
+}
+
+#[cfg(unix)]
+type VolumeHandle = std::os::fd::OwnedFd;
+#[cfg(windows)]
+type VolumeHandle = std::os::windows::io::OwnedHandle;
+
+impl SpaceWatch {
+    /// Watch the volume of `folder`, the folder the output goes in.
+    pub(crate) fn new(folder: &cap_std::fs::Dir) -> io::Result<Self> {
+        Ok(Self {
+            volume: folder.try_clone()?.into(),
+            started: Instant::now(),
+            // The first poll queries.
+            due: AtomicU64::new(0),
+            stopped: AtomicBool::new(false),
+            failure: Mutex::new(None),
+            #[cfg(test)]
+            space: test_space::get(),
+        })
+    }
+
+    /// Whether the writer must stop. Queries the volume at most every
+    /// [`WATCH_INTERVAL`]; between two queries it answers at once.
+    pub(crate) fn exhausted(&self) -> bool {
+        if self.stopped.load(Ordering::Relaxed) {
+            return true;
+        }
+        let now = u64::try_from(self.started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let due = self.due.load(Ordering::Relaxed);
+        let next = now.saturating_add(WATCH_INTERVAL.as_nanos() as u64);
+        // One poll queries; the others carry on meanwhile.
+        if now < due
+            || self
+                .due
+                .compare_exchange(due, next, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+        {
+            return false;
+        }
+        #[cfg(test)]
+        let space = self.space.or_else(|| volume_space(&self.volume));
+        #[cfg(not(test))]
+        let space = volume_space(&self.volume);
+        match space {
+            Some(space) if space.available <= space.reserve => {
+                self.failure
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(space.shortage(None));
+                self.stopped.store(true, Ordering::Relaxed);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The shortage that stopped the writer, once it has stopped.
+    pub(crate) fn take_failure(&self) -> Option<ArchiveError> {
+        self.failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+}
+
 /// A byte count in binary units for messages, such as `256 MiB`.
 pub(crate) fn size_label(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -141,6 +304,19 @@ pub(crate) fn size_label(bytes: u64) -> String {
     } else {
         format!("{value:.1} {}", UNITS[unit])
     }
+}
+
+/// A byte count for Info: `10.9 KiB (11,150 bytes)`, or `910 bytes` below
+/// one KiB.
+pub(crate) fn size_with_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} bytes");
+    }
+    format!(
+        "{} ({} bytes)",
+        size_label(bytes),
+        super::source::group_digits(bytes)
+    )
 }
 
 /// Tests set the free space that queries report on this thread, on a volume
@@ -226,6 +402,39 @@ mod tests {
             Err(ArchiveError::InsufficientSpace {
                 available: FREE_SPACE_RESERVE + 10,
                 needed: Some(11),
+                reserve: FREE_SPACE_RESERVE,
+            })
+        );
+    }
+
+    #[test]
+    fn a_watch_stops_a_writer_at_the_reserve_from_any_thread() {
+        let folder = cap_std::fs::Dir::open_ambient_dir(
+            env!("CARGO_MANIFEST_DIR"),
+            cap_std::ambient_authority(),
+        )
+        .unwrap();
+        let roomy = {
+            let _space = test_space::set(FREE_SPACE_RESERVE + 1);
+            SpaceWatch::new(&folder).unwrap()
+        };
+        assert!(!roomy.exhausted());
+        assert_eq!(roomy.take_failure(), None);
+        let full = {
+            let _space = test_space::set(FREE_SPACE_RESERVE);
+            SpaceWatch::new(&folder).unwrap()
+        };
+        // Polled from another thread, which sets no space of its own.
+        assert!(std::thread::scope(|scope| scope
+            .spawn(|| full.exhausted())
+            .join()
+            .unwrap()));
+        assert!(full.exhausted());
+        assert_eq!(
+            full.take_failure(),
+            Some(ArchiveError::InsufficientSpace {
+                available: FREE_SPACE_RESERVE,
+                needed: None,
                 reserve: FREE_SPACE_RESERVE,
             })
         );

@@ -3,6 +3,7 @@
 //! alert. Save continues the transition only after the save succeeds; a
 //! failed or cancelled save, or a cancelled Save panel, keeps the document.
 
+use std::borrow::Cow;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -19,9 +20,11 @@ use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
 /// A button of a [`NativeAlert`] with the letter a platform may underline as
 /// its access key.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AlertAction {
-    pub label: &'static str,
+    /// Mostly a fixed label; owned where it names something, such as the
+    /// interpretation an Open As button opens.
+    pub label: Cow<'static, str>,
     pub access_key: char,
 }
 
@@ -70,7 +73,8 @@ pub struct NativeAlert {
     /// What happens otherwise.
     pub detail: String,
     /// Technical text for a bug report, behind the platform's disclosure
-    /// where it has one: the Windows task dialog's See details.
+    /// where it has one: the Windows task dialog's See details. AppKit's
+    /// alert has none, so the macOS alert leaves it out.
     pub details: Option<String>,
     /// The buttons before Cancel or OK. The first is the default, unless
     /// the choice loses data: then Cancel is, so Return keeps the document.
@@ -84,7 +88,8 @@ pub struct NativeAlert {
     pub kind: AlertKind,
     pub dismiss: Dismiss,
     /// The View > Appearance choice. AppKit sheets follow the window by
-    /// themselves; a helper process such as zenity needs to be told.
+    /// themselves; an app-modal `NSAlert` without a window, and a helper
+    /// process such as zenity, need to be told.
     pub appearance: arcforge_core::settings::Appearance,
     /// Requests that the presenter dismiss this exact dialog as Cancel.
     pub close_requested: Option<Arc<AtomicBool>>,
@@ -426,20 +431,20 @@ impl Prompt {
         let actions = match self {
             Self::SaveChanges => vec![
                 AlertAction {
-                    label: SAVE,
+                    label: SAVE.into(),
                     access_key: 'S',
                 },
                 AlertAction {
-                    label: DONT_SAVE,
+                    label: DONT_SAVE.into(),
                     access_key: 'n',
                 },
             ],
             Self::Discard { .. } => vec![AlertAction {
-                label: DISCARD,
+                label: DISCARD.into(),
                 access_key: 'D',
             }],
             Self::Revert { .. } => vec![AlertAction {
-                label: REVERT,
+                label: REVERT.into(),
                 access_key: 'R',
             }],
         };
@@ -715,6 +720,10 @@ impl ArchiveWorkspace {
                 mode: self.preferred_view,
                 // Revert opens the same file, so it needs no prompt.
                 password: document.snapshot.password_for_reopen(),
+                // Only an archive that can be saved has changes to revert,
+                // and such an archive opens by default, from one file.
+                open_as: None,
+                sidecars: Vec::new(),
             },
             true,
             "Reverting to the version on disk…",
@@ -772,46 +781,23 @@ impl ArchiveWorkspace {
                 |document| archive_label(document.snapshot.path()),
             );
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
-            let future: Pin<Box<dyn Future<Output = Decision> + Send>> = if let Some(present) =
-                &mut self.native_alerts
-            {
-                let alert = NativeAlert {
-                    appearance: self.appearance,
-                    ..prompt.native_alert(&name)
-                };
-                let answer = present(alert, AlertParent::of(parent));
-                Box::pin(async move {
-                    let answer = answer.await;
-                    if let NativeAlertAnswer::Unavailable(reason) = &answer {
-                        eprintln!("arcforge: the native alert could not be shown: {reason}");
-                    }
-                    prompt.decide_native(&answer)
-                })
-            } else if cfg!(test) {
-                // Never a real alert from a test; see `present_alert`.
-                Box::pin(std::future::pending())
-            } else {
-                let text = prompt.text(&name);
-                let dialog = rfd::AsyncMessageDialog::new()
-                    .set_level(MessageLevel::Warning)
-                    .set_buttons(text.buttons);
-                // AppKit shows the title in bold and the description below
-                // it. Windows and zenity use the title for the caption.
-                let dialog = if cfg!(target_os = "macos") {
-                    dialog.set_title(text.question).set_description(text.detail)
+            let future: Pin<Box<dyn Future<Output = Decision> + Send>> =
+                if let Some(present) = &mut self.native_alerts {
+                    let alert = NativeAlert {
+                        appearance: self.appearance,
+                        ..prompt.native_alert(&name)
+                    };
+                    let answer = present(alert, AlertParent::of(parent));
+                    Box::pin(async move {
+                        let answer = answer.await;
+                        if let NativeAlertAnswer::Unavailable(reason) = &answer {
+                            eprintln!("arcforge: the native alert could not be shown: {reason}");
+                        }
+                        prompt.decide_native(&answer)
+                    })
                 } else {
-                    dialog
-                        .set_title("ArcForge")
-                        .set_description(format!("{}\n\n{}", text.question, text.detail))
+                    rfd_transition_alert(prompt, &name, parent)
                 };
-                let dialog = if parent.window_handle().is_ok() && parent.display_handle().is_ok() {
-                    dialog.set_parent(parent)
-                } else {
-                    dialog
-                };
-                let shown = dialog.show();
-                Box::pin(async move { prompt.decide(&shown.await) })
-            };
             pending.stage = Stage::Asking {
                 prompt,
                 future,
@@ -837,6 +823,43 @@ impl ArchiveWorkspace {
     }
 }
 
+/// Ask `prompt` with rfd, for a shell without a presenter of its own.
+fn rfd_transition_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+    prompt: Prompt,
+    name: &str,
+    parent: &W,
+) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
+    let attached = has_window(parent);
+    if let Some(reason) = rfd_alert_refusal(attached) {
+        eprintln!("arcforge: the native alert could not be shown: {reason}");
+        return Box::pin(std::future::ready(Decision::Unavailable));
+    }
+    // Never a real alert from a test; see `present_alert`.
+    if cfg!(test) {
+        return Box::pin(std::future::pending());
+    }
+    let text = prompt.text(name);
+    let dialog = rfd::AsyncMessageDialog::new()
+        .set_level(MessageLevel::Warning)
+        .set_buttons(text.buttons);
+    // AppKit shows the title in bold and the description below it. Windows
+    // and zenity use the title for the caption.
+    let dialog = if cfg!(target_os = "macos") {
+        dialog.set_title(text.question).set_description(text.detail)
+    } else {
+        dialog
+            .set_title("ArcForge")
+            .set_description(format!("{}\n\n{}", text.question, text.detail))
+    };
+    let dialog = if attached {
+        dialog.set_parent(parent)
+    } else {
+        dialog
+    };
+    let shown = dialog.show();
+    Box::pin(async move { prompt.decide(&shown.await) })
+}
+
 impl NativeAlert {
     /// The index of the first action Return chooses, or None when it
     /// chooses Cancel or OK.
@@ -848,22 +871,24 @@ impl NativeAlert {
     /// The label of the button Return chooses, as the Windows task dialog
     /// and the GNOME and KDE alerts mark it: Cancel when the choice loses
     /// data, OK after a report, the first action otherwise.
-    pub fn default_label(&self) -> &'static str {
-        self.default_action()
-            .map_or_else(|| self.dismiss.label(), |index| self.actions[index].label)
+    pub fn default_label(&self) -> Cow<'static, str> {
+        self.default_action().map_or_else(
+            || self.dismiss.label().into(),
+            |index| self.actions[index].label.clone(),
+        )
     }
 }
 
-/// The rfd buttons for `alert`, for a shell without a presenter of its own:
-/// AppKit on macOS. AppKit puts the first button at the right as the
-/// default and the third at the left, so Cancel goes second, next to the
-/// default; OK, the default of a report, goes first.
+/// The rfd buttons for `alert`, for a shell without a presenter of its own.
+/// AppKit puts the first button at the right as the default and the third
+/// at the left, so Cancel goes second, next to the default; OK, the default
+/// of a report, goes first.
 pub(super) fn rfd_buttons(alert: &NativeAlert) -> Option<MessageButtons> {
     let dismiss = alert.dismiss.label().to_owned();
     let labels: Vec<String> = alert
         .actions
         .iter()
-        .map(|action| action.label.to_owned())
+        .map(|action| action.label.to_string())
         .collect();
     match (alert.dismiss, labels.as_slice()) {
         (Dismiss::Cancel, []) => None,
@@ -887,7 +912,7 @@ pub(super) fn rfd_answer(alert: &NativeAlert, result: &MessageDialogResult) -> N
         MessageDialogResult::Custom(label) => alert
             .actions
             .iter()
-            .position(|action| action.label == label)
+            .position(|action| action.label.as_ref() == label.as_str())
             .map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action),
         MessageDialogResult::Ok | MessageDialogResult::Yes
             if alert.dismiss == Dismiss::Cancel && !alert.actions.is_empty() =>
@@ -898,9 +923,27 @@ pub(super) fn rfd_answer(alert: &NativeAlert, result: &MessageDialogResult) -> N
     }
 }
 
+/// Whether `parent` gives rfd the window to attach an alert to.
+fn has_window<W: HasWindowHandle + HasDisplayHandle + ?Sized>(parent: &W) -> bool {
+    parent.window_handle().is_ok() && parent.display_handle().is_ok()
+}
+
+/// Why rfd must not show an alert, given whether it has the window to
+/// attach it to, or None when it may. An alert belongs to ArcForge's
+/// window or process. Without a parent window, rfd's macOS backend shows a
+/// CoreFoundation user notification instead of an `NSAlert`: that alert
+/// belongs to the system's notification service and stays on screen after
+/// ArcForge exits. The macOS shell installs a presenter that never needs
+/// rfd; without one, such an alert is unavailable.
+pub(super) fn rfd_alert_refusal(has_window: bool) -> Option<&'static str> {
+    (cfg!(target_os = "macos") && !has_window)
+        .then_some("without a window the alert would belong to the system, not to ArcForge")
+}
+
 /// Show `alert` with the shell's presenter, attached to the window where
 /// the platform supports it, or else with rfd. None when there is nothing
-/// to ask.
+/// to ask. On macOS rfd only attaches a sheet to the window: without one
+/// the answer is `Unavailable`; see [`rfd_alert_refusal`].
 pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
     presenter: &mut Option<NativeAlertPresenter>,
     alert: NativeAlert,
@@ -909,10 +952,15 @@ pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
     if let Some(present) = presenter {
         return Some(present(alert, AlertParent::of(parent)));
     }
+    let attached = has_window(parent);
+    if let Some(reason) = rfd_alert_refusal(attached) {
+        return Some(Box::pin(std::future::ready(
+            NativeAlertAnswer::Unavailable(reason.into()),
+        )));
+    }
     // A test that installs no presenter must never put a real alert on the
-    // screen of the machine running it. Without a parent window, AppKit's
-    // fallback is a system notification alert that outlives the process.
-    // The test gets an alert that nobody answers instead.
+    // screen of the machine running it. The test gets an alert that nobody
+    // answers instead.
     if cfg!(test) {
         return Some(Box::pin(std::future::pending()));
     }
@@ -927,7 +975,7 @@ pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
         .set_buttons(buttons)
         .set_title(alert.question.clone())
         .set_description(alert.detail.clone());
-    let dialog = if parent.window_handle().is_ok() && parent.display_handle().is_ok() {
+    let dialog = if attached {
         dialog.set_parent(parent)
     } else {
         dialog
@@ -948,7 +996,7 @@ mod tests {
             actions: labels
                 .iter()
                 .map(|label| AlertAction {
-                    label,
+                    label: (*label).into(),
                     access_key: 'x',
                 })
                 .collect(),
@@ -1026,6 +1074,57 @@ mod tests {
         };
         assert_eq!(replace.default_action(), None);
         assert_eq!(replace.default_label(), CANCEL);
+    }
+
+    /// A parent without window or display handles.
+    struct NoWindow;
+
+    impl HasWindowHandle for NoWindow {
+        fn window_handle(
+            &self,
+        ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+            Err(raw_window_handle::HandleError::Unavailable)
+        }
+    }
+
+    impl HasDisplayHandle for NoWindow {
+        fn display_handle(
+            &self,
+        ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+            Err(raw_window_handle::HandleError::Unavailable)
+        }
+    }
+
+    /// On macOS rfd would show an alert without a window as a system
+    /// notification that outlives ArcForge, so it is unavailable instead.
+    /// The answer is ready at once: it never reaches the test build's
+    /// stand-in for rfd, which nobody answers, nor rfd itself.
+    #[test]
+    fn without_a_presenter_or_window_a_macos_alert_is_unavailable_and_skips_rfd() {
+        assert_eq!(rfd_alert_refusal(true), None);
+        assert_eq!(
+            rfd_alert_refusal(false).is_some(),
+            cfg!(target_os = "macos")
+        );
+        assert!(!has_window(&NoWindow));
+        let mut answer = present_alert(
+            &mut None,
+            alert(&["Scan for Entries"], Dismiss::Cancel),
+            &NoWindow,
+        )
+        .expect("an alert with a question");
+        let polled = answer
+            .as_mut()
+            .poll(&mut TaskContext::from_waker(Waker::noop()));
+        if cfg!(target_os = "macos") {
+            assert!(
+                matches!(&polled, Poll::Ready(NativeAlertAnswer::Unavailable(reason))
+                    if reason.contains("would belong to the system")),
+                "{polled:?}"
+            );
+        } else {
+            assert!(polled.is_pending(), "{polled:?}");
+        }
     }
 
     #[test]

@@ -240,6 +240,9 @@ pub enum NameProvenance {
     /// Derived from the compressed file's own name, for a single-file
     /// stream whose format stores no name, or whose stored name is not used.
     SourceName,
+    /// Valid UTF-8 in a format that declares no encoding, such as a TAR
+    /// header without a PAX `hdrcharset`. Current tar programs write UTF-8.
+    UndeclaredUtf8,
     /// Legacy bytes decoded with the encoding detected from all names in the
     /// archive. Provisional until the user confirms or chooses another.
     DetectedEncoding,

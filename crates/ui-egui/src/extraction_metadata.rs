@@ -34,6 +34,8 @@ struct Preview {
     entries: Vec<ExtractionMetadataItem>,
     time_count: u64,
     permission_count: u64,
+    /// What the extraction cannot do as asked, from the core's review.
+    warnings: Vec<String>,
     page: usize,
 }
 
@@ -73,11 +75,11 @@ impl Review {
                     None,
                     vec![
                         AlertAction {
-                            label: "Extract",
+                            label: "Extract".into(),
                             access_key: 'E',
                         },
                         AlertAction {
-                            label: "Review Metadata…",
+                            label: "Review Metadata…".into(),
                             access_key: 'M',
                         },
                     ],
@@ -140,6 +142,7 @@ impl Preview {
             entries,
             time_count,
             permission_count,
+            warnings: plan.warnings,
             page: 0,
         }
     }
@@ -170,8 +173,13 @@ impl Preview {
         if let Some(policy) = policy {
             let _ = write!(detail, "\n\n{}", policy.summary);
         }
+        // On every page: a folder these name gets no metadata, so it is not
+        // listed below.
+        for warning in &self.warnings {
+            let _ = write!(detail, "\n\n{}", escape_display(warning));
+        }
         let mut actions = vec![AlertAction {
-            label: "Extract with Metadata",
+            label: "Extract with Metadata".into(),
             access_key: 'E',
         }];
         let pages = self.pages(scroll);
@@ -179,12 +187,12 @@ impl Preview {
             let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
             actions.push(if self.page + 1 == pages {
                 AlertAction {
-                    label: "First Page",
+                    label: "First Page".into(),
                     access_key: 'F',
                 }
             } else {
                 AlertAction {
-                    label: "Next Page",
+                    label: "Next Page".into(),
                     access_key: 'N',
                 }
             });

@@ -8,21 +8,63 @@ use crate::archive::{
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+/// A USTAR archive of regular files, each name at most 100 bytes.
+fn tar_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (name, data) in files {
+        let mut header = [0_u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..108].copy_from_slice(b"0000644\0");
+        header[108..116].copy_from_slice(b"0000000\0");
+        header[116..124].copy_from_slice(b"0000000\0");
+        header[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+        header[136..148].copy_from_slice(b"14000000000\0");
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        // The checksum counts its own field as spaces.
+        header[148..156].fill(b' ');
+        let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+        header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        bytes.extend_from_slice(&header);
+        bytes.extend_from_slice(data);
+        bytes.resize(bytes.len().next_multiple_of(512), 0);
+    }
+    bytes.resize(bytes.len() + 1024, 0);
+    bytes
+}
+
 struct Fixture(PathBuf);
 
 impl Fixture {
     fn new(entries: &[Entry<'_>]) -> Self {
+        let fixture = Self::empty();
+        fs::write(fixture.0.join("source.zip"), zip_bytes(entries)).unwrap();
+        fixture
+    }
+    /// A fixture whose archive is a USTAR file of regular `files`, written
+    /// byte by byte so that it does not depend on the TAR writer.
+    fn tar(files: &[(&str, &[u8])]) -> Self {
+        let fixture = Self::empty();
+        fs::write(fixture.0.join("source.tar"), tar_bytes(files)).unwrap();
+        fixture
+    }
+    fn empty() -> Self {
         let directory = std::env::temp_dir().join(format!(
             "arcforge-extraction-{}-{}",
             std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&directory).unwrap();
-        fs::write(directory.join("source.zip"), zip_bytes(entries)).unwrap();
         Self(directory)
     }
     fn archive(&self) -> PathBuf {
-        self.0.join("source.zip")
+        let tar = self.0.join("source.tar");
+        if tar.exists() {
+            tar
+        } else {
+            self.0.join("source.zip")
+        }
     }
     fn output(&self) -> PathBuf {
         self.0.join("output")
@@ -154,8 +196,9 @@ fn zip_bytes(entries: &[Entry<'_>]) -> Vec<u8> {
 fn entry_export_publication_cannot_overwrite_a_late_destination() {
     let fixture = Fixture::new(&[Entry::file("file", b"bytes")]);
     let target = DestinationParent::open_file(&fixture.output(), "new file").unwrap();
-    let parent_path = target.parent_path.to_string_lossy();
-    let (stage, mut file) = ReplacementStage::new(&target.parent, &parent_path, true).unwrap();
+    let homes = StageHomes::new(&target.parent_path);
+    let (stage, mut file) =
+        ReplacementStage::new(&target.parent, &target.parent_path, &homes, true).unwrap();
     io::Write::write_all(&mut file, b"bytes").unwrap();
     file.sync_all().unwrap();
     fs::write(&target.path, b"concurrent writer").unwrap();
@@ -164,14 +207,7 @@ fn entry_export_publication_cannot_overwrite_a_late_destination() {
     let error = publish_export(&target, directory, leaf, &file).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     let mut warnings = Vec::new();
-    finish_replacement_stage(
-        &stage,
-        &target.parent,
-        &file,
-        true,
-        &parent_path,
-        &mut warnings,
-    );
+    finish_replacement_stage(&stage, &target.parent, &file, true, &mut warnings);
     drop(file);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(fs::read(&target.path).unwrap(), b"concurrent writer");
@@ -350,17 +386,37 @@ fn provisional_names_require_an_explicit_choice_before_writing_paths() {
 
 #[test]
 fn links_special_files_and_existing_destinations_are_never_overwritten() {
+    // A FIFO or a device is never created; it is reported as skipped.
     for mode in [0o010600, 0o020600] {
-        let fixture = Fixture::new(&[Entry {
-            mode,
-            ..Entry::file("link", b"../outside")
-        }]);
-        assert!(matches!(
-            fixture.extract(ExtractionSelection::All),
-            Err(ArchiveError::Unsupported(_))
-        ));
-        assert!(!fixture.output().exists());
+        let fixture = Fixture::new(&[
+            Entry {
+                mode,
+                ..Entry::file("device", b"../outside")
+            },
+            Entry::file("file", b"kept"),
+        ]);
+        let report = fixture.extract(ExtractionSelection::All).unwrap();
+        assert_eq!(
+            report.skipped,
+            [SkippedOutput {
+                entry_id: Some(0),
+                path: "device".into(),
+                reason: SkipReason::SpecialFile,
+            }]
+        );
+        assert!(fs::symlink_metadata(fixture.output().join("device")).is_err());
+        assert_eq!(fs::read(fixture.output().join("file")).unwrap(), b"kept");
     }
+    // Another kind of special entry still blocks the extraction.
+    let fixture = Fixture::new(&[Entry {
+        mode: 0o170600,
+        ..Entry::file("odd", b"x")
+    }]);
+    assert!(matches!(
+        fixture.extract(ExtractionSelection::All),
+        Err(ArchiveError::Unsupported(_))
+    ));
+    assert!(!fixture.output().exists());
     // A link out of the destination is refused for itself, and nothing is
     // written in its place.
     let fixture = Fixture::new(&[
@@ -1198,6 +1254,9 @@ fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
 mod mc_temporary;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
+#[cfg(unix)]
+#[path = "extraction_tests/stage_homes.rs"]
+mod stage_homes;
 
 #[test]
 fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() {
@@ -1224,7 +1283,7 @@ fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() 
             size: 0,
         })
         .collect();
-    subtree_order(&mut entries);
+    subtree_order(&mut entries, &HashMap::new());
     let order: Vec<_> = entries.iter().map(|entry| entry.path.as_str()).collect();
     assert_eq!(
         order,

@@ -2,15 +2,19 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use arcforge_core::archive::{
-    ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy, NO_STAGED_FILES,
-    NewFolders, Renames, SaveTarget, StagedFiles, StreamLimits, Utf8Conversions, escape_display,
-    open_archive, plan_portable_cleanup, preview_archive_rewrite,
+    ArchiveEdits, ArchiveError, ArchiveLimits, FilenamePolicy, NO_STAGED_FILES, NewFolders,
+    Renames, SaveTarget, StagedFiles, StreamLimits, Utf8Conversions, escape_display, open_archive,
+    plan_portable_cleanup_with_progress, preview_archive_rewrite,
 };
 
+use arcforge_core::settings::ZipWriteProfile;
+
 use super::{
-    Output, archive_error, json_output, open_failure, rewrite_review, save_error, usage_error,
+    Output, ScriptBudget, ZIP_WRITE_LIMITS, archive_error, json_output, open_failure,
+    rewrite_review, save_error, usage_error, zip_write_profile,
 };
 
 enum Destination {
@@ -40,6 +44,14 @@ struct Request {
     action: Action,
     expected_rewrite: Option<String>,
     json: bool,
+    /// No limit unless a script sets one with the open limit options.
+    open_limits: ArchiveLimits,
+    /// The ZIP write profile of the save: No Limits unless
+    /// --zip-write-limits chooses another.
+    zip_profile: ZipWriteProfile,
+    /// The read and time limits a script set, as one budget for the open,
+    /// the review and the save.
+    budget: ScriptBudget,
 }
 
 pub(super) fn run(args: &[OsString]) -> Output {
@@ -47,17 +59,26 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Ok(request) => request,
         Err(error) => return usage_error(&error),
     };
-    let cancel = CancellationToken::new();
-    let limits = StreamLimits::default();
+    let cancel = super::interrupt::cancellation();
     let snapshot = match open_archive(
         &request.path,
         &FilenamePolicy::default(),
-        &ArchiveLimits::default(),
+        &request.open_limits,
         &cancel,
     ) {
         Ok(snapshot) => snapshot,
         Err(error) => return open_failure(&request.path, error, request.json),
     };
+    // The review is the user's and has no limit; the save has the ZIP write
+    // profile of the other edit commands, No Limits unless
+    // --zip-write-limits chooses another. Both get only what the open left
+    // of a script's read and time limits.
+    let remaining = request.budget.after_open(&snapshot);
+    let limits = remaining.bound(request.zip_profile.limits());
+    let review_limits = remaining.bound(StreamLimits {
+        max_entries: request.open_limits.max_entries,
+        ..StreamLimits::user_started()
+    });
     let renamed = Renames::new();
     let utf8 = Utf8Conversions::new();
     let folders = NewFolders::new();
@@ -70,7 +91,16 @@ pub(super) fn run(args: &[OsString]) -> Output {
         new_folders: &folders,
         files: &NO_STAGED_FILES,
     };
-    let plan = match plan_portable_cleanup(&snapshot, edits, &limits, &cancel) {
+    let progress = super::work_progress::WorkLine::new("Looking for macOS metadata");
+    let planned = plan_portable_cleanup_with_progress(
+        &snapshot,
+        edits,
+        &review_limits,
+        &cancel,
+        progress.sink(),
+    );
+    progress.clear();
+    let plan = match planned {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
     };
@@ -187,6 +217,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
 }
 
 fn parse(args: &[OsString]) -> Result<Request, String> {
+    let started = Instant::now();
     let mut args = args.iter();
     let mut path = None;
     let mut output = None;
@@ -195,6 +226,10 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut in_place = false;
     let mut preview = false;
     let mut json = false;
+    // The user ran the command, so opening has no limit unless a script
+    // sets one.
+    let mut open_limits = ArchiveLimits::user_started();
+    let mut zip_profile = ZipWriteProfile::default();
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -244,6 +279,19 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                         .ok_or("--expect-rewrite requires a review ID")?,
                 )?);
             }
+            ZIP_WRITE_LIMITS => zip_profile = zip_write_profile(value()?)?,
+            "--max-entries" | "--max-read-bytes" | "--time-limit-seconds" => {
+                let number = value()?
+                    .to_str()
+                    .and_then(|text| text.parse::<u64>().ok())
+                    .filter(|&number| number > 0)
+                    .ok_or_else(|| format!("{flag} must be a positive integer"))?;
+                match flag {
+                    "--max-entries" => open_limits.max_entries = number,
+                    "--max-read-bytes" => open_limits.max_read_bytes = number,
+                    _ => open_limits.operation_timeout = std::time::Duration::from_secs(number),
+                }
+            }
             _ => return Err(format!("unknown portable-cleanup option {flag:?}")),
         }
     }
@@ -267,10 +315,22 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             );
         }
     };
+    let budget = ScriptBudget {
+        started,
+        time: seen
+            .contains("--time-limit-seconds")
+            .then_some(open_limits.operation_timeout),
+        read_bytes: seen
+            .contains("--max-read-bytes")
+            .then_some(open_limits.max_read_bytes),
+    };
     Ok(Request {
         path: path.ok_or("portable-cleanup requires one ZIP")?,
         action,
         expected_rewrite,
         json,
+        open_limits,
+        zip_profile,
+        budget,
     })
 }

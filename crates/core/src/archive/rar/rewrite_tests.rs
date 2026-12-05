@@ -7,13 +7,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::super::{
-    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
-    ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, NO_STAGED_FILES, Publication,
-    RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions,
-    archive_properties, create_archive, plan_rename, preview_archive_rewrite, save_archive,
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, NO_STAGED_FILES,
+    Publication, RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions,
+    WorkPhase, WorkProgressSink, archive_properties, create_archive, plan_rename,
+    preview_archive_rewrite, preview_entry, save_archive, save_archive_with_progress,
     save_archive_with_review_id, test_archive, validate_archive_comment,
 };
 use super::tests::{
@@ -755,6 +756,81 @@ fn save_as_over_an_existing_file_replaces_only_that_file() {
     );
 }
 
+#[test]
+fn a_save_reports_the_entries_it_writes_and_checks_and_stops_at_each_step() {
+    for (version, solid) in [
+        (RarVersion::Rar5, false),
+        (RarVersion::Rar5, true),
+        (RarVersion::Rar4, false),
+    ] {
+        let case = format!("{version:?} solid {solid}");
+        let scratch = Scratch::new();
+        let (path, _) = created(&scratch, version, 3, solid);
+        let original = fs::read(&path).unwrap();
+        let before = file_names(&scratch.0);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+        let output = scratch.0.join("edited.rar");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            WorkProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+        };
+        let saved = save_archive_with_progress(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &sink,
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        let total = saved.snapshot.entries.len() as u64;
+        let seen = seen.lock().unwrap();
+        let mut phases = Vec::new();
+        for sample in seen.iter() {
+            assert_eq!(sample.total, total, "{case}: {sample:?}");
+            assert!(sample.done <= sample.total, "{case}: {sample:?}");
+            if phases.last() != Some(&sample.phase) {
+                phases.push(sample.phase);
+            }
+        }
+        assert_eq!(
+            phases,
+            [WorkPhase::Writing, WorkPhase::CheckingWritten],
+            "{case}"
+        );
+        drop(seen);
+        fs::remove_file(&output).unwrap();
+
+        // Stopped at either step, the save publishes nothing, leaves no
+        // stage and keeps the source.
+        for phase in [WorkPhase::Writing, WorkPhase::CheckingWritten] {
+            let cancel = CancellationToken::new();
+            let sink = {
+                let cancel = cancel.clone();
+                WorkProgressSink::new(move |sample| {
+                    if sample.phase == phase {
+                        cancel.cancel();
+                    }
+                })
+            };
+            let error = save_archive_with_progress(
+                &source,
+                edits(&removed, &Renames::new(), None),
+                SaveTarget::NewFile(&output),
+                &StreamLimits::default(),
+                &cancel,
+                &sink,
+            )
+            .unwrap_err();
+            assert_eq!(error, ArchiveError::Cancelled, "{case}: {phase:?}");
+            assert_eq!(fs::read(&path).unwrap(), original, "{case}: {phase:?}");
+            assert_eq!(file_names(&scratch.0), before, "{case}: {phase:?}");
+        }
+    }
+}
+
 /// The source's bytes, and the files beside it, after `hook` runs just
 /// before publication of an in-place save.
 fn interrupted(
@@ -789,6 +865,39 @@ fn interrupted(
     )
 }
 
+/// A saved RAR's session is stamped once no handle that wrote the file is
+/// open, as a saved TAR's is: Windows updates a file's last write time when
+/// the last handle that wrote it closes, and a close after the stamp would
+/// make the next read of the saved archive fail as changed. The pause
+/// before publication puts such a close in a later tick of the clock.
+#[test]
+fn a_saved_rar_is_stamped_after_the_handles_that_wrote_it_close() {
+    for in_place in [false, true] {
+        let scratch = Scratch::new();
+        let (path, files) = created(&scratch, RarVersion::Rar5, 3, false);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+        let output = scratch.0.join("saved.rar");
+        let target = if in_place {
+            SaveTarget::ReplaceSource
+        } else {
+            SaveTarget::NewFile(&output)
+        };
+        rewrite::before_next_publish(|| std::thread::sleep(std::time::Duration::from_millis(50)));
+        let saved = save(&source, edits(&removed, &Renames::new(), None), target).unwrap();
+        let readings = "Field Notes/readings.csv";
+        let preview = preview_entry(
+            &saved.snapshot,
+            id(&saved.snapshot, readings),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap_or_else(|error| panic!("in place {in_place}: {error}"));
+        let expected = &files.iter().find(|(name, _)| name == readings).unwrap().1;
+        assert_eq!(&preview.bytes, expected, "in place {in_place}");
+    }
+}
+
 #[test]
 fn cancellation_before_publication_leaves_the_source_unchanged() {
     let (original, after, files, error) = interrupted(|_, cancel| cancel.cancel());
@@ -808,6 +917,60 @@ fn a_source_change_before_publication_keeps_the_other_applications_bytes() {
     original.extend_from_slice(b"appended");
     assert_eq!(after, original);
     assert_eq!(files, BTreeSet::from(["source.rar".to_owned()]));
+}
+
+/// A RAR edit has no size limit, so its stage keeps the free-space reserve
+/// of its volume: rars writes the archive itself and stops at its next
+/// cancellation poll, and the program in front of a self-extracting archive
+/// is copied through the same check as a ZIP save. A save that would go
+/// below the reserve, as a new file or in place, is refused, leaves no
+/// stage and keeps the source.
+#[test]
+fn a_rar_edit_keeps_the_free_space_reserve_and_leaves_nothing() {
+    use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
+    use super::sfx_tests::{Stub, self_extracting};
+
+    for case in ["rar5", "rar4 solid", "self-extracting rar4"] {
+        let scratch = Scratch::new();
+        let (made, _) = match case {
+            "rar5" => created(&scratch, RarVersion::Rar5, 3, false),
+            _ => created(&scratch, RarVersion::Rar4, 1, true),
+        };
+        let folder = scratch.0.join("only");
+        fs::create_dir(&folder).unwrap();
+        let path = if case == "self-extracting rar4" {
+            let archive = fs::read(&made).unwrap();
+            self_extracting(&folder, "setup.exe", Stub::Linux, 4_096, &archive).0
+        } else {
+            let path = folder.join("source.rar");
+            fs::rename(&made, &path).unwrap();
+            path
+        };
+        let original = fs::read(&path).unwrap();
+        let before = file_names(&folder);
+        let source = open(&path).unwrap();
+        let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+        let _space = test_space::set(FREE_SPACE_RESERVE);
+        for target in [
+            SaveTarget::NewFile(&folder.join("edited.rar")),
+            SaveTarget::ReplaceSource,
+        ] {
+            let error = save_archive(
+                &source,
+                edits(&removed, &Renames::new(), None),
+                target,
+                &StreamLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(error, ArchiveError::InsufficientSpace { .. }),
+                "{case}: {error:?}"
+            );
+            assert_eq!(fs::read(&path).unwrap(), original, "{case}");
+            assert_eq!(file_names(&folder), before, "{case}");
+        }
+    }
 }
 
 #[test]
@@ -865,6 +1028,7 @@ fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
         &StreamLimits::default(),
         &CancellationToken::new(),
         &review_id,
+        &WorkProgressSink::default(),
     )
     .unwrap_err();
     assert!(
@@ -879,9 +1043,54 @@ fn a_dry_run_reviews_the_save_and_its_id_approves_it() {
         &StreamLimits::default(),
         &CancellationToken::new(),
         &review_id,
+        &WorkProgressSink::default(),
     )
     .unwrap();
     assert_eq!(comment(&open(&existing).unwrap()).as_deref(), Some("note"));
+}
+
+/// Windows seals a reviewed stage against writers before the review is
+/// accepted, so nothing of the write, such as its free-space watch, may
+/// still hold the stage open for writing.
+#[test]
+fn a_reviewed_save_into_a_new_file_is_published() {
+    let scratch = Scratch::new();
+    let (path, _) = created(&scratch, RarVersion::Rar5, 3, false);
+    let source = open(&path).unwrap();
+    let removed = BTreeSet::from([id(&source, "Field Notes/days/noise.bin")]);
+    let output = scratch.0.join("reviewed.rar");
+    let review = preview_archive_rewrite(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(review.publication, Publication::NewFile);
+    assert!(!output.exists());
+    let before = file_names(&scratch.0);
+    let review_id = review.review_id.expect("a review ID on this platform");
+    let saved = save_archive_with_review_id(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &review_id,
+        &WorkProgressSink::default(),
+    )
+    .unwrap();
+    assert_eq!(saved.report.publication, Publication::NewFile);
+    assert_eq!(saved.report.entries_removed, 1);
+    let mut expected = before;
+    expected.insert("reviewed.rar".into());
+    assert_eq!(file_names(&scratch.0), expected, "no stage is left");
+    assert_eq!(
+        open(&output).unwrap().entries.len(),
+        source.entries.len() - 1
+    );
+    assert_tests_clean(&output);
 }
 
 #[test]

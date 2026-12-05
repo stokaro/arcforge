@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`e220217e74c090dc3d7973187d58cd38fffe6b21`](https://github.com/stokaro/rars/commit/e220217e74c090dc3d7973187d58cd38fffe6b21) on the `arcforge` branch of stokaro/rars; the crate builds as `0.13.2+arcforge` |
-| Upstream base | [`24db4147db17ed67229085894f47ad50c26badd0`](https://github.com/bitplane/rars/commit/24db4147db17ed67229085894f47ad50c26badd0), 4 December 2026 (the merge of bitplane/rars#1069), upstream `master` |
-| Before | `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Pinned commit | [`80900b85214d31ae91f9d047056f7f2c605f9a36`](https://github.com/stokaro/rars/commit/80900b85214d31ae91f9d047056f7f2c605f9a36) on the `arcforge` branch of stokaro/rars; the crate builds as `0.13.2+arcforge` |
+| Upstream base | [`98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01`](https://github.com/bitplane/rars/commit/98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01), 4 December 2026 (the merge of bitplane/rars#1079), upstream `master` |
+| Before | `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -29,8 +29,11 @@ A sync rebases the `arcforge` branch onto the new upstream `master`, as
 `ARCFORGE.md` describes, and ends in ArcForge:
 
 1. Set `rev` of the `rars` dependency in the root `Cargo.toml` and in
-   `research/rars-eval/Cargo.toml` to the new head of the branch, and run
-   `cargo update -p rars` for both lockfiles.
+   `research/rars-eval/Cargo.toml` to the new head of the branch. Run
+   `cargo fetch` for the root lockfile and `cargo update -p rars` for the
+   one in `research/rars-eval`. In the workspace, `cargo update -p rars`
+   also moves several packages from `windows-sys` 0.61 to older versions;
+   `cargo fetch` changes only the `rars` line.
 2. Update this page: the pinned commit, the upstream base, and the fork
    commit of each modification below. A modification upstream merged, or
    replaced with something at least as good, moves to
@@ -55,6 +58,15 @@ pull request or commit); superseded by upstream's own version; ArcForge
 only, where upstream removed the path on purpose (with the commit); or not
 offered yet. ArcForge sends nothing upstream on its own; the owner decides
 what to offer.
+
+The rebase from `24db4147` onto `98d1ed26` dropped no modification and met
+no conflict. The 11 upstream commits in between fold and drop duplicated
+tests, move the man page check from a CI step into a test of
+`crates/rars-manpages`, run fewer CI jobs, take the umask off directory
+modes in the npm package's Node extraction, and remember the last few
+full-strength RAR 5 key derivations in test builds only (`#[cfg(test)]`,
+with `Rar50Keys::compute` split out of `derive`). None of them changes the
+library as ArcForge builds it, and no fixture ArcForge copies changed.
 
 The move from `vendor/rars` at `52490c6c` to the fork dropped no
 modification: the 46 upstream commits since then change rars's own
@@ -111,7 +123,7 @@ skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
   which now ends with a file larger than a volume: with 9 more bytes in each
   of ten RAR 2.9 volumes, its last volume held only whole members.
 - Issue: #401.
-- Fork commit: [`1f4f4096`](https://github.com/stokaro/rars/commit/1f4f409655df59833c4a9edbb851676b05f5bf7d), "producer: Name ArcForge's build in the producer record".
+- Fork commit: [`cf2b0f9d`](https://github.com/stokaro/rars/commit/cf2b0f9d5c7906f83ea97bdaa030a34288e1e490), "producer: Name ArcForge's build in the producer record".
 - Upstream: ArcForge only; the version suffix is ArcForge's own.
 
 ### Keep rars's own ladder
@@ -150,7 +162,7 @@ of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
   (rars 0.13.2) wrote. Round trips at every level in both tunings, and
   older formats that ignore the tuning.
 - Issue: #399.
-- Fork commit: [`bc6ff45e`](https://github.com/stokaro/rars/commit/bc6ff45ed1c8fefcb299419b43ac4acc39c5e8d4), "write: Keep rars's own ladder as CompressionTuning::Rars".
+- Fork commit: [`e96b48a5`](https://github.com/stokaro/rars/commit/e96b48a55cf414b61ed972a0eb3c1b1c091abf10), "write: Keep rars's own ladder as CompressionTuning::Rars".
 - Upstream: ArcForge only, upstream removed this on purpose in bc9c9009.
 
 ### Faster RAR-like levels 3 to 5
@@ -232,7 +244,7 @@ times RAR's CPU time over four runs, short of #403's target of 1.2; see the
   failed on the assertion above before the single-pass parse grew with
   `grow_exact`.
 - Issue: #403.
-- Fork commit: [`c32b6b02`](https://github.com/stokaro/rars/commit/c32b6b022de777d1bba7d8942a9d2fda4d0db69f), "write: Bring the rar-like levels 3 to 5 close to rar's time".
+- Fork commit: [`0ef51bdb`](https://github.com/stokaro/rars/commit/0ef51bdb20312a6052eed4308b988fbdcc96a01b), "write: Bring the rar-like levels 3 to 5 close to rar's time".
 - Upstream: not offered yet.
 
 #### Upstream's levels and these
@@ -275,7 +287,7 @@ already owns instead; storing `true` in it is the same as `cancel()`, and
 - Tests: `crates/core/src/archive/rar/tests.rs::cancellation_stops_a_stream`
   in ArcForge.
 - Issue: #83.
-- Fork commit: [`353724c4`](https://github.com/stokaro/rars/commit/353724c4b347478482b7857cc4cc30a0b419a140), "read_control: Let a cancellation token observe the caller's flag".
+- Fork commit: [`958fd147`](https://github.com/stokaro/rars/commit/958fd1479816036279cf48f49b12a3ae4b1ae39d), "read_control: Let a cancellation token observe the caller's flag".
 - Upstream: not offered yet.
 
 ### Write into a file the caller publishes
@@ -294,7 +306,7 @@ staging and rename.
   `crates/core/src/archive/rar/tests.rs`, and official UnRAR 6.24 testing and
   extracting archives written in every level, format and solid mode.
 - Issue: #83.
-- Fork commit: [`66991c76`](https://github.com/stokaro/rars/commit/66991c7654f86857d8f44a58f065495ea119f0a6), "builder: Write into a file the caller publishes".
+- Fork commit: [`a95a7df6`](https://github.com/stokaro/rars/commit/a95a7df68e24f48ac5b7056b59e7753617af41b3), "builder: Write into a file the caller publishes".
 - Upstream: not offered yet.
 
 ### List without reading the members between headers
@@ -338,7 +350,7 @@ earlier would change which archive opens.
   in `tests/reader_source.rs`, which failed before the change (RAR 1.5 read
   524,296 bytes for 32 headers).
 - Issue: #406.
-- Fork commit: [`c9d565cd`](https://github.com/stokaro/rars/commit/c9d565cdebc6a2a30bb0a78da932759b95aeeda7), "read: List archives without reading the members between headers".
+- Fork commit: [`f80d3b89`](https://github.com/stokaro/rars/commit/f80d3b892c2f56ae108799883e2df252b5ce90a1), "read: List archives without reading the members between headers".
 - Upstream: not offered yet.
 
 ### Unicode names in RAR 2.9 to 4 archives
@@ -406,8 +418,8 @@ before.
   give back those names; see the
   [evaluation](../verification/rars-evaluation.md#writing).
 - Issue: #410.
-- Fork commit: [`2ae88a05`](https://github.com/stokaro/rars/commit/2ae88a05408ff4bf1e7959ff7a9fff8556815d6d), "rar15_40: Write Unicode names in RAR 2.9-4.x archives".
-- Upstream: not offered yet; upstream at `24db4147` still writes these
+- Fork commit: [`7547eb4b`](https://github.com/stokaro/rars/commit/7547eb4b40ce7e6cae860c0675364750058d5e99), "rar15_40: Write Unicode names in RAR 2.9-4.x archives".
+- Upstream: not offered yet; upstream at `98d1ed26` still writes these
   names as bytes alone.
 
 ### Refuse a volume set out of order before decoding
@@ -464,7 +476,7 @@ A review found two more problems, both now fixed for every entry point:
   checks that a salvaging extraction opens the split member, delivers the bytes
   before the gap and reports it.
 - Issue: #441.
-- Fork commit: [`18d3fb1a`](https://github.com/stokaro/rars/commit/18d3fb1a43eda5ceec4eff2642fe7afc8e2ac738), "volumes: Refuse a typed volume set out of order before decoding".
+- Fork commit: [`cde91121`](https://github.com/stokaro/rars/commit/cde911217274c9459cdd6cbf2134c15144eb931e), "volumes: Refuse a typed volume set out of order before decoding".
 - Upstream: not offered yet. Upstream's feed and generic checks superseded
   the rest of the change the copy of 0.13.2 carried.
 
@@ -566,7 +578,7 @@ so nothing is copied from them, and no UnRAR source was read.
   committed sets: the two older ones and a small RAR 6.24 set with
   encrypted headers made for these tests.
 - Issue: #442.
-- Fork commit: [`60659d04`](https://github.com/stokaro/rars/commit/60659d047987c43d8f08b523c12d941706114118), "rar15_40: Check RAR 3 recovery volumes before rebuilding from them".
+- Fork commit: [`2c3491c9`](https://github.com/stokaro/rars/commit/2c3491c993248d25a3d271dd1c815b246f299828), "rar15_40: Check RAR 3 recovery volumes before rebuilding from them".
 - Upstream: not offered yet.
 
 ### Fit a named RAR 7 dictionary to the input
@@ -620,7 +632,7 @@ members now come out as v50 members, which UnRAR 6 reads too.
   (exit code 2); after it, `lta` shows `RAR 5.0(v50) -m3 -md=128K`, `t`
   passes, and `x` gives back the file. UnRAR 7.23 was not run on it.
 - Issue: #443.
-- Fork commit: [`5ea8153c`](https://github.com/stokaro/rars/commit/5ea8153c1608d7247549e65e0b63f563c0f324a8), "rar50: Fit a named RAR 7 dictionary to the input".
+- Fork commit: [`8109fae6`](https://github.com/stokaro/rars/commit/8109fae6a79d89cfde9d628b996150ad57f34112), "rar50: Fit a named RAR 7 dictionary to the input".
 - Upstream: not offered yet.
 
 ## Retired modifications

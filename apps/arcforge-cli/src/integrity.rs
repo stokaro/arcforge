@@ -12,10 +12,10 @@ use std::io::{self, Write};
 use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumResult, EntryId, EntryVerdict,
     IntegrityMode, ListedChecksum, TestOutcome, TestReport, checksum_list, escape_display,
-    list_line, test_archive, test_limits, verify_checksums,
+    list_line, test_archive, test_limits_of, verify_checksums,
 };
 
-use crate::{Output, archive_error};
+use crate::{Output, Remaining, archive_error};
 
 /// The exit codes of an outcome other than success.
 pub(crate) const DAMAGED: u8 = 10;
@@ -34,10 +34,15 @@ fn exit_code(outcome: TestOutcome) -> u8 {
     }
 }
 
-fn limits(snapshot: &ArchiveSnapshot) -> arcforge_core::archive::StreamLimits {
-    // A file that cannot be measured fails when the test opens it.
-    let length = std::fs::metadata(snapshot.path()).map_or(0, |metadata| metadata.len());
-    test_limits(length)
+/// The limits of a test, held to what the script's read and time limits
+/// left after the open.
+fn limits(
+    snapshot: &ArchiveSnapshot,
+    remaining: Remaining,
+) -> arcforge_core::archive::StreamLimits {
+    // Every volume of a set counts; a file that cannot be measured fails
+    // when the test opens it.
+    remaining.bound(test_limits_of(snapshot))
 }
 
 /// Write the report to stdout and return the exit code, with `notes` for
@@ -88,6 +93,9 @@ fn label(verdict: &EntryVerdict) -> &'static str {
 /// One line per entry that did not pass.
 fn problem_lines(report: &TestReport) -> String {
     let mut text = String::new();
+    if let Some(damage) = &report.archive_damage {
+        let _ = writeln!(text, "damaged\tarchive\t{}", escape_display(damage));
+    }
     for entry in report.problems() {
         let reason = entry.verdict.reason().unwrap_or_default();
         let _ = writeln!(
@@ -120,6 +128,12 @@ pub(crate) fn summary(report: &TestReport) -> String {
              not verified: its directory is missing.",
             report.bytes_verified
         ),
+        TestOutcome::Damaged if report.damaged == 0 && report.archive_damage.is_some() => format!(
+            "Damaged: {}. The {total} entries before the damage: {} verified, {} not checked.",
+            report.archive_damage.as_deref().unwrap_or_default(),
+            report.verified,
+            report.unverified + report.not_tested
+        ),
         TestOutcome::Damaged => format!(
             "Damaged: {} of {total} entries failed; {} verified, {} not checked.",
             report.damaged,
@@ -139,11 +153,16 @@ pub(crate) fn summary(report: &TestReport) -> String {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the test and hash command, with what is left of its budget"
+)]
 pub(crate) fn report(
     snapshot: &ArchiveSnapshot,
     selected: &BTreeSet<EntryId>,
     mode: IntegrityMode,
     expected_sha256: Option<&str>,
+    remaining: Remaining,
     cancel: &CancellationToken,
     json: bool,
     stdout: &mut dyn Write,
@@ -152,7 +171,7 @@ pub(crate) fn report(
         snapshot,
         selected,
         mode,
-        &limits(snapshot),
+        &limits(snapshot, remaining),
         cancel,
         &mut |_| {},
     ) {
@@ -242,9 +261,18 @@ pub(crate) fn report(
             // A match is exit 0; stdout stays a list sha256sum can read.
             let mut notes = String::new();
             for entry in report.problems() {
+                // A digest nothing in the archive confirms is listed, and
+                // said to be unconfirmed.
+                let place = if entry.sha256.is_some()
+                    && !left_out.iter().any(|(path, _)| *path == entry.name)
+                {
+                    "unconfirmed"
+                } else {
+                    "not in the list"
+                };
                 let _ = writeln!(
                     notes,
-                    "arcforge-cli: not in the list: {} (entry {}): {}",
+                    "arcforge-cli: {place}: {} (entry {}): {}",
                     escape_display(&entry.name),
                     entry.entry_id,
                     escape_display(&entry.verdict.reason().unwrap_or_default()),
@@ -279,11 +307,18 @@ pub(crate) fn report(
 pub(crate) fn check(
     snapshot: &ArchiveSnapshot,
     listed: &[ListedChecksum],
+    remaining: Remaining,
     cancel: &CancellationToken,
     json: bool,
     stdout: &mut dyn Write,
 ) -> Output {
-    let report = match verify_checksums(snapshot, listed, &limits(snapshot), cancel, &mut |_| {}) {
+    let report = match verify_checksums(
+        snapshot,
+        listed,
+        &limits(snapshot, remaining),
+        cancel,
+        &mut |_| {},
+    ) {
         Ok(report) => report,
         Err(error) => return archive_error(error, json),
     };

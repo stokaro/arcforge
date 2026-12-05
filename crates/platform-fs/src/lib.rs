@@ -7,11 +7,11 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
-    FileIdentity, INPUT_METADATA_ACCESS, READ_WITHOUT_WRITE_SHARING, REPLACEMENT_ACCESS,
-    REPLACEMENT_SHARING, VolumeSpace, create_metadata_directory, current_user_sid,
-    discard_open_file, file_change_time, input_file_identity, make_private_directory,
-    open_directory_security, open_input_metadata, owned_by_current_user, publish_open_file,
-    remote_volume, replace_open_file, volume_space,
+    FileIdentity, INPUT_METADATA_ACCESS, PUBLICATION_ACCESS, READ_WITHOUT_WRITE_SHARING,
+    REPLACEMENT_ACCESS, REPLACEMENT_SHARING, VolumeSpace, create_metadata_directory,
+    current_user_sid, discard_open_file, file_change_time, input_file_identity,
+    make_private_directory, open_directory_security, open_input_metadata, owned_by_current_user,
+    publish_open_file, remote_volume, replace_open_file, volume_space,
 };
 
 #[cfg(windows)]
@@ -19,9 +19,10 @@ pub use windows::{
 #[path = "../../platform-windows/src/console.rs"]
 mod windows_console;
 
-/// The console, read without echo, for the command-line password prompt.
+/// The console, read without echo, for the command-line password prompt,
+/// and the handler for the console's requests to end the process.
 #[cfg(windows)]
-pub use windows_console::RawConsole;
+pub use windows_console::{ConsoleModeRestore, RawConsole, on_console_interrupt};
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]

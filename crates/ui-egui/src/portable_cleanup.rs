@@ -17,7 +17,7 @@ use super::{Appearance, ArchiveWorkspace, PickerRepaint};
 
 pub(super) struct CleanupReview {
     generation: u64,
-    plan: PortableCleanupPlan,
+    pub(super) plan: PortableCleanupPlan,
     page: usize,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
@@ -99,7 +99,7 @@ impl CleanupReview {
         let mut actions = Vec::new();
         if self.can_stage() {
             actions.push(AlertAction {
-                label: "Stage Removals",
+                label: "Stage Removals".into(),
                 access_key: 'S',
             });
         }
@@ -108,12 +108,12 @@ impl CleanupReview {
             let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
             actions.push(if self.page + 1 == pages {
                 AlertAction {
-                    label: "First Page",
+                    label: "First Page".into(),
                     access_key: 'F',
                 }
             } else {
                 AlertAction {
-                    label: "Next Page",
+                    label: "Next Page".into(),
                     access_key: 'N',
                 }
             });

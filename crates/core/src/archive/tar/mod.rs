@@ -1,0 +1,622 @@
+//! TAR archives (#79): USTAR, POSIX.1-2001 PAX and GNU tar, raw or inside
+//! one of the compressed streams of #80.
+//!
+//! ArcForge reads and writes TAR itself; [`docs/decisions/tar-provider.md`]
+//! records why. A raw `.tar` is listed by reading its headers and seeking
+//! past each member's data. A compressed TAR (`.tar.gz`, `.tgz`, `.tar.xz`
+//! and the others) is listed in one forward pass of the stream decoder of
+//! #80, keeping only the member index; nothing decoded is written to disk.
+//! Reading members later decodes from the start of the stream up to the last
+//! member wanted, in one pass for members asked for in archive order.
+//!
+//! The three variants are separate format identities. Raw and compressed
+//! TAR share them, so commands and entry identities do not depend on the
+//! compression; the compression is a fact of the document.
+
+use std::fs::File;
+use std::io::{Read, Seek};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime};
+
+use same_file::Handle;
+use sha2::{Digest, Sha256};
+
+use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
+use super::source::ReadMeter;
+use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts, read_gzip_header};
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
+use super::{
+    ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
+    FormatCapabilities, MetadataAction, MetadataField, MetadataOperation, MetadataPolicy,
+    MetadataRule, MetadataRuleGroup, MetadataScope, OpenPhase, OpenProgress, OpenProgressSink,
+    ProviderDescriptor,
+};
+
+mod entries;
+mod header;
+mod index;
+mod input;
+mod parse;
+mod pax;
+mod recompress;
+mod rewrite;
+mod session;
+mod sparse;
+#[cfg(test)]
+mod tests;
+mod write;
+
+pub(super) use write::new_tar_destination;
+pub use write::{
+    GNU_CREATE_POLICY, PAX_CREATE_POLICY, TarWriteOptions, USTAR_CREATE_POLICY, check_tar_creation,
+    create_tar,
+};
+
+use input::{FileInput, PipeInput, ReadBudget};
+use parse::{Damage, End, Listing, WalkBudget};
+use session::{Outer, Stamp, TarSession};
+
+/// The provider ID in descriptors and support records.
+pub const TAR_PROVIDER: &str = "tar-rs";
+
+/// A TAR header layout family. The IDs are the support record IDs in
+/// `docs/formats.md`.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TarVariant {
+    /// POSIX.1-1988 USTAR, and Seventh Edition archives without a magic.
+    Ustar,
+    /// POSIX.1-2001 PAX interchange: USTAR headers with extended records.
+    Pax,
+    /// GNU tar's format: long-name records, base-256 numbers, sparse maps.
+    Gnu,
+}
+
+impl TarVariant {
+    pub const ALL: [Self; 3] = [Self::Ustar, Self::Pax, Self::Gnu];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Ustar => "tar-ustar",
+            Self::Pax => "tar-pax",
+            Self::Gnu => "tar-gnu",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ustar => "TAR (USTAR)",
+            Self::Pax => "TAR (PAX)",
+            Self::Gnu => "TAR (GNU)",
+        }
+    }
+
+    /// The short name in menus.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Ustar => "USTAR",
+            Self::Pax => "PAX",
+            Self::Gnu => "GNU",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|variant| variant.id() == id)
+    }
+}
+
+/// The stem and suffix of a TAR's file name, keeping a compressed TAR's two
+/// suffixes together: `notes.tar.gz` is `notes` and `tar.gz`, `notes.tgz`
+/// is `notes` and `tgz`. A name without a suffix gets `tar`.
+pub fn split_name(name: &str) -> (&str, &str) {
+    // ASCII lowercasing keeps every byte where it was.
+    let lower = name.to_ascii_lowercase();
+    if let Some(at) = lower.rfind(".tar.")
+        && at > 0
+        && at + 5 < lower.len()
+        && !lower[at + 5..].contains('.')
+    {
+        return (&name[..at], &name[at + 1..]);
+    }
+    match name.rsplit_once('.') {
+        Some((stem, suffix)) if !stem.is_empty() && !suffix.is_empty() => (stem, suffix),
+        _ => (name, "tar"),
+    }
+}
+
+/// The codecs a new TAR can have around it: none, or one of the compressed
+/// streams this build writes.
+pub(super) fn write_codecs() -> Vec<String> {
+    let mut codecs = vec!["stored".to_owned()];
+    for format in StreamFormat::ALL
+        .into_iter()
+        .filter(|format| format.writes())
+    {
+        let codec = format.codec().to_owned();
+        if !codecs.contains(&codec) {
+            codecs.push(codec);
+        }
+    }
+    codecs
+}
+
+/// The codecs a TAR document can have around it: none, or one of the
+/// compressed streams this build reads.
+pub(super) fn read_codecs() -> Vec<String> {
+    let mut codecs = vec!["stored".to_owned()];
+    for format in StreamFormat::ALL {
+        let codec = format.codec().to_owned();
+        if !codecs.contains(&codec) {
+            codecs.push(codec);
+        }
+    }
+    codecs
+}
+
+const TAR_EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
+    scope: MetadataScope::ExtractionOutputs,
+    rules: &[
+        MetadataRule {
+            field: MetadataField::OtherTimes,
+            action: MetadataAction::Unsupported,
+            description: "PAX access and change times are shown, not applied.",
+        },
+        MetadataRule {
+            field: MetadataField::OwnershipAndAcls,
+            action: MetadataAction::Unsupported,
+            description: "Owners, groups and ACLs are shown, not applied: outputs belong to the user who extracts them.",
+        },
+        MetadataRule {
+            field: MetadataField::ExtendedAttributesAndResourceForks,
+            action: MetadataAction::Unsupported,
+            description: "Extended attributes stay in the archive.",
+        },
+        MetadataRule {
+            field: MetadataField::LinksAndSpecialFiles,
+            action: MetadataAction::Transform,
+            description: "Create a symbolic link whose target stays inside the destination, after the files. Refuse an absolute or escaping target and write nothing in its place. Link a hard link to its file from the same extraction, or write it as a copy. Devices and FIFOs are never created: extraction skips each one and reports it.",
+        },
+    ],
+};
+
+pub(super) const TAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::Extract,
+    "Extraction uses filesystem times and default output permissions. Owners, ACLs, extended attributes and devices stay in the archive.",
+    &[EXTRACT_DEFAULT, TAR_EXTRACT_SHARED],
+);
+
+pub(super) const TAR_EXTRACT_WITH_METADATA_POLICY: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::ExtractWithMetadata,
+    "Modification times and safe POSIX modes can be restored. Setuid, setgid and sticky bits, owners, ACLs, extended attributes and devices are never applied.",
+    &[EXTRACT_SELECTED, TAR_EXTRACT_SHARED],
+);
+
+fn variant(variant: TarVariant) -> FormatCapabilities {
+    let codecs = read_codecs();
+    FormatCapabilities {
+        id: variant.id().into(),
+        label: variant.label().into(),
+        extension: "tar".into(),
+        operations: vec![
+            ArchiveCapability::List,
+            ArchiveCapability::Info,
+            ArchiveCapability::Preview,
+            ArchiveCapability::Extract,
+            ArchiveCapability::Test,
+            ArchiveCapability::Hash,
+            ArchiveCapability::Create,
+            ArchiveCapability::ReinterpretNames,
+            ArchiveCapability::Delete,
+            ArchiveCapability::Rename,
+            ArchiveCapability::SaveCopy,
+            ArchiveCapability::ReplaceArchive,
+        ],
+        preview_compression: codecs.clone(),
+        extraction_compression: codecs,
+        write_compression: write_codecs(),
+        encrypted_content: false,
+        multi_disk: false,
+        encrypted_headers: false,
+        solid_streams: true,
+        metadata_policies: vec![
+            variant.create_policy(),
+            rewrite::TAR_REWRITE_POLICY,
+            TAR_EXTRACT_POLICY,
+            TAR_EXTRACT_WITH_METADATA_POLICY,
+        ],
+        write: true,
+    }
+}
+
+pub(super) struct TarProvider;
+
+impl TarProvider {
+    pub(super) fn descriptor_static() -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: TAR_PROVIDER.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            variants: TarVariant::ALL.into_iter().map(variant).collect(),
+        }
+    }
+}
+
+impl ArchiveProvider for TarProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        Self::descriptor_static()
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        header::looks_like_header(prefix)
+    }
+
+    fn recognizes_payload(&self, decoded: &[u8]) -> bool {
+        header::looks_like_header(decoded)
+    }
+
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
+    /// The variant the first header shows, for detection reports. The
+    /// open decides from every member: one GNU or PAX member later on
+    /// makes the archive GNU or PAX.
+    fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
+        header::first_variant(prefix).map(|variant| variant.id().to_owned())
+    }
+
+    fn open(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        // TAR has no encryption of its own.
+        _password: Option<&super::ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        open(source, policy, limits, cancel, &OpenProgressSink::default())
+    }
+
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        open(source, policy, limits, cancel, progress)
+    }
+}
+
+/// The bytes read to recognize the layout and to fingerprint the source.
+const HEAD_BYTES: u64 = 512;
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(super) fn open(
+    source: ProviderSource,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<OpenedArchive, ArchiveError> {
+    let ProviderSource {
+        path,
+        mut file,
+        meter,
+    } = source;
+    let identity = Handle::from_file(file.try_clone()?)?;
+    let stamp = Stamp::of(&file)?;
+    let mut head = Vec::new();
+    (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
+    meter.add(head.len() as u64);
+    file.rewind()?;
+    let outer_format = if header::looks_like_header(&head) {
+        None
+    } else {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Some(
+            StreamFormat::from_signature(&head)
+                .or_else(|| StreamFormat::from_name(&name, &head))
+                .ok_or_else(|| ArchiveError::InvalidArchive("not a TAR archive".into()))?,
+        )
+    };
+    let walk = WalkBudget {
+        max_metadata: limits.max_metadata_bytes,
+        max_members: limits.max_entries,
+    };
+    // The headers are read in one pass: how far into the file it has come
+    // (compressed bytes for a compressed TAR) and the members found.
+    let reading = |bytes, entries| OpenProgress {
+        phase: OpenPhase::Reading,
+        entries,
+        total_entries: None,
+        bytes,
+        total_bytes: Some(stamp.length),
+    };
+    let mut report = |bytes, entries| progress.report(reading(bytes, entries));
+    // `read` is how far into the file the listing came, for progress;
+    // `facts_read` what reading a compressed stream's facts took besides.
+    let (listing, outer, read, facts_read) = match outer_format {
+        None => {
+            let mut input = FileInput::new(
+                file.try_clone()?,
+                stamp.length,
+                ReadBudget {
+                    max_read: limits.max_read_bytes,
+                    read_limit: "TAR header input bytes".into(),
+                    deadline: Instant::now().checked_add(limits.operation_timeout),
+                    time_limit: "TAR listing time".into(),
+                    cancel: cancel.clone(),
+                },
+            )?
+            .metered(&meter);
+            let mut listing = parse::list(&mut input, walk, false, &mut report)?;
+            // Record padding after the end marker is zeros, at most a few
+            // KiB. Anything else is reported, never read as members.
+            let after = input.position_in_file();
+            let rest = stamp.length.saturating_sub(after);
+            if rest > 0 && listing.damage.is_none() {
+                if rest > TRAILING_SCAN {
+                    listing.trailing_data = true;
+                } else {
+                    let mut tail = vec![0; rest as usize];
+                    input.read_exact_at(after, &mut tail)?;
+                    listing.trailing_data |= tail.iter().any(|&byte| byte != 0);
+                }
+            }
+            (listing, None, input.bytes_read(), 0)
+        }
+        Some(format) => {
+            let mut counted = Counted {
+                file: &mut file,
+                count: 0,
+                meter: &meter,
+            };
+            let header_budget = || DecodeBudget {
+                max_output: 0,
+                output_limit: "stream header output bytes",
+                max_input: limits.max_read_bytes,
+                input_limit: "stream header input bytes",
+                deadline: Instant::now().checked_add(limits.operation_timeout),
+                time_limit: "stream header time",
+                cancel,
+            };
+            let mut facts = read_facts(format, &mut counted, &header_budget())?;
+            let facts_read = counted.count;
+            file.rewind()?;
+            // Listing a compressed TAR decodes all of it.
+            let mut input = PipeInput::spawn_metered(
+                file.try_clone()?,
+                format,
+                &ReadBudget {
+                    max_read: limits.max_read_bytes,
+                    read_limit: "compressed TAR input bytes".into(),
+                    deadline: Instant::now().checked_add(limits.operation_timeout),
+                    time_limit: "TAR listing time".into(),
+                    cancel: cancel.clone(),
+                },
+                Some(&meter),
+            )?;
+            let mut listing = parse::list(&mut input, walk, true, &mut report)?;
+            let result = input.finish()?;
+            let (decoded, trailing) = match result {
+                Ok(decoded) => (Some(decoded), None),
+                Err(StreamFailure::TrailingData { offset }) => (None, Some(offset)),
+                // The members read before damage in the stream are listed,
+                // as tar lists them; nothing before the first one says the
+                // file holds a TAR.
+                Err(
+                    failure @ (StreamFailure::Truncated
+                    | StreamFailure::CheckMismatch { .. }
+                    | StreamFailure::Damaged { .. }),
+                ) if !listing.members.is_empty() => {
+                    if listing.damage.is_none() {
+                        listing.damage = Some(Damage {
+                            offset: listing.end_offset,
+                            reason: failure.to_string(),
+                        });
+                    }
+                    (None, None)
+                }
+                Err(failure) => return Err(failure.into()),
+            };
+            let read = input.bytes_read();
+            // The facts read stops after about 70 KB of a gzip header, whose
+            // name and comment have no set length. The listing decoded past
+            // the header, so it ends: read it whole, for a save to keep.
+            let mut counted = Counted {
+                file: &mut file,
+                count: facts_read,
+                meter: &meter,
+            };
+            if facts.header.gzip.as_ref().is_some_and(|gzip| gzip.unread) {
+                facts.header.gzip = Some(read_gzip_header(&mut counted, &header_budget())?);
+            }
+            let facts_read = counted.count;
+            file.rewind()?;
+            (
+                listing,
+                Some(Outer {
+                    format,
+                    facts,
+                    decoded,
+                    trailing,
+                }),
+                read,
+                facts_read,
+            )
+        }
+    };
+    cancel.check()?;
+    progress.finish(reading(read, listing.members.len() as u64));
+    finish_open(
+        path,
+        file,
+        identity,
+        stamp,
+        (head, facts_read + read),
+        listing,
+        outer,
+        policy,
+        (cancel, progress),
+    )
+}
+
+/// Counts the bytes a read of the stream's facts takes from the file.
+struct Counted<'a> {
+    file: &'a mut File,
+    count: u64,
+    meter: &'a ReadMeter,
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.count += count as u64;
+        self.meter.add(count as u64);
+        Ok(count)
+    }
+}
+
+impl Seek for Counted<'_> {
+    fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(position)
+    }
+}
+
+/// How many bytes after the end marker of a raw TAR are read to tell
+/// record padding from other data.
+const TRAILING_SCAN: u64 = 1024 * 1024;
+
+#[allow(clippy::too_many_arguments)]
+fn finish_open(
+    path: PathBuf,
+    file: File,
+    identity: Handle,
+    stamp: Stamp,
+    (head, read): (Vec<u8>, u64),
+    listing: Listing,
+    outer: Option<Outer>,
+    policy: &FilenamePolicy,
+    (cancel, progress): (&CancellationToken, &OpenProgressSink),
+) -> Result<OpenedArchive, ArchiveError> {
+    let variant = entries::variant_of(&listing);
+    let built = entries::build(
+        &listing,
+        policy,
+        outer.as_ref().map(|outer| outer.format),
+        cancel,
+        progress,
+    )?;
+    let mut warnings = built.warnings;
+    let legacy_names = built.legacy_names;
+    match (&listing.damage, listing.end) {
+        (Some(damage), _) => warnings.push(format!(
+            "The archive is damaged: {}. The {} members before byte {} were read.",
+            damage.reason,
+            listing.members.len(),
+            damage.offset
+        )),
+        (None, End::Marker) => {}
+        (None, End::SingleBlock) => warnings.push(
+            "The archive ends with one zero block instead of two. Every member before it was read."
+                .into(),
+        ),
+        (None, End::Missing) => {
+            warnings.push("The archive has no end marker. Every complete member was read.".into())
+        }
+    }
+    if listing.trailing_data {
+        warnings.push("Data that is not part of the archive follows its end marker.".into());
+    }
+    if let Some(outer) = &outer
+        && outer.trailing.is_some()
+    {
+        warnings.push(format!(
+            "Data that is not part of the {} follows it.",
+            outer.format.label()
+        ));
+    }
+    let mut revision = Sha256::new();
+    revision.update(variant.id());
+    if let Some(outer) = &outer {
+        revision.update(outer.format.id());
+    }
+    revision.update(stamp.length.to_le_bytes());
+    if let Some(modified) = stamp
+        .modified
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+    {
+        revision.update(modified.as_nanos().to_le_bytes());
+    }
+    revision.update(&head);
+    // The keys of the global headers, shown once for the archive.
+    let mut global_keys = parse::Shown::<String>::default();
+    listing.members.for_each(|index, member| {
+        if index % 4096 == 0 {
+            cancel.check()?;
+        }
+        revision.update(member.header_offset.to_le_bytes());
+        revision.update(member.header_crc.to_le_bytes());
+        if member.role == parse::Role::Global {
+            for key in &member.other_keys.items {
+                global_keys.add(key);
+            }
+            global_keys.more += member.other_keys.more;
+        }
+        Ok(())
+    })?;
+    let uncompressed_size = built
+        .entries
+        .iter()
+        .map(|entry| entry.size)
+        .fold(0_u64, u64::saturating_add);
+    let revision = hex(&revision.finalize());
+    let mut session = TarSession {
+        path,
+        file: Mutex::new(file),
+        identity,
+        stamp,
+        outer,
+        variant,
+        listing,
+        members: built.members,
+        data: built.data,
+        targets: built.targets,
+        skips: built.skips,
+        revision: revision.clone(),
+        edit_blocker: None,
+        legacy_names,
+        global_keys,
+        // The bytes that recognized the layout, then those the stream's
+        // facts and the listing read.
+        opened_read: head.len() as u64 + read,
+    };
+    session.edit_blocker = rewrite::editing_blocker(&session);
+    let mut disabled = Vec::new();
+    if let Some(reason) = &session.edit_blocker {
+        warnings.push(format!("Editing is turned off: {reason}."));
+        disabled.push(ArchiveCapability::SaveCopy);
+    }
+    Ok(OpenedArchive {
+        format: variant.id().into(),
+        metadata_revision: revision,
+        contents: ArchiveContents {
+            entries: built.entries,
+            compressed_size: stamp.length,
+            uncompressed_size,
+            comment_hex: String::new(),
+            warnings,
+        },
+        disabled,
+        session: Arc::new(session),
+    })
+}

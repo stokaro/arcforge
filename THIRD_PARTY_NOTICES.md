@@ -121,7 +121,21 @@ scratch container, from data this project wrote: a sparse 4400 MiB
 `rar a -m1 -mt2 -md5g v70.rar big.bin a.txt b.txt c.txt`, after which
 `rar d v70.rar big.bin` removed the large file. Of the members left, RAR
 packed `a.txt` and `b.txt` with RAR 7 compression and stored `c.txt`, all
-with the 4480 MiB dictionary it chose for the large file. No RAR program is part of the repository.
+with the 4480 MiB dictionary it chose for the large file. The RAR 4 volume
+set `tests/fixtures/rar4-stdin-volumes.hex` (three volumes, each as its name
+and then its bytes in hexadecimal) was made by the official RAR 6.24 for
+macOS from standard input: 5000 bytes from Python's `random.Random(84)`
+(SHA-256 `e9ce086ae75dc73c943de4be920d9387659c3db17d8350210e07d0ec9b66449b`),
+with `rar a -ma4 -m0 -idq -sistdin.bin -v2k set.rar`. The recovery volume
+sets `tests/fixtures/rar-recovery-volumes.hex` (twelve files in the same
+form) were made by the same RAR 6.24 for macOS from 3000 bytes from
+Python's `random.Random(491)` named `data.bin` (SHA-256
+`360822d9ac30b81ff69fdeb094dce9c80641bb9f79ef27b1f320fbae6f79eea2`), with
+`rar a -ma4 -m0 -idq -v1k -rv2 ../out/rev3.rar data.bin` and the same
+command with `-ma5` and `rev5.rar`: four volumes and two recovery volumes
+each. With the second volume of each set deleted, `rar rc` rebuilt it from
+the recovery volumes byte for byte. No RAR program is part of the
+repository.
 
 The evaluation downloads its third-party test archives at pinned commits
 instead of committing them: libarchive's RAR fixtures (BSD-2-Clause) and the

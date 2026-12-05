@@ -43,6 +43,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use crc32fast::Hasher;
@@ -50,11 +51,12 @@ use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
     ArchiveMemberRef, ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision,
     ExtractionErrorAction, ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp,
-    WriteProgress, WriteProgressEvent, WriterResources,
+    WriteOperation, WriteProgress, WriteProgressEvent, WriterResources,
 };
 use same_file::Handle;
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::{SpaceChecked, SpaceWatch};
 use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
@@ -64,10 +66,12 @@ use super::super::provider::{
     carry_file_metadata, review_id, verify_reviewed_stage,
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
+use super::super::source::ReadMeter;
+use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
     EntryId, FilenameChoice, FilenamePolicy, MAX_ARCHIVE_COMMENT_BYTES, Publication, ReviewRewrite,
-    RewriteCommentChange, RewriteMetadataPreview,
+    RewriteCommentChange, RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
     ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
@@ -446,7 +450,7 @@ impl Plan {
             Handle::from_file(file.try_clone()?)?
         };
         session.check_unchanged()?;
-        let source_stamp = SourceStamp::from_metadata(source.as_file().metadata()?)?;
+        let source_stamp = SourceStamp::of(source.as_file())?;
         let existing = if publication == Publication::NewFile {
             match target.parent.symlink_metadata(&target.leaf) {
                 Ok(_) => return Err(target.exists_error()),
@@ -624,6 +628,7 @@ impl Plan {
                 output_bytes: output.len(),
             }),
             entries: Vec::new(),
+            stream: None,
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(
@@ -744,14 +749,76 @@ fn rewrite_error(error: &rars::Error) -> ArchiveError {
     }
 }
 
-/// Stops staging and writing when the caller cancels.
-struct Watch(CancellationToken);
+/// Stops staging and writing when the caller cancels, and passes on how
+/// many of the archive's `total` entries rars has packed and how many bytes
+/// it has written to the stage. rars reports the bytes as it writes a RAR
+/// 1.5 to 4 archive; a RAR 5 archive reports none until it is written.
+struct Watch {
+    cancel: CancellationToken,
+    progress: WorkProgressSink,
+    total: u64,
+    entries: AtomicU64,
+    bytes: AtomicU64,
+    /// Stops the writer once the stage's volume has no more than its
+    /// free-space reserve left: rars writes the stage itself.
+    space: Option<SpaceWatch>,
+}
+
+impl Watch {
+    fn new(cancel: &CancellationToken, progress: &WorkProgressSink, total: usize) -> Self {
+        Self {
+            cancel: cancel.clone(),
+            progress: progress.clone(),
+            total: total as u64,
+            entries: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+            space: None,
+        }
+    }
+
+    fn keeping_reserve(self, space: SpaceWatch) -> Self {
+        Self {
+            space: Some(space),
+            ..self
+        }
+    }
+
+    /// The shortage that stopped the writer, if one did.
+    fn shortage(&self) -> Option<ArchiveError> {
+        self.space.as_ref().and_then(SpaceWatch::take_failure)
+    }
+}
 
 impl WriteProgress for Watch {
-    fn report(&self, _event: WriteProgressEvent<'_>) {}
+    fn report(&self, event: WriteProgressEvent<'_>) {
+        // rars may report from several threads; each count only grows.
+        match event {
+            WriteProgressEvent::EntryFinished {
+                operation: WriteOperation::Compression,
+                ..
+            } => {
+                self.entries.fetch_add(1, Ordering::Relaxed);
+            }
+            WriteProgressEvent::BytesWritten { completed_bytes }
+            | WriteProgressEvent::Advanced {
+                operation: WriteOperation::Emission,
+                completed_bytes,
+                ..
+            } => {
+                self.bytes.fetch_max(completed_bytes, Ordering::Relaxed);
+            }
+            _ => return,
+        }
+        self.progress.step(
+            WorkPhase::Writing,
+            self.entries.load(Ordering::Relaxed).min(self.total),
+            self.total,
+            self.bytes.load(Ordering::Relaxed),
+        );
+    }
 
     fn is_cancelled(&self) -> bool {
-        self.0.is_cancelled()
+        self.cancel.is_cancelled() || self.space.as_ref().is_some_and(SpaceWatch::exhausted)
     }
 }
 
@@ -769,6 +836,9 @@ pub(super) fn preview(
     Ok(review.report)
 }
 
+/// Save the edited archive. It has no limit unless `limits` sets one: then
+/// the retained entries, the time and the archive bytes read, the source
+/// and the stage read back, are held to it.
 #[allow(clippy::too_many_arguments)] // The session's save call, plus the session.
 pub(super) fn save(
     session: &RarSession,
@@ -776,10 +846,49 @@ pub(super) fn save(
     edits: ArchiveEdits<'_>,
     destination: &Path,
     publication: Publication,
+    limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
 ) -> Result<WrittenArchive, ArchiveError> {
-    let plan = Plan::new(session, edits, destination, publication, cancel)?;
+    // rars counts what it reads of the source in the session's counter.
+    let budget = WriteBudget::new("RAR save", limits).counting(&session.read);
+    budget.run(cancel, |cancel| {
+        let plan = Plan::new(session, edits, destination, publication, cancel)?;
+        check_entries(
+            limits,
+            "RAR save",
+            plan.expected.iter().map(|retained| retained.size),
+        )?;
+        save_planned(
+            session,
+            plan,
+            policy,
+            edits,
+            publication,
+            &budget,
+            cancel,
+            review,
+            progress,
+        )
+    })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the session's save call with its plan and budget in place of the destination and limits"
+)]
+fn save_planned(
+    session: &RarSession,
+    plan: Plan,
+    policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
+    publication: Publication,
+    budget: &WriteBudget,
+    cancel: &CancellationToken,
+    review: Option<&ReviewRewrite<'_>>,
+    progress: &WorkProgressSink,
+) -> Result<WrittenArchive, ArchiveError> {
     let mut reviewed = review
         .map(|_| plan.review(session, policy, edits, publication, cancel))
         .transpose()?;
@@ -800,10 +909,10 @@ pub(super) fn save(
     };
     // A copied file is not decoded, and the output gets a recovery record
     // of its own, so damage in the source must not pass into it unseen.
-    let copy_check = check_copies(session, &expected, cancel)?;
+    let copy_check = check_copies(session, &expected, cancel, progress)?;
 
     let mut staging = StagingZip::new(&target)?;
-    let (file, written_identity) = staging.create_file()?;
+    let file = staging.create_file()?;
     if let Some(existing) = &existing {
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
@@ -812,8 +921,27 @@ pub(super) fn save(
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| ArchiveError::Io("the private save folder has no path".into()))?;
-    write(session, &mut writer, &payloads, &file, &directory, cancel)?;
+    progress.step(WorkPhase::Writing, 0, expected.len() as u64, 0);
+    let watch = Arc::new(
+        Watch::new(cancel, progress, expected.len())
+            .keeping_reserve(SpaceWatch::new(&target.parent)?),
+    );
+    write(
+        session,
+        &mut writer,
+        &payloads,
+        &file,
+        &directory,
+        &watch,
+        budget.meter(),
+    )?;
     drop(writer);
+    progress.step(
+        WorkPhase::Writing,
+        expected.len() as u64,
+        expected.len() as u64,
+        file.metadata()?.len(),
+    );
     #[cfg(test)]
     if let Some(hook) = AFTER_WRITE.with(|slot| slot.borrow_mut().take()) {
         hook(&mut file.try_clone()?.into_std());
@@ -839,6 +967,8 @@ pub(super) fn save(
     }
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
     // Bind approval to the stage that is verified, including metadata
     // changes that do not advance its modification time.
     let reviewed_stage = reviewed
@@ -846,13 +976,16 @@ pub(super) fn save(
         .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
         .transpose()?;
     drop(file);
+    // No handle that wrote the stage stays open once the session below is
+    // opened and stamped: see reopen_written.
     #[cfg(windows)]
-    let written_identity = if reviewed_stage.is_some() {
+    let identity = if reviewed_stage.is_some() {
         staging.seal_for_review(written_identity)?
     } else {
-        written_identity
+        staging.reopen_written(written_identity)?
     };
-    let identity = written_identity;
+    #[cfg(not(windows))]
+    let identity = staging.reopen_written(written_identity)?;
 
     staging.verify()?;
     let mut staged = staging.open_file()?;
@@ -865,9 +998,11 @@ pub(super) fn save(
         comment.as_deref(),
         session,
         copy_check,
+        budget.meter(),
         cancel,
+        progress,
     )?;
-    let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
+    let stamp = SourceStamp::of(&staged)?;
 
     // Open the verified stage under its new name before publishing, so
     // nothing after publication can fail or be canceled. Entry IDs follow
@@ -888,27 +1023,27 @@ pub(super) fn save(
     staged.rewind()?;
     // The archive starts where it was written and verified, after the
     // program of a self-extracting archive.
-    let opened = RarProvider
-        .open_at(
-            ProviderSource {
-                path: target.path.clone(),
-                file: staged,
-            },
-            &new_policy,
-            &ArchiveLimits {
-                max_entries: ArchiveLimits::default()
-                    .max_entries
-                    .max(expected.len() as u64),
-                ..ArchiveLimits::default()
-            },
-            cancel,
-            Some(session.start),
-            None,
-        )
-        .map_err(|error| match error {
-            ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
-            error => error,
-        })?;
+    let open_written = |file: File, cancel: &CancellationToken| {
+        RarProvider
+            .open_at(
+                ProviderSource {
+                    meter: budget.meter().clone(),
+                    ..ProviderSource::new(target.path.clone(), file)
+                },
+                &new_policy,
+                // Reading the listing back is part of the save, which keeps
+                // its own limits.
+                &ArchiveLimits::user_started(),
+                cancel,
+                Some(session.start),
+                None,
+            )
+            .map_err(|error| match error {
+                ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
+                error => error,
+            })
+    };
+    let opened = open_written(staged, cancel)?;
     if opened.contents.entries.len() != expected.len() {
         return Err(ArchiveError::DestinationChanged);
     }
@@ -940,6 +1075,7 @@ pub(super) fn save(
     }
     session.check_unchanged()?;
     staging.verify_file(&identity, &stamp)?;
+    budget.check()?;
     if let Some(reviewed) = &reviewed {
         reviewed.file.verify(
             (source.as_file(), &session.path),
@@ -951,11 +1087,13 @@ pub(super) fn save(
         existing.verify_unchanged(&target)?;
     }
     cancel.check()?;
-    if existing.is_some() {
+    let opened = if existing.is_some() {
         staging.replace(&identity)?;
+        opened
     } else {
         staging.publish(&identity)?;
-    }
+        opened
+    };
     warnings.extend(target.sync_parent().err().map(|error| {
         format!("the new archive is published, but flushing its folder entry failed: {error}")
     }));
@@ -1036,14 +1174,16 @@ fn check_copies(
     session: &RarSession,
     expected: &[Expected],
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<CopyCheck, ArchiveError> {
     if !session.facts.recovery_record || expected.iter().all(|planned| planned.copied.is_none()) {
         return Ok(CopyCheck::Unchecked);
     }
+    progress.step(WorkPhase::Checking, 0, session.members.len() as u64, 0);
     if recovery_record_finds_no_damage(session, cancel)? {
         return Ok(CopyCheck::RecoveryRecord);
     }
-    decode_copies(session, expected, cancel)?;
+    decode_copies(session, expected, cancel, progress)?;
     Ok(CopyCheck::Decoded)
 }
 
@@ -1081,7 +1221,9 @@ fn decode_copies(
     session: &RarSession,
     expected: &[Expected],
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<(), ArchiveError> {
+    let total = session.members.len() as u64;
     let copied: HashSet<usize> = expected
         .iter()
         .filter(|planned| planned.copied.is_some())
@@ -1098,6 +1240,7 @@ fn decode_copies(
         |_member| {
             let index = next;
             next += 1;
+            progress.step(WorkPhase::Checking, index as u64, total, 0);
             Ok(if copied.contains(&index) {
                 ExtractionDecision::Extract(Box::new(io::sink()))
             } else {
@@ -1138,6 +1281,7 @@ fn same_bytes(
     (source, from): (&mut File, u64),
     (stage, to): (&mut File, u64),
     length: u64,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
 ) -> Result<bool, ArchiveError> {
     const CHUNK: usize = 64 << 10;
@@ -1152,6 +1296,7 @@ fn same_bytes(
         if stage.read_exact(&mut found[..count]).is_err() || expected[..count] != found[..count] {
             return Ok(false);
         }
+        meter.add(2 * count as u64);
         remaining -= count as u64;
     }
     Ok(true)
@@ -1162,7 +1307,8 @@ fn same_bytes(
 /// after it, at the stage's position.
 fn copy_program(
     session: &RarSession,
-    output: &mut File,
+    output: &mut dyn Write,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     if session.start == 0 {
@@ -1173,6 +1319,7 @@ fn copy_program(
     if io::copy(&mut program, output)? != session.start {
         return Err(ArchiveError::SourceChanged);
     }
+    meter.add(session.start);
     cancel.check()
 }
 
@@ -1180,6 +1327,7 @@ fn copy_program(
 fn verify_program(
     session: &RarSession,
     staged: &File,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     const CHUNK: usize = 64 << 10;
@@ -1203,6 +1351,7 @@ fn verify_program(
         if expected[..count] != found[..count] {
             return Err(changed());
         }
+        meter.add(2 * count as u64);
         remaining -= count as u64;
     }
     Ok(())
@@ -1217,10 +1366,12 @@ fn write(
     payloads: &[RewritePayload],
     file: &cap_std::fs::File,
     directory: &Path,
-    cancel: &CancellationToken,
+    watch: &Arc<Watch>,
+    meter: &ReadMeter,
 ) -> Result<(), ArchiveError> {
+    let cancel = &watch.cancel;
     let mut output = file.try_clone()?.into_std();
-    copy_program(session, &mut output, cancel)?;
+    copy_program(session, &mut SpaceChecked::new(&mut output), meter, cancel)?;
     let staging = RewriteStaging {
         directory: PathBuf::from(directory),
         max_staged_bytes: rars::rewrite_payload_bytes(payloads)
@@ -1229,7 +1380,6 @@ fn write(
     // A spool goes beside the output, never into a small temporary file
     // system.
     let resources = WriterResources::default().with_temp_dir(directory);
-    let watch = Arc::new(Watch(cancel.clone()));
     let token = ReadCancellation::from_flag(cancel.shared_flag());
     let read = ArchiveReadOptions::new()
         .with_cancellation(&token)
@@ -1240,10 +1390,13 @@ fn write(
         payloads,
         read,
         &staging,
-        Some(Arc::clone(&watch) as Arc<dyn WriteProgress>),
+        Some(Arc::clone(watch) as Arc<dyn WriteProgress>),
         builder,
-        |builder| builder.write_to_file(&mut output, &resources, Some(&*watch)),
+        |builder| builder.write_to_file(&mut output, &resources, Some(&**watch)),
     );
+    if let Some(error) = watch.shortage() {
+        return Err(error);
+    }
     cancel.check()?;
     written.map_err(|error| {
         // Opening reads only headers, so a damaged file in the source shows
@@ -1295,26 +1448,36 @@ impl Write for DecodedWriter {
 /// decoding. A copied file is not decoded again: its header must say what
 /// the source's said, its coding must be the source's and its packed bytes
 /// must equal the source's, byte for byte; it counts as checked by its
-/// CRC32 when `copy_check` decoded it from the source.
+/// CRC32 when `copy_check` decoded it from the source. The bytes it reads
+/// of the stage and the source go to `meter`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the plan, the source and the save's meter, cancel and progress"
+)]
 fn verify(
     staged: &File,
     expected: &[Expected],
     comment: Option<&[u8]>,
     session: &RarSession,
     copy_check: CopyCheck,
+    meter: &ReadMeter,
     cancel: &CancellationToken,
+    progress: &WorkProgressSink,
 ) -> Result<bool, ArchiveError> {
+    let total = expected.len() as u64;
+    progress.step(WorkPhase::CheckingWritten, 0, total, 0);
     let source = &session.facts;
     let mismatch =
         |what: String| ArchiveError::InvalidArchive(format!("the written RAR archive {what}"));
-    verify_program(session, staged, cancel)?;
+    verify_program(session, staged, meter, cancel)?;
     let token = ReadCancellation::from_flag(cancel.shared_flag());
     // The archive must start right after the program, if there is one.
     let archive = parse_at(
         staged,
         session.start,
-        &Arc::default(),
+        &meter.counter(),
         ArchiveReadOptions::new().with_cancellation(&token),
+        &crate::archive::OpenProgressSink::default(),
     )
     .map_err(|error| match map_error(&error, None) {
         ArchiveError::InvalidArchive(message) => mismatch(format!("cannot be read: {message}")),
@@ -1427,6 +1590,7 @@ fn verify(
     // The file being decoded, finished when the next member starts.
     let mut decoding: Option<usize> = None;
     let mut next = 0;
+    let mut checked_bytes = 0_u64;
     let mut failure: Option<ArchiveError> = None;
     let result = archive.extract_with_control_and_errors(
         ArchiveReadOptions::new()
@@ -1442,6 +1606,13 @@ fn verify(
             }
             let index = next;
             next += 1;
+            progress.step(
+                WorkPhase::CheckingWritten,
+                index as u64,
+                total,
+                checked_bytes,
+            );
+            checked_bytes = checked_bytes.saturating_add(expected[index].size);
             if member_kind(member) != MemberKind::File || expected[index].copied.is_some() {
                 return Ok(ExtractionDecision::Skip);
             }
@@ -1465,6 +1636,7 @@ fn verify(
     if next != expected.len() {
         return Err(mismatch("ends before its last entry".into()));
     }
+    progress.step(WorkPhase::CheckingWritten, total, total, checked_bytes);
     // Both archives start after the program of a self-extracting archive.
     let (mut source_file, mut stage_file) = (session.reopen()?, staged.try_clone()?);
     let at = |offset: u64| {
@@ -1480,6 +1652,7 @@ fn verify(
                 (&mut source_file, at(from.start)?),
                 (&mut stage_file, at(to.start)?),
                 length,
+                meter,
                 cancel,
             )?
         {
@@ -1490,4 +1663,73 @@ fn verify(
         }
     }
     Ok(all_crc32)
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::archive::WorkProgress;
+
+    #[test]
+    fn watch_counts_packed_entries_and_written_bytes() {
+        let seen = Arc::new(Mutex::new(Vec::<WorkProgress>::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            // A slow receiver sees every report, since each comes later than
+            // the sink's interval after the last one.
+            WorkProgressSink::new(move |sample| {
+                seen.lock().unwrap().push(sample);
+                std::thread::sleep(std::time::Duration::from_millis(110));
+            })
+        };
+        let watch = Watch::new(&CancellationToken::new(), &sink, 2);
+        let finished = |index| WriteProgressEvent::EntryFinished {
+            operation: WriteOperation::Compression,
+            index,
+            total_entries: 2,
+            name: b"a",
+            input_bytes: 1,
+        };
+        watch.report(finished(1));
+        // Staging decodes a source payload; it is not an entry written.
+        watch.report(WriteProgressEvent::EntryFinished {
+            operation: WriteOperation::Staging,
+            index: 0,
+            total_entries: 2,
+            name: b"b",
+            input_bytes: 1,
+        });
+        watch.report(WriteProgressEvent::BytesWritten {
+            completed_bytes: 300,
+        });
+        watch.report(finished(0));
+        watch.report(WriteProgressEvent::Advanced {
+            operation: WriteOperation::Emission,
+            completed_bytes: 200,
+            total_bytes: 400,
+            pass: 1,
+        });
+        let seen = seen.lock().unwrap();
+        let steps: Vec<_> = seen
+            .iter()
+            .map(|sample| (sample.phase, sample.done, sample.total, sample.bytes))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                (WorkPhase::Writing, 1, 2, 0),
+                (WorkPhase::Writing, 1, 2, 300),
+                (WorkPhase::Writing, 2, 2, 300),
+                // Bytes never go back.
+                (WorkPhase::Writing, 2, 2, 300),
+            ]
+        );
+        let cancel = CancellationToken::new();
+        let watch = Watch::new(&cancel, &WorkProgressSink::default(), 1);
+        assert!(!watch.is_cancelled());
+        cancel.cancel();
+        assert!(watch.is_cancelled());
+    }
 }

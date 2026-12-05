@@ -1245,6 +1245,104 @@ fn canceling_native_metadata_review_during_close_keeps_the_archive_and_edits() {
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
+/// A TAR in two gzip members, which a save writes as one: the review lists
+/// the change before anything is published.
+#[test]
+fn a_compressed_tar_save_lists_what_its_stream_loses_before_saving() {
+    use arcforge_core::archive::stream::{StreamFormat, StreamWriteOptions, create_stream};
+    use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
+        plan_new_archive_inputs,
+    };
+
+    let fixture = Fixture::new(b"unused.txt");
+    let cancel = CancellationToken::new();
+    let plan = |paths: &[PathBuf]| {
+        plan_new_archive_inputs(paths, &InputLimits::default(), &cancel).unwrap()
+    };
+    let keep = fixture.directory.join("keep.txt");
+    let drop = fixture.directory.join("drop.txt");
+    fs::write(&keep, b"keep").unwrap();
+    fs::write(&drop, b"drop").unwrap();
+    let tar = fixture.directory.join("notes.tar");
+    create_archive(
+        &plan(&[keep, drop]),
+        &tar,
+        &CreateOptions {
+            format: CreateFormat::Tar(TarWriteOptions {
+                variant: TarVariant::Pax,
+                compression: None,
+            }),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let bytes = fs::read(&tar).unwrap();
+    let mut source = Vec::new();
+    for (index, part) in [&bytes[..1024], &bytes[1024..]].into_iter().enumerate() {
+        let input = fixture.directory.join(format!("part{index}"));
+        fs::write(&input, part).unwrap();
+        let output = fixture.directory.join(format!("part{index}.gz"));
+        create_stream(
+            &plan(&[input]),
+            &output,
+            &StreamWriteOptions {
+                format: StreamFormat::Gzip,
+                level: 6,
+            },
+            false,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        source.extend(fs::read(&output).unwrap());
+    }
+    let path = fixture.directory.join("notes.tar.gz");
+    fs::write(&path, &source).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path.clone(), &context);
+    finish_job(&mut workspace);
+    let drop = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .position(|entry| entry.name.display == "drop.txt");
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == drop)
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    wait_for_save_review(&mut workspace);
+    workspace.set_native_input_review(Box::new(|alert, _| {
+        assert_eq!(alert.question, "Save these archive changes?");
+        let details = alert.details.unwrap();
+        assert!(
+            details.contains(
+                "Compressed stream · The 2 gzip members become one, and the headers after the first are not kept."
+            ),
+            "{details}"
+        );
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&path).unwrap(), source);
+}
+
 #[test]
 fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
     let fixture = Fixture::new(b"unused.txt");
@@ -4350,6 +4448,8 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             how: crate::jobs::OpenAs::Document,
             mode: crate::jobs::ViewMode::Outline,
             password: None,
+            open_as: None,
+            sidecars: Vec::new(),
         },
     };
     worker
@@ -4487,7 +4587,10 @@ fn assert_extraction_review_preserves_native_paths(
 fn prepared_views_search_full_names_and_include_implicit_directories() {
     let fixture = Fixture::new(b"outer/inner/Report.txt");
     let document = fixture.document();
-    assert_eq!(document.folders, ["outer/", "outer/inner/"]);
+    assert_eq!(
+        document.folders.iter().collect::<Vec<_>>(),
+        ["outer/", "outer/inner/"]
+    );
     let cancel = CancellationToken::new();
     assert_eq!(
         document
@@ -4695,7 +4798,7 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
     ] {
         let folder = document
             .folders
-            .binary_search(&path.to_owned())
+            .binary_search(path)
             .expect("prepared folder");
         assert_eq!(document.folder_has_subfolders(folder), subfolders, "{path}");
         assert_eq!(
@@ -5389,7 +5492,9 @@ fn inspector_property_card_keeps_labels_and_values_visible_at_high_zoom() {
                 )),
                 ..Default::default()
             },
-            |ui| macos_inspector_card(ui, &rows),
+            |ui| {
+                macos_inspector_card(ui, &rows);
+            },
         );
         output.textures_delta.clear();
         let painted = |label| {
@@ -8935,6 +9040,7 @@ mod drag_targets;
 mod extraction_sheet;
 mod help;
 mod inline_rename;
+mod large_open;
 mod layout;
 mod native_paths;
 mod open_failure;
@@ -8948,6 +9054,7 @@ mod staged_changes;
 mod support;
 mod temporary_copies;
 mod testing;
+mod user_started_work;
 
 /// A parent without native handles, as in a headless test.
 pub(crate) struct NoNativeParent;
@@ -9007,9 +9114,12 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("settings.json");
     let context = egui::Context::default();
+    // Without a saved profile the desktop starts with No Limits; Use
+    // Standard saves the user's explicit choice.
     let (mut workspace, asked) =
         workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(0));
     workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::NoLimits);
     workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
     assert!(!workspace.toolbar_state().can_save);
     assert!(workspace.hold_window_close());
@@ -9018,16 +9128,46 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     workspace.service_write_limits(&NoNativeParent, &context);
     assert!(workspace.has_staged_edits());
     assert!(workspace.toolbar_state().can_save);
-    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::Standard);
     let alerts = asked.lock().unwrap();
     let detail = &alerts[0].detail;
-    assert!(
-        detail.contains("Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes")
+    assert!(detail.contains("Active · No Limits · no entry, size, read or time limit."));
+    assert!(detail.contains(
+        "Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100,000 entries."
+    ));
+    assert!(detail.contains(
+        "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, any number of entries."
+    ));
+    let labels: Vec<_> = alerts[0]
+        .actions
+        .iter()
+        .map(|action| &*action.label)
+        .collect();
+    assert_eq!(labels, ["Use Standard", "Use Large Archives"]);
+    drop(alerts);
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::Standard
     );
-    assert!(
-        detail
-            .contains("Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes")
-    );
+
+    // The saved Standard stays after a restart; the second action chooses
+    // Large Archives.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(1));
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::Standard);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    let alerts = asked.lock().unwrap();
+    assert!(alerts[0].detail.contains("Active · Standard"));
+    let labels: Vec<_> = alerts[0]
+        .actions
+        .iter()
+        .map(|action| &*action.label)
+        .collect();
+    assert_eq!(labels, ["Remove Limits", "Use Large Archives"]);
     drop(alerts);
     drop(workspace);
     assert_eq!(
@@ -9051,6 +9191,26 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     assert_eq!(
         Settings::load(&path).unwrap().zip_write_profile(),
         ZipWriteProfile::LargeArchives
+    );
+
+    // Remove Limits goes back to No Limits.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(0));
+    workspace.load_settings(path.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::NoLimits);
+    let labels: Vec<_> = asked.lock().unwrap()[0]
+        .actions
+        .iter()
+        .map(|action| action.label.to_string())
+        .collect();
+    assert_eq!(labels, ["Remove Limits", "Use Standard"]);
+    assert_eq!(workspace.status, "ZIP write limits · No Limits");
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::NoLimits
     );
 }
 
@@ -9195,8 +9355,9 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
         .capture_pending_alert()
         .expect("the capture observer must see the presented system alert");
     assert_eq!(alert.question, "ZIP Write Limits");
-    assert!(alert.detail.contains("Active · Standard"));
-    assert_eq!(alert.actions[0].label, "Use Large Archives");
+    assert!(alert.detail.contains("Active · No Limits"));
+    assert_eq!(alert.actions[0].label, "Use Standard");
+    assert_eq!(alert.actions[1].label, "Use Large Archives");
 }
 
 #[test]
@@ -9225,7 +9386,7 @@ fn a_native_alert_asks_the_save_question_and_dont_save_closes() {
         alert
             .actions
             .iter()
-            .map(|action| (action.label, action.access_key))
+            .map(|action| (action.label.as_ref(), action.access_key))
             .collect::<Vec<_>>(),
         [("Save", 'S'), ("Don't Save", 'n')]
     );
@@ -9260,6 +9421,35 @@ fn a_cancelled_or_unavailable_native_alert_keeps_the_document() {
             "{answer:?}: {:?}",
             workspace.error
         );
+    }
+}
+
+/// Without a presenter and a window, macOS cannot ask in an alert that
+/// belongs to ArcForge, so the close prompt is unavailable at once: the
+/// edits stay and the user is told. Elsewhere the test build's stand-in
+/// for rfd is an alert that nobody answers.
+#[test]
+fn without_a_presenter_or_window_the_macos_close_prompt_is_unavailable() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.close(&context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.document.is_some());
+    assert!(workspace.toolbar_state().dirty);
+    if cfg!(target_os = "macos") {
+        assert!(workspace.transition.is_none());
+        assert!(
+            workspace
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("could not ask")),
+            "{:?}",
+            workspace.error
+        );
+    } else {
+        assert!(workspace.alert_pending());
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
     }
 }
 

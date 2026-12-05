@@ -215,10 +215,12 @@ mod terminal {
     use super::{Key, edit_line};
 
     /// The controlling terminal with echo and line editing off; dropping it
-    /// restores the settings it found.
+    /// restores the settings it found. While it lives, the interrupt
+    /// handler restores them too before it ends the process.
     struct Raw {
         terminal: File,
         saved: Termios,
+        _hold: crate::interrupt::TerminalHold,
     }
 
     impl Raw {
@@ -236,8 +238,19 @@ mod terminal {
             );
             raw.special_codes[SpecialCodeIndex::VMIN] = 1;
             raw.special_codes[SpecialCodeIndex::VTIME] = 0;
+            // ISIG is off, so a signal sent from elsewhere, such as
+            // SIGTERM, does not end the prompt; the handler ends the
+            // process after its grace and puts these settings back first.
+            let restore = (terminal.try_clone()?, saved.clone());
+            let hold = crate::interrupt::hold_terminal(move || {
+                let _ = tcsetattr(&restore.0, OptionalActions::Now, &restore.1);
+            });
             tcsetattr(&terminal, OptionalActions::Now, &raw)?;
-            Ok(Self { terminal, saved })
+            Ok(Self {
+                terminal,
+                saved,
+                _hold: hold,
+            })
         }
 
         fn byte(&mut self) -> io::Result<Option<u8>> {
@@ -374,6 +387,10 @@ mod terminal {
 
     pub(super) fn read_line(prompt: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
         let console = RawConsole::open()?;
+        // Ctrl+Break and closing the window still reach the handler, which
+        // puts the console mode back before it ends the process.
+        let restore = console.restorer()?;
+        let _hold = crate::interrupt::hold_terminal(move || restore.restore());
         console.write(prompt)?;
         let line = edit_line(|| key(&console));
         console.write("\r\n")?;

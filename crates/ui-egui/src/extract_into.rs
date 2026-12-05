@@ -292,9 +292,12 @@ pub(super) fn allowed(item: &PreviewItem) -> &'static [ConflictChoice] {
     };
     let folder_there = item.existing == Some(ExistingKind::Directory);
     match reason {
-        BlockReason::FolderInTheWay | BlockReason::NotAFolder | BlockReason::SourceArchive => {
-            &[C::KeepBoth, C::Skip]
-        }
+        // Without a stage the item cannot be replaced safely; the review's
+        // warning says why.
+        BlockReason::FolderInTheWay
+        | BlockReason::NotAFolder
+        | BlockReason::SourceArchive
+        | BlockReason::StageUnavailable => &[C::KeepBoth, C::Skip],
         // The core names the kind mismatch; this also covers an item whose
         // kind does not match the output.
         BlockReason::Exists if item.directory != folder_there => &[C::KeepBoth, C::Skip],
@@ -522,6 +525,11 @@ pub(super) fn conflicts_ui(
         "Choose what to do with each one. Nothing has been written yet."
     });
     ui.small(conflicts.summary());
+    // Why an item cannot be replaced, or a folder gets no metadata.
+    for warning in &conflicts.preview.warnings {
+        ui.add_space(6.0);
+        ui.label(escape_display(warning));
+    }
     let mut step = ConflictStep::Stay;
     if count > 0 {
         ui.add_space(8.0);

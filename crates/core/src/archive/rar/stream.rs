@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rars::{ArchiveReadOptions, ExtractionDecision, ExtractionErrorAction, ReadCancellation};
 
@@ -31,12 +31,16 @@ use super::super::{
     ArchiveError, ArchivePassword, CancellationToken, DownloadMark, EntryId, StreamLimits,
     StreamProgress, StreamTotals, StreamedEntry,
 };
-use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, member_kind};
+use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, member_kind, volumes};
 
 /// Bytes a member's writer collects before it sends them on.
 const CHUNK_BYTES: usize = 256 * 1024;
 /// Chunks in flight between the decoder and the caller's sink.
 const CHANNEL_CHUNKS: usize = 8;
+/// How often a wait for the producer checks cancellation and reports
+/// progress, so decoding that is discarded, such as the members before an
+/// entry in a solid archive, can be canceled at once.
+const WAIT_SLICE: Duration = Duration::from_millis(20);
 
 enum Message {
     Data(usize, Vec<u8>),
@@ -98,12 +102,17 @@ struct Producer {
 }
 
 impl Producer {
+    /// `discarded` counts, by their recorded size, the members rars decodes
+    /// only for the history of the wanted ones.
     fn spawn(
         session: &RarSession,
         wanted: BTreeSet<usize>,
         cancel: &CancellationToken,
+        discarded: Arc<AtomicU64>,
     ) -> Result<Self, ArchiveError> {
+        let solid = session.facts.solid;
         let archive = session.archive.clone();
+        let volume_set = session.volumes.clone();
         let members = session.members.clone();
         // The thread holds its own handle to the session's password; the
         // bytes are not copied.
@@ -141,11 +150,45 @@ impl Producer {
                 let mut options = ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     // Skipping a solid member means decoding it; the user
-                    // started this work and can cancel it.
+                    // started this work, sees its progress and can cancel it.
                     .with_solid_skip_budget(u64::MAX)
                     .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
                     .with_member_error_handler(&on_error);
                 options.password = password.as_ref().map(ArchivePassword::expose);
+                if let Some(volume_set) = volume_set {
+                    let wanted: BTreeSet<usize> = set
+                        .iter()
+                        .copied()
+                        .filter(|&index| members.get(index).is_some_and(has_data))
+                        .collect();
+                    let current = std::cell::Cell::new(0usize);
+                    let writer = |index: usize| ChannelWriter {
+                        index,
+                        buffer: Vec::new(),
+                        sender: sender.clone(),
+                    };
+                    let result = volumes::walk_set(
+                        &volume_set,
+                        &members,
+                        &wanted,
+                        options,
+                        &mut |index| {
+                            current.set(index);
+                            Ok(Box::new(writer(index)))
+                        },
+                        &mut |index, target| {
+                            current.set(index);
+                            let mut out = writer(index);
+                            out.write_all(target)?;
+                            out.flush()?;
+                            Ok(())
+                        },
+                    );
+                    let at = current.get();
+                    let result = result.map_err(|error| map_error(&error, Some(at as EntryId)));
+                    let _ = errors.send(Message::End(result));
+                    return;
+                }
                 let mut next = 0usize;
                 let current = std::cell::Cell::new(0usize);
                 let result = archive.extract_with_control(options, |member| {
@@ -168,6 +211,16 @@ impl Producer {
                             sender: sender.clone(),
                         })))
                     } else {
+                        if solid && has_data(member) {
+                            // rars decodes it for the history of the members
+                            // after it.
+                            let size = member.meta.unpacked_size;
+                            let _ = discarded.try_update(
+                                Ordering::Relaxed,
+                                Ordering::Relaxed,
+                                |total| Some(total.saturating_add(size)),
+                            );
+                        }
                         Ok(ExtractionDecision::Skip)
                     }
                 });
@@ -188,12 +241,27 @@ impl Producer {
         })
     }
 
-    fn receive(&mut self) -> Option<Message> {
-        let message = self.receiver.as_ref()?.recv().ok()?;
+    /// The next message. While the producer works on something else, such
+    /// as decoding the members before the wanted one, `waiting` runs every
+    /// [`WAIT_SLICE`] to check cancellation and report progress.
+    fn receive(
+        &mut self,
+        waiting: &mut dyn FnMut() -> Result<(), ArchiveError>,
+    ) -> Result<Option<Message>, ArchiveError> {
+        let Some(receiver) = self.receiver.as_ref() else {
+            return Ok(None);
+        };
+        let message = loop {
+            match receiver.recv_timeout(WAIT_SLICE) {
+                Ok(message) => break message,
+                Err(mpsc::RecvTimeoutError::Timeout) => waiting()?,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+            }
+        };
         if let Message::End(_) = message {
             self.ended = true;
         }
-        Some(message)
+        Ok(Some(message))
     }
 
     /// Whether this producer can still deliver `index`.
@@ -231,6 +299,13 @@ pub(in crate::archive) struct RarEntries<'a> {
     resumable: bool,
     /// The session's read count when the stream began.
     read_before: u64,
+    /// Bytes decoded only to reach wanted entries, by every producer of
+    /// this stream.
+    discarded: Arc<AtomicU64>,
+    /// The `discarded` count this stream last reported. It is kept across
+    /// entries, so the first report happens even when the producer counted
+    /// the members before an entry before `pump` began to wait for it.
+    reported_discarded: u64,
 }
 
 impl<'a> RarEntries<'a> {
@@ -250,6 +325,8 @@ impl<'a> RarEntries<'a> {
             producer: None,
             resumable: false,
             read_before: session.read.load(Ordering::Relaxed),
+            discarded: Arc::new(AtomicU64::new(0)),
+            reported_discarded: 0,
         }
     }
 
@@ -315,7 +392,12 @@ impl<'a> RarEntries<'a> {
             // The producer reads through the handle the archive was opened
             // with; the path must still name that file.
             self.session.reopen()?;
-            self.producer = Some(Producer::spawn(self.session, wanted, &self.cancel)?);
+            self.producer = Some(Producer::spawn(
+                self.session,
+                wanted,
+                &self.cancel,
+                Arc::clone(&self.discarded),
+            )?);
         }
         Ok(())
     }
@@ -355,6 +437,8 @@ impl<'a> RarEntries<'a> {
         // A hard link or copy reads the file it names.
         let index = self.session.data_index(entry)?;
         self.ensure_producer(index)?;
+        #[cfg(test)]
+        test_hooks::let_the_producer_count_ahead(&self.discarded);
         let mut producer = self.producer.take().expect("a producer was just set");
         let pumped = pump(
             &mut producer,
@@ -366,8 +450,10 @@ impl<'a> RarEntries<'a> {
                 deadline: self.started.checked_add(self.limits.operation_timeout),
                 read: Arc::clone(&self.session.read),
                 read_limit: self.read_before.saturating_add(self.limits.max_read_bytes),
+                discarded: Arc::clone(&self.discarded),
             },
             &self.cancel,
+            &mut self.reported_discarded,
             sink,
             progress,
         );
@@ -406,6 +492,8 @@ struct Wanted {
     /// The session's read count, and the count at which reading must stop.
     read: Arc<AtomicU64>,
     read_limit: u64,
+    /// Bytes decoded only to reach wanted entries.
+    discarded: Arc<AtomicU64>,
 }
 
 enum Verdict {
@@ -420,11 +508,13 @@ struct Pumped {
     verdict: Verdict,
 }
 
-/// Copy the wanted entry's bytes from the producer into `sink`.
+/// Copy the wanted entry's bytes from the producer into `sink`. `reported`
+/// is the `discarded` count the stream last reported.
 fn pump(
     producer: &mut Producer,
     wanted: Wanted,
     cancel: &CancellationToken,
+    reported: &mut u64,
     sink: &mut dyn Write,
     progress: &mut dyn FnMut(StreamProgress),
 ) -> Pumped {
@@ -436,35 +526,66 @@ fn pump(
         deadline,
         read,
         read_limit,
+        discarded,
     } = wanted;
     let mut written = 0u64;
     let fatal = |written, error| Pumped {
         written,
         verdict: Verdict::Fatal(error),
     };
+    let limits = || -> Result<(), ArchiveError> {
+        cancel.check()?;
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(ArchiveError::LimitExceeded("extraction time".into()));
+        }
+        if read.load(Ordering::Relaxed) > read_limit {
+            return Err(ArchiveError::LimitExceeded("archive bytes read".into()));
+        }
+        Ok(())
+    };
+    let report = |discarded: u64, written: u64, progress: &mut dyn FnMut(StreamProgress)| {
+        progress(StreamProgress {
+            entry_id: entry,
+            bytes_discarded: discarded,
+            entry_bytes_written: written,
+            total_bytes_written: before.saturating_add(written),
+            entry_size: size,
+        });
+    };
+    // Report the members decoded to reach the entry when their count grew
+    // since the stream last reported it.
+    let catch_up = |written: u64, reported: &mut u64, progress: &mut dyn FnMut(StreamProgress)| {
+        let now = discarded.load(Ordering::Relaxed);
+        if now != *reported {
+            *reported = now;
+            report(now, written, progress);
+        }
+    };
     loop {
-        let Some(message) = producer.receive() else {
-            return fatal(
-                written,
-                ArchiveError::Io("the RAR reader stopped without a result".into()),
-            );
+        // While rars decodes the members before the entry, the wait checks
+        // cancellation and reports how far it got; there is no cap on it.
+        let mut waiting = || -> Result<(), ArchiveError> {
+            cancel.check()?;
+            catch_up(written, reported, progress);
+            Ok(())
         };
+        let message = match producer.receive(&mut waiting) {
+            Ok(Some(message)) => message,
+            Ok(None) => {
+                return fatal(
+                    written,
+                    ArchiveError::Io("the RAR reader stopped without a result".into()),
+                );
+            }
+            Err(error) => return fatal(written, error),
+        };
+        // A message that was already waiting skips the wait, so the members
+        // decoded before it are reported here, before its own bytes.
+        catch_up(written, reported, progress);
         match message {
             Message::Data(at, chunk) if at == index => {
-                if let Err(error) = cancel.check() {
+                if let Err(error) = limits() {
                     return fatal(written, error);
-                }
-                if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                    return fatal(
-                        written,
-                        ArchiveError::LimitExceeded("extraction time".into()),
-                    );
-                }
-                if read.load(Ordering::Relaxed) > read_limit {
-                    return fatal(
-                        written,
-                        ArchiveError::LimitExceeded("archive bytes read".into()),
-                    );
                 }
                 if written.saturating_add(chunk.len() as u64) > size {
                     return Pumped {
@@ -478,12 +599,8 @@ fn pump(
                     return fatal(written, error.into());
                 }
                 written += chunk.len() as u64;
-                progress(StreamProgress {
-                    entry_id: entry,
-                    entry_bytes_written: written,
-                    total_bytes_written: before.saturating_add(written),
-                    entry_size: size,
-                });
+                *reported = discarded.load(Ordering::Relaxed);
+                report(*reported, written, progress);
             }
             Message::Done(at) if at == index => {
                 producer.position = Some(at);
@@ -617,6 +734,7 @@ impl EntryStream for RarEntries<'_> {
     fn totals(&self) -> StreamTotals {
         StreamTotals {
             bytes_read: self.bytes_read(),
+            bytes_discarded: self.discarded.load(Ordering::Relaxed),
             ..self.totals
         }
     }
@@ -636,5 +754,47 @@ impl EntryStream for RarEntries<'_> {
         self.session.check_unchanged()?;
         self.session.reopen()?;
         Ok(self.totals())
+    }
+}
+
+/// A test sets this on its thread to start waiting for an entry only once
+/// the producer has counted the members before it, as happens on a loaded
+/// machine when the decoder runs ahead of the caller.
+#[cfg(test)]
+pub(in crate::archive) mod test_hooks {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    thread_local! {
+        static AHEAD: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// While it is held, `read` on this thread waits for the producer.
+    pub(in crate::archive) struct ProducerAhead(());
+
+    pub(in crate::archive) fn producer_ahead() -> ProducerAhead {
+        AHEAD.set(true);
+        ProducerAhead(())
+    }
+
+    impl Drop for ProducerAhead {
+        fn drop(&mut self) {
+            AHEAD.set(false);
+        }
+    }
+
+    pub(super) fn let_the_producer_count_ahead(discarded: &AtomicU64) {
+        if !AHEAD.get() {
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while discarded.load(Ordering::Relaxed) == 0 {
+            assert!(
+                Instant::now() < deadline,
+                "the producer counted nothing before the entry"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }

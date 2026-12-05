@@ -48,7 +48,7 @@ mod tests;
 pub use copy::{
     CopyOrigin, CopyState, Released, RemoveFailure, Sensitivity, TemporaryCopy, Unkept, Unremoved,
 };
-pub use folder::{PrivateFolder, process_session};
+pub use folder::{PrivateFolder, end_process_session, process_session};
 pub use scan::{
     AbandonedSession, FoundCopy, FoundState, Recovered, RecoveryScan, ScanLimits, StaleSpools,
 };

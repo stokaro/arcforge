@@ -12,7 +12,7 @@ use serde::Serialize;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryId, EntryKind, FilenameEncoding, MetadataOperation, MetadataPolicy,
-    NameState,
+    NameState, WorkProgress, WorkProgressSink,
 };
 
 /// Entry-comment decoding is independent of filename decoding and EOCD comments.
@@ -146,6 +146,10 @@ pub struct Utf8ConversionPlan {
 /// Preview conversion of exact IDs, or all retained entries when `selected` is
 /// empty. No destination or source mutation occurs. Existing renames take
 /// precedence over already staged conversions; other staged entries are retained.
+///
+/// The user starts the conversion and can cancel it, so it has no entry,
+/// metadata, read or time limit: [`plan_utf8_conversion_with`] takes
+/// explicit limits and reports progress.
 pub fn plan_utf8_conversion(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
@@ -153,8 +157,32 @@ pub fn plan_utf8_conversion(
     comment_choice: CommentChoice,
     cancel: &CancellationToken,
 ) -> Result<Utf8ConversionPlan, ArchiveError> {
-    let limits = ArchiveLimits::default();
+    plan_utf8_conversion_with(
+        snapshot,
+        edits,
+        selected,
+        comment_choice,
+        &ArchiveLimits::user_started(),
+        cancel,
+        &WorkProgressSink::default(),
+    )
+}
+
+/// [`plan_utf8_conversion`] under `limits`, which bound the entry count,
+/// the retained plan's bytes (`max_metadata_bytes`), the rereads that check
+/// the source (`max_read_bytes`) and the time, reporting how far it has
+/// come.
+pub fn plan_utf8_conversion_with(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    selected: &BTreeSet<EntryId>,
+    comment_choice: CommentChoice,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<Utf8ConversionPlan, ArchiveError> {
     let started = Instant::now();
+    let deadline = limits.deadline(started);
     let check = || {
         cancel.check()?;
         if started.elapsed() >= limits.operation_timeout {
@@ -210,6 +238,7 @@ pub fn plan_utf8_conversion(
         operation_timeout: limits.operation_timeout.saturating_sub(started.elapsed()),
         ..limits.clone()
     };
+    progress.report(WorkProgress::verifying());
     snapshot.session.verify_metadata(&verify_limits, cancel)?;
     let mut unresolved = Vec::new();
     for entry in &snapshot.entries {
@@ -231,8 +260,9 @@ pub fn plan_utf8_conversion(
     let mut rows = Vec::new();
     let mut conversions = Utf8Conversions::new();
     let mut combined = edits.utf8.clone();
-    for entry in &snapshot.entries {
+    for (index, entry) in snapshot.entries.iter().enumerate() {
         check()?;
+        progress.entry(index, snapshot.entries.len());
         if edits.removed.contains(&entry.id)
             || (!selected.is_empty() && !selected.contains(&entry.id))
         {
@@ -318,7 +348,7 @@ pub fn plan_utf8_conversion(
                 utf8: &staged,
                 ..edits
             },
-            started + limits.operation_timeout,
+            deadline,
             cancel,
         )?;
     }
@@ -328,6 +358,7 @@ pub fn plan_utf8_conversion(
         operation_timeout: limits.operation_timeout.saturating_sub(started.elapsed()),
         ..limits.clone()
     };
+    progress.report(WorkProgress::verifying());
     snapshot.session.verify_metadata(&final_limits, cancel)?;
     check()?;
     Ok(Utf8ConversionPlan {

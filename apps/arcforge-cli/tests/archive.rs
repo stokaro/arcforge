@@ -2111,6 +2111,9 @@ mod extract_into;
 #[path = "archive/open_failures.rs"]
 mod open_failures;
 
+#[path = "archive/large_open.rs"]
+mod large_open;
+
 #[path = "archive/integrity.rs"]
 mod integrity;
 
@@ -2122,8 +2125,23 @@ mod streams;
 #[path = "archive/rar.rs"]
 mod rar;
 
+#[path = "archive/tar.rs"]
+mod tar;
+
+#[path = "archive/write_limits.rs"]
+mod write_limits;
+
+#[path = "archive/volumes.rs"]
+mod volumes;
+
+#[path = "archive/layouts.rs"]
+mod layouts;
+
 #[path = "archive/passwords.rs"]
 mod passwords;
+
+#[path = "archive/nested.rs"]
+mod nested;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "archive/midnight_commander.rs"]

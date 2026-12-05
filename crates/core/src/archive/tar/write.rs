@@ -1,0 +1,978 @@
+//! Writing TAR headers in each variant, and creating a new TAR, raw or
+//! compressed, from a confirmed disk-input plan.
+//!
+//! A new archive goes into the same private stage beside the destination as
+//! a new ZIP, stream or RAR. Each file is read once through the ZIP writer's
+//! [`copy_verified`], so a file that changes while it is read is refused.
+//! The stage is then read back with ArcForge's own reader, through the
+//! stream decoder when it is compressed: every member must have the planned
+//! name, kind and size, and every file the CRC-32 of the bytes read from
+//! disk. Only then is the stage opened as the new document and linked to
+//! the chosen name.
+//!
+//! The output depends only on the inputs and options: owners are written
+//! as 0 without names, and nothing else from the machine is stored.
+
+use std::io::{self, BufWriter, Seek as _, Write};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use crc32fast::Hasher;
+use same_file::Handle;
+use serde::Serialize;
+
+use super::super::destination::DestinationParent;
+pub(super) use super::super::free_space::SpaceChecked;
+use super::super::metadata_policy::{
+    MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
+    MetadataRuleGroup, MetadataScope,
+};
+use super::super::provider::{StagingZip, check_zip_destination, copy_verified, verify_directory};
+use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
+use super::super::source::ReadMeter;
+use super::super::stream::{
+    CompressWriter, KeptHeader, StreamFormat, StreamWriteOptions, check_write_options,
+};
+use super::super::write_budget::WriteBudget;
+use super::super::{
+    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
+    CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy, InputAction,
+    NewArchiveInputs, StagedInput, StreamLimits,
+};
+use super::header::{BLOCK_BYTES, Block, put_base256, put_octal, seal};
+use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
+use super::parse::{self, MemberKind, WalkBudget, Walker};
+use super::pax::{self, PaxRecord, Timestamp};
+use super::{TarProvider, TarVariant};
+
+/// Raw TAR output is padded to whole records of this size, as tar's default
+/// blocking factor of 20 writes it.
+pub(super) const RECORD_BYTES: u64 = 10_240;
+
+/// The variant and compression of a new TAR.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct TarWriteOptions {
+    pub variant: TarVariant,
+    /// The stream around the TAR, or `None` for a raw `.tar`.
+    pub compression: Option<StreamWriteOptions>,
+}
+
+impl Default for TarWriteOptions {
+    fn default() -> Self {
+        Self {
+            variant: TarVariant::Pax,
+            compression: Some(StreamWriteOptions {
+                format: StreamFormat::Gzip,
+                level: 6,
+            }),
+        }
+    }
+}
+
+impl TarWriteOptions {
+    /// The suffix of a new file, without the leading dot.
+    pub const fn extension(&self) -> &'static str {
+        match self.compression {
+            None => "tar",
+            Some(options) => match options.format {
+                StreamFormat::Gzip => "tar.gz",
+                StreamFormat::Zlib => "tar.zz",
+                StreamFormat::Bzip2 => "tar.bz2",
+                StreamFormat::Xz => "tar.xz",
+                StreamFormat::LzmaAlone => "tar.lzma",
+                StreamFormat::Zstd => "tar.zst",
+                StreamFormat::Brotli => "tar.br",
+                StreamFormat::Lzip => "tar.lz",
+                StreamFormat::Compress => "tar.Z",
+            },
+        }
+    }
+
+    /// "PAX · gzip 6".
+    pub fn summary(&self) -> String {
+        match self.compression {
+            None => format!("{} · Not compressed", self.variant.name()),
+            Some(options) => format!(
+                "{} · {} {}",
+                self.variant.name(),
+                options.format.name(),
+                options.level
+            ),
+        }
+    }
+}
+
+/// The rules every variant shares, after the modification time.
+macro_rules! create_rules {
+    ($time:expr) => {
+        &[
+            MetadataRule {
+                field: MetadataField::ModificationTime,
+                action: MetadataAction::Preserve,
+                description: $time,
+            },
+            PERMISSIONS,
+            OTHER_TIMES,
+            OWNERS,
+            EXTENDED_ATTRIBUTES,
+            LINKS,
+        ]
+    };
+}
+
+const PERMISSIONS: MetadataRule = MetadataRule {
+    field: MetadataField::Permissions,
+    action: MetadataAction::Preserve,
+    description: "Unix permission bits, at most 0777.",
+};
+const OTHER_TIMES: MetadataRule = MetadataRule {
+    field: MetadataField::OtherTimes,
+    action: MetadataAction::Drop,
+    description: "Access and change times are not stored.",
+};
+const OWNERS: MetadataRule = MetadataRule {
+    field: MetadataField::OwnershipAndAcls,
+    action: MetadataAction::Drop,
+    description: "Owners and groups are written as 0 without names, so the output does not depend on the machine; ACLs are not stored.",
+};
+const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
+    field: MetadataField::ExtendedAttributesAndResourceForks,
+    action: MetadataAction::Drop,
+    description: "Not stored.",
+};
+const LINKS: MetadataRule = MetadataRule {
+    field: MetadataField::LinksAndSpecialFiles,
+    action: MetadataAction::Unsupported,
+    description: "Links, devices and FIFOs are skipped in the review.",
+};
+
+/// A create policy for disk inputs.
+macro_rules! create_policy {
+    ($summary:expr, $rules:expr $(,)?) => {
+        MetadataPolicy::new(
+            MetadataOperation::Create,
+            $summary,
+            &[MetadataRuleGroup {
+                scope: MetadataScope::DiskInputs,
+                rules: $rules,
+            }],
+        )
+    };
+}
+
+/// What a new USTAR keeps, and what it cannot hold.
+pub const USTAR_CREATE_POLICY: MetadataPolicy = create_policy!(
+    "USTAR holds names up to 255 bytes split at a folder (100 without one), files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before writing. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    create_rules!(
+        "Stored in whole seconds from 1970 to 2242; a time outside them is refused before writing."
+    ),
+);
+
+/// What a new PAX archive keeps.
+pub const PAX_CREATE_POLICY: MetadataPolicy = create_policy!(
+    "PAX holds any name and size. Each entry keeps its modification time to the nanosecond and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    create_rules!("Stored to the nanosecond."),
+);
+
+/// What a new GNU archive keeps.
+pub const GNU_CREATE_POLICY: MetadataPolicy = create_policy!(
+    "GNU holds any name and size, through long-name records and base-256 numbers. Each entry keeps its modification time in whole seconds and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    create_rules!("Stored in whole seconds, any time through base-256 numbers."),
+);
+
+impl TarVariant {
+    /// What a new archive in this variant keeps and can hold.
+    pub const fn create_policy(self) -> MetadataPolicy {
+        match self {
+            Self::Ustar => USTAR_CREATE_POLICY,
+            Self::Pax => PAX_CREATE_POLICY,
+            Self::Gnu => GNU_CREATE_POLICY,
+        }
+    }
+}
+
+/// What a new member is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SpecKind {
+    File,
+    Directory,
+}
+
+/// One member to write: its fields, before they are fitted to a variant.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MemberSpec<'a> {
+    /// The name, with a trailing `/` for a folder.
+    pub name: &'a [u8],
+    pub kind: SpecKind,
+    pub size: u64,
+    pub mode: u32,
+    pub mtime: Timestamp,
+}
+
+/// The largest value an octal field of `length` bytes holds.
+const fn octal_max(length: usize) -> u64 {
+    (1 << (3 * (length - 1))) - 1
+}
+
+/// Split a name into a USTAR prefix and name, or `None` when it does not
+/// fit 155 and 100 bytes.
+pub(super) fn ustar_split(name: &[u8]) -> Option<(&[u8], &[u8])> {
+    split_at_folder(name, 155)
+}
+
+/// `name` split at a `/` into a prefix of at most `prefix` bytes and a
+/// name of at most 100: USTAR's 155-byte prefix, or star's 131.
+pub(super) fn split_at_folder(name: &[u8], prefix: usize) -> Option<(&[u8], &[u8])> {
+    if name.len() <= 100 {
+        return Some((&[], name));
+    }
+    // The leftmost `/` whose rest fits the name field keeps the most in it.
+    name.iter()
+        .enumerate()
+        .filter(|&(at, &byte)| byte == b'/' && at <= prefix && name.len() - at - 1 <= 100)
+        .map(|(at, _)| (&name[..at], &name[at + 1..]))
+        .find(|(_, rest)| !rest.is_empty())
+}
+
+/// The longest prefix of `bytes` that fits `length` bytes, cut on a UTF-8
+/// boundary where the bytes are UTF-8.
+pub(super) fn truncated(bytes: &[u8], length: usize) -> &[u8] {
+    if bytes.len() <= length {
+        return bytes;
+    }
+    let mut end = length;
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+    }
+    &bytes[..end]
+}
+
+/// A header block with the common fields set.
+fn base_block(variant: TarVariant, typeflag: u8, mode: u32) -> Block {
+    let mut block = [0_u8; BLOCK_BYTES];
+    put_octal(&mut block[100..108], u64::from(mode & 0o7777));
+    put_octal(&mut block[108..116], 0);
+    put_octal(&mut block[116..124], 0);
+    block[156] = typeflag;
+    if variant == TarVariant::Gnu {
+        block[257..263].copy_from_slice(b"ustar ");
+        block[263..265].copy_from_slice(b" \0");
+    } else {
+        block[257..263].copy_from_slice(b"ustar\0");
+        block[263..265].copy_from_slice(b"00");
+        put_octal(&mut block[329..337], 0);
+        put_octal(&mut block[337..345], 0);
+    }
+    block
+}
+
+fn finish_block(block: &mut Block) {
+    block[148..156].fill(b' ');
+    seal(block);
+}
+
+/// Bytes of a record that holds `data`, padded to a block.
+fn padded_data(out: &mut Vec<u8>, data: &[u8]) {
+    out.extend_from_slice(data);
+    let pad = (BLOCK_BYTES - data.len() % BLOCK_BYTES) % BLOCK_BYTES;
+    out.extend(std::iter::repeat_n(0, pad));
+}
+
+/// A PAX extended header (`x`) with `records`, named after the member.
+pub(super) fn pax_header(out: &mut Vec<u8>, member_name: &[u8], mtime: i64, records: &[PaxRecord]) {
+    let data = pax::encode(records);
+    out.extend_from_slice(&pax_block(member_name, mtime, data.len() as u64));
+    padded_data(out, &data);
+}
+
+/// The header block of a PAX extended header of `size` bytes for the member
+/// named `member_name`.
+pub(super) fn pax_block(member_name: &[u8], mtime: i64, size: u64) -> Block {
+    let base = member_name
+        .split(|&byte| byte == b'/')
+        .rfind(|part| !part.is_empty())
+        .unwrap_or(b"x");
+    let mut name = b"PaxHeaders/".to_vec();
+    name.extend_from_slice(truncated(base, 100 - name.len()));
+    let mut block = base_block(TarVariant::Pax, b'x', 0o644);
+    block[..name.len()].copy_from_slice(&name);
+    if !put_octal(&mut block[124..136], size) {
+        put_base256(&mut block[124..136], size as i64);
+    }
+    put_octal(
+        &mut block[136..148],
+        mtime.clamp(0, octal_max(12) as i64) as u64,
+    );
+    finish_block(&mut block);
+    block
+}
+
+/// A GNU long-name (`L`) or long-link (`K`) record.
+pub(super) fn gnu_long(out: &mut Vec<u8>, typeflag: u8, value: &[u8]) {
+    let mut data = value.to_vec();
+    data.push(0);
+    let mut block = base_block(TarVariant::Gnu, typeflag, 0);
+    block[..13].copy_from_slice(b"././@LongLink");
+    put_octal(&mut block[124..136], data.len() as u64);
+    put_octal(&mut block[136..148], 0);
+    finish_block(&mut block);
+    out.extend_from_slice(&block);
+    padded_data(out, &data);
+}
+
+/// Write a number in an octal field, or base-256 where GNU allows it.
+fn number(block: &mut Block, range: (usize, usize), value: i64, gnu: bool) -> bool {
+    let field = &mut block[range.0..range.0 + range.1];
+    if value >= 0 && put_octal(field, value as u64) {
+        return true;
+    }
+    gnu && put_base256(field, value)
+}
+
+/// Every header record of a member in `variant`, or why the variant cannot
+/// hold it.
+pub(super) fn member_headers(
+    variant: TarVariant,
+    spec: &MemberSpec<'_>,
+) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let flag = match spec.kind {
+        SpecKind::File => b'0',
+        SpecKind::Directory => b'5',
+    };
+    let mut block = base_block(variant, flag, spec.mode);
+    let size = match spec.kind {
+        SpecKind::File => spec.size,
+        SpecKind::Directory => 0,
+    };
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    match variant {
+        TarVariant::Ustar => {
+            let (prefix, name) = ustar_split(spec.name).ok_or_else(|| {
+                format!(
+                    "{} is longer than USTAR allows (100 bytes, or 255 split at a folder); choose PAX or GNU",
+                    text(spec.name)
+                )
+            })?;
+            block[..name.len()].copy_from_slice(name);
+            block[345..345 + prefix.len()].copy_from_slice(prefix);
+            if !number(&mut block, (124, 12), size as i64, false) || size > i64::MAX as u64 {
+                return Err(format!(
+                    "{} is 8 GiB or larger, more than USTAR holds; choose PAX or GNU",
+                    text(spec.name)
+                ));
+            }
+            if !number(&mut block, (136, 12), spec.mtime.seconds, false) {
+                return Err(format!(
+                    "the modification time of {} is outside USTAR's 1970 to 2242; choose PAX or GNU",
+                    text(spec.name)
+                ));
+            }
+        }
+        TarVariant::Pax => {
+            let mut records = Vec::new();
+            let split = ustar_split(spec.name).filter(|_| spec.name.is_ascii());
+            let (prefix, name) = split.unwrap_or((&[], truncated(spec.name, 100)));
+            if split.is_none() {
+                records.push(PaxRecord::new("path", spec.name));
+            }
+            block[..name.len()].copy_from_slice(name);
+            block[345..345 + prefix.len()].copy_from_slice(prefix);
+            if !number(&mut block, (124, 12), size as i64, false) || size > i64::MAX as u64 {
+                put_octal(&mut block[124..136], 0);
+                records.push(PaxRecord::new("size", size.to_string()));
+            }
+            if !number(&mut block, (136, 12), spec.mtime.seconds, false) {
+                put_octal(&mut block[136..148], 0);
+            }
+            // Every PAX member records its exact time, so the archive reads
+            // back as PAX and keeps the fraction of a second.
+            records.push(PaxRecord::new("mtime", spec.mtime.format()));
+            pax_header(&mut out, spec.name, spec.mtime.seconds, &records);
+        }
+        TarVariant::Gnu => {
+            if spec.name.len() > 100 {
+                gnu_long(&mut out, b'L', spec.name);
+            }
+            let name = truncated(spec.name, 100);
+            block[..name.len()].copy_from_slice(name);
+            if !number(&mut block, (124, 12), size as i64, true) || size > i64::MAX as u64 {
+                return Err(format!("{} is too large for a TAR header", text(spec.name)));
+            }
+            if !number(&mut block, (136, 12), spec.mtime.seconds, true) {
+                return Err(format!(
+                    "the modification time of {} does not fit a GNU header",
+                    text(spec.name)
+                ));
+            }
+        }
+    }
+    finish_block(&mut block);
+    out.extend_from_slice(&block);
+    Ok(out)
+}
+
+/// Padding after `size` bytes of data.
+pub(super) fn data_padding(size: u64) -> usize {
+    ((BLOCK_BYTES as u64 - size % BLOCK_BYTES as u64) % BLOCK_BYTES as u64) as usize
+}
+
+/// The end-of-archive marker and padding to a whole record, for an archive
+/// of `written` bytes so far.
+pub(super) fn end_marker(written: u64) -> Vec<u8> {
+    let with_marker = written + 2 * BLOCK_BYTES as u64;
+    let total = with_marker.div_ceil(RECORD_BYTES) * RECORD_BYTES;
+    vec![0; (total - written) as usize]
+}
+
+/// Counts the bytes written through it.
+pub(super) struct Counting<W: Write> {
+    pub inner: W,
+    pub written: u64,
+}
+
+impl<W: Write> Write for Counting<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = self.inner.write(bytes)?;
+        self.written += count as u64;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// The TAR bytes of a new or rewritten archive, raw or compressed.
+pub(super) enum Output<W: Write + Send + 'static> {
+    Raw(Counting<W>),
+    Compressed(Counting<CompressWriter<W>>),
+}
+
+impl<W: Write + Send + 'static> Output<W> {
+    pub(super) fn new(
+        sink: W,
+        compression: Option<&StreamWriteOptions>,
+        kept: Option<&KeptHeader>,
+    ) -> Result<Self, ArchiveError> {
+        Ok(match compression {
+            None => Self::Raw(Counting {
+                inner: sink,
+                written: 0,
+            }),
+            Some(options) => Self::Compressed(Counting {
+                inner: CompressWriter::new(options, sink, kept)?,
+                written: 0,
+            }),
+        })
+    }
+
+    /// TAR bytes written so far, before compression.
+    pub(super) fn written(&self) -> u64 {
+        match self {
+            Self::Raw(counting) => counting.written,
+            Self::Compressed(counting) => counting.written,
+        }
+    }
+
+    pub(super) fn writer(&mut self) -> &mut dyn Write {
+        match self {
+            Self::Raw(counting) => counting,
+            Self::Compressed(counting) => counting,
+        }
+    }
+
+    /// Write the end marker, end the stream and return the sink.
+    pub(super) fn finish(mut self) -> Result<W, ArchiveError> {
+        let marker = end_marker(self.written());
+        self.writer().write_all(&marker)?;
+        match self {
+            Self::Raw(counting) => Ok(counting.inner),
+            Self::Compressed(counting) => counting.inner.finish(),
+        }
+    }
+}
+
+/// One planned entry: its name in the archive and its disk input.
+struct Planned<'a> {
+    /// With a trailing `/` for a folder.
+    name: String,
+    input: &'a StagedInput,
+}
+
+fn modified(time: Option<SystemTime>) -> Timestamp {
+    let Some(time) = time else {
+        return Timestamp::whole(0);
+    };
+    match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(after) => Timestamp {
+            seconds: i64::try_from(after.as_secs()).unwrap_or(i64::MAX),
+            nanos: after.subsec_nanos(),
+        },
+        Err(before) => {
+            let before = before.duration();
+            let seconds = i64::try_from(before.as_secs()).unwrap_or(i64::MAX);
+            if before.subsec_nanos() == 0 {
+                Timestamp::whole(-seconds)
+            } else {
+                Timestamp {
+                    seconds: -seconds - 1,
+                    nanos: 1_000_000_000 - before.subsec_nanos(),
+                }
+            }
+        }
+    }
+}
+
+fn spec<'a>(entry: &'a Planned<'_>, variant: TarVariant) -> MemberSpec<'a> {
+    let mut mtime = modified(entry.input.modified);
+    if variant != TarVariant::Pax {
+        mtime.nanos = 0;
+    }
+    MemberSpec {
+        name: entry.name.as_bytes(),
+        kind: if entry.input.directory {
+            SpecKind::Directory
+        } else {
+            SpecKind::File
+        },
+        size: entry.input.size,
+        mode: entry.input.mode,
+        mtime,
+    }
+}
+
+fn planned<'a>(
+    inputs: &'a NewArchiveInputs,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+    cancel: &CancellationToken,
+) -> Result<Vec<Planned<'a>>, ArchiveError> {
+    cancel.check()?;
+    if let Some(compression) = &options.compression {
+        check_write_options(compression)?;
+    }
+    if !skip_problems
+        && let Some(problem) = inputs.preview().problems().next()
+        && let InputAction::Skip { reason } = &problem.action
+    {
+        return Err(ArchiveError::InputUnavailable {
+            path: problem.source.as_ref().map_or_else(
+                || problem.path.clone(),
+                |path| path.to_string_lossy().into_owned(),
+            ),
+            reason: reason.to_string(),
+        });
+    }
+    let planned: Vec<_> = inputs
+        .staged()
+        .map(|(name, input)| {
+            let name = name.trim_end_matches('/');
+            Planned {
+                name: if input.directory {
+                    format!("{name}/")
+                } else {
+                    name.to_owned()
+                },
+                input,
+            }
+        })
+        .collect();
+    if planned.is_empty() && inputs.preview().summary().skipped > 0 {
+        return Err(ArchiveError::Unsupported(
+            "none of the selected inputs can be added; review the input plan".into(),
+        ));
+    }
+    for entry in &planned {
+        cancel.check()?;
+        member_headers(options.variant, &spec(entry, options.variant))
+            .map_err(ArchiveError::Unsupported)?;
+    }
+    Ok(planned)
+}
+
+/// Check a confirmed plan and the TAR options before choosing an output:
+/// every name, size and time must fit the variant.
+pub fn check_tar_creation(
+    inputs: &NewArchiveInputs,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    planned(inputs, options, skip_problems, cancel).map(|_| ())
+}
+
+pub(in crate::archive) fn new_tar_destination(
+    destination: &Path,
+) -> Result<DestinationParent, ArchiveError> {
+    let target = DestinationParent::open_file(
+        destination,
+        "choose a TAR filename under an existing parent",
+    )?;
+    check_zip_destination(&target)?;
+    Ok(target)
+}
+
+/// What a written member must read back as.
+#[derive(Clone, Debug)]
+pub(super) struct Expected {
+    pub name: Vec<u8>,
+    pub kind: MemberKind,
+    pub size: u64,
+    /// CRC-32 of a file's content.
+    pub crc32: Option<u32>,
+    pub link: Vec<u8>,
+}
+
+/// Write the planned inputs as a new TAR at an unused `destination`, verify
+/// the stage by reading it back, then publish it with an exclusive link.
+/// There is no time limit unless `limits` sets one: progress reports each
+/// phase, and cancellation stops the work and removes the stage. The time
+/// and the archive bytes read back are held to `limits`; the caller checks
+/// the entries.
+pub fn create_tar(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let budget = WriteBudget::new("TAR creation", limits);
+    budget.run(cancel, |cancel| {
+        write_tar(
+            inputs,
+            destination,
+            options,
+            skip_problems,
+            &budget,
+            cancel,
+            progress,
+        )
+    })
+}
+
+fn write_tar(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+    budget: &WriteBudget,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let planned = planned(inputs, options, skip_problems, cancel)?;
+    let target = new_tar_destination(destination)?;
+    let files = planned
+        .iter()
+        .filter(|entry| !entry.input.directory)
+        .count();
+    let folders = planned.len() - files;
+    let bytes_total = inputs.preview().summary().bytes;
+    let staging = StagingZip::new(&target)?;
+    let file = staging.create_file()?;
+    let mut sample = CreateProgress {
+        phase: CreatePhase::Writing,
+        entries_done: 0,
+        entries_total: planned.len() as u64,
+        bytes_done: 0,
+        bytes_total,
+    };
+    progress(sample);
+    let mut output = Output::new(
+        BufWriter::new(SpaceChecked::new(file.into_std())),
+        options.compression.as_ref(),
+        None,
+    )?;
+    let mut expected = Vec::with_capacity(planned.len());
+    for (index, entry) in planned.iter().enumerate() {
+        cancel.check()?;
+        let spec = spec(entry, options.variant);
+        let headers = member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)?;
+        if entry.input.directory {
+            verify_directory(entry.input)?;
+            output.writer().write_all(&headers)?;
+            expected.push(Expected {
+                name: entry.name.as_bytes().to_vec(),
+                kind: MemberKind::Directory,
+                size: 0,
+                crc32: None,
+                link: Vec::new(),
+            });
+        } else {
+            output.writer().write_all(&headers)?;
+            let mut copied = 0_u64;
+            let writer = output.writer();
+            let crc32 = copy_verified(entry.input, cancel, |chunk| {
+                copied += chunk.len() as u64;
+                if copied > entry.input.size {
+                    return Err(io::Error::other("the file grew while it was read"));
+                }
+                writer.write_all(chunk)?;
+                sample.bytes_done += chunk.len() as u64;
+                progress(sample);
+                Ok(())
+            })?;
+            if copied != entry.input.size {
+                return Err(ArchiveError::InputUnavailable {
+                    path: entry.input.source.to_string_lossy().into_owned(),
+                    reason: "changed after it was added; add it again to save its current content"
+                        .into(),
+                });
+            }
+            output.writer().write_all(&vec![0; data_padding(copied)])?;
+            expected.push(Expected {
+                name: entry.name.as_bytes().to_vec(),
+                kind: MemberKind::File,
+                size: copied,
+                crc32: Some(crc32),
+                link: Vec::new(),
+            });
+        }
+        sample.entries_done = index as u64 + 1;
+        progress(sample);
+    }
+    let writer = output.finish()?;
+    let file = writer
+        .into_inner()
+        .map_err(|error| ArchiveError::from(error.into_error()))?
+        .finish()?;
+    crate::durable::sync_all(&file)?;
+    #[cfg(test)]
+    run_before_verify(&file);
+    let bytes_written = file.metadata()?.len();
+    // Taken after writing, through the handle written: see create_file.
+    let written_identity = Handle::from_file(file.try_clone()?)?;
+    let identity = Handle::from_file(staging.open_file()?)?;
+    if identity != written_identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    drop(written_identity);
+    drop(file);
+
+    sample.phase = CreatePhase::Verifying;
+    sample.entries_done = 0;
+    sample.bytes_done = 0;
+    progress(sample);
+    let mut staged = staging.open_file()?;
+    if Handle::from_file(staged.try_clone()?)? != identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    verify_stage(
+        &staged,
+        bytes_written,
+        options.compression.map(|options| options.format),
+        &expected,
+        budget.meter(),
+        cancel,
+        &mut |done, bytes| {
+            sample.entries_done = done;
+            sample.bytes_done = bytes;
+            progress(sample);
+        },
+    )?;
+    // Open the verified stage under its new name before publishing, so
+    // nothing after publication can fail or be cancelled.
+    staged.rewind()?;
+    let snapshot = open_created(
+        ProviderSource {
+            meter: budget.meter().clone(),
+            ..ProviderSource::new(target.path.clone(), staged)
+        },
+        cancel,
+    )?;
+
+    sample.phase = CreatePhase::Publishing;
+    sample.entries_done = planned.len() as u64;
+    progress(sample);
+    cancel.check()?;
+    budget.check()?;
+    staging.publish(&identity)?;
+    let warning = target.sync_parent().err().map(|error| {
+        format!("the new archive is published, but flushing its folder entry failed: {error}")
+    });
+    drop(staging);
+    Ok(CreatedArchive {
+        report: CreateReport {
+            destination: target.path.to_string_lossy().into_owned(),
+            format: options.variant.id().into(),
+            files,
+            folders,
+            skipped: inputs.preview().summary().skipped,
+            bytes_written,
+            volumes: Vec::new(),
+            post_commit_warnings: warning.into_iter().collect(),
+        },
+        metadata_policy: options.variant.create_policy(),
+        snapshot,
+    })
+}
+
+#[cfg(test)]
+type StageHook = Box<dyn FnOnce(&std::fs::File)>;
+
+#[cfg(test)]
+thread_local! {
+    static BEFORE_VERIFY: std::cell::RefCell<Option<StageHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `hook` on this thread on the next stage a create or a save writes,
+/// before it is measured and read back, so a test can damage it.
+#[cfg(test)]
+pub(super) fn before_next_verify(hook: impl FnOnce(&std::fs::File) + 'static) {
+    BEFORE_VERIFY.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+#[cfg(test)]
+pub(super) fn run_before_verify(stage: &std::fs::File) {
+    if let Some(hook) = BEFORE_VERIFY.with(|slot| slot.borrow_mut().take()) {
+        hook(stage);
+    }
+}
+
+fn mismatch(what: impl std::fmt::Display) -> ArchiveError {
+    ArchiveError::InvalidArchive(format!("the written TAR archive {what}"))
+}
+
+/// Read a written stage back, through the stream decoder when it is
+/// compressed, and compare every member with what was meant to be written:
+/// the same names, kinds and sizes in the same order, every file's CRC-32,
+/// an end marker, and a stream whose own check passes and which ends where
+/// the file does.
+pub(super) fn verify_stage(
+    staged: &std::fs::File,
+    bytes_written: u64,
+    compression: Option<StreamFormat>,
+    expected: &[Expected],
+    meter: &ReadMeter,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), ArchiveError> {
+    let budget = ReadBudget {
+        // The stage is complete: its length bounds the reads.
+        max_read: bytes_written,
+        read_limit: "TAR verification input bytes".into(),
+        deadline: None,
+        time_limit: "TAR verification time".into(),
+        cancel: cancel.clone(),
+    };
+    // Each read also counts against the write's own read limit, if any.
+    let mut source = match compression {
+        None => {
+            Source::Raw(FileInput::new(staged.try_clone()?, bytes_written, budget)?.metered(meter))
+        }
+        Some(format) => Source::Pipe(PipeInput::spawn_metered(
+            staged.try_clone()?,
+            format,
+            &budget,
+            Some(meter),
+        )?),
+    };
+    let input: &mut dyn TarInput = match &mut source {
+        Source::Raw(raw) => raw,
+        Source::Pipe(pipe) => pipe,
+    };
+    let mut walker = Walker::new(WalkBudget {
+        max_metadata: u64::MAX,
+        max_members: u64::MAX,
+    });
+    let mut bytes = 0_u64;
+    for (index, want) in expected.iter().enumerate() {
+        cancel.check()?;
+        let member = walker
+            .next(input)?
+            .ok_or_else(|| mismatch(format!("ends before member {}", index + 1)))?;
+        if member.name != want.name || member.kind != want.kind || member.size != want.size {
+            return Err(mismatch(format!(
+                "has {} where {} was written",
+                String::from_utf8_lossy(&member.name),
+                String::from_utf8_lossy(&want.name)
+            )));
+        }
+        if member.link != want.link {
+            return Err(mismatch(format!(
+                "has another link target for {}",
+                String::from_utf8_lossy(&want.name)
+            )));
+        }
+        let mut crc = Hasher::new();
+        parse::copy_content(input, &member, &walker.maps, &mut |chunk| {
+            crc.update(chunk);
+            bytes += chunk.len() as u64;
+            Ok(())
+        })?;
+        if want.crc32.is_some_and(|value| value != crc.finalize()) {
+            return Err(mismatch(format!(
+                "does not give back the bytes of {}",
+                String::from_utf8_lossy(&want.name)
+            )));
+        }
+        let left = member.end_offset() - input.position();
+        if input.skip(left)? != left {
+            return Err(mismatch("ends inside a member"));
+        }
+        progress(index as u64 + 1, bytes);
+    }
+    if walker.next(input)?.is_some() {
+        return Err(mismatch("has more members than were written"));
+    }
+    if walker.end != Some(parse::End::Marker) {
+        return Err(mismatch("has no end marker"));
+    }
+    walker.scan_trailing(input)?;
+    if walker.trailing_data {
+        return Err(mismatch("has data after its end marker"));
+    }
+    match &mut source {
+        Source::Pipe(pipe) => {
+            let decoded = pipe.finish()?.map_err(ArchiveError::from)?;
+            if decoded.input_bytes != bytes_written {
+                return Err(mismatch("has bytes its decoder did not read"));
+            }
+        }
+        Source::Raw(raw) => {
+            if raw.position_in_file() != bytes_written {
+                return Err(mismatch("is longer than its records"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The input a verification reads.
+enum Source {
+    Raw(FileInput),
+    Pipe(PipeInput),
+}
+
+/// Open the verified stage as the document the caller shows.
+pub(super) fn open_created(
+    source: ProviderSource,
+    cancel: &CancellationToken,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let path = source.path.clone();
+    let limits = ArchiveLimits::user_started();
+    let policy = FilenamePolicy::default();
+    let opened = TarProvider.open(source, &policy, &limits, cancel, None)?;
+    let descriptor = TarProvider.descriptor();
+    let format = descriptor
+        .variants
+        .iter()
+        .find(|variant| variant.id == opened.format)
+        .cloned()
+        .ok_or_else(|| ArchiveError::Unsupported("no descriptor for the written TAR".into()))?;
+    Ok(ArchiveSnapshot::from_parts(
+        snapshot_id()?,
+        path,
+        opened.metadata_revision,
+        opened.contents,
+        policy,
+        ArchiveCapabilities::new(&descriptor, format).with_disabled(&opened.disabled),
+        Arc::clone(&opened.session),
+    ))
+}

@@ -16,8 +16,76 @@ pub use macos::ask_password;
 #[cfg(target_os = "macos")]
 pub use macos::{
     NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
-    generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs, supports_native_shell,
+    generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs, show_alert,
+    supports_native_shell,
 };
+
+/// A document alert that [`show_alert`] shows as an `NSAlert` of ArcForge:
+/// a sheet on the archive window, or modal to the application when there
+/// is no window. It is never a system notification alert, which belongs to
+/// the system and stays on screen after ArcForge exits.
+#[cfg(target_os = "macos")]
+pub struct Alert<'a> {
+    /// The message text, in bold.
+    pub question: &'a str,
+    /// The informative text below it.
+    pub detail: &'a str,
+    /// The buttons besides the dismiss button, in the caller's order.
+    pub actions: &'a [&'a str],
+    /// The button every alert ends with: Cancel, or OK after a report.
+    pub dismiss: &'a str,
+    /// Return chooses the dismiss button instead of the first action:
+    /// the choice loses data, or the alert is a report.
+    pub dismiss_is_default: bool,
+    /// The warning style instead of the informational one. Both show the
+    /// application icon.
+    pub warning: bool,
+    /// View > Appearance, for an alert without a window to follow.
+    pub appearance: Appearance,
+    /// Setting it ends the alert as dismissed.
+    pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// What a button of an AppKit alert answers.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AlertButton {
+    /// The caller's action at this index.
+    Action(usize),
+    /// Cancel, or OK after a report.
+    Dismiss,
+}
+
+/// The buttons of an alert with `actions` buttons besides Cancel or OK, in
+/// the order they are added to an `NSAlert`. AppKit puts the first at the
+/// trailing edge, where Return chooses it, the second next to it and the
+/// rest further along, and gives Escape to a button titled Cancel. The
+/// first action is the default and Cancel sits next to it, as in the Save,
+/// Cancel, Don't Save document alert. When Cancel or OK is the default it
+/// comes first and the actions follow in order (#434).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn alert_buttons(actions: usize, dismiss_is_default: bool) -> Vec<AlertButton> {
+    let leading = usize::from(actions > 0 && !dismiss_is_default);
+    (0..leading)
+        .map(AlertButton::Action)
+        .chain(std::iter::once(AlertButton::Dismiss))
+        .chain((leading..actions).map(AlertButton::Action))
+        .collect()
+}
+
+/// The action that `response` from an `NSAlert` with `buttons` stands
+/// for, or None for Cancel or OK, Escape, a close request and anything
+/// else.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn alert_answer(buttons: &[AlertButton], response: isize) -> Option<usize> {
+    // NSAlertFirstButtonReturn; the later buttons follow in order.
+    const FIRST_BUTTON: isize = 1000;
+    let index = usize::try_from(response.checked_sub(FIRST_BUTTON)?).ok()?;
+    match buttons.get(index)? {
+        AlertButton::Action(action) => Some(*action),
+        AlertButton::Dismiss => None,
+    }
+}
 
 /// A native document sheet for reviewing archive changes.
 #[cfg(target_os = "macos")]
@@ -221,6 +289,8 @@ pub enum Command {
     NewArchive,
     OpenArchive,
     OpenByPath,
+    /// File > Open As…: open the archive file another way (#53).
+    OpenAs,
     OpenPathAnswered {
         draft: String,
         accepted: bool,
@@ -417,6 +487,8 @@ pub struct State {
     pub can_save_as: bool,
     /// Reopen the current archive from disk (asks before discarding edits).
     pub can_reopen: bool,
+    /// The archive file can be read another way, and nothing is staged.
+    pub can_open_as: bool,
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
@@ -480,6 +552,7 @@ impl Default for State {
             can_save: false,
             can_save_as: false,
             can_reopen: false,
+            can_open_as: false,
             can_filename_encoding: false,
             can_cleanup: false,
             can_convert_filenames: false,
@@ -568,6 +641,57 @@ pub struct FilePanelInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
     pub is_open: bool,
+}
+
+#[cfg(test)]
+mod alert_tests {
+    use super::{AlertButton, alert_answer, alert_buttons};
+    use AlertButton::{Action, Dismiss};
+
+    /// NSAlertFirstButtonReturn.
+    const FIRST: isize = 1000;
+
+    #[test]
+    fn the_first_action_is_the_default_and_cancel_sits_next_to_it() {
+        // Save, Cancel, Don't Save, as rfd laid out the document alert.
+        assert_eq!(alert_buttons(2, false), [Action(0), Dismiss, Action(1)]);
+        // Scan for Entries, Cancel, Open in Default App, Show in Finder.
+        assert_eq!(
+            alert_buttons(3, false),
+            [Action(0), Dismiss, Action(1), Action(2)]
+        );
+        assert_eq!(alert_buttons(1, false), [Action(0), Dismiss]);
+        // Nothing but Cancel.
+        assert_eq!(alert_buttons(0, false), [Dismiss]);
+    }
+
+    #[test]
+    fn a_default_cancel_or_ok_comes_first_and_the_actions_keep_their_order() {
+        // Replace File loses the file, so Cancel takes Return (#434).
+        assert_eq!(alert_buttons(1, true), [Dismiss, Action(0)]);
+        // A report: OK, Select Damaged Entries.
+        assert_eq!(alert_buttons(2, true), [Dismiss, Action(0), Action(1)]);
+        assert_eq!(alert_buttons(0, true), [Dismiss]);
+    }
+
+    #[test]
+    fn responses_map_back_to_the_callers_actions() {
+        let save = alert_buttons(2, false);
+        assert_eq!(alert_answer(&save, FIRST), Some(0));
+        assert_eq!(alert_answer(&save, FIRST + 1), None);
+        assert_eq!(alert_answer(&save, FIRST + 2), Some(1));
+        let replace = alert_buttons(1, true);
+        assert_eq!(alert_answer(&replace, FIRST), None);
+        assert_eq!(alert_answer(&replace, FIRST + 1), Some(0));
+        let report = alert_buttons(2, true);
+        assert_eq!(alert_answer(&report, FIRST + 2), Some(1));
+        // A button that does not exist, NSModalResponseCancel (0),
+        // NSModalResponseAbort (-1001) and NSModalResponseStop (-1000)
+        // dismiss the alert.
+        for response in [FIRST + 3, 0, -1001, -1000, isize::MIN, isize::MAX] {
+            assert_eq!(alert_answer(&save, response), None, "{response}");
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -659,6 +783,32 @@ mod tests {
         let debug = format!("{reply:?}");
         assert!(!debug.contains("sentinel"), "{debug}");
         assert_eq!(format!("{:?}", PasswordReply::Cancel), "Cancel");
+    }
+
+    #[test]
+    fn an_alert_off_the_main_thread_fails_without_answering() {
+        let outcome = std::thread::spawn(|| {
+            let answered = std::rc::Rc::new(std::cell::Cell::new(false));
+            let flag = answered.clone();
+            let alert = Alert {
+                question: "Do you want to save the changes?",
+                detail: "",
+                actions: &["Save", "Don't Save"],
+                dismiss: "Cancel",
+                dismiss_is_default: false,
+                warning: false,
+                appearance: Appearance::System,
+                close_requested: None,
+            };
+            // Neither a window nor an application alert: the main-thread
+            // check comes first.
+            let result = show_alert(None, alert, move |_| flag.set(true));
+            (result, answered.get())
+        })
+        .join()
+        .unwrap();
+        assert!(outcome.0.is_err());
+        assert!(!outcome.1, "an error must not also answer");
     }
 
     #[test]

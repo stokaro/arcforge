@@ -116,6 +116,11 @@ pub struct TestReport {
     pub bytes_read: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
+    /// Damage after the last entry the archive lists, such as a truncated
+    /// TAR: the entries before it can be read, the archive is damaged.
+    /// Reported for a test of the whole archive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_damage: Option<String>,
     pub entries: Vec<TestedEntry>,
 }
 
@@ -148,6 +153,15 @@ pub fn test_limits(archive_bytes: u64) -> StreamLimits {
             .saturating_add(defaults.max_read_bytes),
         ..StreamLimits::user_started()
     }
+}
+
+/// The stream limits for a test of `snapshot`, sized by the bytes its
+/// archive takes: every volume of a set, the copy joined from a split's
+/// parts, for an archive inside another one its private copy, not the file
+/// it came from (see [`ArchiveSnapshot::archive_bytes`]). A file that
+/// cannot be measured fails when the test opens it.
+pub fn test_limits_of(snapshot: &ArchiveSnapshot) -> StreamLimits {
+    test_limits(snapshot.archive_bytes())
 }
 
 /// Read every selected entry (all entries when `selected` is empty) and
@@ -281,7 +295,8 @@ pub fn test_archive(
     let not_tested = count(|verdict| *verdict == EntryVerdict::NotTested);
     let unverified = entries.len() - verified - damaged - not_tested;
     let recovered = snapshot.capabilities().format.id == super::recovery::RECOVERED_FORMAT;
-    let outcome = if damaged > 0 {
+    let archive_damage = whole_archive.then(|| snapshot.session.damage()).flatten();
+    let outcome = if damaged > 0 || archive_damage.is_some() {
         TestOutcome::Damaged
     } else if stopped.is_some() {
         TestOutcome::Incomplete
@@ -303,6 +318,7 @@ pub fn test_archive(
         bytes_verified,
         bytes_read,
         stopped,
+        archive_damage,
         entries,
     })
 }
@@ -446,11 +462,17 @@ impl<'a> TestRun<'a> {
                 },
                 hash.map(|hash| format!("{:x}", hash.finalize())),
             )),
+            // The digest is of the data as read, which nothing in the
+            // archive confirms; the verdict says so.
             Ok(_) => Ok((
                 EntryVerdict::Unsupported {
-                    reason: "nothing in the archive checks this entry's data".into(),
+                    reason: if hash.is_some() {
+                        "the archive records no checksum of this entry's data, so its SHA-256 is of the data as read, unconfirmed".into()
+                    } else {
+                        "nothing in the archive checks this entry's data".into()
+                    },
                 },
-                None,
+                hash.map(|hash| format!("{:x}", hash.finalize())),
             )),
             Err(error) => {
                 // Damage in this entry's data leaves the stream usable for
@@ -496,10 +518,12 @@ impl<'a> TestRun<'a> {
             }
         }
         self.retire();
-        let defaults = ArchiveLimits::default();
+        // The allowance of opening an archive the user chose: no read or
+        // time limit, since the user can still cancel.
+        let allowance = ArchiveLimits::user_started();
         let limits = StreamLimits {
-            max_read_bytes: defaults.max_read_bytes,
-            operation_timeout: defaults.operation_timeout,
+            max_read_bytes: allowance.max_read_bytes,
+            operation_timeout: allowance.operation_timeout,
             ..self.limits.clone()
         };
         let checked = self

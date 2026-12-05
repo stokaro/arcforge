@@ -778,16 +778,23 @@ fn only_a_bounded_number_of_folders_wait_for_their_hard_links() {
 fn existing_paths_get_the_same_choices_for_links_as_for_files() {
     use super::super::super::{ConflictChoice, Placement};
     use crate::archive::placement::keep_both_name;
+    use std::os::unix::fs::PermissionsExt;
 
     let snapshot = open(&fixture("rar50/wild/symlink.rar")).unwrap();
-    for choice in [
-        ConflictChoice::Replace,
-        ConflictChoice::KeepBoth,
-        ConflictChoice::Skip,
-    ] {
+    // A folder other accounts can change gets the same result, set here
+    // rather than left to the process umask.
+    for (mode, choice) in [0o755, 0o777].into_iter().flat_map(|mode| {
+        [
+            ConflictChoice::Replace,
+            ConflictChoice::KeepBoth,
+            ConflictChoice::Skip,
+        ]
+        .map(|choice| (mode, choice))
+    }) {
         let scratch = Scratch::new();
         let out = scratch.0.join("out");
         fs::create_dir(&out).unwrap();
+        fs::set_permissions(&out, fs::Permissions::from_mode(mode)).unwrap();
         let outside = scratch.0.join("outside.txt");
         fs::write(&outside, b"outside").unwrap();
         std::os::unix::fs::symlink(&outside, out.join("symlink.txt")).unwrap();
@@ -821,10 +828,12 @@ fn existing_paths_get_the_same_choices_for_links_as_for_files() {
             }
         }
         // No staging folder is left behind.
+        let entries = entries_in(&out);
         assert!(
-            entries_in(&out)
-                .iter()
-                .all(|name| !name.starts_with(".arcforge"))
+            entries.iter().all(|name| !name.starts_with(".arcforge")),
+            "{mode:o} {choice:?}: {entries:?} {:?}",
+            report.warnings
         );
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     }
 }

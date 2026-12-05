@@ -303,7 +303,7 @@ fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Va
             if row.folder.is_some_and(|index| {
                 let path = &document.folders[index];
                 document.changes.folders.contains_key(path)
-                    || document.edits.new_folders().contains(path.as_str())
+                    || document.edits.new_folders().contains(path)
             }) || row.entry.is_some_and(|index| document.row_changed(index))
             {
                 return text("Staged");

@@ -18,7 +18,11 @@
 //! A hard link or copy whose source this extraction wrote is made from that
 //! file, after checking that its name still holds the file written. A hard
 //! link the file system refuses becomes a copy, with a warning. Without a
-//! written source, the provider reads the source's data from the archive.
+//! written source, the provider reads the source's data from the archive:
+//! for the first of the links to one file the extraction leaves out, which
+//! then stands in as the file for the others, so its data is decoded once.
+//! That link is read where its file is in the archive ([`read_places`]),
+//! so a compressed TAR or a solid archive is still decoded in one pass.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read as _};
@@ -378,12 +382,43 @@ fn chain(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Vec<EntryId> {
     chain
 }
 
+/// For each planned hard link or copy whose file the extraction leaves
+/// out, that file: its data is read for the link, where the file is in the
+/// archive. An extraction that reads entries in the order of these places
+/// decodes a compressed TAR or a solid archive once, wherever its links are
+/// stored.
+pub(super) fn read_places(
+    entries: &[PlannedExtractionEntry],
+    snapshot: &ArchiveSnapshot,
+) -> HashMap<EntryId, EntryId> {
+    let planned: HashSet<EntryId> = entries.iter().map(|entry| entry.entry_id).collect();
+    entries
+        .iter()
+        .filter_map(|planned_entry| {
+            let entry = snapshot.entry(planned_entry.entry_id)?;
+            if !matches!(
+                entry.link,
+                Some(EntryLink::HardLink { .. } | EntryLink::Copy { .. })
+            ) {
+                return None;
+            }
+            let chain = chain(snapshot, entry);
+            if chain.iter().any(|id| planned.contains(id)) {
+                return None;
+            }
+            Some((entry.id, *chain.last()?))
+        })
+        .collect()
+}
+
 impl<'p> Links<'p> {
     pub(super) fn new(plan: &'p ExtractionPlan, snapshot: &ArchiveSnapshot) -> Self {
         let planned: HashSet<EntryId> = plan.entries.iter().map(|entry| entry.entry_id).collect();
         let mut references = HashMap::new();
         let mut sources = HashSet::new();
         let mut symbolic = false;
+        // The first link to each file the extraction leaves out.
+        let mut stand_ins: HashMap<EntryId, EntryId> = HashMap::new();
         for planned_entry in &plan.entries {
             let Some(entry) = snapshot.entry(planned_entry.entry_id) else {
                 continue;
@@ -391,11 +426,24 @@ impl<'p> Links<'p> {
             match &entry.link {
                 Some(EntryLink::Symbolic { .. }) => symbolic = true,
                 Some(EntryLink::HardLink { .. } | EntryLink::Copy { .. }) => {
-                    let chain = chain(snapshot, entry);
+                    let mut chain = chain(snapshot, entry);
+                    let hard = matches!(entry.link, Some(EntryLink::HardLink { .. }));
                     if chain.iter().any(|id| planned.contains(id)) {
                         sources.extend(chain.iter().filter(|id| planned.contains(id)));
-                        let hard = matches!(entry.link, Some(EntryLink::HardLink { .. }));
                         references.insert(entry.id, (hard, chain));
+                    } else if let Some(&file) = chain.last() {
+                        // The file is left out: the first link to it is read
+                        // from the archive and the others are made from it.
+                        match stand_ins.get(&file) {
+                            Some(&first) => {
+                                sources.insert(first);
+                                chain.insert(0, first);
+                                references.insert(entry.id, (hard, chain));
+                            }
+                            None => {
+                                stand_ins.insert(file, entry.id);
+                            }
+                        }
                     }
                 }
                 None => {}
@@ -1170,8 +1218,12 @@ impl<'p> Output<'_, 'p> {
         };
         #[cfg(unix)]
         {
-            const STAGED: &str = "link";
-            let stage = super::PrivateStage::new(directory, _parent_actual, ".arcforge-link-")?;
+            const STAGED: &str = super::stage::LINK;
+            let homes = &self.placer.homes;
+            let folder = homes.absolute(_parent_actual);
+            // Review blocks a replacement without a stage, so a missing
+            // home means the folder changed since: stop, as for a file.
+            let stage = super::PrivateStage::new(directory, &folder, ".arcforge-link-", homes)?;
             let result = (|| {
                 if let Err(error) = create(&stage.directory, STAGED) {
                     return Ok(Placed::Failed(error));

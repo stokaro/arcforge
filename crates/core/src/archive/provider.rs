@@ -19,6 +19,8 @@ pub(in crate::archive) use rewrite::{
     ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, review_id,
     verify_reviewed_stage,
 };
+#[cfg(test)]
+pub(in crate::archive) use rewrite::{INTRUDE_BEFORE_RENAME, Placement, test_file_system};
 mod stream;
 
 #[cfg(test)]
@@ -27,7 +29,7 @@ pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::{
-    fail_next_replace, lose_next_link_reply,
+    fail_next_replace, lose_next_link_reply, pause_after_next_publication_stamp,
     rewrite_publication_for_test as save_publication_with_hook,
     rewrite_revalidated_for_test as save_revalidated_with_hook,
 };
@@ -53,15 +55,17 @@ use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
     EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink, FilenameChoice,
-    FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
-    ProviderDescriptor, ProviderSource, Publication, StreamLimits, Utf8EntryMetadata,
-    WrittenArchive, resolve_names,
+    FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenPhase,
+    OpenProgress, OpenProgressSink, OpenedArchive, ProviderDescriptor, ProviderSource, Publication,
+    StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
     u16_at, u32_at, u64_at, zip64_extra, zip64_value,
 };
 pub(super) use io::BudgetReader;
+#[cfg(test)]
+pub(super) use io::spill_at_for_tests;
 
 const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
 /// The codec identity of a ZIP method, as in the support records.
@@ -151,7 +155,62 @@ impl super::ArchiveProvider for ZipProvider {
         )
     }
 
+    fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
+        // ZIP64 shows in the end records, which opening reads.
+        Some("zip".into())
+    }
+
+    fn reads_windows(&self) -> bool {
+        true
+    }
+
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
+    fn open_window(
+        &self,
+        source: ProviderSource,
+        window: super::source::SourceWindow,
+        meter: &super::source::ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let opened = read_zip_window(
+            source,
+            Some((window, meter.clone())),
+            policy,
+            limits,
+            cancel,
+            progress,
+            #[cfg(test)]
+            None,
+        )?;
+        Ok(opened_archive(opened))
+    }
+
     fn open(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&super::ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_with_progress(
+            source,
+            policy,
+            limits,
+            cancel,
+            password,
+            &OpenProgressSink::default(),
+        )
+    }
+
+    fn open_with_progress(
         &self,
         source: ProviderSource,
         policy: &FilenamePolicy,
@@ -160,25 +219,31 @@ impl super::ArchiveProvider for ZipProvider {
         // ZIP encryption is not read yet (#77): an encrypted entry stays
         // listed and refused whatever password is given.
         _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let opened = read_zip(
             source,
             policy,
             limits,
             cancel,
+            progress,
             #[cfg(test)]
             None,
         )?;
-        let zip64 = opened.source.uses_zip64();
-        let variant = if zip64 { "zip64" } else { "zip" };
-        let disabled = opened.source.disabled_edits().to_vec();
-        Ok(OpenedArchive {
-            format: variant.into(),
-            metadata_revision: hex(&opened.source.metadata_revision),
-            contents: opened.contents,
-            disabled,
-            session: Arc::new(opened.source),
-        })
+        Ok(opened_archive(opened))
+    }
+}
+
+fn opened_archive(opened: OpenedZip) -> OpenedArchive {
+    let zip64 = opened.source.uses_zip64();
+    let variant = if zip64 { "zip64" } else { "zip" };
+    let disabled = opened.source.disabled_edits().to_vec();
+    OpenedArchive {
+        format: variant.into(),
+        metadata_revision: hex(&opened.source.metadata_revision),
+        contents: opened.contents,
+        disabled,
+        session: Arc::new(opened.source),
     }
 }
 
@@ -188,15 +253,28 @@ struct SourceState {
     // Keeping this original handle alive prevents filesystem identity reuse.
     identity: Handle,
     stamp: SourceStamp,
+    // Where the archive is in the file: all of it, or the part after a
+    // program or inside another file. Archive offsets count from its start.
+    window: super::source::SourceWindow,
     // Central-directory/footer digest, checked before reading local evidence.
     fingerprint: [u8; 32],
     metadata_revision: [u8; 32],
     metadata_bytes: u64,
     footer: Footer,
     records: Vec<ProviderRecord>,
+    /// Bytes of the file the open read.
+    opened_read: u64,
 }
 
 impl SourceState {
+    /// Whether rechecking the whole directory and every local header, as
+    /// each preview does, keeps to `limits`.
+    fn recheck_within(&self, limits: &ArchiveLimits) -> bool {
+        self.footer.directory_size <= limits.max_central_directory_bytes
+            && self.records.len() as u64 <= limits.max_entries
+            && self.metadata_bytes <= limits.max_metadata_bytes
+    }
+
     fn record(&self, id: EntryId) -> Result<&ProviderRecord, ArchiveError> {
         usize::try_from(id)
             .ok()
@@ -221,7 +299,11 @@ impl SourceState {
     fn disabled_edits(&self) -> &'static [ArchiveCapability] {
         // A ZIP64 extensible sector can describe an index or another feature
         // tied to the original directory. Its semantics aren't verified.
-        if self.footer.has_zip64_extension {
+        // A ZIP in part of a file would be saved without the rest of it.
+        if self.footer.has_zip64_extension
+            || self.window.start() != 0
+            || self.window.len() != self.stamp.len
+        {
             EDITING
         } else {
             &[]
@@ -302,14 +384,22 @@ fn entry_edit_error(id: EntryId, error: ArchiveError) -> ArchiveError {
     }
 }
 
-/// A file's length and modification time, to notice a change.
+/// A file's length, modification time and change time, to notice a
+/// change. The change time moves on every write, also when a tool such as
+/// `cp -p` or `rsync -t` puts the old modification time back, and it
+/// cannot be set by an application. On Unix it is the inode's ctime; on
+/// Windows it is ChangeTime, read from an open handle, so a stamp to
+/// compare against one from a handle is made with [`SourceStamp::of`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::archive) struct SourceStamp {
     len: u64,
     modified: Option<SystemTime>,
+    changed: Option<i128>,
 }
 
 impl SourceStamp {
+    /// The stamp of the file `metadata` describes. On Windows it lacks the
+    /// change time, which needs a handle.
     pub(in crate::archive) fn from_metadata(metadata: Metadata) -> Result<Self, ArchiveError> {
         if !metadata.is_file() {
             return Err(ArchiveError::Unsupported(
@@ -319,14 +409,45 @@ impl SourceStamp {
         Ok(Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),
+            changed: change_time(&metadata),
         })
     }
+
+    /// The stamp of the open `file`, with its change time on every system.
+    pub(in crate::archive) fn of(file: &File) -> Result<Self, ArchiveError> {
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut stamp = Self::from_metadata(file.metadata()?)?;
+        #[cfg(windows)]
+        {
+            stamp.changed = Some(i128::from(arcforge_platform_fs::file_change_time(file)?));
+        }
+        Ok(stamp)
+    }
+
+    /// The stamp of the file at `path`, read from a handle opened for it.
+    pub(in crate::archive) fn of_path(path: &Path) -> Result<Self, ArchiveError> {
+        Self::of(&super::source::open_regular(path)?)
+    }
+
+    pub(in crate::archive) fn modified(&self) -> Option<SystemTime> {
+        self.modified
+    }
+}
+
+#[cfg(unix)]
+fn change_time(metadata: &Metadata) -> Option<i128> {
+    use std::os::unix::fs::MetadataExt;
+    Some(i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()))
+}
+
+#[cfg(not(unix))]
+fn change_time(_: &Metadata) -> Option<i128> {
+    None
 }
 
 struct OpenedZip {
     source: SourceState,
     contents: ArchiveContents,
-    bytes_read: u64,
 }
 
 #[cfg(test)]
@@ -352,6 +473,7 @@ pub(super) fn open_archive_with_metadata_hook(
         policy,
         limits,
         cancel,
+        &OpenProgressSink::default(),
         Some(hook),
     )
     .map(|_| ())
@@ -362,25 +484,67 @@ fn read_zip(
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+    #[cfg(test)] mutation_hook: Option<MetadataMutationHook<'_>>,
+) -> Result<OpenedZip, ArchiveError> {
+    read_zip_window(
+        source,
+        None,
+        policy,
+        limits,
+        cancel,
+        progress,
+        #[cfg(test)]
+        mutation_hook,
+    )
+}
+
+/// Read the ZIP in a window of the source file, counting reads into the
+/// window's meter, or in all of the file, counting them into the source's
+/// meter, when `window` is `None`.
+fn read_zip_window(
+    source: ProviderSource,
+    window: Option<(super::source::SourceWindow, super::source::ReadMeter)>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
     #[cfg(test)] mutation_hook: Option<MetadataMutationHook<'_>>,
 ) -> Result<OpenedZip, ArchiveError> {
     cancel.check()?;
     validate_policy(policy, None)?;
-    let ProviderSource { path, file } = source;
-    let stamp = SourceStamp::from_metadata(file.metadata()?)?;
+    let (window, meter) = window.unzip();
+    let ProviderSource {
+        path,
+        file,
+        meter: source_meter,
+    } = source;
+    let meter = Some(meter.unwrap_or(source_meter));
+    let stamp = SourceStamp::of(&file)?;
+    let window = window.unwrap_or(super::source::SourceWindow::whole(stamp.len));
+    if window.end() > stamp.len {
+        return invalid("the archive's window ends past the file");
+    }
     let identity = Handle::from_file(file.try_clone()?)?;
-    let mut reader = BudgetReader::new(file, stamp.len, limits, cancel);
-    let footer = preflight(&mut reader, stamp.len, limits)?;
+    let mut reader = BudgetReader::windowed(file, window, meter, limits, cancel);
+    let footer = preflight(&mut reader, window.len(), limits)?;
     validate_policy(policy, Some(footer.count))?;
     #[cfg(test)]
     if let Some(hook) = mutation_hook {
         hook(OpenTestStage::BeforeFreeze, &path);
     }
-    reader.freeze_metadata(footer.directory_offset, footer.eocd_offset)?;
+    reader.freeze_metadata(
+        footer.directory_offset,
+        footer.eocd_offset,
+        &|done, total| {
+            progress.report(OpenProgress::bytes(OpenPhase::Reading, done, Some(total)));
+        },
+    )?;
+    let total_entries = Some(footer.count);
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
     // that the dependency will see, then reject any changed directory layout.
-    if preflight(&mut reader, stamp.len, limits)? != footer {
+    if preflight(&mut reader, window.len(), limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
     let fingerprint = metadata_fingerprint(&mut reader, &footer)?;
@@ -409,8 +573,13 @@ fn read_zip(
     let files = archive.files()?;
     let directory_end = footer.directory_offset + footer.directory_size;
     let mut next_offset = footer.directory_offset;
-    for _ in 0..count {
+    for index in 0..count {
         files.reader_mut().check()?;
+        progress.report(OpenProgress {
+            bytes: next_offset - footer.directory_offset,
+            total_bytes: Some(footer.directory_size),
+            ..OpenProgress::entries(OpenPhase::Reading, index as u64, total_entries)
+        });
         let raw = read_central(files.reader_mut(), next_offset, directory_end)?;
         let metadata: OwnedZipFileEntry = files
             .next()
@@ -443,15 +612,22 @@ fn read_zip(
         return invalid("central-directory count and byte extent disagree");
     }
     files.reader_mut().resume_file_reads()?;
+    let starts = local_header_starts(&central_records)?;
     let mut records = Vec::with_capacity(count);
     let mut metadata_bytes = footer.directory_size + footer.comment.len() as u64;
-    for (raw, metadata) in central_records {
+    for (index, (raw, metadata)) in central_records.into_iter().enumerate() {
         files.reader_mut().check()?;
+        progress.report(OpenProgress::entries(
+            OpenPhase::Checking,
+            index as u64,
+            total_entries,
+        ));
         let local = read_local(
             files.reader_mut(),
             &raw,
             footer.directory_offset,
             limits.max_metadata_bytes.saturating_sub(metadata_bytes),
+            room_before_next(&starts, raw.local_offset, footer.directory_offset),
         )?;
         metadata_bytes += local.metadata_len(); // bounded by the remaining allowance
         records.push(ProviderRecord {
@@ -466,16 +642,21 @@ fn read_zip(
     }
     // Bind the returned snapshot to the same local bytes used for resolution,
     // including when a writer restored the file's timestamp during discovery.
-    for record in &records {
+    for (index, record) in records.iter().enumerate() {
+        progress.report(OpenProgress::entries(
+            OpenPhase::Verifying,
+            index as u64,
+            total_entries,
+        ));
         verify_local_evidence(files.reader_mut(), record)?;
     }
     check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
-    let metadata_revision = evidence_revision(&fingerprint, &records);
+    let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
-        build_entries(&records, policy, cancel, name_timeout)?;
+        build_entries(&records, policy, cancel, name_timeout, progress)?;
+    let opened_read = files.reader_mut().bytes_read();
     Ok(OpenedZip {
-        bytes_read: files.reader_mut().bytes_read(),
         contents: ArchiveContents {
             entries,
             compressed_size,
@@ -487,13 +668,44 @@ fn read_zip(
             path,
             identity,
             stamp,
+            window,
             fingerprint,
             metadata_revision,
             metadata_bytes,
             footer,
             records,
+            opened_read,
         },
     })
+}
+
+/// Every entry's local-header offset, in file order. Two entries that point
+/// at one local header are refused: each would hold its own copy of that
+/// header's name and extra field, so a small file could make an open hold
+/// far more than its own size.
+fn local_header_starts(
+    records: &[(CentralRecord, OwnedZipFileEntry)],
+) -> Result<Vec<u64>, ArchiveError> {
+    let mut starts = Vec::new();
+    starts.try_reserve_exact(records.len()).map_err(|_| {
+        ArchiveError::LimitExceeded("could not reserve the local-header offsets".into())
+    })?;
+    starts.extend(records.iter().map(|(raw, _)| raw.local_offset));
+    starts.sort_unstable();
+    if starts.windows(2).any(|pair| pair[0] == pair[1]) {
+        return invalid("two entries point at one local header");
+    }
+    Ok(starts)
+}
+
+/// The bytes from `start` to the next local header in `starts`, or to the
+/// central directory after the last one.
+fn room_before_next(starts: &[u64], start: u64, directory_offset: u64) -> u64 {
+    let next = starts[starts.partition_point(|&other| other <= start)..]
+        .first()
+        .copied()
+        .unwrap_or(directory_offset);
+    next.saturating_sub(start)
 }
 
 impl ArchiveSession for SourceState {
@@ -561,13 +773,24 @@ impl ArchiveSession for SourceState {
         cancel: &CancellationToken,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         validate_policy(policy, Some(self.records.len() as u64))?;
+        // Reading the names another way is a listing the user waits for and
+        // can cancel, so it has no time limit.
         let (entries, _, _) = build_entries(
             &self.records,
             policy,
             cancel,
-            ArchiveLimits::default().operation_timeout,
+            ArchiveLimits::user_started().operation_timeout,
+            &OpenProgressSink::default(),
         )?;
         Ok(entries)
+    }
+
+    fn preview_within(&self, _entry: EntryId, limits: &ArchiveLimits) -> bool {
+        self.recheck_within(limits)
+    }
+
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
     }
 
     fn preview(
@@ -657,7 +880,7 @@ impl ArchiveSession for SourceState {
     fn check_conversion_output(
         &self,
         edits: ArchiveEdits<'_>,
-        deadline: Instant,
+        deadline: Option<Instant>,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
         rewrite::check_conversion_output(self, edits, deadline, cancel)
@@ -692,6 +915,7 @@ impl ArchiveSession for SourceState {
         limits: &StreamLimits,
         cancel: &CancellationToken,
         review: Option<&super::ReviewRewrite<'_>>,
+        progress: &super::WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
         #[cfg(test)]
         let started = Instant::now();
@@ -704,6 +928,7 @@ impl ArchiveSession for SourceState {
             limits,
             cancel,
             review,
+            progress,
             #[cfg(test)]
             || started.elapsed(),
             #[cfg(test)]
@@ -758,10 +983,7 @@ fn preview_zip_entry(
             "compressed preview input bytes".into(),
         ));
     }
-    if source.footer.directory_size > limits.max_central_directory_bytes
-        || source.records.len() as u64 > limits.max_entries
-        || source.metadata_bytes > limits.max_metadata_bytes
-    {
+    if !source.recheck_within(limits) {
         return Err(ArchiveError::LimitExceeded(
             "snapshot exceeds operation metadata limits".into(),
         ));
@@ -852,13 +1074,20 @@ fn build_entries(
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
     timeout: std::time::Duration,
+    progress: &OpenProgressSink,
 ) -> Result<(Vec<ArchiveEntry>, u64, u64), ArchiveError> {
     let started = Instant::now();
     let mut entries = Vec::with_capacity(records.len());
     let mut compressed = 0_u64;
     let mut uncompressed = 0_u64;
+    let total = Some(records.len() as u64);
     for (ordinal, record) in records.iter().enumerate() {
         cancel.check()?;
+        progress.report(OpenProgress::entries(
+            OpenPhase::Listing,
+            ordinal as u64,
+            total,
+        ));
         if started.elapsed() >= timeout {
             return Err(ArchiveError::LimitExceeded(
                 "filename interpretation time budget".into(),
@@ -940,6 +1169,11 @@ fn build_entries(
     }
     add_collision_warnings(&mut entries, records, cancel, started, timeout)?;
     cancel.check()?;
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        records.len() as u64,
+        total,
+    ));
     if started.elapsed() >= timeout {
         return Err(ArchiveError::LimitExceeded(
             "filename interpretation time budget".into(),
@@ -1141,12 +1375,19 @@ fn open_source_reader(
         fs::metadata(&source.path).map_err(|_| ArchiveError::SourceChanged)?,
     )
     .map_err(|_| ArchiveError::SourceChanged)?;
-    let file = File::open(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
+    let file =
+        super::source::open_regular(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
     let current_identity = Handle::from_file(file.try_clone()?)?;
     if current_identity != source.identity {
         return Err(ArchiveError::SourceChanged);
     }
-    Ok(BudgetReader::new(file, source.stamp.len, limits, cancel))
+    Ok(BudgetReader::windowed(
+        file,
+        source.window,
+        None,
+        limits,
+        cancel,
+    ))
 }
 
 fn pin_data_start(record: &ProviderRecord, data_start: u64) -> Result<(), ArchiveError> {
@@ -1164,14 +1405,13 @@ fn check_source_identity(
     stamp: &SourceStamp,
 ) -> Result<(), ArchiveError> {
     reader.check()?;
-    let current = SourceStamp::from_metadata(reader.file.metadata()?)?;
-    let path_stamp = fs::metadata(path)
-        .ok()
-        .and_then(|value| SourceStamp::from_metadata(value).ok());
+    let current = SourceStamp::of(&reader.file)?;
+    let path_stamp = SourceStamp::of_path(path).ok();
     if &current != stamp || path_stamp.as_ref() != Some(stamp) {
         return Err(ArchiveError::SourceChanged);
     }
-    let path_identity = Handle::from_path(path).map_err(|_| ArchiveError::SourceChanged)?;
+    let path_identity =
+        super::source::identity_at(path).map_err(|_| ArchiveError::SourceChanged)?;
     if &path_identity != identity {
         return Err(ArchiveError::SourceChanged);
     }
@@ -1190,10 +1430,22 @@ fn verify_source(reader: &mut BudgetReader, source: &SourceState) -> Result<(), 
     check_source_identity(reader, &source.path, &source.identity, &source.stamp)
 }
 
-fn evidence_revision(central: &[u8; 32], records: &[ProviderRecord]) -> [u8; 32] {
+fn evidence_revision(
+    central: &[u8; 32],
+    records: &[ProviderRecord],
+    window: super::source::SourceWindow,
+    file_len: u64,
+) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"arcforge-zip-name-evidence-v1\0");
     hash.update(central);
+    // A ZIP in part of a file is bound to where it is; a whole file keeps
+    // the revision it always had.
+    if window.start() != 0 || window.len() != file_len {
+        hash.update(b"window\0");
+        hash.update(window.start().to_le_bytes());
+        hash.update(window.len().to_le_bytes());
+    }
     for record in records {
         hash.update(record.raw.local_offset.to_le_bytes());
         hash.update(record.local.metadata_len().to_le_bytes());
