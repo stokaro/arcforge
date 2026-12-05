@@ -2630,10 +2630,10 @@ impl ArchiveWorkspace {
         }
         self.native_favorites_width = workspace_width - after_favorites;
         self.native_inspector_width = after_favorites - archive;
+        self.native_favorites_fraction = sidebar;
+        self.native_inspector_fraction = inspector;
         if let Some(bounds) = native_titlebar {
             self.native_toolbar_width = bounds.width();
-            self.native_favorites_fraction = sidebar;
-            self.native_inspector_fraction = inspector;
             self.paint_native_titlebar(ui, bounds);
         }
         #[cfg(feature = "native-capture")]
