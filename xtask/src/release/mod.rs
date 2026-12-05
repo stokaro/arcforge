@@ -1,5 +1,6 @@
 //! Release inventory and evidence for the actual delivered development bundles.
 
+pub(crate) mod macos_signing;
 mod manifest;
 mod unpack;
 
@@ -126,6 +127,15 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let (commit, dirty) = source_state(root)?;
     let expected_build = build_info(&manifest, target, commit.as_deref(), dirty);
     let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+    if target.target.ends_with("-apple-darwin") {
+        let signed = macos_signing::validate(&directory.0, &expected_build)?;
+        if options.sign_macos && !signed {
+            return Err("macOS release requires Developer ID signing and notarization".into());
+        }
+        if signed {
+            macos_signing::native_verify(root, &directory.0)?;
+        }
+    }
     let checks = smoke(&directory.0, target)?;
     check_helpers(&directory.0, target)?;
     if let Some(output) = &options.zip_write_evidence {
@@ -215,7 +225,13 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     verify_inventory(&manifest, &dist)?;
     for target in &manifest.targets {
         let expected_build = build_info(&manifest, target, Some(commit), false);
-        let (_directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+        let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+        if options.sign_macos
+            && target.target.ends_with("-apple-darwin")
+            && !macos_signing::validate(&directory.0, &expected_build)?
+        {
+            return Err("macOS release requires Developer ID signing and notarization".into());
+        }
         let evidence: Value = serde_json::from_slice(&read_small(
             &dist.join(target.evidence_filename()),
             256 * 1024,
@@ -303,6 +319,7 @@ fn inspect_package(
         same_file(&root.join(source), &directory.0.join(destination))?;
     }
     if target.target.contains("apple") {
+        macos_signing::validate(&directory.0, expected_build)?;
         let resources = directory.0.join("ArcForge.app/Contents/Resources");
         for filename in [
             "LICENSE",
@@ -368,6 +385,9 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         expected.extend(relative_files(root, &root.join(relative))?);
     }
     if target.target.contains("apple") {
+        if delivered.join(macos_signing::REPORT).try_exists()? {
+            expected.extend(macos_signing::EXTRA_FILES.into_iter().map(str::to_owned));
+        }
         expected.insert("ArcForge.app/Contents/Info.plist".to_owned());
         expected.insert("ArcForge.app/Contents/MacOS/arcforge-cli".to_owned());
         for relative in [
