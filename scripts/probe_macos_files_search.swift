@@ -216,9 +216,9 @@ do {
     }
     let view = try waitForElement(bar as! AXUIElement, named: "View")
     click(try point(view))
-    let files = try waitForElement(view, named: "Files pane")
-    let info = try waitForElement(view, named: "Info and preview")
-    let outline = try waitForElement(view, named: "Outline")
+    let files = try waitForElement(view, named: "Hide Sidebar")
+    let info = try waitForElement(view, named: "Hide Inspector")
+    let outline = try waitForElement(view, named: "as Outline")
     for item in [files, info, outline] {
         let mark = attribute(item, "AXMenuItemMarkChar") as? String
         try require(mark?.isEmpty == false, "A selected AppKit View item has no mark")
@@ -228,7 +228,7 @@ do {
     click(try point(files))
     pause(0.6)
     click(try point(view))
-    let unchecked = try waitForElement(view, named: "Files pane")
+    let unchecked = try waitForElement(view, named: "Show Sidebar")
     let uncheckedMark = attribute(unchecked, "AXMenuItemMarkChar") as? String
     try require(uncheckedMark?.isEmpty != false, "Files needs to be unchecked after the command")
     try capture(output.appendingPathComponent("02-view-files-off.png"), frame: scene)
