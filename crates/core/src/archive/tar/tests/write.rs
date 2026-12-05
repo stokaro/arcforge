@@ -136,7 +136,7 @@ fn new_archives_in_every_variant_and_compression_read_back() {
             name.to_owned()
         };
         let created = create(&folder, source, &name, &options)
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            .unwrap_or_else(|_| panic!("{name}: archive creation failed"));
         assert_eq!(created.report.format, variant.id(), "{name}");
         let snapshot = open(&folder.path(&name)).unwrap();
         assert_eq!(snapshot.capabilities().format.id, variant.id(), "{name}");
@@ -202,7 +202,10 @@ fn ustar_refuses_what_it_cannot_hold_before_choosing_a_file() {
         &tar_options(TarVariant::Ustar, None),
     )
     .unwrap_err();
-    assert!(matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
+    assert!(
+        matches!(error, ArchiveError::Unsupported(_)),
+        "ustar must refuse a path it cannot represent"
+    );
     assert!(!folder.path("long.tar").exists());
 }
 
@@ -234,7 +237,7 @@ fn creation_canceled_or_out_of_space_leaves_no_file() {
     .unwrap_err();
     assert!(
         matches!(error, ArchiveError::InsufficientSpace { .. }),
-        "{error:?}"
+        "the creation must report insufficient space"
     );
     assert!(!folder.path("full.tar.gz").exists());
     let names: Vec<_> = fs::read_dir(folder.path("."))
@@ -755,8 +758,7 @@ fn editing_is_off_when_a_save_would_lose_trailing_data() {
             .warnings
             .iter()
             .any(|warning| warning.starts_with("Editing is turned off")),
-        "{:?}",
-        source.warnings
+        "trailing data must disable editing"
     );
 }
 

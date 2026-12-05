@@ -112,7 +112,10 @@ fn a_ustar_archive_lists_files_folders_and_links() {
     );
     assert_eq!(entries[3].link, Some(EntryLink::HardLink { source: 1 }));
     assert_eq!(entries[4].size, 70_000);
-    assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    assert!(
+        snapshot.warnings.is_empty(),
+        "the valid ustar fixture must open without warnings"
+    );
 
     let preview = preview_entry(
         &snapshot,
@@ -353,7 +356,7 @@ fn sparse_maps_that_do_not_fit_their_data_are_refused() {
         let result = open(&folder.write(&format!("bad{index}.tar"), &raw.end()));
         assert!(
             matches!(result, Err(ArchiveError::InvalidArchive(_))),
-            "{map}: {result:?}"
+            "{map}: an invalid sparse map must be refused"
         );
     }
     // A huge logical size is the extraction's output, within its limits.
@@ -482,8 +485,7 @@ fn check_damaged(snapshot: &super::super::super::ArchiveSnapshot, names_before: 
             .warnings
             .iter()
             .any(|warning| warning.starts_with("The archive is damaged")),
-        "{:?}",
-        snapshot.warnings
+        "a partial archive must report damage"
     );
     assert!(
         !snapshot
@@ -635,7 +637,10 @@ fn damaged_and_oversized_headers_are_refused() {
     let mut bad = good.clone();
     bad[10] ^= 1;
     let result = open(&folder.write("checksum.tar", &bad));
-    assert!(result.is_err(), "{result:?}");
+    assert!(
+        result.is_err(),
+        "a bad first header checksum must prevent opening"
+    );
     // Later, the members before it are listed and the archive is damaged.
     let mut bad = good.clone();
     bad[1024 + 10] ^= 1;
@@ -643,8 +648,7 @@ fn damaged_and_oversized_headers_are_refused() {
     assert_eq!(names(&snapshot), ["docs/"]);
     assert!(
         snapshot.warnings[0].contains("checksum"),
-        "{:?}",
-        snapshot.warnings
+        "a later bad header must report its checksum error"
     );
     // Truncated inside a member's data: the complete members are listed.
     let cut = &good[..good.len() - 1024 - 30_000];
@@ -669,7 +673,7 @@ fn damaged_and_oversized_headers_are_refused() {
     );
     assert!(
         matches!(result, Err(ArchiveError::LimitExceeded(_))),
-        "{result:?}"
+        "an oversized PAX header must exceed the metadata limit"
     );
     // More members than allowed.
     let limits = ArchiveLimits {
@@ -684,7 +688,7 @@ fn damaged_and_oversized_headers_are_refused() {
     );
     assert!(
         matches!(result, Err(ArchiveError::LimitExceeded(_))),
-        "{result:?}"
+        "too many TAR members must exceed the entry limit"
     );
     // One zero block, or none, ends the archive with a warning.
     let short = &good[..good.len() - 512];
