@@ -835,8 +835,8 @@ for extra fields. The Files footer keeps its five controls in one row.
 **Edit > Search in Files** focuses the filesystem filter, even with no archive
 open. Use **Option+Command+F** on macOS and **Ctrl+Shift+F** on Windows and
 Linux. The command reveals a hidden Files pane immediately so users can type
-as soon as they invoke the shortcut. Command+F and Ctrl+F still focus archive
-search, which keeps its own query and selection.
+as soon as they invoke the shortcut. Opening Files search preserves the
+archive query and selected rows. Command+F and Ctrl+F focus archive search.
 
 #### Back and Forward keyboard shortcuts
 
