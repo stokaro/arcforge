@@ -125,7 +125,7 @@ def run():
             click((720 * SCALE, 135 * SCALE))
             wait("native keyboard focus", lambda: window_state(trace).get(title, {}).get("keyboard_focus"))
         capture(OUTPUT, f"00-open-{index}")
-        return root, client_origin(trace, state["surface"]), trace
+        return root, client_origin(trace, state["surface"]), trace, state["surface"]
 
     def read_settings():
         try:
@@ -134,7 +134,7 @@ def run():
             return {}
 
     try:
-        root, origin, trace = launch(1)
+        root, origin, trace, surface = launch(1)
 
         def name_header():
             return showing(root, "Name", "column header")
@@ -174,7 +174,22 @@ def run():
 
         for name in ROOT_NAMES:
             wait(f"initial root row {name}", lambda: showing(root, name))
-        click(center(showing(root, FOLDER)))
+        folder_point = center(showing(root, FOLDER))
+        mouse("mousemove", 5, 150, "sleep", 0.2)
+        mouse("mousemove", *folder_point)
+
+        def own_folder_pointer():
+            position = pointer_position(trace, surface)
+            if position is None:
+                return False
+            screen = tuple(round((offset + value) * SCALE)
+                           for offset, value in zip(origin, position))
+            return all(abs(a - b) <= 3 for a, b in zip(screen, folder_point))
+
+        wait("pointer delivered to the Maple row", own_folder_pointer)
+        click(folder_point)
+        wait("Maple selected before expanding", lambda: showing(root, FOLDER).getState().contains(
+            pyatspi.STATE_SELECTED))
         mouse("key", "--clearmodifiers", "Right")
         wait("expanded Maple", lambda: showing(root, "Birch.txt"))
         click(center(name_header()))
@@ -217,7 +232,7 @@ def run():
         process.terminate()
         process.wait(timeout=10)
         report["restart"] = "terminate after persisted settings write, then relaunch"
-        root, origin, reopen_trace = launch(2)
+        root, origin, reopen_trace, _ = launch(2)
         restored = width("Name")
         assert abs(restored - end) <= 2, (restored, end)
         assert persisted_resize() == saved and read_settings()["folders_first"]
