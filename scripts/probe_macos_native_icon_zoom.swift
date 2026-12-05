@@ -250,7 +250,7 @@ do {
     }
     guard let normal = fileRows(normalLabels) else { throw ProbeError(description: "No normal fixture rows") }
     let normalIcons = try measureIcons(normalImage, rows: normal)
-    for _ in 0..<14 { press(24, flags: .maskCommand, interval: 0.050) }
+    for _ in 0..<14 { press(24, flags: .maskCommand, interval: 0.220) }
     let compactImage = output.appendingPathComponent("02-compact.png")
     // Take the first composed frame with enlarged rows. Do not wait for
     // an icon lookup or for pixels to appear in the icon gutter.
@@ -259,6 +259,11 @@ do {
         return rows[0].box.width / normal[0].box.width >= 2.05
     }
     guard let compact = fileRows(compactLabels) else { throw ProbeError(description: "No enlarged fixture rows") }
+    let headingText = compactLabels
+        .filter { $0.box.minX > 0.80 && (0.50...0.77).contains($0.box.midY) }
+        .sorted { $0.box.midY > $1.box.midY }
+        .map(\.text).joined(separator: " ").lowercased()
+    try require(headingText.contains("archive info"), "The compact heading is not readable: \(headingText)")
     let compactIcons = try measureIcons(compactImage, rows: compact)
     press(29, flags: .maskCommand, interval: 0.075)
     let restoredImage = output.appendingPathComponent("03-restored.png")
@@ -275,6 +280,7 @@ do {
         "label_width_ratio": compact[0].box.width / normal[0].box.width,
         "restored_label_width_ratio": restored[0].box.width / normal[0].box.width,
         "normal_icons": try reportIcons(normalIcons),
+        "compact_heading_ocr": headingText,
         "compact_icons": try reportIcons(compactIcons),
         "restored_icons": try reportIcons(restoredIcons),
         "archive_unchanged": unchanged,

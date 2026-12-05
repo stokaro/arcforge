@@ -14,6 +14,7 @@ env:
 
 jobs:
   gnome-shell:
+    if: github.sha == '580d0d199a6fbc4ac14a298ad98689916002a6ba'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 34
     steps:
