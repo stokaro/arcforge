@@ -832,6 +832,14 @@ that the native menu is attached. Windows and Linux workspaces use the remaining
 outline width for the automatic Name column while preserving horizontal scroll
 for extra fields. The Files footer keeps its five controls in one row.
 
+#### Search in the Files pane
+
+**Edit > Search in Files** focuses the filesystem filter, even with no archive
+open. Use **Option+Command+F** on macOS and **Ctrl+Shift+F** on Windows and
+Linux. The command reveals a hidden Files pane immediately so users can type
+as soon as they invoke the shortcut. Opening Files search preserves the
+archive query and selected rows. Command+F and Ctrl+F focus archive search.
+
 #### Back and Forward keyboard shortcuts
 
 The Go menu uses the archive's navigation history and disables directions that

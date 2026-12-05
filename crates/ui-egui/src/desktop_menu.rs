@@ -11,6 +11,15 @@ use super::{
 };
 
 const CLOSE_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
+const SEARCH_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
+const SEARCH_FILES: KeyboardShortcut = KeyboardShortcut::new(
+    Modifiers::COMMAND.plus(if cfg!(target_os = "macos") {
+        Modifiers::ALT
+    } else {
+        Modifiers::SHIFT
+    }),
+    Key::F,
+);
 
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +105,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::RenameSelected => (Modifiers::NONE, Key::F2),
         Command::DeleteSelected => (Modifiers::NONE, Key::Delete),
         Command::SelectAll => (ctrl, Key::A),
-        Command::FocusSearch => (ctrl, Key::F),
+        Command::FocusSearch => return Some(SEARCH_ARCHIVE),
+        Command::FocusFilesSearch => return Some(SEARCH_FILES),
         Command::OpenPreviewWindow => (Modifiers::NONE, Key::Space),
         Command::ToggleFavorites => (ctrl, Key::B),
         Command::ToggleHiddenFiles if !cfg!(any(windows, target_os = "macos")) => (ctrl, Key::H),
@@ -1001,6 +1011,18 @@ impl ArchiveWorkspace {
         menu
     }
 
+    pub(super) fn desktop_search_shortcut(&mut self, ui: &egui::Ui) {
+        if consume_single_press(ui, SEARCH_FILES) {
+            self.dispatch_command(Command::FocusFilesSearch, ui.ctx());
+        } else if self.document.is_some()
+            && !self.source_changed
+            && self.workspace_idle()
+            && consume_single_press(ui, SEARCH_ARCHIVE)
+        {
+            self.dispatch_command(Command::FocusSearch, ui.ctx());
+        }
+    }
+
     fn desktop_edit_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {
         vec![
             action("Undo", state.can_undo, Command::Undo),
@@ -1022,6 +1044,11 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Select all", state.can_select_all, Command::SelectAll),
             action("Search archive", state.can_search, Command::FocusSearch),
+            action(
+                "Search in Files",
+                state.can_search_files,
+                Command::FocusFilesSearch,
+            ),
         ]
     }
 
