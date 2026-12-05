@@ -28,7 +28,7 @@ jobs:
       - name: Install Plasma, KDE FileChooser and native capture tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends kwin-wayland kwin-wayland-backend-x11 \
+          sudo apt-get install -y --no-install-recommends kwin-wayland \
             plasma-desktop plasma-workspace plasma-integration breeze breeze-icon-theme \
             xdg-desktop-portal xdg-desktop-portal-kde dbus-x11 wayland-utils \
             xvfb xdotool x11-utils imagemagick python3-gi python3-pyatspi at-spi2-core \
