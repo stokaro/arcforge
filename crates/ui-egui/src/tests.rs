@@ -5761,6 +5761,15 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     // Up from the File heading wraps to the last enabled command and reveals it.
     render(&mut workspace, tap(Key::ArrowUp));
     assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
+    render(&mut workspace, tap(Key::ArrowRight));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Undo").is_some()));
+    render(&mut workspace, tap(Key::ArrowLeft));
+    render(&mut workspace, vec![]);
+    let restored = render(&mut workspace, vec![]);
+    assert!(visible(&restored, "New archive…").is_some());
+    assert!(visible(&restored, "Settings…").is_none());
+    render(&mut workspace, tap(Key::ArrowUp));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
     render(&mut workspace, tap(Key::Enter));
     assert!(workspace.show_settings);
     assert!(!egui::Popup::is_any_open(&context));
