@@ -50,8 +50,8 @@ mod zip_metadata;
 mod provider_tests;
 
 pub use apple_double::{
-    AppleDoubleAction, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome, AppleDoubleResult,
-    AppleDoubleSkip, NotAppliedMetadata,
+    AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
+    AppleDoubleResult, AppleDoubleSkip, NotAppliedMetadata,
 };
 pub use capabilities::*;
 pub use checksums::{

@@ -109,6 +109,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [RAR recovery data](rar-recovery/README.md) | The New Archive steps for a recovery record and recovery volumes, the check before rebuilding a missing volume, and the Repair Archive result, on macOS 26, Windows and Linux |
 | [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26. Windows and Linux captures pending. |
 | [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
+| [macOS metadata in TAR](tar-macos-metadata/README.md) | The native choice for AppleDouble `._` members: three choices on macOS, two on Windows and Linux. Captures pending CI |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene

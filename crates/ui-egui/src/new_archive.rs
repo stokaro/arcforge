@@ -2766,6 +2766,7 @@ mod tests {
             "Compressing the file as gzip · 100% · 0 B of 0 B"
         );
     }
+    use arcforge_core::archive::AppleDoubleChoice;
     use arcforge_core::archive::rar::SOLID_RAR4_WARNING;
 
     use crate::{
@@ -3919,9 +3920,35 @@ mod tests {
             ("Release Notes", "Release notes"),
             ("About ArcForge", "About ArcForge"),
             ("Convert filenames to UTF-8…", "Convert filenames to UTF-8…"),
+            ("macOS Metadata in TAR", "macOS metadata in TAR"),
+            ("macOS Metadata in TAR…", "macOS metadata in TAR…"),
+            ("Apply to Files", "Apply to files"),
+            ("Keep as ._ Files", "Keep as ._ files"),
+            ("Leave Out", "Leave out"),
         ] {
             assert_eq!(windows_case(title), sentence);
         }
+
+        // macOS Metadata in TAR, in its menu item, title and buttons.
+        for &current in AppleDoubleChoice::AVAILABLE {
+            let (alert, choices) =
+                crate::preferences::tar_metadata_alert(current, Appearance::Light);
+            assert_eq!(alert.question, platform_case("macOS Metadata in TAR"));
+            assert_eq!(choices[0], current);
+            for action in &alert.actions {
+                assert!(
+                    ["Apply to Files", "Keep as ._ Files", "Leave Out"]
+                        .into_iter()
+                        .any(|label| action.label == platform_case(label)),
+                    "{} is not in the platform's case",
+                    action.label
+                );
+            }
+        }
+        assert_eq!(
+            crate::preferences::tar_metadata_command(),
+            platform_case("macOS Metadata in TAR…")
+        );
 
         // ZIP Write Limits is cased the same way wherever it opens: from
         // New Archive's options, from the File menu and in the messages

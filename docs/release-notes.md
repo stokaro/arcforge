@@ -32,6 +32,7 @@ No version has been released yet. Development bundles contain the following.
 
 - Extract selected items or the whole archive into a new or an existing folder, with a list of existing items and a choice for each.
 - Extraction rejects unsafe paths, links, special files and encrypted content, and carries the download mark to extracted files.
+- File > macOS Metadata in TAR… chooses what happens to the `._` files that macOS tar stores beside each item: Apply to Files sets them as the item's macOS metadata (macOS only, the default there), Keep as ._ Files writes them as ordinary files, and Leave Out skips them (the default on Windows and Linux). The extraction review names the choice and each member's result. `arcforge-cli extract --apple-double apply|keep|skip` does the same.
 
 ### Testing and checksums
 

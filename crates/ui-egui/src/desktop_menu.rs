@@ -1063,6 +1063,11 @@ impl ArchiveWorkspace {
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
             ),
+            action(
+                &preferences::tar_metadata_command(),
+                state.can_choose_tar_metadata,
+                Command::TarMetadata,
+            ),
         ]);
         // Only where a credential store is installed (#49).
         if state.remembers_passwords {

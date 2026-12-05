@@ -1658,6 +1658,7 @@ fn workspace_command(
             }
         }
         Native::ZipWriteLimits => Workspace::ZipWriteLimits,
+        Native::TarMetadata => Workspace::TarMetadata,
         Native::CloseArchive => Workspace::CloseArchive,
         Native::CloseWindow => Workspace::CloseWindow,
         Native::DeleteSelected => Workspace::DeleteSelected,
@@ -1845,6 +1846,7 @@ fn native_state(
         can_open: state.can_open,
         can_open_by_path: state.can_open_by_path,
         can_choose_write_limits: state.can_choose_write_limits,
+        can_choose_tar_metadata: state.can_choose_tar_metadata,
         can_close: state.can_close,
         can_extract_all: state.can_extract_all,
         can_extract_selected: state.can_extract_selected,
