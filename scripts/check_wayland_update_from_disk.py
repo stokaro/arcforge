@@ -14,7 +14,7 @@ import pyatspi
 from gi.repository import GLib
 
 from check_wayland_archive_close import Observation, active_helper, click, keys
-from check_wayland_archive_go import snapshot, wait, walk
+from check_wayland_archive_go import snapshot, wait as wait_for, walk
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 
@@ -54,6 +54,19 @@ def fixture(output):
 
 def capture(output, name):
     snapshot(output / f'{name}.png')
+
+
+def wait(description, predicate):
+    def observe():
+        try:
+            return predicate()
+        except GLib.Error as error:
+            # A tree update can invalidate an AT-SPI object during a poll.
+            if not any(detail in str(error) for detail in ('Unknown object', 'application no longer exists')):
+                raise
+            return None
+
+    return wait_for(description, observe)
 
 
 def menu_location(output, label, region):
@@ -232,8 +245,12 @@ def run(application, output, source, mode):
                  lambda: state() and selected('Scope') and not row('New.txt'))
             assert archive.read_bytes() == original
 
-            scene = screen.wait('archive-selected', ('scope', 'match.txt'))
-            position = screen.label('scope', scene, (325, 210, 800, 500))
+            if env['XDG_CURRENT_DESKTOP'] == 'KDE':
+                position = wait('the rendered selected Scope row', lambda: menu_location(
+                    output, 'scope', (520, 324, 122, 24)))
+            else:
+                scene = screen.wait('archive-selected', ('scope', 'match.txt'))
+                position = screen.label('scope', scene, (325, 210, 800, 500))
             xdotool('mousemove', str(position[0]), str(position[1]), 'click', '3')
             context_location = wait('Update from Disk in the archive row menu', lambda: menu_location(
                 output, 'update from disk', (330, 160, 750, 685)))

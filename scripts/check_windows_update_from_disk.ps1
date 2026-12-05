@@ -39,6 +39,14 @@ public static class PreviewDesktop
 {
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MenuBarInfo
+    {
+        public uint Size;
+        public NativeRect Bounds;
+        public IntPtr Menu, Popup;
+        public uint Focus;
+    }
     delegate bool WindowVisitor(IntPtr hwnd, IntPtr state);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr state);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
@@ -47,6 +55,10 @@ public static class PreviewDesktop
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
+    [DllImport("user32.dll")] static extern bool GetMenuBarInfo(IntPtr hwnd, int objectId, int item, ref MenuBarInfo info);
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)] static extern int GetMenuStringW(IntPtr menu, uint position, StringBuilder label, int size, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr hwnd, IntPtr menu, uint position, out NativeRect bounds);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -79,18 +91,31 @@ public static class PreviewDesktop
         return found;
     }
 
-    public static IntPtr[] PopupMenus(int processId)
+    public static Rectangle? PopupItem(int processId, string label)
     {
-        var menus = new List<IntPtr>();
+        Rectangle? match = null;
         EnumWindows((hwnd, state) => {
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid != processId || !IsWindowVisible(hwnd)) return true;
             var name = new StringBuilder(240);
             GetClassName(hwnd, name, name.Capacity);
-            if (name.ToString() == "#32768") menus.Add(hwnd);
+            if (name.ToString() != "#32768") return true;
+            var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+            if (!GetMenuBarInfo(hwnd, -4, 0, ref info) || info.Menu == IntPtr.Zero) return true;
+            int count = GetMenuItemCount(info.Menu);
+            for (uint position = 0; position < count; position++)
+            {
+                var text = new StringBuilder(256);
+                GetMenuStringW(info.Menu, position, text, text.Capacity, 0x400);
+                string item = text.ToString().Replace("&", "").TrimEnd('.', '…');
+                if (!String.Equals(item, label, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!GetMenuItemRect(hwnd, info.Menu, position, out NativeRect rect)) continue;
+                match = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                return false;
+            }
             return true;
         }, IntPtr.Zero);
-        return menus.ToArray();
+        return match;
     }
 
     public static Rectangle Frame(IntPtr hwnd)
@@ -254,15 +279,6 @@ function Find-Control([IntPtr]$Window, [string]$Name) {
     return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
-function Find-StagedFile([IntPtr]$Window, [string]$Name) {
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
-    foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition)) {
-        $display = $item.Current.Name
-        if ($display -eq $Name -or $display.StartsWith("$Name,")) { return $item }
-    }
-}
-
 function Find-ArchiveFolder([string]$Name) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($workspace)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
@@ -272,22 +288,6 @@ function Find-ArchiveFolder([string]$Name) {
         # row spans the table, and the other controls are compact.
         if (-not $node.Current.IsOffscreen -and $node.Current.BoundingRectangle.Width -ge 300) {
             return $node
-        }
-    }
-}
-
-function Find-PopupItem([string]$Label) {
-    $name = $Label -replace '[^a-z]', ''
-    foreach ($handle in [PreviewDesktop]::PopupMenus($process.Id)) {
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition)
-        foreach ($item in $items) {
-            if ($item.Current.ControlType -eq [System.Windows.Automation.ControlType]::MenuItem -and
-                $item.Current.IsEnabled -and -not $item.Current.IsOffscreen -and
-                ($item.Current.Name -replace '[^a-z]', '') -eq $name) {
-                return $item
-            }
         }
     }
 }
@@ -409,13 +409,17 @@ try {
     $scopeRect = (Wait-For 'Scope after cancellation' { Find-ArchiveFolder 'Scope' }).Current.BoundingRectangle
     [PreviewDesktop]::Click($workspace, [int]($scopeRect.X + $scopeRect.Width / 2),
         [int]($scopeRect.Y + $scopeRect.Height / 2), $true)
-    $entry = Wait-For 'Update from Disk in the native row popup' { Find-PopupItem 'Update from Disk' }
+    $entry = Wait-For 'Update from Disk in the native row popup' {
+        [PreviewDesktop]::PopupItem($process.Id, 'Update from Disk')
+    }
     [PreviewDesktop]::Capture($workspace, (Join-Path $Output '04-row-menu.png'))
-    $rect = $entry.Current.BoundingRectangle
-    [PreviewDesktop]::Move($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
-    $variant = Wait-For "$verb Folder in the row submenu" { Find-PopupItem "$verb Folder" }
+    [PreviewDesktop]::Move($workspace, [int]($entry.X + $entry.Width / 2), [int]($entry.Y + $entry.Height / 2))
+    $variant = Wait-For "$verb Folder in the row submenu" {
+        [PreviewDesktop]::PopupItem($process.Id, "$verb Folder")
+    }
     [PreviewDesktop]::Capture($workspace, (Join-Path $Output '05-row-submenu.png'))
-    Click-Center $workspace $variant
+    [PreviewDesktop]::Click($workspace, [int]($variant.X + $variant.Width / 2),
+        [int]($variant.Y + $variant.Height / 2))
     $picker = Wait-FileDialog $workspace $process.Id $chooserTitle 'Select Folder'
     Submit-FileDialog $picker 'Select Folder' $disk
     $native = Review $reviewTitle 'row_menu_review' $expected
