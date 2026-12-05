@@ -2,108 +2,122 @@
 
 /// `name` with its suffix changed from the type at `previous` to the type
 /// at `chosen`, among the offered `extensions` (without dots, such as `zip`
-/// or `tar.gz`). Suffixes are compared without ASCII case.
+/// or `tar.gz`), by the rule every platform's save panel follows
+/// ([`arcforge_save_name::SaveTypes::name_for`]). `input` is the name of
+/// the one file a single-file type compresses.
 ///
-/// The previous type's suffix is replaced first, so `backup.tar.gz` as a
-/// gzip file becomes `backup.tar.xz` as an XZ file. A name that already
-/// ends in the chosen suffix keeps it, except where only the last part of
-/// a two-part suffix was swapped, as `Untitled.tar.7z` for `tar.gz` to
-/// `7z`, which becomes `Untitled.7z`. Otherwise the longest offered suffix
-/// that ends the name is replaced, as for a suffix the user typed. A name
-/// with none of them is left alone, and the dialog adds the default suffix
-/// when it saves.
+/// The dialog may change the suffix itself before it reports the new type:
+/// it may swap the whole suffix, or only the last part of a two-part one,
+/// as `Untitled.tar.7z` for `tar.gz` to `7z`. Every state gives the name
+/// that the unchanged name gives.
 pub(crate) fn name_for_type(
     name: &str,
     extensions: &[&str],
+    input: Option<&str>,
     previous: usize,
     chosen: usize,
 ) -> String {
-    let Some(&extension) = extensions.get(chosen) else {
-        return name.to_owned();
-    };
-    let replaced = |stem: &str| format!("{stem}.{extension}");
-    if let Some(stem) = extensions
-        .get(previous)
-        .and_then(|previous| strip_suffix(name, previous))
-    {
-        return replaced(stem);
-    }
-    if let Some(before) = strip_suffix(name, extension) {
-        let head = extensions
-            .get(previous)
-            .and_then(|previous| previous.rsplit_once('.'))
-            .map(|(head, _)| head);
-        return match head.and_then(|head| strip_suffix(before, head)) {
-            Some(stem) => replaced(stem),
-            None => name.to_owned(),
-        };
-    }
-    extensions
-        .iter()
-        .filter_map(|other| strip_suffix(name, other))
-        .min_by_key(|stem| stem.len())
-        .map_or_else(|| name.to_owned(), replaced)
-}
-
-/// `name` without `.extension` at its end, compared without ASCII case,
-/// when something is left before it.
-fn strip_suffix<'a>(name: &'a str, extension: &str) -> Option<&'a str> {
-    let at = name.len().checked_sub(extension.len() + 1)?;
-    let (stem, suffix) = (name.get(..at)?, name.get(at..)?);
-    (!stem.is_empty() && suffix.starts_with('.') && suffix[1..].eq_ignore_ascii_case(extension))
-        .then_some(stem)
+    arcforge_save_name::SaveTypes { extensions, input }.name_for(name, Some(previous), chosen)
 }
 
 #[cfg(test)]
 mod tests {
     use super::name_for_type;
 
-    const TYPES: [&str; 7] = ["zip", "7z", "rar", "tar", "tar.gz", "tar.xz", "gz"];
+    const TYPES: [&str; 8] = ["zip", "7z", "rar", "tar", "tar.gz", "tar.xz", "gz", "xz"];
 
-    fn change(name: &str, from: &str, to: &str) -> String {
+    fn change(name: &str, input: Option<&str>, from: &str, to: &str) -> String {
         let index = |extension: &str| TYPES.iter().position(|t| *t == extension).unwrap();
-        name_for_type(name, &TYPES, index(from), index(to))
+        name_for_type(name, &TYPES, input, index(from), index(to))
     }
 
     #[test]
     fn the_previous_types_suffix_becomes_the_chosen_ones() {
-        assert_eq!(change("Untitled.tar.gz", "tar.gz", "7z"), "Untitled.7z");
-        assert_eq!(change("Untitled.zip", "zip", "tar.xz"), "Untitled.tar.xz");
-        assert_eq!(change("Untitled.tar", "tar", "tar.gz"), "Untitled.tar.gz");
-        // A gzip file of a TAR keeps the TAR's own suffix.
-        assert_eq!(change("backup.tar.gz", "gz", "tar.xz"), "backup.tar.tar.xz");
-        assert_eq!(change("backup.tar.gz", "tar.gz", "gz"), "backup.gz");
-    }
-
-    #[test]
-    fn suffixes_match_without_case_and_names_keep_their_text() {
-        assert_eq!(change("UNTITLED.ZIP", "zip", "7z"), "UNTITLED.7z");
-        assert_eq!(change("Notes.Tar.Gz", "tar.gz", "rar"), "Notes.rar");
-        assert_eq!(change("Отчёт.zip", "zip", "7z"), "Отчёт.7z");
-    }
-
-    #[test]
-    fn a_typed_suffix_of_another_type_is_replaced() {
-        assert_eq!(change("Notes.rar", "zip", "7z"), "Notes.7z");
-        assert_eq!(change("Notes.x.tar.xz", "zip", "7z"), "Notes.x.7z");
-    }
-
-    #[test]
-    fn a_suffix_windows_swapped_in_part_is_completed() {
-        assert_eq!(change("Untitled.tar.7z", "tar.gz", "7z"), "Untitled.7z");
-        // Already the chosen suffix: nothing to change.
-        assert_eq!(change("Untitled.7z", "tar.gz", "7z"), "Untitled.7z");
         assert_eq!(
-            change("Untitled.tar.gz", "zip", "tar.gz"),
+            change("Untitled.tar.gz", None, "tar.gz", "7z"),
+            "Untitled.7z"
+        );
+        assert_eq!(
+            change("Untitled.zip", None, "zip", "tar.xz"),
+            "Untitled.tar.xz"
+        );
+        assert_eq!(
+            change("Untitled.tar", None, "tar", "tar.gz"),
             "Untitled.tar.gz"
+        );
+        assert_eq!(change("backup.tar.gz", None, "tar.gz", "gz"), "backup.gz");
+        // A gzip file of a TAR keeps the TAR's own suffix.
+        assert_eq!(
+            change("backup.tar.gz", Some("backup.tar"), "tar.gz", "gz"),
+            "backup.tar.gz"
+        );
+    }
+
+    /// The dialog may leave the name alone or swap the suffix before it
+    /// reports the new type; from a gzip file to TAR with gzip, the swapped
+    /// name became notes.txt.tar.tar.gz (#549).
+    #[test]
+    fn the_name_is_the_same_whether_or_not_windows_swapped_the_suffix() {
+        let input = Some("notes.txt");
+        for name in ["notes.txt.gz", "notes.txt.tar.gz"] {
+            assert_eq!(
+                change(name, input, "gz", "tar.gz"),
+                "notes.txt.tar.gz",
+                "{name}"
+            );
+            assert_eq!(
+                change(name, input, "tar.gz", "gz"),
+                "notes.txt.gz",
+                "{name}"
+            );
+        }
+        // The input's own name ends in a known suffix and stays the stem.
+        let input = Some("Notes.tar");
+        for name in ["Notes.tar.gz", "Notes.tar.tar.gz"] {
+            assert_eq!(
+                change(name, input, "gz", "tar.gz"),
+                "Notes.tar.tar.gz",
+                "{name}"
+            );
+            assert_eq!(
+                change(name, input, "tar.gz", "gz"),
+                "Notes.tar.gz",
+                "{name}"
+            );
+        }
+        for name in ["Untitled.tar.gz", "Untitled.7z", "Untitled.tar.7z"] {
+            assert_eq!(change(name, None, "tar.gz", "7z"), "Untitled.7z", "{name}");
+        }
+        // Only the last part of tar.xz swapped in, with no plain XZ type
+        // offered for more than one input.
+        let many = ["zip", "7z", "rar", "tar", "tar.gz", "tar.xz"];
+        assert_eq!(
+            name_for_type("Untitled.xz", &many, None, 0, 5),
+            "Untitled.tar.xz"
         );
     }
 
     #[test]
-    fn a_name_without_an_offered_suffix_is_left_alone() {
-        assert_eq!(change("Report", "zip", "7z"), "Report");
-        assert_eq!(change("Report.txt", "zip", "7z"), "Report.txt");
-        assert_eq!(change(".zip", "zip", "7z"), ".zip");
-        assert_eq!(name_for_type("Report.zip", &TYPES, 0, 99), "Report.zip");
+    fn suffixes_match_without_case_and_names_keep_their_text() {
+        assert_eq!(change("UNTITLED.ZIP", None, "zip", "7z"), "UNTITLED.7z");
+        assert_eq!(change("Notes.Tar.Gz", None, "tar.gz", "rar"), "Notes.rar");
+        assert_eq!(change("Отчёт.zip", None, "zip", "7z"), "Отчёт.7z");
+    }
+
+    #[test]
+    fn a_typed_suffix_of_another_type_is_replaced() {
+        assert_eq!(change("Notes.rar", None, "zip", "7z"), "Notes.7z");
+        assert_eq!(change("Notes.x.tar.xz", None, "zip", "7z"), "Notes.x.7z");
+    }
+
+    #[test]
+    fn a_name_without_an_offered_suffix_gets_the_chosen_one() {
+        assert_eq!(change("Report", None, "zip", "7z"), "Report.7z");
+        assert_eq!(change("Report.txt", None, "zip", "7z"), "Report.txt.7z");
+        assert_eq!(change("", None, "zip", "7z"), "");
+        assert_eq!(
+            name_for_type("Report.zip", &TYPES, None, 0, 99),
+            "Report.zip"
+        );
     }
 }

@@ -278,6 +278,7 @@ dependencies = [
 name = "arcforge-alert-gtk"
 version = "0.1.0-dev"
 dependencies = [
+ "arcforge-save-name",
  "gdk4-wayland",
  "gdk4-x11",
  "gtk4",
@@ -364,6 +365,7 @@ dependencies = [
 name = "arcforge-platform-macos"
 version = "0.1.0-dev"
 dependencies = [
+ "arcforge-save-name",
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -377,16 +379,22 @@ dependencies = [
 name = "arcforge-platform-windows"
 version = "0.1.0-dev"
 dependencies = [
+ "arcforge-save-name",
  "windows",
  "windows-core",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
+name = "arcforge-save-name"
+version = "0.1.0-dev"
+
+[[package]]
 name = "arcforge-ui-egui"
 version = "0.1.0-dev"
 dependencies = [
  "arcforge-core",
+ "arcforge-save-name",
  "dirs",
  "egui",
  "flate2",

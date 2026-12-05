@@ -50,6 +50,10 @@ pub struct ChooserFormats {
     /// its suffix without the dot: "zip", or "tar.gz" for a compressed TAR.
     pub formats: Vec<(String, String)>,
     pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one,
+    /// which keeps its own suffix before a single-file type's: a gzip file
+    /// of Notes.tar is Notes.tar.gz. The GTK helper renames by it.
+    pub input: Option<String>,
 }
 
 impl ChooserFormats {
@@ -391,11 +395,15 @@ fn pick_with_gtk(request: &ChooserRequest, parent: Option<&str>, helper: &Path) 
 }
 
 /// The helper's filter arguments: none, one filter's name and pattern, or
-/// for a save request with types `--formats`, the selected index and each
-/// type's name and pattern.
+/// for a save request with types `--formats`, the selected index, the one
+/// input's name (empty without one) and each type's name and pattern.
 fn helper_filters(request: &ChooserRequest) -> Vec<String> {
     if let Some((_, formats)) = request.typed() {
-        let mut arguments = vec!["--formats".to_owned(), formats.selected.to_string()];
+        let mut arguments = vec![
+            "--formats".to_owned(),
+            formats.selected.to_string(),
+            formats.input.clone().unwrap_or_default(),
+        ];
         for (label, extension) in &formats.formats {
             arguments.push(label.clone());
             arguments.push(ChooserFormats::pattern(extension));
@@ -515,6 +523,7 @@ mod tests {
             .map(|(label, extension)| (label.to_owned(), extension.to_owned()))
             .to_vec(),
             selected,
+            input: None,
         }
     }
 
@@ -563,6 +572,7 @@ mod tests {
             [
                 "--formats",
                 "2",
+                "",
                 "ZIP archive (.zip)",
                 "*.zip",
                 "7z archive (.7z)",
@@ -572,6 +582,13 @@ mod tests {
                 "gzip file (.gz)",
                 "*.gz",
             ]
+        );
+        // The one input's name follows the selected index.
+        let mut formats = archive_types(3);
+        formats.input = Some("Notes.tar".into());
+        assert_eq!(
+            helper_filters(&save_request(Some(formats)))[..3],
+            ["--formats", "3", "Notes.tar"]
         );
         let mut single = save_request(None);
         single.filter = Some(("CSV archive listing".into(), "csv".into()));

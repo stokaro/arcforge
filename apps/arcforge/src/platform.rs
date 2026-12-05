@@ -221,6 +221,7 @@ fn macos_file_picker(
         label: &formats.label,
         formats: &types,
         selected: formats.selected,
+        input: formats.input.as_deref(),
     };
     Some(picked_from_callback(|answer| {
         save_panel(window, panel, move |chosen| {
@@ -261,11 +262,12 @@ fn windows_file_picker(
             )
         })
         .collect();
-    let (title, directory, name, selected) = (
+    let (title, directory, name, selected, input) = (
         request.title.clone(),
         request.directory.clone(),
         name.clone(),
         formats.selected,
+        formats.input.clone(),
     );
     // The common item dialog runs its own modal loop until it ends.
     Some(picked_on_thread(move || {
@@ -279,6 +281,7 @@ fn windows_file_picker(
             name: &name,
             types: &types,
             selected,
+            input: input.as_deref(),
         };
         save_file(owner, &dialog).map(|chosen| {
             chosen.map(|(path, format)| Picked {
@@ -322,6 +325,7 @@ fn linux_file_picker(
             })
             .collect(),
         selected: formats.selected,
+        input: formats.input.clone(),
     });
     let request = ChooserRequest {
         title: request.title.clone(),

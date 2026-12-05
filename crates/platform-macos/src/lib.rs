@@ -162,6 +162,10 @@ pub struct SavePanel<'a> {
     pub formats: &'a [SaveType<'a>],
     /// The type selected when the panel opens.
     pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one,
+    /// which keeps its own suffix before a single-file type's: a gzip file
+    /// of Notes.tar is Notes.tar.gz.
+    pub input: Option<&'a str>,
 }
 
 /// One type of a [`SavePanel`]'s Format pop-up.
@@ -175,26 +179,18 @@ pub struct SaveType<'a> {
     pub separated: bool,
 }
 
-/// `name` with the suffix of `extensions[chosen]`, as the Format pop-up
-/// changes the name field: the longest offered suffix that ends the name
-/// is replaced, compared without case, and a name with none gets the
-/// suffix added.
-pub fn name_for_type(name: &str, extensions: &[&str], chosen: usize) -> String {
-    let Some(extension) = extensions.get(chosen) else {
-        return name.to_owned();
-    };
-    let lower = name.to_lowercase();
-    if lower.ends_with(&format!(".{}", extension.to_lowercase())) {
-        return name.to_owned();
-    }
-    let stem = extensions
-        .iter()
-        .map(|other| format!(".{}", other.to_lowercase()))
-        .filter(|suffix| lower.len() > suffix.len() && lower.ends_with(suffix.as_str()))
-        .max_by_key(String::len)
-        .and_then(|suffix| name.get(..name.len() - suffix.len()))
-        .unwrap_or(name);
-    format!("{stem}.{extension}")
+/// `name` with the suffix of `extensions[chosen]` after the Format pop-up
+/// changed from `extensions[previous]`, as the pop-up changes the name
+/// field, by the rule every platform's save panel follows
+/// ([`arcforge_save_name::SaveTypes::name_for`]).
+pub fn name_for_type(
+    name: &str,
+    extensions: &[&str],
+    input: Option<&str>,
+    previous: usize,
+    chosen: usize,
+) -> String {
+    arcforge_save_name::SaveTypes { extensions, input }.name_for(name, Some(previous), chosen)
 }
 
 /// A native document sheet for reviewing archive changes.
@@ -821,15 +817,42 @@ mod save_panel_tests {
     use super::name_for_type;
 
     #[test]
-    fn the_format_pop_up_replaces_the_longest_offered_suffix() {
+    fn the_format_pop_up_replaces_the_longest_known_suffix() {
         let types = ["zip", "tar", "tar.gz", "gz"];
-        assert_eq!(name_for_type("Notes.zip", &types, 2), "Notes.tar.gz");
-        assert_eq!(name_for_type("Notes.TAR.GZ", &types, 0), "Notes.zip");
-        assert_eq!(name_for_type("Notes.tar.gz", &types, 3), "Notes.tar.gz");
-        assert_eq!(name_for_type("Notes.tar.gz", &types, 1), "Notes.tar");
-        assert_eq!(name_for_type("notes.txt", &types, 3), "notes.txt.gz");
-        assert_eq!(name_for_type("Notes.ZIP", &types, 0), "Notes.ZIP");
-        assert_eq!(name_for_type("Notes", &types, 9), "Notes");
+        let change = |name, previous, chosen| name_for_type(name, &types, None, previous, chosen);
+        assert_eq!(change("Notes.zip", 0, 2), "Notes.tar.gz");
+        assert_eq!(change("Notes.TAR.GZ", 2, 0), "Notes.zip");
+        assert_eq!(change("Notes.tar.gz", 2, 1), "Notes.tar");
+        assert_eq!(change("notes.txt", 0, 3), "notes.txt.gz");
+        assert_eq!(change("Notes.ZIP", 1, 0), "Notes.ZIP");
+        assert_eq!(change("Notes", 0, 9), "Notes");
+        // The input's own name keeps its suffix before a gzip file's, and
+        // stays the stem when the type changes again.
+        let notes_tar = |name, previous, chosen| {
+            name_for_type(name, &types, Some("Notes.tar"), previous, chosen)
+        };
+        assert_eq!(notes_tar("Notes.tar.zip", 0, 3), "Notes.tar.gz");
+        assert_eq!(notes_tar("Notes.tar.gz", 3, 2), "Notes.tar.tar.gz");
+        assert_eq!(notes_tar("Notes.tar.tar.gz", 2, 3), "Notes.tar.gz");
+    }
+
+    /// From TAR with gzip to a gzip file, the pop-up left notes.txt.tar.gz,
+    /// and a gzip stream was written under the TAR's suffix (#549).
+    #[test]
+    fn a_gzip_file_never_keeps_the_tar_suffix() {
+        let types = ["zip", "7z", "rar", "tar", "tar.gz", "tar.xz", "gz", "xz"];
+        let change = |name, previous, chosen| {
+            name_for_type(name, &types, Some("notes.txt"), previous, chosen)
+        };
+        let tar_gz = change("notes.txt.zip", 0, 4);
+        assert_eq!(tar_gz, "notes.txt.tar.gz");
+        assert_eq!(change(&tar_gz, 4, 6), "notes.txt.gz");
+        assert_eq!(change("notes.txt.tar.xz", 5, 7), "notes.txt.xz");
+        // Without the input's name, as a typed Backup.tar.gz.
+        assert_eq!(
+            name_for_type("Backup.tar.gz", &types, None, 4, 6),
+            "Backup.gz"
+        );
     }
 }
 

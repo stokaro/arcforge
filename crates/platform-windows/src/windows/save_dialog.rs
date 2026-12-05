@@ -82,6 +82,8 @@ unsafe fn take(text: PWSTR) -> Option<OsString> {
 #[implement(IFileDialogEvents)]
 struct TypeFollower {
     extensions: Vec<String>,
+    /// The one input's name, which keeps its suffix before a stream's.
+    input: Option<String>,
     /// The type before the change, from 0.
     current: Cell<usize>,
 }
@@ -134,7 +136,8 @@ impl IFileDialogEvents_Impl for TypeFollower_Impl {
         let typed = unsafe { take(dialog.GetFileName()?) }.unwrap_or_default();
         // A name that is not Unicode is left as typed.
         if let Some(typed) = typed.to_str() {
-            let renamed = name_for_type(typed, &extensions, previous, chosen);
+            let renamed =
+                name_for_type(typed, &extensions, self.input.as_deref(), previous, chosen);
             if renamed != typed {
                 let renamed = wide(&renamed);
                 // SAFETY: The NUL-terminated buffer outlives the call; the
@@ -245,6 +248,7 @@ pub(crate) fn save_file(
             .iter()
             .map(|(_, extension)| (*extension).to_owned())
             .collect(),
+        input: request.input.map(str::to_owned),
         current: Cell::new(request.selected),
     }
     .into();

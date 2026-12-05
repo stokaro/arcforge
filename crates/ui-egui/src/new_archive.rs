@@ -759,8 +759,13 @@ fn panel_formats(single_file: bool) -> Vec<PanelFormat> {
 }
 
 /// `formats` as the panel lists them, with `current` selected, or the
-/// first when the panel does not offer it.
-fn save_formats(formats: &[PanelFormat], current: PanelFormat) -> SaveFormats {
+/// first when the panel does not offer it. `input` is the name of the one
+/// file a single-file type compresses.
+fn save_formats(
+    formats: &[PanelFormat],
+    current: PanelFormat,
+    input: Option<String>,
+) -> SaveFormats {
     SaveFormats {
         label: "Format:".into(),
         formats: formats
@@ -782,10 +787,20 @@ fn save_formats(formats: &[PanelFormat], current: PanelFormat) -> SaveFormats {
             .iter()
             .position(|format| *format == current)
             .unwrap_or(0),
+        input,
     }
 }
 
 impl NewArchive {
+    /// The name of the one file the plan is made of, which the save panel
+    /// keeps before a single-file type's suffix: Notes.tar.gz for a gzip
+    /// file of Notes.tar.
+    fn input_name(&self) -> Option<String> {
+        self.single_file()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+    }
+
     /// The types the save panel offers for the reviewed plan: ZIP, 7z, RAR
     /// and the TARs, and for one file the single-file formats as well.
     pub(super) fn panel_formats(&self) -> Vec<PanelFormat> {
@@ -800,7 +815,7 @@ impl NewArchive {
     pub(super) fn destination_request(&self) -> (String, String, Option<PathBuf>, SaveFormats) {
         let current = PanelFormat::of(self.options.format);
         let offered = self.panel_formats();
-        let formats = save_formats(&offered, current);
+        let formats = save_formats(&offered, current, self.input_name());
         let (name, directory) = match &self.panel_destination {
             // The suffix of any type is replaced, also of a single-file
             // format the panel no longer offers once more inputs are added.
@@ -811,7 +826,7 @@ impl NewArchive {
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 (
-                    save_formats(&every, current).name_with_suffix(
+                    save_formats(&every, current, self.input_name()).name_with_suffix(
                         &name,
                         every
                             .iter()
@@ -3964,13 +3979,81 @@ mod tests {
             })
             .into(),
             selected: 0,
+            input: None,
         };
         assert_eq!(formats.name_with_suffix("Notes.zip", 2), "Notes.tar.gz");
         assert_eq!(formats.name_with_suffix("Notes.TAR.GZ", 0), "Notes.zip");
-        assert_eq!(formats.name_with_suffix("Notes.tar.gz", 3), "Notes.tar.gz");
         assert_eq!(formats.name_with_suffix("Notes.tar.gz", 1), "Notes.tar");
         assert_eq!(formats.name_with_suffix("notes.txt", 3), "notes.txt.gz");
         assert_eq!(formats.name_with_suffix("Notes.ZIP", 0), "Notes.ZIP");
+        // The chosen type decides: a typed suffix of another type is
+        // replaced, also the tail of a two-part one (#549).
+        assert_eq!(formats.name_with_suffix("Notes.tar", 0), "Notes.zip");
+        assert_eq!(
+            formats.name_with_suffix("Untitled.gz", 2),
+            "Untitled.tar.gz"
+        );
+        // A gzip file never keeps a compressed TAR's suffix (#549), unless
+        // the suffix is part of its input's own name.
+        assert_eq!(
+            formats.name_with_suffix("notes.txt.tar.gz", 3),
+            "notes.txt.gz"
+        );
+        let notes_tar = SaveFormats {
+            input: Some("Notes.tar".into()),
+            ..formats
+        };
+        assert_eq!(
+            notes_tar.name_with_suffix("Notes.tar.gz", 3),
+            "Notes.tar.gz"
+        );
+        assert_eq!(notes_tar.name_with_suffix("Other.tar.gz", 3), "Other.gz");
+    }
+
+    /// A gzip file is written under the gzip suffix, never its TAR twin's:
+    /// the macOS Format pop-up left notes.txt.tar.gz when the type went from
+    /// TAR with gzip to a gzip file, and the answer's check kept it (#549).
+    #[test]
+    fn a_gzip_file_never_takes_a_compressed_tars_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"meeting notes, meeting notes").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let formats = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .destination_request()
+            .3;
+        assert_eq!(formats.input.as_deref(), Some("notes.txt"));
+        choose_destination(&mut workspace, &context);
+        let tar_named = folder.path().join("notes.txt.tar.gz");
+        save_as_type(
+            &mut workspace,
+            tar_named.clone(),
+            PanelFormat::Stream(StreamFormat::Gzip),
+            &context,
+        );
+        choose_paged(&mut workspace, &context, "Level 6");
+        finish_job(&mut workspace);
+        assert_eq!(
+            workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .destination_request()
+                .1,
+            "notes.txt.gz"
+        );
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, tar_named.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), folder.path().join("notes.txt.gz"));
+        assert!(!tar_named.exists());
     }
 
     #[test]

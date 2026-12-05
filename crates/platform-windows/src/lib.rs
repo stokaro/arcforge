@@ -193,6 +193,10 @@ pub struct SaveDialog<'a> {
     pub types: &'a [(&'a str, &'a str)],
     /// The index in `types` of the type chosen when the dialog opens.
     pub selected: usize,
+    /// The name of the one file the new file is made of, when it is one,
+    /// which keeps its own suffix before a single-file type's: a gzip file
+    /// of Notes.tar is Notes.tar.gz.
+    pub input: Option<&'a str>,
 }
 
 impl SaveDialog<'_> {
@@ -207,6 +211,7 @@ impl SaveDialog<'_> {
         let nul = |text: &str| text.contains('\0');
         if nul(self.title)
             || nul(self.name)
+            || self.input.is_some_and(nul)
             || self
                 .directory
                 .is_some_and(|directory| nul(&directory.to_string_lossy()))
@@ -992,6 +997,7 @@ mod tests {
             name: "Untitled.zip",
             types: &types,
             selected: 0,
+            input: None,
         };
         assert_eq!(dialog.check(), Ok(()));
         assert!(

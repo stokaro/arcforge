@@ -3,7 +3,7 @@
 //! Archive Utility's and Preview's do. Choosing a type changes the name's
 //! suffix. See ../../README.md.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
 use block2::RcBlock;
@@ -31,6 +31,10 @@ struct Format {
     panel: Weak<NSSavePanel>,
     /// Each type's suffix, by the pop-up item's tag.
     extensions: Vec<String>,
+    /// The one input's name, which keeps its suffix before a stream's.
+    input: Option<String>,
+    /// The tag of the type the pop-up showed last.
+    current: Cell<usize>,
 }
 
 define_class!(
@@ -59,7 +63,14 @@ define_class!(
             };
             let extensions: Vec<_> = state.extensions.iter().map(String::as_str).collect();
             let name = panel.nameFieldStringValue().to_string();
-            let renamed = name_for_type(&name, &extensions, chosen);
+            let previous = state.current.replace(chosen);
+            let renamed = name_for_type(
+                &name,
+                &extensions,
+                state.input.as_deref(),
+                previous,
+                chosen,
+            );
             if renamed != name {
                 panel.setNameFieldStringValue(&NSString::from_str(&renamed));
             }
@@ -149,6 +160,8 @@ pub fn save_panel(
             .iter()
             .map(|format| format.extension.to_owned())
             .collect(),
+        input: request.input.map(str::to_owned),
+        current: Cell::new(request.selected),
     });
     // SAFETY: NSObject's designated initializer.
     let target: Retained<FormatTarget> = unsafe { msg_send![super(target), init] };
