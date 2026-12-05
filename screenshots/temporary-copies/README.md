@@ -41,15 +41,20 @@ two copies observed, none left after the desktop process exited with status
 The [capture documentation](../../docs/native-captures.md#run-and-inspect)
 lists the readiness record of each scene.
 
-All three platforms come from one CI run, 47432192990, on PR merge snapshot
+Windows and Linux come from CI run 47432192990, on PR merge snapshot
 `88a279419088650331df1a1ff7c5f8e48a6a61bc` at head `85169a5`, with no local
 changes, built with the pinned Rust 1.100.1 toolchain, locked dependencies and
 the `native-capture` debug build. That head differs from the PR #488 head
 `32a3831` only in a Windows CI script and in the text of the alert for private
 folders that a crashed session left; scene 84's session left a changed copy
 and no such folder, so its text is the same. Every scene is in the light
-appearance at 1×. The PNGs are the unaltered artifact files; their SHA-256
-values match the run's `capture-run.json`.
+appearance at 1×. The macOS captures come from CI run
+[47506754874](https://github.com/stokaro/arcforge/actions/runs/47506754874),
+on PR #516's merge snapshot `0b8fb98f1b998025e7c933385a3711543155c560` at head
+`585eb860`, after the AppKit sheets gained the destructive button style (#503);
+the text of both scenes is the same as in the earlier run. The PNGs are the
+unaltered artifact files; their SHA-256 values match each run's
+`capture-run.json`.
 
 | Scene | Capture | File |
 | --- | --- | --- |
@@ -64,12 +69,12 @@ session. Both PNGs are 1280 × 800 captures of the native window by its
 CoreGraphics window ID, with the window frame, the AppKit toolbar and the
 attached sheet (260 × 286 and 260 × 372), without the shadow. CoreGraphics
 identified each sheet and its owner window.
-[macOS 26 capture manifest and original frames](https://github.com/stokaro/arcforge/actions/runs/47432192990/artifacts/15894986203)
+[macOS 26 capture manifest and original frames](https://github.com/stokaro/arcforge/actions/runs/47506754874/artifacts/15927596655)
 
 | Scene | What to verify |
 | --- | --- |
-| [01 Changed copy](aarch64-apple-darwin/01-changed-copy-question.png) | The sheet on the Field Notes SFX.exe window asks Do you want to keep the changes made to “Handbook.txt”? The detail reads It was opened from “workspace-demo.zip” and changed in another app. ArcForge deletes its temporary copies when it quits. Keep moves the file to a place you choose; the archive is not changed. Keep… is the default with the accent fill, followed by Delete and Cancel, stacked. Delete looks like Cancel (#503). All text fits. |
-| [02 Recovery](aarch64-apple-darwin/02-recovery-alert.png) | The sheet asks Do you want to recover 1 file from a session that ended unexpectedly? The detail explains that ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left, lists “readings.csv” from “Field Notes SFX.exe” on its own line, and says Recover moves them to a folder you choose. Discard deletes them. Recover… is the default, followed by Discard, which looks like Cancel (#503), and Cancel. All text fits. |
+| [01 Changed copy](aarch64-apple-darwin/01-changed-copy-question.png) | The sheet on the Field Notes SFX.exe window asks Do you want to keep the changes made to “Handbook.txt”? The detail reads It was opened from “workspace-demo.zip” and changed in another app. ArcForge deletes its temporary copies when it quits. Keep moves the file to a place you choose; the archive is not changed. Keep… is the default with the accent fill, followed by Delete in the destructive red style and Cancel, stacked. All text fits. |
+| [02 Recovery](aarch64-apple-darwin/02-recovery-alert.png) | The sheet asks Do you want to recover 1 file from a session that ended unexpectedly? The detail explains that ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left, lists “readings.csv” from “Field Notes SFX.exe” on its own line, and says Recover moves them to a folder you choose. Discard deletes them. Recover… is the default, followed by Discard in the destructive red style, and Cancel. All text fits. |
 
 The window has no status bar in either scene: on macOS it appears only for an
 error, unsaved changes or running work. The statuses these cancels set are in
@@ -140,10 +145,6 @@ is cut before its badge. This PR does not change the Files pane.
 
 ## Known gaps and defects
 
-- On macOS, Delete and Discard, the destructive answers, are drawn like
-  Cancel. The Linux dialog marks them in red, and the request marks them as
-  destructive, but the AppKit sheet does not set the button's destructive
-  style. [#503](https://github.com/stokaro/arcforge/issues/503) tracks it.
 - On macOS the outcome of each Cancel (Quitting was canceled. The temporary
   copies are kept., and the files kept for the next start) is not drawn,
   because the status bar is hidden without an error, unsaved changes or

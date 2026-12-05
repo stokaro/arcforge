@@ -1,25 +1,25 @@
 {
   "target": "aarch64-apple-darwin",
-  "source_commit": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
-  "github_actions_run": 46310420220,
+  "source_commit": "0b8fb98f1b998025e7c933385a3711543155c560",
+  "github_actions_run": 47506754874,
   "source_dirty": false,
-  "capture_run_sha256": "283e8471d0a5d082a35efad8cef958ee99040f45a83c0e649c1fef1826baf6a9",
+  "capture_run_sha256": "2d0a6a80a4ff7ac8e10e0cb80e041d3f4d5add50acf4ede74bbb891178ca6d93",
   "runtime": {
     "architecture": "aarch64",
     "environment": {
       "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46310420220",
-      "GITHUB_SHA": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+      "GITHUB_RUN_ID": "47506754874",
+      "GITHUB_SHA": "0b8fb98f1b998025e7c933385a3711543155c560",
       "ImageOS": "macos26",
-      "ImageVersion": "20261123.0526.1",
+      "ImageVersion": "20261130.0538.1",
       "RUNNER_ARCH": "ARM64",
       "RUNNER_OS": "macOS"
     },
     "os": "macos",
     "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
-    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "renderer": "eframe Metal",
     "window": "actual native eframe window with shared platform::native_options"
   },
   "build": {
@@ -38,11 +38,11 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "d0acb9d4d232a86952c59789e7fd76314bccd16f790d7fe740eb78e3d6c18980",
+  "binary_sha256": "6db93904a4cbec15ec9a47d311dd67ac401cf1b2f0b06314b90873c89ad8ab15",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
-    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
     "original_content": true,
     "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
     "unchanged_after_capture": true
@@ -57,16 +57,16 @@
     {
       "file": "01-incomplete-download-alert.png",
       "scene": "45-open-failure-alert",
-      "metadata_sha256": "0780495a32ca74f58b7fcc352887ab1d6b38b0b2e606fc4eb81e4292097c5098",
-      "sha256": "6ff7f25c8692910cb1090a707a0bc82b10cb2a287a46a2e9885c04cb4ccc0a35",
-      "process_id": 3192,
+      "metadata_sha256": "033661cec17d852f52ce5736aa952859f815d9b9e85bf3670d06a704dfcdcb63",
+      "sha256": "dbeced9d23728cf9896e3afc46d712e9596f99f93620d715469fee3c5d9ac547",
+      "process_id": 7919,
       "capture_api": "/usr/sbin/screencapture -x -o -l",
       "capture_kind": "native-window",
       "native_window_chrome": true,
       "window_role": "alert",
       "pixel_dimensions": [
         1280,
-        884
+        800
       ],
       "archive_open": false,
       "archive_name": "Download.zip",
@@ -80,7 +80,7 @@
         "question": "“Download.zip” is incomplete."
       },
       "workspace_status": "“Download.zip” is incomplete.",
-      "workspace_error": "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there. Technical detail: unsupported archive operation: requires a ZIP EOCD ending at EOF; trailing data is not supported",
+      "workspace_error": null,
       "theme": "light"
     }
   ]
