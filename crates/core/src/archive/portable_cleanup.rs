@@ -35,21 +35,7 @@ impl PortableMetadataLoss {
             Self::AppleDouble { entry_ids } => {
                 let fields = entry_ids
                     .iter()
-                    .map(|id| match id {
-                        2 => "resource fork",
-                        3 => "original filename",
-                        4 => "comment",
-                        5 | 6 => "icon",
-                        8 => "file dates",
-                        9 => "Finder info and associated attributes",
-                        10 => "Macintosh file info",
-                        11 => "ProDOS file info",
-                        12 => "MS-DOS file info",
-                        13 => "AFP short name",
-                        14 => "AFP file info",
-                        15 => "AFP directory ID",
-                        _ => "unknown field",
-                    })
+                    .map(|&id| super::apple_double::record_label(id))
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("AppleDouble metadata ({fields})").into()
@@ -362,7 +348,7 @@ pub fn plan_portable_cleanup_with_progress(
             Candidate::Finder => {
                 finder_database(&bytes).map(|()| PortableMetadataLoss::FinderDirectorySettings)
             }
-            Candidate::Sidecar => apple_double(&bytes)
+            Candidate::Sidecar => super::apple_double::metadata_only_records(&bytes)
                 .map(|entry_ids| PortableMetadataLoss::AppleDouble { entry_ids }),
         };
         if let Some(metadata_loss) = loss {
@@ -460,48 +446,6 @@ fn protect_path(path: &str, protected: &mut BTreeSet<String>) {
 fn be32(data: &[u8], offset: usize) -> Option<usize> {
     let word = u32::from_be_bytes(data.get(offset..)?.first_chunk().copied()?);
     usize::try_from(word).ok()
-}
-
-fn apple_double(data: &[u8]) -> Option<Vec<u32>> {
-    if data.get(..8)? != [0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00] {
-        return None;
-    }
-    let count = usize::from(u16::from_be_bytes(data.get(24..26)?.try_into().ok()?));
-    if !(1..=13).contains(&count) {
-        return None;
-    }
-    let table_end = 26 + count * 12;
-    let mut ranges = Vec::with_capacity(count);
-    let mut ids = BTreeSet::new();
-    for record in data.get(26..table_end)?.as_chunks::<12>().0 {
-        let id = u32::try_from(be32(record, 0)?).ok()?;
-        let offset = be32(record, 4)?;
-        let end = offset.checked_add(be32(record, 8)?)?;
-        // RFC 1740 reserves data-fork ID 1 for AppleSingle. An unknown ID
-        // can carry arbitrary application data, so keep the entire file.
-        if !matches!(id, 2..=6 | 8..=15)
-            || !ids.insert(id)
-            || offset < table_end
-            || end > data.len()
-        {
-            return None;
-        }
-        ranges.push((offset, end));
-    }
-    ranges.sort_unstable();
-    // Modern AppleDouble may have padding between entries. Unclaimed bytes
-    // must be padding, so a header cannot mask a user payload or appendage.
-    let mut end = table_end;
-    for (start, next_end) in ranges {
-        if data.get(end..start)?.iter().any(|&byte| byte != 0) {
-            return None;
-        }
-        end = next_end;
-    }
-    data[end..]
-        .iter()
-        .all(|&byte| byte == 0)
-        .then(|| ids.into_iter().collect())
 }
 
 fn finder_database(data: &[u8]) -> Option<()> {

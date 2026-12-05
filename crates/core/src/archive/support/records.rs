@@ -677,7 +677,7 @@ macro_rules! tar {
                     O::RawExtract,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported.",
+                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar are never written as files: macOS applies them as the extended attributes, Finder info and resource fork of the item they describe, other systems leave them out, and the review and report name each one.",
                 ),
                 not_offered(
                     O::TransformedExport,

@@ -4347,6 +4347,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         metadata: None,
         metadata_policy: None,
         warnings: Vec::new(),
+        apple_double: Vec::new(),
     }
 }
 

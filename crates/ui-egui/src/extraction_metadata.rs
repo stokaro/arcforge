@@ -36,6 +36,8 @@ struct Preview {
     permission_count: u64,
     /// What the extraction cannot do as asked, from the core's review.
     warnings: Vec<String>,
+    /// What happens to the AppleDouble members, when there are any.
+    apple_double: Option<String>,
     page: usize,
 }
 
@@ -105,6 +107,7 @@ impl Review {
 
 impl Preview {
     fn new(plan: ExtractionPreview) -> Self {
+        let apple_double = super::extract_into::preview_apple_double(&plan);
         let renamed: BTreeMap<_, _> = plan
             .items
             .iter()
@@ -144,6 +147,7 @@ impl Preview {
             time_count,
             permission_count,
             warnings: plan.warnings,
+            apple_double,
             page: 0,
         }
     }
@@ -178,6 +182,9 @@ impl Preview {
         // listed below.
         for warning in &self.warnings {
             let _ = write!(detail, "\n\n{}", escape_display(warning));
+        }
+        if let Some(line) = &self.apple_double {
+            let _ = write!(detail, "\n\n{line}");
         }
         let mut actions = vec![AlertAction {
             label: "Extract with Metadata".into(),

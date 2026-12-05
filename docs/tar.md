@@ -141,15 +141,82 @@ opens as one compressed file, with a warning.
 | Access and change times | shown | not applied | not applied | not stored | copied |
 | Mode | shown | default output permissions | safe permission bits applied; setuid, setgid and sticky never | permission bits, at most 0777 | copied |
 | Owner and group, names and IDs | shown | not applied | never applied | written as 0 without names | copied |
-| Extended attributes, ACLs | shown | not applied | never applied | not stored | copied |
+| Extended attributes and ACLs in PAX records | shown | not applied | never applied | not stored | copied |
+| AppleDouble members (`._name`) | listed as members | applied on macOS as the metadata of the item they describe, left out elsewhere; never written as files ([macOS metadata](#macos-metadata-appledouble)) | same | not written | copied |
 | Other PAX records | listed by key | not applied | not applied | not written | copied as they are |
 | Sparse maps | shown | holes written as zeros | same | not written | copied |
 | Symbolic and hard links | shown | through the shared link policy | same | skipped in the review | copied; a hard link follows its renamed file |
 | Devices and FIFOs | shown as not created | skipped and reported | skipped and reported | skipped in the review | copied |
 
 Nothing privileged is ever applied: owners, groups, ACLs, extended
-attributes, devices, FIFOs and setuid, setgid and sticky bits stay in the
-archive. Devices and FIFOs are never created.
+attributes from PAX records, devices, FIFOs and setuid, setgid and sticky
+bits stay in the archive. Devices and FIFOs are never created. The macOS
+metadata in AppleDouble members is the one kind of extended attribute
+ArcForge applies, on macOS only and without the quarantine attribute, ACLs
+or attributes the system manages.
+
+## macOS metadata (AppleDouble)
+
+`tar` on macOS (bsdtar) stores the extended attributes, Finder info and
+resource fork of each file and folder as an AppleDouble member, `._name`,
+just before the member `name` it describes, and `._.` for the folder the
+archive was made from. A `tar -x` on macOS applies them, and Finder's
+Archive Utility shows no `._` files. `COPYFILE_DISABLE=1` makes macOS tar
+leave them out.
+
+A member is AppleDouble when it is a regular file whose name is `._` and
+the name of another member in the same folder, or `._.` (`folder/._.` for
+`folder`), and whose data starts with the AppleDouble version 2 header,
+which is checked when the archive is listed. Anything else named `._…` is
+an ordinary file and is extracted as one.
+
+An AppleDouble member is never written as a file, and it is not an output:
+it takes no part in the placement, the name collision checks or the list of
+existing items, and selecting only a member writes nothing. What happens to
+each one is listed in the review and in the report:
+
+- On macOS the extended attributes, the Finder info
+  (`com.apple.FinderInfo`) and the resource fork (`com.apple.ResourceFork`,
+  files only) are set on the file or folder the extraction writes, through
+  the open file before its mode is restored and before a replacement takes
+  the old name. A member stored after its item is applied to the item
+  written earlier, reopened without following links and checked to be the
+  same file or folder. The quarantine attribute is never applied: the
+  download mark comes only from the archive file. ACLs
+  (`com.apple.acl.text`) and attributes the system manages
+  (`com.apple.provenance`, `com.apple.rootless`, `com.apple.macl`) are
+  listed as not applied.
+- An item the extraction does not write keeps its own metadata: a skipped
+  file, a folder merged with one that exists, and the folder chosen for
+  **Directly in** (`existed`, `not_written`). A **Keep both** copy gets the
+  archive's metadata. A member whose item is not selected, or a folder's
+  member when the archive's folders are left out, is `not_extracted`; a
+  member of a link or special file is `not_a_file_or_folder`.
+- On Windows and Linux the members macOS would apply are left out as
+  `not_stored`, unread.
+- A member that is not valid AppleDouble data (a record outside the data,
+  overlapping records, a damaged attribute table, an attribute name without
+  its end) is left out as `malformed` with a warning, and the extraction
+  goes on. A member over 32 MiB, or one that would make the members waiting
+  for their items exceed 64 MiB, is left out as `too_large`.
+
+`extract --dry-run` prints `macOS metadata PATH: apply to ITEM` or
+`leave out (REASON)` for each member, and the report prints what was applied
+to which item and what was not. With `--json`, the preview and the report
+carry `apple_double`: each member's `path`, the output it `describes`
+(empty for the destination folder), and `action` (`apply` or `skip` with a
+`reason`) or `result` (`applied` with the names `applied` and
+`not_applied`, or `skipped` with a `reason`). In the desktop, the metadata
+review and the finished extraction sheet say how many members were applied
+and why the others were left out.
+
+This is a product decision (#494). It matches Finder's Archive Utility and
+macOS tar, and keeps the rule that extraction never silently renames or
+discards entries, because the review and the report name every member that
+is applied or left out. The trailing dot of `._.` is accepted only for such
+a member ([path policy](zip-browser.md#preflight-and-destination)); any
+other name the path policy refuses still stops the extraction before
+anything is written, and nothing is written under a changed name.
 
 ## Links and collisions
 

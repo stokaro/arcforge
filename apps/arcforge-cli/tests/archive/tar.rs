@@ -463,3 +463,116 @@ fn the_dry_run_lists_what_a_save_changes_in_the_stream() {
     );
     assert!(!saved.exists());
 }
+
+/// A TAR made by macOS tar (#494) carries `._name` AppleDouble members
+/// beside its items and `._.` for its own folder. Extraction succeeds, no
+/// member is written as a file, and the dry run, the report text and the
+/// JSON name each one. On macOS they are applied as metadata; other
+/// systems leave them out.
+#[test]
+fn a_tar_from_macos_tar_extracts_with_its_apple_double_members_reported() {
+    let fixture = Fixture::new();
+    let archive = fixture.0.join("macos.tar.gz");
+    fs::write(
+        &archive,
+        fixture_bytes(include_str!(
+            "../../../../tests/fixtures/bsdtar-3.5.3-macos-appledouble.hex"
+        )),
+    )
+    .unwrap();
+    let destination = fixture.0.join("out");
+    let applied = cfg!(target_os = "macos");
+
+    let preview = success(extract(&archive, &destination, &["--dry-run"]));
+    assert!(!destination.exists());
+    let planned = preview["data"]["apple_double"].as_array().unwrap();
+    assert_eq!(planned.len(), 5);
+    assert_eq!(planned[0]["path"], "._.");
+    assert_eq!(planned[0]["describes"], "");
+    for item in planned {
+        assert_eq!(
+            item["action"],
+            if applied { "apply" } else { "skip" },
+            "{item}"
+        );
+    }
+    let text = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["extract", "--dry-run", "--output"])
+        .arg(&destination)
+        .arg("--")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    let expected = if applied {
+        "macOS metadata Notes/._a.txt: apply to Notes/a.txt\n"
+    } else {
+        "macOS metadata Notes/._a.txt: leave out (this system does not store macOS metadata)\n"
+    };
+    assert!(text.contains(expected), "{text}");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["extract", "--output"])
+        .arg(&destination)
+        .arg("--")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    let expected = if applied {
+        "macOS metadata Notes/._a.txt: applied com.example.note, com.apple.FinderInfo to Notes/a.txt; not applied: com.apple.provenance (the system manages it)\n"
+    } else {
+        "macOS metadata Notes/._a.txt: left out (this system does not store macOS metadata)\n"
+    };
+    assert!(text.contains(expected), "{text}");
+    let mut written = Vec::new();
+    for item in fs::read_dir(destination.join("Notes")).unwrap() {
+        written.push(item.unwrap().file_name().to_string_lossy().into_owned());
+    }
+    written.sort();
+    assert_eq!(written, ["a.txt", "b.txt", "c.txt"]);
+    assert_eq!(
+        fs::read(destination.join("Notes/a.txt")).unwrap(),
+        b"alpha\n"
+    );
+    #[cfg(target_os = "macos")]
+    {
+        let mut value = [0; 64];
+        let length = rustix::fs::getxattr(
+            destination.join("Notes/a.txt"),
+            "com.example.note",
+            &mut value[..],
+        )
+        .unwrap();
+        assert_eq!(&value[..length], b"tagged by test");
+        let length =
+            rustix::fs::getxattr(&destination, "com.example.root", &mut value[..]).unwrap();
+        assert_eq!(&value[..length], b"root attr");
+    }
+
+    let again = fixture.0.join("again");
+    let report = success(extract(&archive, &again, &[]));
+    let outcomes = report["data"]["report"]["apple_double"].as_array().unwrap();
+    assert_eq!(outcomes.len(), 5);
+    let a = outcomes
+        .iter()
+        .find(|outcome| outcome["path"] == "Notes/._a.txt")
+        .unwrap();
+    assert_eq!(a["describes"], "Notes/a.txt");
+    if applied {
+        assert_eq!(a["result"], "applied");
+        assert_eq!(
+            a["applied"],
+            json!(["com.example.note", "com.apple.FinderInfo"])
+        );
+    } else {
+        assert_eq!(a["result"], "skipped");
+        assert_eq!(a["reason"], "not_stored");
+    }
+}

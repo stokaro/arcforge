@@ -2617,6 +2617,18 @@ fn preview_text(preview: &ExtractionPreview) -> String {
             if item.directory { "/" } else { "" },
         );
     }
+    for item in &preview.apple_double {
+        use arcforge_core::archive::AppleDoubleAction;
+        let action = match item.action {
+            AppleDoubleAction::Apply => format!("apply to {}", described(&item.describes)),
+            AppleDoubleAction::Skip { reason } => format!("leave out ({})", reason.label()),
+        };
+        let _ = writeln!(
+            text,
+            "macOS metadata {}: {action}",
+            escape_display(&item.path)
+        );
+    }
     if let Some(entries) = &preview.metadata {
         for entry in entries {
             let time = match entry.metadata.modification_time {
@@ -2839,6 +2851,7 @@ fn placement_lines(report: &ExtractionReport) -> String {
             skip_reason(skipped.reason)
         );
     }
+    text.push_str(&apple_double_lines(&report.apple_double));
     if let Some(metadata) = &report.metadata {
         let _ = writeln!(
             text,
@@ -2853,6 +2866,60 @@ fn placement_lines(report: &ExtractionReport) -> String {
     }
     if let Some(policy) = report.metadata_policy {
         let _ = writeln!(text, "{}", policy.summary);
+    }
+    text
+}
+
+/// The item an AppleDouble member describes, for a report line.
+fn described(path: &str) -> String {
+    if path.is_empty() {
+        "the destination folder".to_owned()
+    } else {
+        escape_display(path)
+    }
+}
+
+/// One line for each AppleDouble member: what was applied to which item, or
+/// why it was left out. None is written as a file.
+fn apple_double_lines(outcomes: &[arcforge_core::archive::AppleDoubleOutcome]) -> String {
+    use arcforge_core::archive::AppleDoubleResult;
+    use std::fmt::Write;
+    let mut text = String::new();
+    for outcome in outcomes {
+        let path = escape_display(&outcome.path);
+        match &outcome.result {
+            AppleDoubleResult::Applied {
+                applied,
+                not_applied,
+            } => {
+                let applied = if applied.is_empty() {
+                    "nothing".to_owned()
+                } else {
+                    applied
+                        .iter()
+                        .map(|name| escape_display(name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let _ = write!(
+                    text,
+                    "macOS metadata {path}: applied {applied} to {}",
+                    described(&outcome.describes)
+                );
+                if !not_applied.is_empty() {
+                    let rest = not_applied
+                        .iter()
+                        .map(|item| format!("{} ({})", escape_display(&item.name), item.reason))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let _ = write!(text, "; not applied: {rest}");
+                }
+                text.push('\n');
+            }
+            AppleDoubleResult::Skipped { reason } => {
+                let _ = writeln!(text, "macOS metadata {path}: left out ({})", reason.label());
+            }
+        }
     }
     text
 }
@@ -3913,6 +3980,7 @@ mod tests {
                 metadata: None,
                 metadata_policy: None,
                 warnings: vec!["the destination cannot store the mark".into()],
+                apple_double: Vec::new(),
             };
             let expected = serde_json::to_value(&report).unwrap();
             let output = extraction_report_output("snapshot", "revision", report, true);
@@ -3964,6 +4032,7 @@ mod tests {
             metadata: None,
             metadata_policy: None,
             warnings: Vec::new(),
+            apple_double: Vec::new(),
         };
         let output = extraction_report_output("snapshot", "revision", report, false);
         assert_eq!(output.code, 4);
@@ -4001,6 +4070,7 @@ mod tests {
             metadata: None,
             metadata_policy: None,
             warnings: vec!["the destination cannot store the mark".into()],
+            apple_double: Vec::new(),
         };
         for status in [ExtractionStatus::Completed, ExtractionStatus::Failed] {
             let output = extraction_report_output("snapshot", "revision", report(status), false);

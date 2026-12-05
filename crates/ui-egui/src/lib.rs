@@ -4777,6 +4777,7 @@ impl ArchiveWorkspace {
         let entries = self
             .selected_entries
             .iter()
+            .filter(|id| document.snapshot.apple_double(**id).is_none())
             .filter_map(|id| document.entry(*id))
             .map(|entry| entry.name.display.as_str());
         let folders = self.selected_folders.iter().map(String::as_str);
@@ -9784,6 +9785,9 @@ impl ArchiveWorkspace {
                     ui.label(format!("{} of {} planned entries completed", report.completed_entries.len(), report.entries_planned));
                     if let Some(counts) = extract_into::report_counts(report) {
                         ui.label(counts);
+                    }
+                    if let Some(line) = extract_into::report_apple_double(report) {
+                        ui.label(line);
                     }
                     if report.status == ExtractionStatus::Completed {
                         ui.small("The source archive is unchanged.");
