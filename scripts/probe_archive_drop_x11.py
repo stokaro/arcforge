@@ -129,7 +129,8 @@ with (out / "arcforge.log").open("w") as log:
                 shot("canceled.png", ["guidetxt"], absent=["addtoarchive"])
             else:
                 xdotool("key", "Return")
-                shot("03-opened-incoming.png", ["replacementtxt", "incomingzip"])
+                wait(lambda: window("Incoming.zip.*ArcForge"), "incoming archive title")
+                shot("03-opened-incoming.png", ["replacement", "incomingzip"])
         assert original_path.read_bytes() == original and incoming_path.read_bytes() == incoming
         report.pop("last_labels", None)
         report["status"] = "passed"

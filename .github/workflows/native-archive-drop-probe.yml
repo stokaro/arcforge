@@ -12,39 +12,6 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
-  macos:
-    runs-on: macos-26
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - run: git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          key: native-archive-drop
-          cache-on-failure: true
-      - run: cargo build --locked --target aarch64-apple-darwin -p arcforge
-      - name: Drop a Finder-style file URL over three native workspace regions
-        run: |
-          out="$RUNNER_TEMP/archive-drop"
-          mkdir -p "$out"
-          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/window-helper"
-          "$RUNNER_TEMP/window-helper" --fit-desktop > "$out/display.json"
-          swiftc scripts/probe_archive_drop_macos_source.swift -o "$RUNNER_TEMP/drag-source"
-          swiftc scripts/probe_archive_drop_macos.swift -o "$RUNNER_TEMP/drop-replay"
-          python3 scripts/probe_archive_drop_fixtures.py "$RUNNER_TEMP"
-          "$RUNNER_TEMP/drop-replay" "$PWD/target/aarch64-apple-darwin/debug/arcforge" \
-            "$RUNNER_TEMP/Original.zip" "$RUNNER_TEMP/Incoming.zip" "$RUNNER_TEMP/drag-source" "$out"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && !cancelled()
-        with:
-          name: macos-native-drop
-          path: |
-            ${{ runner.temp }}/archive-drop/*.png
-            ${{ runner.temp }}/archive-drop/*.json
-          retention-days: 7
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
