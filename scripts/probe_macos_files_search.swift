@@ -217,16 +217,25 @@ do {
     press(5) // G: archive filter
     press(3, flags: [.maskCommand, .maskAlternate])
     for key in [45, 14, 14, 2, 37, 14] { press(CGKeyCode(key)) } // needle
-    let field = try waitForElement(ax, named: "Search Files")
-    let value = attribute(field, "AXValue") as? String
-    try require(value == "needle", "Files field value was \(value ?? "<none>")")
-    let focused = attribute(ax, "AXFocusedUIElement")
-    try require(focused.map { CFEqual(field, $0) } ?? false, "Files field did not take focus")
+    let focusedFrame = output.appendingPathComponent("02-focused.png")
+    try capture(focusedFrame, frame: frame)
+    if let focus = attribute(ax, "AXFocusedUIElement"), CFGetTypeID(focus) == AXUIElementGetTypeID() {
+        let focusedElement = focus as! AXUIElement
+        for key in ["AXRole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue"] {
+            report[key] = attribute(focusedElement, key) as? String
+        }
+    }
+    let visible = try labels(in: focusedFrame)
+    report["labels"] = visible.map(\.text)
+    // The WinitView owns its accessibility children through AccessKit.
+    // OCR on the actual lower-left footer proves where keyboard input landed.
+    try require(visible.contains {
+        $0.normalized == "needle" && $0.box.midX < 0.30 && $0.box.midY < 0.25
+    }, "Typed query was absent from the Files footer")
     _ = try waitForElement(ax, named: "Guide.txt")
     try require(elements(ax, named: "Notes.txt") == nil, "Archive filter changed")
-    try capture(output.appendingPathComponent("02-focused.png"), frame: frame)
     try require(try Data(contentsOf: fixture) == reference, "Fixture changed")
-    report["query"] = value
+    report["query"] = "needle"
     report["status"] = "passed"
 } catch {
     report["status"] = "failed"
