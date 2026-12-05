@@ -1,0 +1,41 @@
+{
+  "source": "b656e24629f853205332f1048d9534da6a19b67d",
+  "platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+  "desktop": "GNOME",
+  "status": "passed",
+  "steps": {
+    "01-update-menu": {
+      "provider": "org.stokaro.arcforge",
+      "title": "Choose Files to Update",
+      "role": "dialog"
+    },
+    "04-freshen-menu": {
+      "provider": "org.stokaro.arcforge",
+      "title": "Choose Files to Freshen",
+      "role": "dialog"
+    },
+    "06-sync-menu-1": {
+      "provider": "org.stokaro.arcforge",
+      "title": "Choose Folder to Synchronize From",
+      "role": "dialog"
+    },
+    "save_picker": {
+      "provider": "org.stokaro.arcforge",
+      "title": "Save ZIP As",
+      "role": "dialog"
+    },
+    "update_cancel": true,
+    "freshen_cancel": true,
+    "sync_cancel": true,
+    "source_unchanged": true,
+    "undo_redo_sync": true,
+    "verified_output": [
+      "Keep.txt",
+      "Scope/Match.txt",
+      "Scope/New.txt"
+    ],
+    "update": "arcforge-alert-gtk",
+    "freshen": "arcforge-alert-gtk",
+    "synchronize": "arcforge-alert-gtk"
+  }
+}

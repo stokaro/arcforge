@@ -1,0 +1,62 @@
+{
+  "source_commit": "b656e24629f853205332f1048d9534da6a19b67d",
+  "status": "passed",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "dpi": 96,
+  "client": [
+    920,
+    610
+  ],
+  "steps": {
+    "source_unchanged": true,
+    "undo_redo_sync": true,
+    "verified_output": [
+      "Keep.txt",
+      "Scope/Match.txt",
+      "Scope/New.txt"
+    ],
+    "Update from Disk": [
+      "1 added",
+      "Scope/New.txt"
+    ],
+    "Freshen Existing Entries": [
+      "1 replaced",
+      "Scope/Match.txt"
+    ],
+    "Synchronize Folder": [
+      "1 added",
+      "1 replaced",
+      "1 removed",
+      "Scope/New.txt",
+      "Scope/Match.txt",
+      "Scope/Stale.txt"
+    ]
+  },
+  "frame_pixels": {
+    "01-update-menu": [
+      922,
+      611
+    ],
+    "02-update-review": [
+      385,
+      284
+    ],
+    "03-freshen-review": [
+      385,
+      284
+    ],
+    "04-synchronize-review": [
+      427,
+      344
+    ],
+    "05-staged-sync": [
+      922,
+      611
+    ],
+    "06-saved-copy": [
+      922,
+      611
+    ]
+  }
+}
