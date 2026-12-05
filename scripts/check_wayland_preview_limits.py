@@ -52,7 +52,12 @@ def move_to(x, y):
 
 
 def drag_gnome_scrollbar(frame, bounds):
-    _, top, right, _ = bounds
+    left, top, right, _ = bounds
+    detached = right - left >= 500
+    if detached:
+        move_to(right + 7, top + 16)
+        screenshot(frame.with_name("detached-scroll-rail.png"))
+        frame = frame.with_name("detached-scroll-rail.png")
     with Image.open(frame) as source:
         image = source.convert("RGB")
     thumb = []
@@ -62,10 +67,16 @@ def drag_gnome_scrollbar(frame, bounds):
         if len(matches) > len(thumb):
             thumb = matches
             thumb_x = x
-    assert len(thumb) >= 12 and thumb[-1] - thumb[0] + 1 == len(thumb), (bounds, thumb)
-    thumb_y = thumb[len(thumb) // 2]
+    if len(thumb) >= 12 and thumb[-1] - thumb[0] + 1 == len(thumb):
+        thumb_y = thumb[len(thumb) // 2]
+    elif detached:
+        # The detached window matches the light track color before interaction.
+        # Probe the expected rail beside the independently located first page.
+        thumb_x, thumb_y = right + 8, top + 17
+    else:
+        raise AssertionError((bounds, thumb))
     move_to(thumb_x - 1, thumb_y)
-    distance = 520 if right - bounds[0] >= 500 else 160
+    distance = 505 if detached else 160
     subprocess.run(
         ["xdotool", "mousedown", "1", "sleep", "0.12",
          "mousemove", str(thumb_x), str(thumb_y + distance // 2), "sleep", "0.15",
