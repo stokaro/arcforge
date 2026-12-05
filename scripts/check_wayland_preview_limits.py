@@ -109,8 +109,12 @@ def run(args):
     fixture = output / "Preview Limits.zip"
     write_fixture(fixture)
     original = fixture.read_bytes()
+    home = output / "home"
+    for folder in ("Desktop", "Documents", "Downloads"):
+        (home / folder).mkdir(parents=True)
     trace = output / "wayland-client.log"
-    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
+    env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable),
+           "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
     desktop = pyatspi.Registry.getDesktop(0)
     report = {
@@ -160,8 +164,20 @@ def run(args):
         title = f"{entry} — Preview"
         return window_state(trace).get(title)
 
+    def activate(name):
+        def enabled_button():
+            control = named(name)
+            if control and control.getState().contains(pyatspi.STATE_ENABLED):
+                return control
+            return None
+
+        control = wait(f"enabled {name}", enabled_button)
+        actions = control.queryAction()
+        click = next(index for index in range(actions.nActions) if actions.getName(index) == "click")
+        assert actions.doAction(click), name
+
     def detached(entry):
-        key("space")
+        activate("Open Preview Window (Space)")
         state = wait(f"focused {entry} Preview", lambda: (
             value if (value := preview_toplevel(entry)) and value["keyboard_focus"] else None
         ))
@@ -186,16 +202,11 @@ def run(args):
         screenshot(output / "01-automatic-preview.png")
 
         select_next(OVER_LIMIT)
-        load = wait("enabled Load Full Preview", lambda: (
-            node if (node := named("Load Full Preview"))
-            and node.getState().contains(pyatspi.STATE_ENABLED) else None
-        ))
+        wait("the Load Full Preview button", lambda: named("Load Full Preview"))
         assert named("Load this large file on demand.")
         assert named(f"{25 * MIB + 1} bytes · CRC32 verified") is None
         screenshot(output / "02-load-full-preview.png")
-        actions = load.queryAction()
-        click = next(index for index in range(actions.nActions) if actions.getName(index) == "click")
-        assert actions.doAction(click)
+        activate("Load Full Preview")
         verify_text(25 * MIB + 1)
         screenshot(output / "03-verified-full-preview.png")
 
