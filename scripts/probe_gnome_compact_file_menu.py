@@ -79,6 +79,13 @@ def replay(app, archive, output, appearance, report):
             key("Up")
             report["keyboard_revealed_settings"] = wait("keyboard reveals Settings", lambda: visible(root, "Settings…"))
             capture(output, "03-keyboard-revealed-settings")
+            key("Right")
+            wait("arrow switches to Edit", lambda: visible(root, "Undo"))
+            key("Left")
+            report["returned_to_file_top"] = wait("arrow returns to the first File item", lambda: visible(root, "New archive…"))
+            assert visible(root, "Settings…") is None
+            key("Up")
+            wait("keyboard reveals Settings again", lambda: visible(root, "Settings…"))
             key("Return")
             report["keyboard_settings"] = wait("keyboard opens focused Settings", lambda: window("ArcForge Settings"))
             capture(output, "04-focused-settings")
