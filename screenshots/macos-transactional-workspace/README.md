@@ -85,3 +85,26 @@ come from changed workspace frames recorded by the renderer. Compositor
 presentation intervals and held-drag seam alignment on the physical display
 remain open. The client images include the local Files pane and stay on the
 physical Mac. [Measured traces and all four outcomes](physical-retina-pane-toggles.json)
+
+### Intermittent Metal wait
+
+A local build from the same source logged the current probe trace before
+returning an error and timed the Metal paint call and resize-state update. The
+instrumentation did not change rendering or scheduling. Run the same Scene 63
+on the physical Retina display. Watch elapsed time around
+`Painter::paint_and_update_textures` and compare it with its GPU wait duration.
+During the zoomed workspace acknowledgment, sample the capture process with
+`sample PID 3 5 -file <report>`.
+
+Five of eight attempts in the initial trace-only series skipped a transition.
+All eight attempts in the series with paint timing skipped a transition.
+The trace jumped directly between the boundary widths across an interval just
+over one second. On the slow frames, GPU waits took approximately 1.002
+seconds and accounted for nearly the whole time spent painting.
+
+The process samples caught the ArcForge main thread in
+`CAMetalLayer nextDrawable` during the stall. The renderer waits for a Metal
+drawable before the next pane layout can run. This locates the measured stall
+while leaving the cause of the delayed drawable and the remedy open. The
+sample summary omits process identifiers, memory addresses, and local paths.
+[Measured failures and blocking stack counts](physical-retina-pane-diagnostics.json)

@@ -1,0 +1,355 @@
+{
+  "base_source": "b6ec8d10190c2c371185622a7c38123a45af507e",
+  "profile": "release",
+  "build_changes": "Failure trace and elapsed-time diagnostics only",
+  "fixture_unchanged": true,
+  "groups": {
+    "trace_only": [
+      {
+        "attempt": 1,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing",
+        "stage": "favorites-closing",
+        "last_changed_frame_interval_ms": 1004.509,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "attempt": 2,
+        "completed": true,
+        "largest_workspace_interval_ms": 9.61
+      },
+      {
+        "attempt": 3,
+        "completed": true,
+        "largest_workspace_interval_ms": 14.45
+      },
+      {
+        "attempt": 4,
+        "completed": true,
+        "largest_workspace_interval_ms": 12.7
+      },
+      {
+        "attempt": 5,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing again",
+        "stage": "favorites-closing-again",
+        "last_changed_frame_interval_ms": 1003.095,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "attempt": 6,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing",
+        "stage": "favorites-closing",
+        "last_changed_frame_interval_ms": 1005.008,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "attempt": 7,
+        "completed": false,
+        "error": "no intermediate frame rendered during Inspector opening",
+        "stage": "inspector-opening",
+        "last_changed_frame_interval_ms": 1009.584,
+        "before_fractions": [
+          1.0,
+          0.0
+        ],
+        "after_fractions": [
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "attempt": 8,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing again",
+        "stage": "favorites-closing-again",
+        "last_changed_frame_interval_ms": 1006.266,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "metal_paint_timing": [
+      {
+        "attempt": 1,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing again",
+        "stage": "favorites-closing-again",
+        "last_changed_frame_interval_ms": 1008.141,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.001838084,
+            1.0016012
+          ]
+        ]
+      },
+      {
+        "attempt": 2,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing again",
+        "stage": "favorites-closing-again",
+        "last_changed_frame_interval_ms": 1004.75,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.002152834,
+            1.0016654
+          ],
+          [
+            1.002803709,
+            1.002571
+          ]
+        ]
+      },
+      {
+        "attempt": 3,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar opening",
+        "stage": "favorites-opening",
+        "last_changed_frame_interval_ms": 1007.108,
+        "before_fractions": [
+          0.0,
+          1.0
+        ],
+        "after_fractions": [
+          1.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.001707333,
+            1.0015066
+          ]
+        ]
+      },
+      {
+        "attempt": 4,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar opening",
+        "stage": "favorites-opening",
+        "last_changed_frame_interval_ms": 1006.757,
+        "before_fractions": [
+          0.0,
+          1.0
+        ],
+        "after_fractions": [
+          1.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.003392625,
+            1.0032266
+          ]
+        ]
+      },
+      {
+        "attempt": 5,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing",
+        "stage": "favorites-closing",
+        "last_changed_frame_interval_ms": 1009.754,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.002008083,
+            1.0016532
+          ]
+        ]
+      },
+      {
+        "attempt": 6,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar opening again",
+        "stage": "favorites-opening-again",
+        "last_changed_frame_interval_ms": 1008.661,
+        "before_fractions": [
+          0.0,
+          1.0
+        ],
+        "after_fractions": [
+          1.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.002896333,
+            1.002722
+          ]
+        ]
+      },
+      {
+        "attempt": 7,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing",
+        "stage": "favorites-closing",
+        "last_changed_frame_interval_ms": 1011.482,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.001842333,
+            1.0015681
+          ]
+        ]
+      },
+      {
+        "attempt": 8,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing again",
+        "stage": "favorites-closing-again",
+        "last_changed_frame_interval_ms": 1007.559,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.0021305,
+            1.0017636
+          ],
+          [
+            1.00188225,
+            1.001683
+          ]
+        ]
+      }
+    ],
+    "metal_paint_and_process_sampling": [
+      {
+        "attempt": 1,
+        "completed": true,
+        "largest_workspace_interval_ms": 267.16,
+        "next_drawable_stack_samples": 6
+      },
+      {
+        "attempt": 2,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar opening",
+        "stage": "favorites-opening",
+        "last_changed_frame_interval_ms": 1006.6,
+        "before_fractions": [
+          0.0,
+          1.0
+        ],
+        "after_fractions": [
+          1.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.001881459,
+            1.0015676
+          ],
+          [
+            1.003737792,
+            1.0035697
+          ]
+        ],
+        "next_drawable_stack_samples": 2
+      },
+      {
+        "attempt": 3,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar closing again",
+        "stage": "favorites-closing-again",
+        "last_changed_frame_interval_ms": 1012.773,
+        "before_fractions": [
+          1.0,
+          1.0
+        ],
+        "after_fractions": [
+          0.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.001849625,
+            1.0015938
+          ]
+        ]
+      },
+      {
+        "attempt": 4,
+        "completed": false,
+        "error": "no intermediate frame rendered during Sidebar opening again",
+        "stage": "favorites-opening-again",
+        "last_changed_frame_interval_ms": 1004.305,
+        "before_fractions": [
+          0.0,
+          1.0
+        ],
+        "after_fractions": [
+          1.0,
+          1.0
+        ],
+        "paint_seconds_and_gpu_wait_seconds": [
+          [
+            1.001779333,
+            1.001574
+          ]
+        ],
+        "next_drawable_stack_samples": 39
+      }
+    ]
+  }
+}
