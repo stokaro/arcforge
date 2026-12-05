@@ -828,14 +828,18 @@ impl WgpuWinitRunning<'_> {
 
         // Runs the update, which could call immediate viewports,
         // so make sure we hold no locks here!
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        let update_started = std::time::Instant::now();
         let full_output = integration.update(app.as_mut(), viewport_ui_cb.as_deref(), raw_input);
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        let update_finished = std::time::Instant::now();
 
         // ------------------------------------------------------------
 
         let mut shared_mut = shared.borrow_mut();
 
         #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
-        if is_visible && viewport_id == ViewportId::ROOT {
+        let workspace_motion = if is_visible && viewport_id == ViewportId::ROOT {
             let moving = app.macos_workspace_layout_in_motion();
             let was_moving = core::mem::replace(&mut shared_mut.workspace_layout_in_motion, moving);
             let window_resizing = shared_mut.resized_viewport == Some(ViewportId::ROOT);
@@ -847,7 +851,12 @@ impl WgpuWinitRunning<'_> {
                     .painter
                     .on_window_resize_state_change(ViewportId::ROOT, moving || window_resizing);
             }
-        }
+            (moving || was_moving).then_some((moving, was_moving, window_resizing))
+        } else {
+            None
+        };
+        #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+        let presentation_sync_finished = std::time::Instant::now();
 
         let SharedState {
             egui_ctx,
@@ -945,6 +954,18 @@ impl WgpuWinitRunning<'_> {
             }
 
             integration.post_rendering(window);
+
+            #[cfg(all(target_os = "macos", feature = "macos-transactional-present"))]
+            if let Some((moving, was_moving, window_resizing)) = workspace_motion {
+                let update = (update_finished - update_started).as_secs_f64();
+                let sync = (presentation_sync_finished - update_finished).as_secs_f64();
+                let render = presentation_sync_finished.elapsed().as_secs_f64();
+                eprintln!(
+                    "arcforge pane frame t={:.6} moving={moving} was_moving={was_moving} \
+                    resize={window_resizing} update={update:.6} sync={sync:.6} render={render:.6}",
+                    integration.beginning.elapsed().as_secs_f64()
+                );
+            }
 
             vsync_secs
         } else {
