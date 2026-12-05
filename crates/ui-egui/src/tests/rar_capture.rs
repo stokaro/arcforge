@@ -373,7 +373,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
 
     // Scene 74: the failed open asks for the password instead of
     // reporting a failure.
-    let ReadyScene::Password(prompt) = ready(&mut workspace, Scene::EncryptedOpenPassword) else {
+    let ReadyScene::UnlockPrompt(prompt) = ready(&mut workspace, Scene::EncryptedOpenPassword)
+    else {
         panic!("scene 74 must report the password prompt");
     };
     let heading = "Enter the password for “locked.rar”.";
@@ -406,7 +407,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
 
     // Scene 81: a wrong password, refused by the archive's check value,
     // brings the prompt back with the reason.
-    let ReadyScene::Password(retry) = ready(&mut workspace, Scene::WrongPasswordRetry) else {
+    let ReadyScene::UnlockPrompt(retry) = ready(&mut workspace, Scene::WrongPasswordRetry) else {
         panic!("scene 81 must report the password prompt");
     };
     assert_eq!(retry.file_name, "locked.rar");

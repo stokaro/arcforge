@@ -513,7 +513,7 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
-    Password(ReadyPassword),
+    UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
@@ -1536,7 +1536,9 @@ impl ArchiveWorkspace {
         if !self.filesystem_favorites_ready() {
             return Ok(None);
         }
-        if !self.capture_password_closed(scene)? || !self.capture_temporary_closed(Some(scene))? {
+        if !self.capture_unlock_prompt_closed(scene)?
+            || !self.capture_temporary_closed(Some(scene))?
+        {
             return Ok(None);
         }
         match scene {
@@ -1673,7 +1675,7 @@ impl ArchiveWorkspace {
                 return self.prepare_rar_capture(scene, context, saved_copy);
             }
             Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
-                return self.prepare_password_capture(
+                return self.prepare_unlock_prompt_capture(
                     scene,
                     context,
                     &saved_copy.with_file_name(rar::LOCKED_FIXTURE),

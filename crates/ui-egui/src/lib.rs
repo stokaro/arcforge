@@ -662,7 +662,7 @@ pub struct ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     capture_password_scene: Option<native_capture::Scene>,
     #[cfg(feature = "native-capture")]
-    capture_password_request: Option<password_prompt::PasswordRequest>,
+    capture_unlock_prompt_request: Option<password_prompt::PasswordRequest>,
     /// Scene 83 or 84 has asked its alert about temporary copies; the next
     /// scene starts once it is canceled and the capture has undone scene
     /// 83's edit or deleted scene 84's ended session.
@@ -966,7 +966,7 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_password_scene: None,
             #[cfg(feature = "native-capture")]
-            capture_password_request: None,
+            capture_unlock_prompt_request: None,
             #[cfg(feature = "native-capture")]
             capture_temporary_scene: None,
             #[cfg(feature = "native-capture")]
