@@ -310,13 +310,21 @@ struct PanePresentation {
 
 #[cfg(target_os = "macos")]
 impl PanePresentation {
-    fn layout(&mut self, frame: u64, widths: [f64; 2], divider_drag: bool) -> bool {
+    fn layout(
+        &mut self,
+        frame: u64,
+        widths: [f64; 2],
+        divider_drag: bool,
+        pane_animation: bool,
+    ) -> bool {
         let changed = self.widths.replace(widths) != Some(widths);
         if changed {
             self.changed_frame = Some(frame);
         }
         // Egui may lay out a frame twice before presenting either pass.
-        self.in_motion = self.changed_frame == Some(frame) || (self.in_motion && divider_drag);
+        // A newly opened or reversed slide can start at the last frame's width.
+        self.in_motion =
+            pane_animation || self.changed_frame == Some(frame) || (self.in_motion && divider_drag);
         changed
     }
 }
@@ -824,6 +832,7 @@ impl NativeShell {
                     context.cumulative_frame_nr(),
                     pane_widths,
                     workspace.native_divider_drag_active(context),
+                    workspace.native_side_pane_animation_running(context),
                 ) {
                     // Give the renderer a settled frame to release the transaction.
                     context.request_repaint();
@@ -1642,16 +1651,33 @@ pub(crate) fn native_options(
 #[test]
 fn the_pane_transaction_lasts_through_layout_repasses_and_the_owned_drag() {
     let mut presentation = PanePresentation::default();
-    assert!(presentation.layout(1, [220.0, 330.0], false));
-    assert!(!presentation.layout(1, [220.0, 330.0], false));
+    assert!(presentation.layout(1, [220.0, 330.0], false, false));
+    assert!(!presentation.layout(1, [220.0, 330.0], false, false));
     assert!(presentation.in_motion);
-    assert!(!presentation.layout(2, [220.0, 330.0], false));
+    assert!(!presentation.layout(2, [220.0, 330.0], false, false));
     assert!(!presentation.in_motion);
 
-    assert!(presentation.layout(3, [180.0, 330.0], true));
-    assert!(!presentation.layout(4, [180.0, 330.0], true));
+    assert!(presentation.layout(3, [180.0, 330.0], true, false));
+    assert!(!presentation.layout(4, [180.0, 330.0], true, false));
     assert!(presentation.in_motion);
-    assert!(!presentation.layout(5, [180.0, 330.0], false));
+    assert!(!presentation.layout(5, [180.0, 330.0], false, false));
+    assert!(!presentation.in_motion);
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn the_reopening_pane_keeps_its_transaction_before_the_width_changes() {
+    let mut presentation = PanePresentation::default();
+    assert!(presentation.layout(1, [0.0, 330.0], false, false));
+
+    // The animation starts at the same width where the preceding close ended.
+    assert!(!presentation.layout(2, [0.0, 330.0], false, true));
+    assert!(presentation.in_motion);
+    assert!(presentation.layout(3, [20.0, 330.0], false, true));
+    assert!(presentation.in_motion);
+    assert!(presentation.layout(4, [220.0, 330.0], false, false));
+    assert!(presentation.in_motion);
+    assert!(!presentation.layout(5, [220.0, 330.0], false, false));
     assert!(!presentation.in_motion);
 }
 

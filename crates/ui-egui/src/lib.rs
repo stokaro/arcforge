@@ -2666,6 +2666,15 @@ impl ArchiveWorkspace {
         side_pane::divider_drag_active(context)
     }
 
+    /// Whether a pane is still sliding toward its requested visibility.
+    #[cfg(target_os = "macos")]
+    pub fn native_side_pane_animation_running(&self, context: &egui::Context) -> bool {
+        context.global_style().animation_time > 0.0
+            && (self.native_favorites_fraction != f32::from(self.show_sidebar)
+                || self.native_inspector_fraction
+                    != f32::from(self.show_inspector && !self.inline_filename_review()))
+    }
+
     /// The measured Files and Inspector widths of this frame, in egui points.
     pub fn native_side_pane_widths(&self) -> [f32; 2] {
         [self.native_favorites_width, self.native_inspector_width]
