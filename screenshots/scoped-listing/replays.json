@@ -176,5 +176,241 @@
         ]
       }
     }
+  },
+  "windows_11_arm64_light": {
+    "status": "passed",
+    "source": "4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2",
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "architecture": "Arm64",
+    "appearance": "light",
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "completion": "Exported 3 records · 926 B · Source archive unchanged",
+        "suggested_name": "Scoped current view listing",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "completion": "Exported 3 records · 1.2 KiB · Source archive unchanged",
+        "suggested_name": "Scoped current view listing",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "completion": "Exported 1 records · 817 B · Source archive unchanged",
+        "suggested_name": "Scoped selection listing",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "completion": "Exported 1 records · 658 B · Source archive unchanged",
+        "suggested_name": "Scoped selection listing",
+        "canceled_first": false
+      }
+    },
+    "dpi": 96,
+    "client_pixels": [
+      900,
+      660
+    ],
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    }
+  },
+  "windows_11_arm64_dark": {
+    "status": "passed",
+    "source": "4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2",
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "architecture": "Arm64",
+    "appearance": "dark",
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "suggested_name": "Scoped current view listing",
+        "completion": "Exported 3 records · 927 B · Source archive unchanged",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "suggested_name": "Scoped current view listing",
+        "completion": "Exported 3 records · 1.2 KiB · Source archive unchanged",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "suggested_name": "Scoped selection listing",
+        "completion": "Exported 1 records · 818 B · Source archive unchanged",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "suggested_name": "Scoped selection listing",
+        "completion": "Exported 1 records · 659 B · Source archive unchanged",
+        "canceled_first": false
+      }
+    },
+    "dpi": 96,
+    "client_pixels": [
+      900,
+      660
+    ],
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    }
+  },
+  "gnome_wayland_arm64_light": {
+    "status": "passed",
+    "source": "4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2",
+    "appearance": "light",
+    "client_points": [
+      900,
+      660
+    ],
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped current view listing.txt",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped current view listing.csv",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped selection listing.csv",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped selection listing.txt",
+        "canceled_first": false
+      }
+    },
+    "client_origin": [
+      269,
+      124
+    ],
+    "decoration_mode": null,
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    }
+  },
+  "gnome_wayland_arm64_dark": {
+    "status": "passed",
+    "source": "4a6142b5556d4f19c4e411d891d4ccbf6ce57ce2",
+    "appearance": "dark",
+    "client_points": [
+      900,
+      660
+    ],
+    "steps": {
+      "selection_disabled_without_selection": true,
+      "Current view Text": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped current view listing.txt",
+        "canceled_first": true
+      },
+      "Current view CSV": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped current view listing.csv",
+        "canceled_first": false
+      },
+      "Selection CSV": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped selection listing.csv",
+        "canceled_first": true
+      },
+      "Selection Text": {
+        "chooser_application": "xdg-desktop-portal-gtk",
+        "file": "Scoped selection listing.txt",
+        "canceled_first": false
+      }
+    },
+    "client_origin": [
+      269,
+      124
+    ],
+    "decoration_mode": null,
+    "original_archive_unchanged": true,
+    "verified_exports": {
+      "current_view": {
+        "csv": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ],
+        "txt": [
+          "Guide 01 café, résumé.txt",
+          "Guide 02 日本語.txt",
+          "Guide 03 Přehled.txt"
+        ]
+      },
+      "selection": {
+        "csv": [
+          "Guide 02 日本語.txt"
+        ],
+        "txt": [
+          "Guide 02 日本語.txt"
+        ]
+      }
+    }
   }
 }

@@ -27,21 +27,25 @@ contain accented or Japanese text. One also contains a comma.
 | Session | Scale and source | Capture |
 | --- | --- | --- |
 | Windows Server 2025 x64 light | 900 × 660 client pixels at 96 DPI, clean main `4a6142b5` | [Three-level native Selection menu](windows-server-2025-x64/light/01-selection-menu.png) |
+| Windows 11 ARM64 light and dark | 900 × 660 client pixels at 96 DPI, clean main `4a6142b5` | [Current view and disabled Selection in dark](windows-11-arm64/dark/01-current-view-menu.png) |
+| GNOME Shell 46 Wayland on Ubuntu 24.04 ARM64, light and dark | 900 × 660 client points at 1×, clean main `4a6142b5` | [Selection saved in light](gnome-wayland-arm64/light/01-selection-complete.png) · [Current view in dark](gnome-wayland-arm64/dark/01-current-view-menu.png) |
 | KWin 6.3.6 Wayland on Debian 13 x64, light and dark | 900 × 660 client points at 1×, CI bundle `8eeb16b3`, product tree matching `4a6142b5` | [Selection saved in light](kwin-wayland-x64/light/01-selection-complete.png) · [Save dialog in dark](kwin-wayland-x64/dark/01-selection-picker.png) |
 
-The Windows frames include the caption and native Win32 menu. The KWin
+The Windows frames include the caption and native Win32 menu. The Linux
 frames are full 1600 × 1000 compositor captures with the Wayland window
-and its server decoration. The test container could start KWin but
+and its caption. GNOME used the GTK portal Save dialog. KWin supplied
+the server decoration. The test container could start KWin but
 rejected Plasma Shell's memory-protection operation. The KDE portal
 returned AccessDenied on SaveFile and ArcForge used its GTK system chooser
 fallback. The full Plasma Shell and KDE portal Save routes are still open.
 
-The Japanese characters appear as boxes in the ArcForge interface.
-On Debian, Fontconfig selected the installed Noto Sans CJK JP, but the
-table, Inspector and path bar still showed boxes. The two exported
-formats retained all three characters.
+The Japanese characters appear as boxes on the Windows Server x64, GNOME
+and KWin frames. On Debian, Fontconfig selected the installed Noto Sans
+CJK JP. ArcForge still showed boxes in the table, Inspector and path bar.
+Both exported formats retained all three characters. [Display gap #534](https://github.com/stokaro/arcforge/issues/534)
 
 [Measured results](replays.json) ·
 [Windows native replay](https://github.com/stokaro/arcforge/actions/runs/47525355021) ·
+[GNOME Wayland replay](https://github.com/stokaro/arcforge/actions/runs/47525147579) ·
 [Linux CI bundle](https://github.com/stokaro/arcforge/actions/runs/47522812628/artifacts/15935375162) ·
 [KWin session and replay driver](https://github.com/stokaro/arcforge/tree/a7e75a74b5b624276258cb5e82330d9f9a2b0b28/scripts)
