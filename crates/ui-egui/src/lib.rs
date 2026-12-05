@@ -35,6 +35,10 @@ mod preferences;
 mod preview_image;
 mod preview_pdf;
 mod preview_syntax;
+#[cfg(target_os = "macos")]
+mod quick_look;
+#[cfg(target_os = "macos")]
+pub use quick_look::QuickLookImage;
 mod relocation;
 mod rename;
 mod row_menu;
@@ -582,6 +586,10 @@ pub struct ArchiveWorkspace {
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
+    #[cfg(target_os = "macos")]
+    quick_look_phase: quick_look::Phase,
+    #[cfg(target_os = "macos")]
+    quick_look_anchor: Option<(EntryId, egui::Rect)>,
     native_startup_controls: [Option<(egui::Rect, bool)>; 2],
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
@@ -890,6 +898,10 @@ impl ArchiveWorkspace {
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
+            #[cfg(target_os = "macos")]
+            quick_look_phase: quick_look::Phase::default(),
+            #[cfg(target_os = "macos")]
+            quick_look_anchor: None,
             native_startup_controls: [None; 2],
             native_filename_review_attached: false,
             native_workspace_colors: None,
@@ -2265,6 +2277,10 @@ impl ArchiveWorkspace {
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.quick_look_anchor = None;
+        }
         self.native_startup_controls = [None; 2];
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
@@ -2572,7 +2588,8 @@ impl ArchiveWorkspace {
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
                 desktop_menu::restore_menu_keyboard_focus(ui.ctx());
-            } else if self.preview_window.take().is_some() {
+            } else if self.preview_window.is_some() {
+                self.close_preview_window();
             } else if self.filename_review.open {
                 self.cancel_filename_review();
             } else if self.add_review.is_some() {
@@ -3796,10 +3813,20 @@ impl ArchiveWorkspace {
         };
         let selection = (self.generation, entry);
         if self.preview_window == Some(selection) {
+            #[cfg(target_os = "macos")]
+            if let quick_look::Phase::Ready { focus, .. } = &mut self.quick_look_phase {
+                *focus = true;
+                context.request_repaint();
+                return;
+            }
             context.send_viewport_cmd_to(preview_window_id(), egui::ViewportCommand::Focus);
             return;
         }
         self.preview_window = Some(selection);
+        #[cfg(target_os = "macos")]
+        {
+            self.quick_look_phase = quick_look::Phase::default();
+        }
         self.preview_all_text_selected = false;
         self.preview_copy_requested = false;
         if self.preview.is_none()
@@ -3817,6 +3844,10 @@ impl ArchiveWorkspace {
     fn close_preview_window(&mut self) {
         self.preview_window = None;
         self.preview_hex_copy = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.quick_look_phase = quick_look::Phase::default();
+        }
     }
 
     fn preview_window_focused(&self, context: &egui::Context) -> bool {
@@ -3850,6 +3881,10 @@ impl ArchiveWorkspace {
             self.close_preview_window();
             return;
         };
+        #[cfg(target_os = "macos")]
+        if self.prepare_quick_look(context, &document, entry) {
+            return;
+        }
         let builder = egui::ViewportBuilder::default()
             .with_title(self.preview_window_title().expect("selected preview entry"))
             .with_inner_size([780.0, 540.0])
@@ -3927,6 +3962,117 @@ impl ArchiveWorkspace {
             "{} — Preview",
             bounded_display(&display_basename(entry))
         ))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn prepare_quick_look(
+        &mut self,
+        context: &egui::Context,
+        document: &PreparedDocument,
+        entry: &arcforge_core::archive::ArchiveEntry,
+    ) -> bool {
+        use quick_look::Phase;
+
+        if !self.native_toolbar_attached || context.embed_viewports() {
+            return false;
+        }
+        match &self.quick_look_phase {
+            Phase::Deciding => {
+                if !quick_look::eligible(&document.properties, entry, document.snapshot.path()) {
+                    #[cfg(feature = "native-capture")]
+                    eprintln!("arcforge quick look: source is ineligible");
+                    self.quick_look_phase = Phase::ArcForge;
+                    return false;
+                }
+                if self.preview_is_loading(entry.id)
+                    && image::ImageFormat::from_path(&entry.name.display)
+                        .is_ok_and(|format| format.reading_enabled())
+                {
+                    return true;
+                }
+                let image = self.quick_look_raster(entry.id);
+                #[cfg(feature = "native-capture")]
+                eprintln!("arcforge quick look: raster available {}", image.is_some());
+                let job = image.and_then(|image| {
+                    quick_look::start(
+                        context,
+                        Arc::clone(image),
+                        bounded_display(&display_basename(entry)),
+                    )
+                });
+                self.quick_look_phase = job.map_or(Phase::ArcForge, Phase::Encoding);
+            }
+            Phase::Encoding(job) => match job.try_recv() {
+                Ok(Some(image)) => {
+                    self.quick_look_phase = Phase::Ready {
+                        file: Arc::new(image),
+                        focus: false,
+                    };
+                }
+                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    #[cfg(feature = "native-capture")]
+                    eprintln!("arcforge quick look: raster encoding failed");
+                    self.quick_look_phase = Phase::ArcForge;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => (),
+            },
+            Phase::Ready { .. } | Phase::ArcForge => (),
+        }
+        !matches!(self.quick_look_phase, Phase::ArcForge)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn quick_look_raster(&self, entry: EntryId) -> Option<&Arc<egui::ColorImage>> {
+        self.preview.as_ref().and_then(|preview| {
+            (preview.preview.entry_id == entry
+                && preview.preview.crc32_verified
+                && self.preview_show_image)
+                .then_some(preview.image.as_ref())
+                .flatten()
+        })
+    }
+
+    /// The current Quick Look image and its visible archive-row icon.
+    #[cfg(target_os = "macos")]
+    pub fn native_quick_look(
+        &mut self,
+    ) -> Option<(&Arc<QuickLookImage>, Option<egui::Rect>, bool)> {
+        let (_, entry) = self.preview_window?;
+        let quick_look::Phase::Ready { file, focus } = &mut self.quick_look_phase else {
+            return None;
+        };
+        let anchor = self
+            .quick_look_anchor
+            .filter(|(id, _)| *id == entry)
+            .map(|(_, rect)| rect);
+        Some((file, anchor, std::mem::take(focus)))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn native_quick_look_closed(&mut self, context: &egui::Context) {
+        self.close_preview_window();
+        context.request_repaint();
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn native_quick_look_unavailable(&mut self, context: &egui::Context) {
+        self.quick_look_phase = quick_look::Phase::ArcForge;
+        context.request_repaint();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn track_quick_look_anchor(
+        &mut self,
+        entry: Option<&arcforge_core::archive::ArchiveEntry>,
+        icon: egui::Rect,
+        ui: &egui::Ui,
+    ) {
+        if let Some(entry) = entry
+            && self.selected == Some(entry.id)
+            && ui.clip_rect().contains_rect(icon)
+        {
+            self.quick_look_anchor = Some((entry.id, icon));
+        }
     }
 
     pub fn native_preview_control(&self) -> Option<egui::Rect> {
@@ -7197,6 +7343,8 @@ impl ArchiveWorkspace {
                                     .map(|entry| entry.name.display.as_str());
                                 let has_subfolders = row.folder.is_some_and(|folder| document.folder_has_subfolders(folder));
                                 let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name, None, has_subfolders);
+                                #[cfg(target_os = "macos")]
+                                self.track_quick_look_anchor(entry.filter(|_| icon_name.is_some()), icon_rect, ui);
                                 #[cfg(feature = "native-capture")]
                                 if ui.clip_rect().contains_rect(icon_rect) && self.file_icons.as_ref()
                                     .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name, has_subfolders))

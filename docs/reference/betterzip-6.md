@@ -191,6 +191,25 @@ filename in both appearances. The [Plasma Wayland replay](../../screenshots/plas
 checks copied bytes and focus return. Egui's embedded fallback provides
 a close button when a backend cannot open secondary windows.
 
+For a selected unencrypted ZIP or ZIP64 image whose CRC32 checks and whose
+raster decodes within the preview budget, macOS opens the public system
+Quick Look panel. ArcForge uses the on-screen row icon as the origin of the
+system transition. A clipped or scrolled-away icon supplies no origin,
+as does Reduce Motion. Space, Escape, and the system close control return
+to the archive's selection. Explicit Hex mode and other content open
+ArcForge's detached Preview. The Inspector continues to offer Hex for images.
+
+Quick Look requires a local file URL. The preview worker supplies a
+read-only PNG generated from the bounded decoded pixels, without the
+archive's original file bytes, path hierarchy, or image metadata. The
+worker keeps it in a private session folder while the panel is showing
+it and removes the folder when the preview finishes. Content with an
+encrypted entry or header and archives opened from the temporary recovery
+root stay in ArcForge's preview. A native presentation or encoding failure
+falls back to the detached Preview. Windows and Linux use their existing
+detached windows. The [macOS Quick Look replay](../../screenshots/macos-archive-quick-look/README.md)
+records the real panel and its keyboard dismissal. See [Apple's Quick Look UI documentation](https://developer.apple.com/documentation/quicklookui/qlpreviewpanel).
+
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
 width, and reversing direction keeps the current position. A full macOS
