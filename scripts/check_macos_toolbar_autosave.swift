@@ -43,9 +43,16 @@ func children(_ element: AXUIElement) -> [AXUIElement] {
     attribute(element, "AXChildren") as? [AXUIElement] ?? []
 }
 
-func tree(_ element: AXUIElement, depth: Int = 7) -> [AXUIElement] {
-    guard depth > 0 else { return [] }
-    return [element] + children(element).prefix(50).flatMap { tree($0, depth: depth - 1) }
+func tree(_ element: AXUIElement, depth: Int = 7, limit: Int = 100) -> [AXUIElement] {
+    var result: [AXUIElement] = []
+    var pending = [(element, depth)]
+    while result.count < limit, let (node, remaining) = pending.popLast() {
+        result.append(node)
+        if remaining > 1 {
+            pending.append(contentsOf: children(node).prefix(50).reversed().map { ($0, remaining - 1) })
+        }
+    }
+    return result
 }
 
 func bounds(_ element: AXUIElement) -> CGRect? {
@@ -60,7 +67,7 @@ func bounds(_ element: AXUIElement) -> CGRect? {
 }
 
 func snapshot(_ root: AXUIElement, at url: URL) throws {
-    let nodes: [[String: Any]] = tree(root).prefix(400).map { node in
+    let nodes: [[String: Any]] = tree(root, limit: 400).map { node in
         let fields = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXIdentifier", "AXPlaceholderValue"]
         var attributes: [String: Any] = [:]
         for field in fields { attributes[field] = string(node, field) }
@@ -84,7 +91,8 @@ func capture(_ window: AXUIElement, at url: URL) throws {
 }
 
 func press(_ element: AXUIElement, _ name: String) throws {
-    try require(AXUIElementPerformAction(element, kAXPressAction as CFString) == .success, "Could not press \(name)")
+    let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
+    try require(result == .success, "Could not press \(name): AXError \(result.rawValue)")
 }
 
 func viewItem(_ app: AXUIElement, _ title: String) throws -> AXUIElement {
@@ -103,6 +111,8 @@ func quit(_ application: Process) throws {
     }
     try require(running.terminate(), "ArcForge did not accept Quit")
     _ = try wait("ArcForge ignored Quit") { application.isRunning ? nil : true }
+    try require(application.terminationReason == .exit && application.terminationStatus == 0,
+                "ArcForge quit abnormally: \(application.terminationReason), status \(application.terminationStatus)")
 }
 
 func openWorkspace(_ executable: URL, fixture: URL, settings: URL) throws -> (Process, AXUIElement, AXUIElement) {
@@ -115,6 +125,7 @@ func openWorkspace(_ executable: URL, fixture: URL, settings: URL) throws -> (Pr
     try application.run()
     do {
         let app = AXUIElementCreateApplication(application.processIdentifier)
+        _ = AXUIElementSetMessagingTimeout(app, 0.5)
         let window = try wait("ArcForge did not expose a native main window") {
             _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
             return element(app, "AXMainWindow")
@@ -122,7 +133,7 @@ func openWorkspace(_ executable: URL, fixture: URL, settings: URL) throws -> (Pr
         _ = try wait("The archive and native toolbar did not become ready") {
             NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier &&
                 string(window, "AXTitle")?.contains(fixture.lastPathComponent) == true &&
-                toolbar(window) != nil ? true : nil
+                usableToolbar(window) ? true : nil
         }
         return (application, app, window)
     } catch {
@@ -141,26 +152,78 @@ func searchField(_ window: AXUIElement) -> AXUIElement? {
     } }
 }
 
+func usableToolbar(_ window: AXUIElement) -> Bool {
+    guard let bar = toolbar(window) else { return false }
+    return tree(bar).contains { string($0, "AXRole") == "AXButton" && bounds($0) != nil }
+}
+
+func waitForSearch(_ window: AXUIElement, visible: Bool) throws {
+    var consecutive = 0
+    _ = try wait("The stable toolbar did not reach Search visibility \(visible)") {
+        let matches = usableToolbar(window) && doneButton(window) == nil && (searchField(window) != nil) == visible
+        consecutive = matches ? consecutive + 1 : 0
+        return consecutive >= 3 ? true : nil
+    }
+}
+
 func doneButton(_ window: AXUIElement) -> AXUIElement? {
-    tree(window).first { string($0, "AXRole") == "AXButton" && string($0, "AXTitle") == "Done" }
+    tree(window, limit: 180).first { string($0, "AXRole") == "AXButton" && string($0, "AXTitle") == "Done" }
+}
+
+func postMouse(_ kind: CGEventType, _ point: CGPoint) throws {
+    guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else {
+        throw ReplayFailure(description: "Could not create pointer event")
+    }
+    event.post(tap: .cghidEventTap)
+}
+
+func click(_ element: AXUIElement, name: String) throws {
+    guard let rect = bounds(element) else { throw ReplayFailure(description: "No bounds for \(name)") }
+    let center = CGPoint(x: rect.midX, y: rect.midY)
+    try postMouse(.mouseMoved, center)
+    try postMouse(.leftMouseDown, center)
+    pause(0.06)
+    try postMouse(.leftMouseUp, center)
 }
 
 func drag(_ start: CGPoint, to end: CGPoint) throws {
-    func post(_ kind: CGEventType, _ point: CGPoint) throws {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else {
-            throw ReplayFailure(description: "Could not create pointer event")
+    try postMouse(.mouseMoved, start)
+    try postMouse(.leftMouseDown, start)
+    pause(0.10)
+    for step in 1...20 {
+        let portion = Double(step) / 20
+        try postMouse(.leftMouseDragged, CGPoint(x: start.x + portion * (end.x - start.x),
+                                                y: start.y + portion * (end.y - start.y)))
+        pause(0.035)
+    }
+    pause(0.12)
+    try postMouse(.leftMouseUp, end)
+}
+
+func escape() throws {
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down) else {
+            throw ReplayFailure(description: "Could not create Escape event")
         }
         event.post(tap: .cghidEventTap)
+        pause(0.05)
     }
-    try post(.mouseMoved, start)
-    try post(.leftMouseDown, start)
-    for step in 1...14 {
-        let portion = Double(step) / 14
-        try post(.leftMouseDragged, CGPoint(x: start.x + portion * (end.x - start.x),
-                                           y: start.y + portion * (end.y - start.y)))
-        pause(0.025)
+}
+
+func verifyDisplayMode(_ title: String, app: AXUIElement, saveTo url: URL) throws {
+    let selected = try viewItem(app, title)
+    guard let menu = element(selected, "AXParent") else { throw ReplayFailure(description: "No native View menu") }
+    let modes = ["Toolbar Icons Only", "Toolbar Icons and Text", "Toolbar Text Only"]
+    let marks = children(menu).compactMap { item -> (String, String)? in
+        guard let name = string(item, "AXTitle"), modes.contains(name) else { return nil }
+        return (name, string(item, "AXMenuItemMarkChar") ?? "")
     }
-    try post(.leftMouseUp, end)
+    let states = Dictionary(uniqueKeysWithValues: marks)
+    try JSONSerialization.data(withJSONObject: states, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+    try escape()
+    try require(states.count == modes.count && states[title].map { ["✓", "✔"].contains($0) } == true &&
+                states.filter { !$0.value.isEmpty }.count == 1,
+                "Expected exactly \(title) checked in View; observed \(states)")
 }
 
 let environment = ProcessInfo.processInfo.environment
@@ -184,43 +247,79 @@ func save(_ window: AXUIElement, _ name: String) throws {
     try capture(window, at: output.appendingPathComponent(name + ".png"))
 }
 
+func openPalette(_ app: AXUIElement, window: AXUIElement, name: String) throws -> AXUIElement {
+    let panel = try viewItem(app, "Customize Toolbar…")
+    let pressed = AXUIElementPerformAction(panel, kAXPressAction as CFString)
+    do {
+        return try wait("The native palette did not open after AXPress \(pressed.rawValue)") {
+            tree(window, limit: 180).first { string($0, "AXSubrole") == "AXToolbarConfig" }
+        }
+    } catch {
+        try save(window, name + "-diagnostic")
+        throw error
+    }
+}
+
+func finishPalette(_ window: AXUIElement) throws {
+    guard let done = doneButton(window) else { throw ReplayFailure(description: "No Done button in the palette") }
+    try click(done, name: "Done")
+}
+
 func run() throws {
     let (app, target, window) = try openWorkspace(executable, fixture: fixture, settings: settings)
     defer { if app.isRunning { app.terminate() } }
-    _ = try wait("The packaged toolbar has no visible Search item") { searchField(window) }
+    try waitForSearch(window, visible: true)
     try save(window, "01-default")
-    try press(viewItem(target, "Customize Toolbar…"), "Customize Toolbar")
-    let done: AXUIElement
+    try verifyDisplayMode("Toolbar Icons Only", app: target, saveTo: output.appendingPathComponent("01-default-mode.json"))
+    let palette = try openPalette(target, window: window, name: "02-palette")
+    try save(window, "02-palette")
+    guard let search = searchField(window), let field = bounds(search), let sheet = bounds(palette),
+          let frame = bounds(window), sheet.maxY + 40 < frame.maxY else {
+        throw ReplayFailure(description: "Could not resolve Search and the outside of its toolbar palette")
+    }
+    try drag(CGPoint(x: field.midX, y: field.midY), to: CGPoint(x: field.midX, y: sheet.maxY + 40))
+    try finishPalette(window)
     do {
-        done = try wait("The native toolbar palette did not open") { doneButton(window) }
+        try waitForSearch(window, visible: false)
     } catch {
-        try save(window, "02-palette-diagnostic")
+        try save(window, "03-remove-diagnostic")
         throw error
     }
-    try save(window, "02-palette")
-    guard let search = searchField(window), let field = bounds(search), let frame = bounds(window) else {
-        throw ReplayFailure(description: "The active palette did not expose a visible toolbar Search field")
-    }
-    try drag(CGPoint(x: field.midX, y: field.midY), to: CGPoint(x: frame.midX, y: frame.midY))
-    try press(done, "Done")
-    _ = try wait("Search was still in the toolbar after customization") { searchField(window) == nil ? true : nil }
     try press(viewItem(target, "Toolbar Text Only"), "Toolbar Text Only")
+    try verifyDisplayMode("Toolbar Text Only", app: target, saveTo: output.appendingPathComponent("03-customized-mode.json"))
     try save(window, "03-customized")
     try quit(app)
 
     let (restarted, newTarget, newWindow) = try openWorkspace(executable, fixture: fixture, settings: settings)
     defer { if restarted.isRunning { restarted.terminate() } }
     try save(newWindow, "04-restarted")
-    try require(searchField(newWindow) == nil, "The removed Search item returned after relaunch")
-    let textOnly = try viewItem(newTarget, "Toolbar Text Only")
-    let mark = string(textOnly, "AXMenuItemMarkChar")
-    try require(mark?.isEmpty == false, "The native View menu did not mark Text Only after relaunch")
-    try press(textOnly, "Toolbar Text Only")
-    try press(viewItem(newTarget, "Customize Toolbar…"), "Customize Toolbar")
-    let restoredPalette = try wait("The palette could not reopen after relaunch") { doneButton(newWindow) }
-    try save(newWindow, "05-reopened-palette")
-    try press(restoredPalette, "Done")
+    try waitForSearch(newWindow, visible: false)
+    try verifyDisplayMode("Toolbar Text Only", app: newTarget, saveTo: output.appendingPathComponent("04-restarted-mode.json"))
+    let resetPalette = try openPalette(newTarget, window: newWindow, name: "05-reset-palette")
+    try save(newWindow, "05-reset-palette")
+    guard let defaultSet = tree(resetPalette).first(where: { string($0, "AXDescription") == "default set of toolbar items" }),
+          let set = bounds(defaultSet), let bar = toolbar(newWindow).flatMap(bounds) else {
+        throw ReplayFailure(description: "Could not locate the native draggable default set")
+    }
+    try drag(CGPoint(x: set.midX, y: set.midY), to: CGPoint(x: bar.midX, y: bar.midY))
+    try finishPalette(newWindow)
+    do {
+        try waitForSearch(newWindow, visible: true)
+    } catch {
+        try save(newWindow, "06-reset-diagnostic")
+        throw error
+    }
+    try press(viewItem(newTarget, "Toolbar Icons Only"), "Toolbar Icons Only")
+    try verifyDisplayMode("Toolbar Icons Only", app: newTarget, saveTo: output.appendingPathComponent("06-restored-mode.json"))
+    try save(newWindow, "06-restored")
     try quit(restarted)
+
+    let (final, finalTarget, finalWindow) = try openWorkspace(executable, fixture: fixture, settings: settings)
+    defer { if final.isRunning { final.terminate() } }
+    try waitForSearch(finalWindow, visible: true)
+    try verifyDisplayMode("Toolbar Icons Only", app: finalTarget, saveTo: output.appendingPathComponent("07-reset-relaunched-mode.json"))
+    try save(finalWindow, "07-reset-relaunched")
+    try quit(final)
     let archiveUnchanged = try Data(contentsOf: fixture) == originalArchive
     try require(archiveUnchanged, "The archive changed during toolbar customization")
 }
