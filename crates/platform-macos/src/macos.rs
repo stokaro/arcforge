@@ -67,6 +67,11 @@ pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+/// Whether this macOS release supports ArcForge's native AppKit workspace.
+pub fn supports_native_shell() -> bool {
+    objc2::available!(macos = 11.0)
+}
+
 /// Whether AppKit reserves space for persistent scrollbars in this session.
 pub fn persistent_scrollbars() -> bool {
     use objc2_app_kit::{NSScroller, NSScrollerStyle};
@@ -1974,7 +1979,7 @@ impl NativeShell {
         wake: impl Fn() + 'static,
     ) -> Result<Self, AttachError> {
         let mtm = MainThreadMarker::new().ok_or(AttachError::NotMainThread)?;
-        if !objc2::available!(macos = 11.0) {
+        if !supports_native_shell() {
             return Err(AttachError::UnsupportedSystem);
         }
         let borrowed = window

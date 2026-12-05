@@ -79,6 +79,12 @@ pub(crate) fn run(options: Options) -> ExitCode {
         "ArcForge",
         capture_options(),
         Box::new(move |context| {
+            #[cfg(target_os = "macos")]
+            if !context.wgpu_render_state.as_ref().is_some_and(|state| {
+                state.adapter.get_info().backend == eframe::wgpu::Backend::Metal
+            }) {
+                return Err("the native macOS capture did not start a Metal renderer".into());
+            }
             let preferences = options
                 .directory
                 .join("filename-preferences")
@@ -1254,7 +1260,7 @@ fn scene_metadata(
         "native_shell_attached": native_window_id.is_some(),
         "native_window_id": native_window_id,
         "capture_api": "egui::Context::request_screenshot",
-        "renderer": "eframe Glow",
+        "renderer": if cfg!(target_os = "macos") { "eframe Metal" } else { "eframe Glow" },
         "rendered_frames_after_ready": 2,
         "os": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,
