@@ -112,3 +112,14 @@ TaskDialog is 788 pixels wide. Apple's alert guidelines expect a few buttons.
 The text describes no 7z archive although 7z Archive… is offered, on every
 platform. [#502](https://github.com/stokaro/arcforge/issues/502) tracks the
 seven-button alert. The other scenes keep their original snapshots above.
+
+## Type in the save panel (#502)
+
+New Archive no longer offers other types in the Compression Method alert.
+Choose Destination opens the platform save panel, whose Format control lists
+ZIP, 7z, RAR, the TARs and, for one file, the single-file formats; Compression
+Method keeps Deflate… and Store. The capture now records that panel as scene
+56 (`56-new-archive-format`) and the two-button Compression Method as scene 57
+(`57-new-archive-method`). The 02 Compression images above still show the
+seven-button alert and the old scene names until the next CI capture replaces
+them; no new image in this folder comes from a local run.

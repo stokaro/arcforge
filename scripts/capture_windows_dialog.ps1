@@ -31,7 +31,7 @@ param(
     [string]$ArchiveAction,
     [switch]$StageChanges,
     [switch]$PasswordPrompt,
-    [ValidateSet('CompressionOptions', 'Store', 'Automatic', 'ChooseDestination', 'StreamXz', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
+    [ValidateSet('ChooseDestination', 'Store', 'StreamOtherLevels', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
     [string]$CreationAction
 )
 
@@ -82,16 +82,15 @@ try {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $StageChanges -or $WaitForExpiry) {
             throw 'New Archive actions require an owned ArcForge review.'
         }
-        $ReviewButtons = 'Choose Destination…|Compression Options…|One ZIP per Input…|Add More Inputs…|Cancel'
+        # New Archive's titles and buttons are in Windows sentence case (#502).
+        $ReviewButtons = 'Choose destination…|Compression options…|One ZIP per input…|Add more inputs…|Cancel'
         $ExpectedButtons, $ActionLabel = switch ($CreationAction) {
-            'CompressionOptions' { $ReviewButtons, 'Compression Options…' }
-            'Store' { 'Deflate…|Store|RAR Archive…|7z Archive…|TAR Archive…|Single-File Formats…|Cancel', 'Store' }
-            'Automatic' { 'Automatic|Classic ZIP|Cancel', 'Automatic' }
-            'ChooseDestination' { $ReviewButtons, 'Choose Destination…' }
-            'StreamXz' { 'gzip|XZ|Zstandard|Other Formats…|Cancel', 'XZ' }
-            'StreamLevel0' { 'Level 0|Level 1|Level 2|Other Levels…|Cancel', 'Level 0' }
-            'ChooseStreamDestination' { 'Choose Destination…|Compression Options…|Add More Inputs…|Cancel', 'Choose Destination…' }
-            'RarSolid' { 'Not Solid|Solid|Cancel', 'Solid' }
+            'ChooseDestination' { $ReviewButtons, 'Choose destination…' }
+            'Store' { 'Deflate…|Store|Cancel', 'Store' }
+            'StreamOtherLevels' { 'Level 6|Other levels…|Cancel', 'Other levels…' }
+            'StreamLevel0' { 'Level 0|Level 1|Other levels…|Cancel', 'Level 0' }
+            'ChooseStreamDestination' { 'Choose destination…|Compression options…|Add more inputs…|Cancel', 'Choose destination…' }
+            'RarSolid' { 'Not solid|Solid|Cancel', 'Solid' }
         }
         if ($Buttons -cne $ExpectedButtons) {
             throw 'The native New Archive action requires the exact review buttons.'

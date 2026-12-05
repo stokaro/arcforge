@@ -58,7 +58,7 @@ fn panel(request: &FilePickerRequest, _: AlertParent) -> Option<FilePickerFuture
     PANEL_REQUESTS.with(|requests| requests.borrow_mut().push(request.clone()));
     let answer = PANEL_ANSWER.with(|answer| answer.borrow().clone());
     Some(Box::pin(std::future::ready(Ok(
-        answer.map(|path| vec![path])
+        answer.map(|path| crate::file_picker::Picked::paths(vec![path]))
     ))))
 }
 

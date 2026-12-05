@@ -14,7 +14,13 @@ use super::open_failure::{Apps, Shown};
 use super::*;
 use crate::filesystem::FilesystemBrowser;
 use crate::native_capture::{ReadyFilesSidebar, ReadyScene, Scene};
+use crate::new_archive::platform_case;
 use crate::{PasswordAnswer, PasswordRequest};
+
+/// `labels` as this platform writes New Archive's.
+fn cased(labels: &[&str]) -> Vec<String> {
+    labels.iter().map(|label| platform_case(label)).collect()
+}
 
 /// A folder for the scenes, outside the temporary folder because Files
 /// does not pin a temporary location: next to the test executable, in the
@@ -357,8 +363,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         panic!("scene 72 must report the New Archive record");
     };
     let alert = solid.alert.expect("scene 72 shows an alert");
-    assert_eq!(alert.question, "Solid Compression");
-    assert_eq!(alert.actions, ["Not Solid", "Solid"]);
+    assert_eq!(alert.question, platform_case("Solid Compression"));
+    assert_eq!(alert.actions, cased(&["Not Solid", "Solid"]));
     assert_eq!(alert.kind, "warning");
     assert!(
         alert.detail.contains(SOLID_RAR4_WARNING),
@@ -368,24 +374,24 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(solid.archive_name, "Field Notes.rar");
     // Only the solid question reached the screen: the capture answered the
     // review and the format and level steps before they were presented.
-    assert_eq!(*asked.lock().unwrap(), ["Solid Compression"]);
+    assert_eq!(*asked.lock().unwrap(), cased(&["Solid Compression"]));
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Action(1));
 
     let ReadyScene::NewArchive(review) = ready(&mut workspace, Scene::NewRarReview) else {
         panic!("scene 73 must report the New Archive record");
     };
     let alert = review.alert.expect("scene 73 shows an alert");
-    assert_eq!(alert.question, "Review New RAR Archive");
+    assert_eq!(alert.question, platform_case("Review New RAR Archive"));
     assert_eq!(
         alert.actions,
-        [
+        cased(&[
             "Choose Destination…",
             "Compression Options…",
             "Password…",
             "Volumes…",
             "Recovery…",
             "Add More Inputs…"
-        ]
+        ])
     );
     assert_eq!(alert.kind, "warning");
     for text in [
@@ -422,7 +428,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert!(!directory.join("Station Log.rar").exists());
     assert_eq!(
         *asked.lock().unwrap(),
-        ["Solid Compression", "Review New RAR Archive"]
+        cased(&["Solid Compression", "Review New RAR Archive"])
     );
     cancel_password.store(true, Ordering::Release);
     workspace.service_native_picker(&NoNativeParent, &context);
@@ -805,8 +811,11 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         panic!("scene 89 must report the New Archive record");
     };
     let alert = record.alert.expect("scene 89 shows an alert");
-    assert_eq!(alert.question, "Recovery Record");
-    assert_eq!(alert.actions, ["No Recovery Record", "3%", "5%", "10%"]);
+    assert_eq!(alert.question, platform_case("Recovery Record"));
+    assert_eq!(
+        alert.actions,
+        cased(&["No Recovery Record", "3%", "Other Percentages…"])
+    );
     assert!(
         alert.detail.contains(&crate::recovery::repair_menu_path()),
         "{}",
@@ -814,7 +823,10 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     );
     assert_eq!(record.archive_name, "Field Notes.tar.gz");
     // The capture answered the review and the steps before it.
-    assert_eq!(asked.lock().unwrap()[asked_before..], ["Recovery Record"]);
+    assert_eq!(
+        asked.lock().unwrap()[asked_before..],
+        cased(&["Recovery Record"])
+    );
     // The observer can answer before the next scene starts, as Linux's
     // does: the review it returns to waits for that scene's walk instead
     // of being presented as an alert in between.
@@ -826,19 +838,18 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         panic!("scene 90 must report the New Archive record");
     };
     let alert = volumes_step.alert.expect("scene 90 shows an alert");
-    assert_eq!(alert.question, "Recovery Volumes");
+    assert_eq!(alert.question, platform_case("Recovery Volumes"));
     assert_eq!(
         alert.actions,
-        [
+        cased(&[
             "No Recovery Volumes",
             "10% of the Volumes",
-            "30% of the Volumes",
-            "50% of the Volumes"
-        ]
+            "Other Percentages…"
+        ])
     );
     assert_eq!(
         asked.lock().unwrap()[asked_before..],
-        ["Recovery Record", "Recovery Volumes"]
+        cased(&["Recovery Record", "Recovery Volumes"])
     );
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
     between(&mut workspace, Scene::NewRarRecoveryVolumes);

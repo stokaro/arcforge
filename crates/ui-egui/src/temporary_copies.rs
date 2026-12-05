@@ -27,7 +27,7 @@ use arcforge_core::archive::temporary::{
 use arcforge_core::archive::{CancellationToken, escape_display};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use super::file_picker::{FilePickerFuture, FilePickerMode, FilePickerRequest};
+use super::file_picker::{FilePickerFuture, FilePickerMode, FilePickerRequest, Picked};
 use super::lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
     NativeAlertFuture, present_alert,
@@ -560,12 +560,14 @@ impl Question {
                         .unwrap_or_default(),
                 },
                 filter: None,
+                formats: None,
             },
             _ => FilePickerRequest {
                 title: "Choose a Folder for the Changed Files".into(),
                 directory,
                 mode: FilePickerMode::Folders { multiple: false },
                 filter: None,
+                formats: None,
             },
         }
     }
@@ -791,6 +793,7 @@ fn recovery_panel(recovery: &Recovery) -> FilePickerRequest {
             .filter(|folder| folder.is_dir()),
         mode: FilePickerMode::Folders { multiple: false },
         filter: None,
+        formats: None,
     }
 }
 
@@ -1193,11 +1196,11 @@ impl ArchiveWorkspace {
     fn answer_temporary_panel(
         &mut self,
         prompt: Prompt,
-        answer: Result<Option<Vec<PathBuf>>, String>,
+        answer: Result<Option<Picked>, String>,
         context: &egui::Context,
     ) {
         let path = match answer {
-            Ok(paths) => paths.and_then(|paths| paths.into_iter().next()),
+            Ok(picked) => picked.and_then(|picked| picked.paths.into_iter().next()),
             Err(error) => {
                 self.error = Some(escape_display(&format!(
                     "Could not open the file chooser: {error}"

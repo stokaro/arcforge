@@ -24,6 +24,7 @@ use arcforge_core::archive::{
 use arcforge_core::settings::ZipWriteProfile;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use super::file_picker::{SaveFormat, SaveFormats};
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
@@ -47,36 +48,36 @@ enum Step {
     Planning,
     Checking,
     Review,
+    /// ZIP's Store or Deflate.
     Compression,
-    Level(usize),
+    /// Deflate's levels, a page from this offset (see [`level_page`]).
+    Level(u32),
     Size(CreateCompression),
-    /// Single-file formats, three at a time from this index.
-    Format(usize),
-    /// A stream format's levels, three at a time from this offset.
+    /// A stream format's levels, a page from this offset.
     StreamLevel(StreamFormat, u32),
     /// RAR 5 or RAR 4.
     RarFormat,
     SevenZipCompression,
-    /// A RAR format's levels, three at a time from this offset.
+    /// A RAR format's levels, a page from this offset.
     RarLevel(RarVersion, u8),
     /// Whether a compressed RAR archive is solid.
     RarSolid(RarVersion, u8),
     /// Whether the RAR archive takes a password, and for its names too.
     RarPassword,
-    /// PAX, GNU or USTAR.
-    TarFormat,
-    /// The compression around a TAR, three choices at a time from this
-    /// index.
-    TarCompression(TarVariant, usize),
-    /// The levels of a TAR's compression, three at a time from this offset.
+    /// PAX, GNU or USTAR, for a TAR in this compression, which the save
+    /// panel's type chose.
+    TarFormat(Option<StreamFormat>),
+    /// The levels of a TAR's compression, a page from this offset.
     TarLevel(TarVariant, StreamFormat, u32),
     /// One file, or a volume set of a preset size, three sizes at a time
-    /// from this index (#84).
+    /// from this index, a page at a time (#84).
     RarVolumes(usize),
-    /// No recovery record, or one of a preset size (#83).
-    RarRecoveryRecord,
-    /// No recovery volumes beside a RAR 5 volume set, or a preset share.
-    RarRecoveryVolumes,
+    /// No recovery record, or one of a preset size, a page from this
+    /// offset (#83).
+    RarRecoveryRecord(u32),
+    /// No recovery volumes beside a RAR 5 volume set, or a preset share,
+    /// a page from this offset.
+    RarRecoveryVolumes(u32),
     /// The platform's password prompt for the new archive, with a second
     /// field to confirm it; `names` encrypts the list of entries as well.
     Password {
@@ -211,36 +212,178 @@ pub(super) struct NewArchive {
     /// The user chose to remember the password in the system's store once
     /// the archive is written.
     remember_password: bool,
+    /// The name and folder last chosen in the save panel when its type
+    /// differed from the reviewed one. The panel opens with them again
+    /// after the new type's settings and review.
+    panel_destination: Option<PathBuf>,
 }
 
-/// The formats a single file can be written as, the most widely read first,
-/// with the access key each keeps on every page.
-/// The formats New Archive writes, three to a dialog page. Each access key
-/// occurs in its label as written, since mnemonics are matched by case, and
-/// no two formats within three places of each other share one.
-const STREAM_CHOICES: [(StreamFormat, char); 7] = [
-    (StreamFormat::Gzip, 'g'),
-    (StreamFormat::Xz, 'X'),
-    (StreamFormat::Zstd, 'Z'),
-    (StreamFormat::Bzip2, 'b'),
-    (StreamFormat::Lzip, 'l'),
-    (StreamFormat::Brotli, 'r'),
-    (StreamFormat::Zlib, 'z'),
+/// The formats one file can be compressed as on its own, the most widely
+/// read first.
+const STREAM_FORMATS: [StreamFormat; 7] = [
+    StreamFormat::Gzip,
+    StreamFormat::Xz,
+    StreamFormat::Zstd,
+    StreamFormat::Bzip2,
+    StreamFormat::Lzip,
+    StreamFormat::Brotli,
+    StreamFormat::Zlib,
 ];
 
-/// The compression around a new TAR, the most widely read first. `None`
-/// leaves the TAR uncompressed. The access keys follow the same rule as in
-/// [`STREAM_CHOICES`].
-const TAR_COMPRESSION: [(Option<StreamFormat>, char); 8] = [
-    (Some(StreamFormat::Gzip), 'g'),
-    (Some(StreamFormat::Xz), 'X'),
-    (None, 'N'),
-    (Some(StreamFormat::Zstd), 'Z'),
-    (Some(StreamFormat::Bzip2), 'b'),
-    (Some(StreamFormat::Lzip), 'l'),
-    (Some(StreamFormat::Brotli), 'r'),
-    (Some(StreamFormat::Zlib), 'z'),
+/// The compression around a new TAR. `None` leaves it uncompressed; then
+/// the most widely read first.
+const TAR_COMPRESSION: [Option<StreamFormat>; 8] = [
+    None,
+    Some(StreamFormat::Gzip),
+    Some(StreamFormat::Xz),
+    Some(StreamFormat::Zstd),
+    Some(StreamFormat::Bzip2),
+    Some(StreamFormat::Lzip),
+    Some(StreamFormat::Brotli),
+    Some(StreamFormat::Zlib),
 ];
+
+/// A type the save panel of New Archive offers (#502). The panel chooses
+/// the type; the method and level of a newly chosen type follow in short
+/// questions, and Compression Options changes them for the reviewed type.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum PanelFormat {
+    Zip,
+    SevenZip,
+    Rar,
+    Tar(Option<StreamFormat>),
+    /// One file compressed on its own, without an archive.
+    Stream(StreamFormat),
+}
+
+impl PanelFormat {
+    fn of(format: CreateFormat) -> Self {
+        match format {
+            CreateFormat::Zip => Self::Zip,
+            CreateFormat::SevenZip(_) => Self::SevenZip,
+            CreateFormat::Rar(_) => Self::Rar,
+            CreateFormat::Tar(tar) => Self::Tar(tar.compression.map(|options| options.format)),
+            CreateFormat::Stream(stream) => Self::Stream(stream.format),
+        }
+    }
+
+    /// The name in the panel's type list. Each is a noun phrase in
+    /// sentence case, as Archive Utility and the Windows type lists name
+    /// types, so every platform shows the same.
+    pub(super) fn name(self) -> String {
+        match self {
+            Self::Zip => "ZIP archive".into(),
+            Self::SevenZip => "7z archive".into(),
+            Self::Rar => "RAR archive".into(),
+            Self::Tar(None) => "TAR archive".into(),
+            Self::Tar(Some(format)) => format!("TAR archive with {}", format.name()),
+            Self::Stream(format) => format!("{} file", format.name()),
+        }
+    }
+
+    /// The suffix without its dot.
+    pub(super) fn extension(self) -> &'static str {
+        match self {
+            Self::Zip => "zip",
+            Self::SevenZip => "7z",
+            Self::Rar => "rar",
+            Self::Tar(compression) => TarWriteOptions {
+                variant: TarVariant::Pax,
+                compression: compression.map(|format| StreamWriteOptions { format, level: 0 }),
+            }
+            .extension(),
+            Self::Stream(format) => format.extension(),
+        }
+    }
+
+    /// The format with its settings at their defaults: Deflate at level 6
+    /// and ZIP64 when needed, RAR's own defaults, LZMA2 at 7z's default
+    /// level, a PAX TAR, and each stream's default level.
+    fn default_format(self) -> CreateFormat {
+        match self {
+            Self::Zip => CreateFormat::Zip,
+            Self::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
+                level: SEVENZ_DEFAULT_LEVEL,
+            }),
+            Self::Rar => CreateFormat::Rar(RarWriteOptions::default()),
+            Self::Tar(compression) => CreateFormat::Tar(TarWriteOptions {
+                variant: TarVariant::Pax,
+                compression: compression.map(|format| StreamWriteOptions {
+                    format,
+                    level: format.default_level().unwrap_or(0),
+                }),
+            }),
+            Self::Stream(format) => CreateFormat::stream(format).unwrap_or_default(),
+        }
+    }
+}
+
+/// The first offset of a level page and the number of levels: the page
+/// that starts at the default, so Return chooses it.
+fn default_offset(levels: &std::ops::RangeInclusive<u32>, default: u32) -> u32 {
+    default.clamp(*levels.start(), *levels.end()) - levels.start()
+}
+
+/// The levels one page of a level question offers, as offsets from the
+/// first level, and the offset Other Levels… opens. Up to three levels fit
+/// on one page; more go two to a page beside Other Levels…, so no page has
+/// more than three buttons besides Cancel (#502).
+fn level_page(count: u32, offset: u32) -> (std::ops::Range<u32>, Option<u32>) {
+    if count <= 3 {
+        return (0..count, None);
+    }
+    let offset = offset.min(count - 1);
+    let end = count.min(offset + 2);
+    (offset..end, Some(if end >= count { 0 } else { end }))
+}
+
+/// `text` in Windows sentence case: every word after the first that is
+/// capitalized as in a title, and not a name, starts in lower case. Names
+/// in capitals (ZIP, RAR, XZ, PAX) and with digits (7z, LZMA2) keep their
+/// case. New Archive's titles and buttons are in macOS and GNOME title
+/// case, which Windows writes this way (#502).
+pub(super) fn windows_case(text: &str) -> String {
+    const NAMES: [&str; 3] = ["Zstandard", "Brotli", "Unix"];
+    let mut words = text.split(' ');
+    let mut sentence = words.next().unwrap_or_default().to_owned();
+    for word in words {
+        sentence.push(' ');
+        let mut letters = word.chars();
+        let titled = letters
+            .next()
+            .is_some_and(|first| first.is_ascii_uppercase())
+            && letters.all(|letter| !letter.is_uppercase() && !letter.is_ascii_digit());
+        if titled && !NAMES.contains(&word.trim_end_matches(['…', ',', '.'])) {
+            let mut chars = word.chars();
+            if let Some(first) = chars.next() {
+                sentence.extend(first.to_lowercase());
+                sentence.push_str(chars.as_str());
+            }
+        } else {
+            sentence.push_str(word);
+        }
+    }
+    sentence
+}
+
+/// Where the native capture finds New Archive between two scenes.
+#[cfg(feature = "native-capture")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CaptureStep {
+    /// The review of a ZIP with Deflate, before Compression Options.
+    DeflateReview,
+    /// ZIP Compatibility, after Store or a Deflate level.
+    Compatibility,
+}
+
+/// A New Archive label in the platform's capitalization.
+pub(super) fn platform_case(text: &str) -> String {
+    if cfg!(target_os = "windows") {
+        windows_case(text)
+    } else {
+        text.to_owned()
+    }
+}
 
 const STREAM_LEVELS: [&str; 12] = [
     "Level 0", "Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6", "Level 7",
@@ -331,60 +474,122 @@ impl NewArchive {
         }
     }
 
-    /// The format and suggested name for the save panel of a new stream:
-    /// the selected file's name with the format's suffix.
-    pub(super) fn stream_destination(&self) -> Option<(StreamFormat, String)> {
-        let stream = self.stream()?;
-        let name = self.single_file()?.file_name()?.to_string_lossy();
-        Some((
-            stream.format,
-            format!("{name}.{}", stream.format.extension()),
-        ))
+    /// The first question of the reviewed type's method and level, which
+    /// Compression Options opens, or None when the type has none.
+    fn options_step(&self) -> Option<Step> {
+        first_step(PanelFormat::of(self.options.format))
+    }
+}
+
+/// The first question of a type's method and level, or None when the type
+/// has nothing to choose: Store or Deflate for a ZIP, LZMA2 or Store for a
+/// 7z, RAR 5 or RAR 4, a TAR's header format, and a stream's levels.
+fn first_step(format: PanelFormat) -> Option<Step> {
+    match format {
+        PanelFormat::Zip => Some(Step::Compression),
+        PanelFormat::SevenZip => Some(Step::SevenZipCompression),
+        PanelFormat::Rar => Some(Step::RarFormat),
+        PanelFormat::Tar(compression) => Some(Step::TarFormat(compression)),
+        PanelFormat::Stream(format) => {
+            let levels = format.levels()?;
+            (levels.start() != levels.end()).then(|| {
+                Step::StreamLevel(
+                    format,
+                    default_offset(&levels, format.default_level().unwrap_or(0)),
+                )
+            })
+        }
+    }
+}
+
+/// The types of New Archive's save panel: ZIP, 7z and RAR, the TARs, and
+/// for one file the single-file formats.
+fn panel_formats(single_file: bool) -> Vec<PanelFormat> {
+    let mut formats = vec![PanelFormat::Zip, PanelFormat::SevenZip, PanelFormat::Rar];
+    formats.extend(TAR_COMPRESSION.into_iter().map(PanelFormat::Tar));
+    if single_file {
+        formats.extend(STREAM_FORMATS.into_iter().map(PanelFormat::Stream));
+    }
+    formats
+}
+
+/// `formats` as the panel lists them, with `current` selected, or the
+/// first when the panel does not offer it.
+fn save_formats(formats: &[PanelFormat], current: PanelFormat) -> SaveFormats {
+    SaveFormats {
+        label: "Format:".into(),
+        formats: formats
+            .iter()
+            .enumerate()
+            .map(|(index, format)| SaveFormat {
+                name: format.name(),
+                extension: format.extension().into(),
+                // ZIP, 7z and RAR; the TARs; one file on its own.
+                separated: index > 0
+                    && matches!(
+                        (formats[index - 1], format),
+                        (PanelFormat::Rar, PanelFormat::Tar(_))
+                            | (PanelFormat::Tar(_), PanelFormat::Stream(_))
+                    ),
+            })
+            .collect(),
+        selected: formats
+            .iter()
+            .position(|format| *format == current)
+            .unwrap_or(0),
+    }
+}
+
+impl NewArchive {
+    /// The types the save panel offers for the reviewed plan: ZIP, 7z, RAR
+    /// and the TARs, and for one file the single-file formats as well.
+    pub(super) fn panel_formats(&self) -> Vec<PanelFormat> {
+        panel_formats(self.single_file().is_some())
     }
 
-    /// The save panel's title, file type, suffix and suggested name.
-    pub(super) fn destination_panel(&self) -> (String, &'static str, &'static str, String) {
-        if let Some((format, name)) = self.stream_destination() {
-            return (
-                format!("Create {} File", format.name()),
-                format.label(),
-                format.extension(),
-                name,
-            );
-        }
-        if self.rar().is_some() {
-            return (
-                "Create RAR Archive".into(),
-                "RAR archive",
-                "rar",
-                "Untitled.rar".into(),
-            );
-        }
-        if self.sevenz().is_some() {
-            return (
-                "Create 7z Archive".into(),
-                "7z archive",
-                "7z",
-                "Untitled.7z".into(),
-            );
-        }
-        // The panel's filter takes one suffix, so a compressed TAR is
-        // filtered by its outer one and keeps .tar in the suggested name.
-        if let Some(tar) = self.tar() {
-            return (
-                "Create TAR Archive".into(),
-                "TAR archive",
-                tar.compression
-                    .map_or("tar", |compression| compression.format.extension()),
-                format!("Untitled.{}", tar.extension()),
-            );
-        }
-        (
-            "Create ZIP Archive".into(),
-            "ZIP archive",
-            "zip",
-            "Untitled.zip".into(),
-        )
+    /// The save panel's title, suggested name, folder and types. One file
+    /// is named after itself, as Finder's Compress names it, so its name
+    /// survives in a stream, which stores none; more inputs are Untitled.
+    /// After the panel changed the type, it opens with the name and folder
+    /// chosen there.
+    pub(super) fn destination_request(&self) -> (String, String, Option<PathBuf>, SaveFormats) {
+        let current = PanelFormat::of(self.options.format);
+        let offered = self.panel_formats();
+        let formats = save_formats(&offered, current);
+        let (name, directory) = match &self.panel_destination {
+            // The suffix of any type is replaced, also of a single-file
+            // format the panel no longer offers once more inputs are added.
+            Some(path) => {
+                let every = panel_formats(true);
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                (
+                    save_formats(&every, current).name_with_suffix(
+                        &name,
+                        every
+                            .iter()
+                            .position(|format| *format == current)
+                            .unwrap_or(0),
+                    ),
+                    path.parent().map(Path::to_path_buf),
+                )
+            }
+            // The suffix is added, so Notes.tar keeps its .tar in
+            // Notes.tar.gz.
+            None => (
+                format!(
+                    "{}.{}",
+                    self.single_file()
+                        .and_then(Path::file_name)
+                        .map_or_else(|| "Untitled".into(), |name| name.to_string_lossy()),
+                    current.extension()
+                ),
+                None,
+            ),
+        };
+        (platform_case("Create Archive"), name, directory, formats)
     }
 
     /// What the progress line calls the output.
@@ -449,7 +654,6 @@ impl NewArchive {
                         ("Add Folders…", 'o', Choice::Pick(true)),
                         ("Review Contents…", 'R', Choice::Plan),
                         (ZIP_WRITE_LIMITS, 'L', Choice::Limits),
-                        ("7z Archive…", '7', Choice::SourceSevenZip),
                     ],
                 )
             }
@@ -565,7 +769,9 @@ impl NewArchive {
                         Choice::Destination,
                     ));
                 }
-                if can_choose_destination || rar.is_none() {
+                // The reviewed type's method and level; the save panel
+                // chooses another type.
+                if (can_choose_destination || rar.is_none()) && self.options_step().is_some() {
                     actions.push(("Compression Options…", 'O', Choice::Options));
                 }
                 // Only a RAR archive is written with a password.
@@ -623,41 +829,16 @@ impl NewArchive {
                 dismiss = Dismiss::Ok;
                 ("New ZIP Archives", detail, actions)
             }
-            Step::Compression => {
-                let mut detail = "Store copies files at their original size. Deflate compresses files using ZIP's standard method.".to_owned();
-                let mut actions = vec![("Deflate…", 'D', Choice::Levels(0)), ("Store", 'S', Choice::Store)];
-                // One ZIP per Input writes ZIPs only.
-                if !self.separate {
-                    detail.push_str(" A RAR archive usually compresses smaller and opens in RAR, 7-Zip and most archive managers. A TAR archive keeps Unix permissions and times, and opens on every Unix system.");
-                    actions.push(("RAR Archive…", 'R', Choice::RarFormats));
-                    actions.push(("7z Archive…", '7', Choice::SevenZipCompression));
-                    actions.push(("TAR Archive…", 'T', Choice::TarFormats));
-                }
-                if self.single_file().is_some() {
-                    detail.push_str(" One file can also be compressed on its own, without a ZIP, as gzip, XZ or another format.");
-                    actions.push(("Single-File Formats…", 'F', Choice::Formats(0)));
-                }
-                ("Compression Method", detail, actions)
-            }
-            Step::Format(first) => {
-                let mut actions: Vec<_> = STREAM_CHOICES
-                    .iter()
-                    .cycle()
-                    .skip(first)
-                    .take(3)
-                    .map(|&(format, key)| (format.name(), key, Choice::Format(format)))
-                    .collect();
-                actions.push(("Other Formats…", 'O', Choice::Formats((first + 3) % STREAM_CHOICES.len())));
-                (
-                    "Single-File Format",
-                    "The file is compressed on its own, without a ZIP. The result stores no name, date or permissions, and it opens as one file. gzip and XZ open almost everywhere.".into(),
-                    actions,
-                )
-            }
+            Step::Compression => (
+                "Compression Method",
+                "Store copies files at their original size. Deflate compresses files using ZIP's standard method.".into(),
+                vec![("Deflate…", 'D', Choice::Levels(default_offset(&(1..=9), 6))), ("Store", 'S', Choice::Store)],
+            ),
             Step::StreamLevel(format, offset) => {
                 let levels = format.levels()?;
                 let count = levels.end() - levels.start() + 1;
-                let mut actions: Vec<_> = (offset..count.min(offset + 3))
+                let (page, next) = level_page(count, offset);
+                let mut actions: Vec<_> = page
                     .map(|index| {
                         let level = levels.start() + index;
                         (
@@ -667,8 +848,7 @@ impl NewArchive {
                         )
                     })
                     .collect();
-                if count > 3 {
-                    let next = if offset + 3 >= count { 0 } else { offset + 3 };
+                if let Some(next) = next {
                     actions.push(("Other Levels…", 'O', Choice::StreamLevels(format, next)));
                 }
                 let question = match format {
@@ -705,12 +885,13 @@ impl NewArchive {
                     .collect(),
             ),
             Step::RarLevel(version, offset) => {
-                // RAR's levels, then Smallest for RAR 5, three to a page.
+                // RAR's levels, then Smallest for RAR 5, two to a page.
                 let levels = RarWriteOptions::levels(version);
                 let count = levels.end() - levels.start() + 1;
-                let mut actions: Vec<_> = (offset..count.min(offset + 3))
+                let (page, next) = level_page(u32::from(count), u32::from(offset));
+                let mut actions: Vec<_> = page
                     .map(|index| {
-                        let level = levels.start() + index;
+                        let level = levels.start() + index as u8;
                         let (label, key) = match level {
                             RAR_SMALLEST_LEVEL => (RAR_SMALLEST_CHOICE, 'S'),
                             _ => (
@@ -728,8 +909,9 @@ impl NewArchive {
                         (label, key, Choice::RarLevel(version, level))
                     })
                     .collect();
-                let next = if offset + 3 >= count { 0 } else { offset + 3 };
-                actions.push(("Other Levels…", 'O', Choice::RarLevels(version, next)));
+                if let Some(next) = next {
+                    actions.push(("Other Levels…", 'O', Choice::RarLevels(version, next as u8)));
+                }
                 let mut detail = format!(
                     "Store copies files at their original size. Fastest to Best trade speed for smaller archives; {}, RAR's default, suits most files.",
                     RarWriteOptions::level_name(RAR_DEFAULT_LEVEL).unwrap_or("Normal")
@@ -768,20 +950,29 @@ impl NewArchive {
                 )
             }
             Step::RarVolumes(first) => {
-                let mut actions = vec![("One File", 'O', Choice::RarVolumeSize(None))];
-                actions.extend(RAR_VOLUME_SIZES.iter().skip(first).take(3).map(|&(size, label)| {
-                    let key = match size {
-                        100_000_000 => '1',
-                        700_000_000 => '7',
-                        1_000_000_000 => 'G',
-                        4_700_000_000 => 'D',
-                        25_000_000_000 => 'B',
-                        _ => '4',
-                    };
-                    (label, key, Choice::RarVolumeSize(Some(size)))
-                }));
-                let next = if first + 3 >= RAR_VOLUME_SIZES.len() { 0 } else { first + 3 };
-                actions.push(("Other Sizes…", 'S', Choice::RarVolumeSizes(next)));
+                // One file, then each size, two to a page.
+                let sizes = std::iter::once((None, "One File"))
+                    .chain(RAR_VOLUME_SIZES.iter().map(|&(size, label)| (Some(size), label)))
+                    .collect::<Vec<_>>();
+                let (page, next) = level_page(sizes.len() as u32, first as u32);
+                let mut actions: Vec<_> = page
+                    .map(|index| {
+                        let (size, label) = sizes[index as usize];
+                        let key = match size {
+                            None => 'O',
+                            Some(100_000_000) => '1',
+                            Some(700_000_000) => '7',
+                            Some(1_000_000_000) => 'G',
+                            Some(4_700_000_000) => 'D',
+                            Some(25_000_000_000) => 'B',
+                            Some(_) => '4',
+                        };
+                        (label, key, Choice::RarVolumeSize(size))
+                    })
+                    .collect();
+                if let Some(next) = next {
+                    actions.push(("Other Sizes…", 'S', Choice::RarVolumeSizes(next as usize)));
+                }
                 let names = match self.rar().map(|rar| rar.version) {
                     Some(RarVersion::Rar4) => "Archive.rar, Archive.r00, Archive.r01 and on",
                     _ => "Archive.part01.rar, Archive.part02.rar and on",
@@ -794,15 +985,15 @@ impl NewArchive {
                     actions,
                 )
             }
-            Step::RarRecoveryRecord => {
+            Step::RarRecoveryRecord(first) => {
                 let rar4_set = self
                     .rar()
                     .is_some_and(|rar| rar.version == RarVersion::Rar4 && rar.volume_size.is_some());
-                let mut actions = vec![("No Recovery Record", 'N', Choice::RarRecoveryRecord(None))];
+                let mut choices = vec![("No Recovery Record", 'N', Choice::RarRecoveryRecord(None))];
                 let detail = if rar4_set {
                     RAR4_RECOVERY_RECORD_VOLUMES.to_owned()
                 } else {
-                    actions.extend(RAR_RECOVERY_RECORDS.iter().map(|&percent| {
+                    choices.extend(RAR_RECOVERY_RECORDS.iter().map(|&percent| {
                         let (label, key) = match percent {
                             3 => ("3%", '3'),
                             5 => ("5%", '5'),
@@ -815,11 +1006,16 @@ impl NewArchive {
                         super::recovery::repair_menu_path()
                     )
                 };
+                let (page, next) = level_page(choices.len() as u32, first);
+                let mut actions: Vec<_> = page.map(|index| choices[index as usize]).collect();
+                if let Some(next) = next {
+                    actions.push(("Other Percentages…", 'O', Choice::RarRecoveryRecords(next)));
+                }
                 ("Recovery Record", detail, actions)
             }
-            Step::RarRecoveryVolumes => {
-                let mut actions = vec![("No Recovery Volumes", 'N', Choice::RarRecoveryVolumes(None))];
-                actions.extend(RAR_RECOVERY_VOLUMES.iter().map(|&percent| {
+            Step::RarRecoveryVolumes(first) => {
+                let mut choices = vec![("No Recovery Volumes", 'N', Choice::RarRecoveryVolumes(None))];
+                choices.extend(RAR_RECOVERY_VOLUMES.iter().map(|&percent| {
                     let (label, key) = match percent {
                         10 => ("10% of the Volumes", '1'),
                         30 => ("30% of the Volumes", '3'),
@@ -827,6 +1023,11 @@ impl NewArchive {
                     };
                     (label, key, Choice::RarRecoveryVolumes(Some(percent)))
                 }));
+                let (page, next) = level_page(choices.len() as u32, first);
+                let mut actions: Vec<_> = page.map(|index| choices[index as usize]).collect();
+                if let Some(next) = next {
+                    actions.push(("Other Percentages…", 'O', Choice::RarRecoveryVolumeShares(next)));
+                }
                 (
                     "Recovery Volumes",
                     format!(
@@ -845,43 +1046,35 @@ impl NewArchive {
                     ("Encrypt Files and Names…", 'a', Choice::RarPassword(Some(true))),
                 ],
             ),
-            Step::TarFormat => (
-                "TAR Format",
-                "PAX keeps long names, times to the nanosecond and extended attributes; GNU tar, bsdtar and 7-Zip read it. GNU suits older GNU tar. USTAR is the oldest common format: names up to 255 bytes and files up to 8 GiB.".into(),
-                [TarVariant::Pax, TarVariant::Gnu, TarVariant::Ustar]
-                    .into_iter()
-                    .map(|variant| {
-                        let (label, key) = match variant {
-                            TarVariant::Pax => ("PAX…", 'P'),
-                            TarVariant::Gnu => ("GNU…", 'G'),
-                            TarVariant::Ustar => ("USTAR…", 'U'),
-                        };
-                        (label, key, Choice::TarVariant(variant))
-                    })
-                    .collect(),
-            ),
-            Step::TarCompression(variant, first) => {
-                let mut actions: Vec<_> = TAR_COMPRESSION
-                    .iter()
-                    .cycle()
-                    .skip(first)
-                    .take(3)
-                    .map(|&(format, key)| {
-                        let label = format.map_or("Not Compressed", StreamFormat::name);
-                        (label, key, Choice::TarCompression(variant, format))
-                    })
-                    .collect();
-                actions.push(("Other Compression…", 'O', Choice::TarCompressions(variant, (first + 3) % TAR_COMPRESSION.len())));
+            Step::TarFormat(compression) => {
+                // A compressed TAR asks for its level next.
+                let more = compression
+                    .and_then(StreamFormat::levels)
+                    .is_some_and(|levels| levels.start() != levels.end());
                 (
-                    "TAR Compression",
-                    "The whole TAR is compressed as one stream, so files compress together. gzip opens almost everywhere; XZ and Zstandard give smaller files.".into(),
-                    actions,
+                    "TAR Format",
+                    "PAX keeps long names, times to the nanosecond and extended attributes; GNU tar, bsdtar and 7-Zip read it. GNU suits older GNU tar. USTAR is the oldest common format: names up to 255 bytes and files up to 8 GiB.".into(),
+                    [TarVariant::Pax, TarVariant::Gnu, TarVariant::Ustar]
+                        .into_iter()
+                        .map(|variant| {
+                            let (label, key) = match (variant, more) {
+                                (TarVariant::Pax, true) => ("PAX…", 'P'),
+                                (TarVariant::Pax, false) => ("PAX", 'P'),
+                                (TarVariant::Gnu, true) => ("GNU…", 'G'),
+                                (TarVariant::Gnu, false) => ("GNU", 'G'),
+                                (TarVariant::Ustar, true) => ("USTAR…", 'U'),
+                                (TarVariant::Ustar, false) => ("USTAR", 'U'),
+                            };
+                            (label, key, Choice::TarVariant(variant, compression))
+                        })
+                        .collect(),
                 )
             }
             Step::TarLevel(variant, format, offset) => {
                 let levels = format.levels()?;
                 let count = levels.end() - levels.start() + 1;
-                let mut actions: Vec<_> = (offset..count.min(offset + 3))
+                let (page, next) = level_page(count, offset);
+                let mut actions: Vec<_> = page
                     .map(|index| {
                         let level = levels.start() + index;
                         (
@@ -891,20 +1084,22 @@ impl NewArchive {
                         )
                     })
                     .collect();
-                if count > 3 {
-                    let next = if offset + 3 >= count { 0 } else { offset + 3 };
+                if let Some(next) = next {
                     actions.push(("Other Levels…", 'O', Choice::TarLevels(variant, format, next)));
                 }
                 ("Compression Level", stream_level_detail(format), actions)
             }
-            Step::Level(first) => {
-                let mut actions: Vec<_> = levels[first..first + 3]
-                    .iter().enumerate().map(|(offset, &label)| {
-                        let level = (first + offset + 1) as u8;
-                        (label, char::from(b'0' + level), Choice::Level(level))
-                    }).collect();
-                let next = (first + 3) % levels.len();
-                actions.push(("Other Levels…", 'O', Choice::Levels(next)));
+            Step::Level(offset) => {
+                let (page, next) = level_page(9, offset);
+                let mut actions: Vec<_> = page
+                    .map(|index| {
+                        let level = index as u8 + 1;
+                        (levels[usize::from(level) - 1], char::from(b'0' + level), Choice::Level(level))
+                    })
+                    .collect();
+                if let Some(next) = next {
+                    actions.push(("Other Levels…", 'O', Choice::Levels(next)));
+                }
                 ("Deflate Level", "Level 1 is fastest. Level 6 is the default. Level 9 favors smaller archives.".into(), actions)
             }
             Step::Size(compression) => (
@@ -917,13 +1112,13 @@ impl NewArchive {
         };
         Some((
             NativeAlert {
-                question: question.into(),
+                question: platform_case(question),
                 detail,
                 details,
                 actions: actions
                     .iter()
                     .map(|(label, access_key, _)| AlertAction {
-                        label: (*label).into(),
+                        label: platform_case(label).into(),
                         access_key: *access_key,
                     })
                     .collect(),
@@ -955,16 +1150,11 @@ enum Choice {
     Page(usize),
     Options,
     Store,
-    Levels(usize),
+    Levels(u32),
     Level(u8),
     Size(CreateCompression, ZipSizeMode),
-    Formats(usize),
-    Format(StreamFormat),
     StreamLevels(StreamFormat, u32),
     StreamLevel(StreamFormat, u32),
-    RarFormats,
-    SevenZipCompression,
-    SourceSevenZip,
     SevenZipLevel(u8),
     RarVersion(RarVersion),
     RarLevels(RarVersion, u8),
@@ -974,10 +1164,7 @@ enum Choice {
     RarPasswords,
     /// No password, or one for the files and, when `true`, their names.
     RarPassword(Option<bool>),
-    TarFormats,
-    TarVariant(TarVariant),
-    TarCompressions(TarVariant, usize),
-    TarCompression(TarVariant, Option<StreamFormat>),
+    TarVariant(TarVariant, Option<StreamFormat>),
     TarLevels(TarVariant, StreamFormat, u32),
     TarLevel(TarVariant, StreamFormat, u32),
     /// Volumes, from the review of a RAR archive: the sizes from this index.
@@ -990,6 +1177,10 @@ enum Choice {
     RarRecoveryRecord(Option<u8>),
     /// No recovery volumes, or this percent of the volumes.
     RarRecoveryVolumes(Option<u8>),
+    /// The next page of recovery record sizes, from this offset.
+    RarRecoveryRecords(u32),
+    /// The next page of recovery volume shares, from this offset.
+    RarRecoveryVolumeShares(u32),
     Destination,
 }
 
@@ -1009,64 +1200,95 @@ impl ArchiveWorkspace {
         self.start_creation_plan(false, context);
     }
 
-    /// Answer the planned ZIP review with Compression Options and that step
-    /// with Single-File Formats, through the ordinary choice handler, before
-    /// either alert is presented. Returns whether the wizard moved on.
+    /// Answer the planned ZIP review's save panel with `name` in `folder`
+    /// as the type `chosen`, through the ordinary panel handler, before the
+    /// review is presented; scene 56 shows the real panel. Returns whether
+    /// the wizard moved on; a type the panel does not offer ends it with an
+    /// error.
     #[cfg(feature = "native-capture")]
-    pub(super) fn capture_open_stream_formats(&mut self, context: &egui::Context) -> bool {
+    fn capture_choose_type(
+        &mut self,
+        chosen: PanelFormat,
+        destination: PathBuf,
+        context: &egui::Context,
+    ) -> bool {
         let Some(creation) = &self.new_archive else {
             return false;
         };
         if creation.step != Step::Review
             || creation.alert_open()
-            || creation.stream().is_some()
-            || creation.single_file().is_none()
+            || PanelFormat::of(creation.options.format) != PanelFormat::Zip
         {
             return false;
         }
-        self.answer_creation_alert(NativeAlertAnswer::Action(1), Some(Choice::Options), context);
-        self.answer_creation_alert(
-            NativeAlertAnswer::Action(2),
-            Some(Choice::Formats(0)),
-            context,
-        );
+        let Some(index) = creation
+            .panel_formats()
+            .iter()
+            .position(|format| *format == chosen)
+        else {
+            self.cancel_new_archive();
+            self.error = Some(format!(
+                "The save panel did not offer the {}",
+                chosen.name()
+            ));
+            return true;
+        };
+        self.creation_destination_picked(Some(destination), Some(index), context);
         true
     }
 
-    /// Answer the planned review with Compression Options, then RAR Archive,
-    /// RAR 4 and Normal, before any of those alerts is presented. Each answer
-    /// is the action with that label in the step's own offer, given to the
-    /// ordinary choice handler, so a step that no longer offers the label
-    /// ends the wizard with an error instead of taking another path. Returns
-    /// whether the wizard moved on.
+    /// Scenes 66 and 67: the one-file review's save panel chooses an XZ
+    /// file named `destination`, so the XZ levels follow. Returns whether
+    /// the wizard moved on.
     #[cfg(feature = "native-capture")]
-    pub(super) fn capture_open_rar_solid(&mut self, context: &egui::Context) -> bool {
-        let Some(creation) = &self.new_archive else {
-            return false;
-        };
-        if creation.step != Step::Review
-            || creation.alert_open()
-            || creation.stream().is_some()
-            || creation.rar().is_some()
+    pub(super) fn capture_open_stream_levels(
+        &mut self,
+        destination: PathBuf,
+        context: &egui::Context,
+    ) -> bool {
+        if self
+            .new_archive
+            .as_ref()
+            .is_none_or(|creation| creation.single_file().is_none())
         {
             return false;
         }
-        self.capture_walk(
-            &["Compression Options…", "RAR Archive…", "RAR 4…", "Normal"],
-            context,
-        );
+        self.capture_choose_type(PanelFormat::Stream(StreamFormat::Xz), destination, context)
+    }
+
+    /// Scene 72: the save panel chooses a RAR archive, then RAR 4 and
+    /// Normal, before any of those alerts is presented. Each answer is the
+    /// action with that label in the step's own offer, given to the
+    /// ordinary choice handler, so a step that no longer offers the label
+    /// ends the wizard with an error instead of taking another path.
+    /// Returns whether the wizard moved on.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_rar_solid(
+        &mut self,
+        destination: PathBuf,
+        context: &egui::Context,
+    ) -> bool {
+        if !self.capture_choose_type(PanelFormat::Rar, destination, context) {
+            return false;
+        }
+        self.capture_walk(&["RAR 4…", "Normal"], context);
         true
     }
 
     /// Scenes 89 to 91 (#83), before the review is presented again: from
-    /// the planned ZIP review, RAR 5, Normal and Not Solid; once the RAR
-    /// review is planned, 100 MB volumes and Recovery…; after the observer
-    /// cancels the Recovery Record step, Recovery… and 3%; after it cancels
-    /// the Recovery Volumes step, end New Archive. The state decides, so an
-    /// answer that arrives before or after the next scene starts takes the
-    /// same path. Returns whether the wizard moved on.
+    /// the planned ZIP review, a RAR archive in the save panel, then RAR 5,
+    /// Normal and Not Solid; once the RAR review is planned, 100 MB volumes
+    /// and Recovery…; after the observer cancels the Recovery Record step,
+    /// Recovery… and 3%; after it cancels the Recovery Volumes step, end
+    /// New Archive. The state decides, so an answer that arrives before or
+    /// after the next scene starts takes the same path. Returns whether the
+    /// wizard moved on.
     #[cfg(feature = "native-capture")]
-    pub(super) fn capture_open_rar_recovery(&mut self, context: &egui::Context) -> bool {
+    pub(super) fn capture_open_rar_recovery(
+        &mut self,
+        destination: PathBuf,
+        context: &egui::Context,
+    ) -> bool {
         let Some(creation) = &self.new_archive else {
             return false;
         };
@@ -1074,16 +1296,11 @@ impl ArchiveWorkspace {
             return false;
         }
         match creation.rar() {
-            None if creation.stream().is_none() => self.capture_walk(
-                &[
-                    "Compression Options…",
-                    "RAR Archive…",
-                    "RAR 5…",
-                    "Normal",
-                    "Not Solid",
-                ],
-                context,
-            ),
+            None if creation.stream().is_none() => {
+                if self.capture_choose_type(PanelFormat::Rar, destination, context) {
+                    self.capture_walk(&["RAR 5…", "Normal", "Not Solid"], context);
+                }
+            }
             Some(rar) if rar.recovery_record.is_none() && rar.volume_size.is_none() => {
                 self.capture_walk(&["Volumes…", "100 MB", "Recovery…"], context);
             }
@@ -1100,6 +1317,43 @@ impl ArchiveWorkspace {
     /// or 90's step waits for the next scene's walk. The observer can
     /// answer before that scene starts; presented in between, the review
     /// would be a real alert that the walk does not answer.
+    /// Where scenes 56 to 58 find New Archive between two of them, with no
+    /// alert, panel or job open.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn capture_creation_step(&self) -> Option<CaptureStep> {
+        let creation = self.new_archive.as_ref()?;
+        if creation.alert_open()
+            || self.native_picker.is_some()
+            || self.native_picker_request.is_some()
+            || self.current.is_some()
+        {
+            return None;
+        }
+        match creation.step {
+            Step::Review
+                if creation.options.format == CreateFormat::Zip
+                    && matches!(
+                        creation.options.compression,
+                        CreateCompression::Deflate { .. }
+                    ) =>
+            {
+                Some(CaptureStep::DeflateReview)
+            }
+            Step::Size(_) => Some(CaptureStep::Compatibility),
+            _ => None,
+        }
+    }
+
+    /// Answer the save panel as Save does with the type it opened with.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn capture_answer_panel(&mut self, destination: PathBuf, context: &egui::Context) {
+        let Some(creation) = &self.new_archive else {
+            return;
+        };
+        let selected = creation.destination_request().3.selected;
+        self.creation_destination_picked(Some(destination), Some(selected), context);
+    }
+
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_holds_rar_review(&self) -> bool {
         self.new_archive.as_ref().is_some_and(|creation| {
@@ -1112,7 +1366,7 @@ impl ArchiveWorkspace {
     /// longer offers the label ends the wizard with an error instead of
     /// taking another path.
     #[cfg(feature = "native-capture")]
-    fn capture_walk(&mut self, labels: &[&str], context: &egui::Context) {
+    pub(crate) fn capture_walk(&mut self, labels: &[&str], context: &egui::Context) {
         let scroll = self.native_input_review.is_some();
         for &label in labels {
             let offered = self
@@ -1123,7 +1377,7 @@ impl ArchiveWorkspace {
                 let index = alert
                     .actions
                     .iter()
-                    .position(|action| action.label == label)?;
+                    .position(|action| action.label == platform_case(label))?;
                 Some((index, *choices.get(index)?))
             }) else {
                 self.cancel_new_archive();
@@ -1321,19 +1575,17 @@ impl ArchiveWorkspace {
                 Step::Compression
                     | Step::Level(_)
                     | Step::Size(_)
-                    | Step::Format(_)
                     | Step::StreamLevel(..)
                     | Step::SevenZipCompression
                     | Step::RarFormat
                     | Step::RarLevel(..)
                     | Step::RarSolid(..)
                     | Step::RarPassword
-                    | Step::TarFormat
-                    | Step::TarCompression(..)
+                    | Step::TarFormat(_)
                     | Step::TarLevel(..)
                     | Step::RarVolumes(_)
-                    | Step::RarRecoveryRecord
-                    | Step::RarRecoveryVolumes
+                    | Step::RarRecoveryRecord(_)
+                    | Step::RarRecoveryVolumes(_)
             );
             if creation.step == Step::WriteLimits {
                 creation.step = Step::Sources;
@@ -1375,7 +1627,11 @@ impl ArchiveWorkspace {
             }
             Choice::More => creation.step = Step::Sources,
             Choice::Page(page) => creation.page = page,
-            Choice::Options => creation.step = Step::Compression,
+            Choice::Options => {
+                if let Some(step) = creation.options_step() {
+                    creation.step = step;
+                }
+            }
             Choice::Levels(first) => creation.step = Step::Level(first),
             Choice::Store => creation.step = Step::Size(CreateCompression::Stored),
             Choice::Level(level) => {
@@ -1388,17 +1644,6 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
-            Choice::Formats(first) => creation.step = Step::Format(first),
-            Choice::Format(format) => match format.levels() {
-                Some(levels) if levels.start() != levels.end() => {
-                    creation.step = Step::StreamLevel(format, 0);
-                }
-                _ => {
-                    creation.options.format = CreateFormat::stream(format).unwrap_or_default();
-                    creation.problem = None;
-                    creation.step = Step::Review;
-                }
-            },
             Choice::StreamLevels(format, offset) => {
                 creation.step = Step::StreamLevel(format, offset);
             }
@@ -1408,22 +1653,11 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
-            Choice::SevenZipCompression => creation.step = Step::SevenZipCompression,
-            Choice::SourceSevenZip => {
-                creation.inputs = None;
-                creation.separate = false;
-                creation.step = Step::SevenZipCompression;
-            }
             Choice::SevenZipLevel(level) => {
                 creation.options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
                 creation.problem = None;
-                if creation.inputs.is_none() {
-                    self.start_creation_plan(false, context);
-                    return;
-                }
                 creation.step = Step::Review;
             }
-            Choice::RarFormats => creation.step = Step::RarFormat,
             // Normal comes first, as RAR's default.
             Choice::RarVersion(version) => {
                 creation.step = Step::RarLevel(version, RAR_DEFAULT_LEVEL);
@@ -1463,7 +1697,11 @@ impl ArchiveWorkspace {
                 creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
-            Choice::RarRecovery => creation.step = Step::RarRecoveryRecord,
+            Choice::RarRecovery => creation.step = Step::RarRecoveryRecord(0),
+            Choice::RarRecoveryRecords(first) => creation.step = Step::RarRecoveryRecord(first),
+            Choice::RarRecoveryVolumeShares(first) => {
+                creation.step = Step::RarRecoveryVolumes(first);
+            }
             Choice::RarRecoveryRecord(percent) => {
                 let set = creation.rar().is_some_and(|rar| {
                     rar.version == RarVersion::Rar5 && rar.volume_size.is_some()
@@ -1473,7 +1711,7 @@ impl ArchiveWorkspace {
                 }
                 creation.problem = None;
                 creation.step = if set {
-                    Step::RarRecoveryVolumes
+                    Step::RarRecoveryVolumes(0)
                 } else {
                     Step::Review
                 };
@@ -1493,12 +1731,7 @@ impl ArchiveWorkspace {
             Choice::RarPassword(Some(names)) => {
                 creation.step = Step::Password { names, retry: None };
             }
-            Choice::TarFormats => creation.step = Step::TarFormat,
-            Choice::TarVariant(variant) => creation.step = Step::TarCompression(variant, 0),
-            Choice::TarCompressions(variant, first) => {
-                creation.step = Step::TarCompression(variant, first);
-            }
-            Choice::TarCompression(variant, format) => {
+            Choice::TarVariant(variant, format) => {
                 let levels = format.and_then(StreamFormat::levels);
                 match (format, levels) {
                     (Some(format), Some(levels)) if levels.start() != levels.end() => {
@@ -1559,16 +1792,20 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        // Only a RAR archive takes a password; another format drops it.
+        self.settle_new_type(context);
+    }
+
+    /// After a change of type: only a RAR archive takes a password, so
+    /// another format drops it; and choosing a RAR archive or a stream after
+    /// a plan made for a ZIP, or a ZIP after one of those, plans again, so
+    /// the review counts what the chosen output will hold.
+    fn settle_new_type(&mut self, context: &egui::Context) {
         if let Some(creation) = &mut self.new_archive
             && creation.rar().is_none()
         {
             creation.encryption = None;
             creation.remember_password = false;
         }
-        // Choosing a RAR archive or a stream after a plan made for a ZIP, or
-        // a ZIP after one of those, plans again, so the review counts what
-        // the chosen output will hold.
         if self
             .new_archive
             .as_ref()
@@ -1680,22 +1917,64 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The save panel's answer: a path and the index of the type chosen in
+    /// it, from [`NewArchive::destination_request`]. The reviewed type is
+    /// written there. Another type is not written yet: its method and level
+    /// follow in short questions with its defaults first, then its review,
+    /// whose Choose Destination opens the panel again with the same name
+    /// and folder. A panel without types (One ZIP per Input chooses a
+    /// folder) keeps the reviewed type.
     pub(super) fn creation_destination_picked(
         &mut self,
         destination: Option<PathBuf>,
+        format: Option<usize>,
         context: &egui::Context,
     ) {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
-        let Some(destination) = destination else {
+        let Some(mut destination) = destination else {
             creation.step = Step::Review;
             return;
         };
+        if !creation.separate
+            && let Some(index) = format
+        {
+            let (_, _, _, formats) = creation.destination_request();
+            let Some(&chosen) = creation.panel_formats().get(index) else {
+                creation.step = Step::Review;
+                creation.problem =
+                    Some("The save panel chose a type New Archive does not offer.".into());
+                return;
+            };
+            // The name ends in the type the panel showed, whatever was typed.
+            if let Some(name) = destination.file_name() {
+                let name = formats.name_with_suffix(&name.to_string_lossy(), index);
+                destination.set_file_name(name);
+            }
+            if chosen != PanelFormat::of(creation.options.format) {
+                creation.panel_destination = Some(destination);
+                creation.problem = None;
+                match first_step(chosen) {
+                    Some(step) => creation.step = step,
+                    None => {
+                        creation.options.format = chosen.default_format();
+                        creation.step = Step::Review;
+                        self.settle_new_type(context);
+                    }
+                }
+                self.status = format!("Choose the settings of the {}.", chosen.name());
+                return;
+            }
+        }
         let Some(inputs) = creation.inputs.clone() else {
             self.cancel_new_archive();
             return;
         };
+        // A refused destination opens the panel again at the same name.
+        if !creation.separate {
+            creation.panel_destination = Some(destination.clone());
+        }
         let options = creation.options.clone();
         let encryption = creation
             .rar()
@@ -1997,28 +2276,6 @@ mod tests {
             "Compressing the file as gzip · 100% · 0 B of 0 B"
         );
     }
-
-    #[test]
-    fn every_stream_page_has_distinct_access_keys_in_its_labels() {
-        for first in 0..STREAM_CHOICES.len() {
-            let page: Vec<_> = STREAM_CHOICES.iter().cycle().skip(first).take(3).collect();
-            for (format, key) in &page {
-                assert!(
-                    format.name().contains(*key),
-                    "{} lacks {key}",
-                    format.name()
-                );
-            }
-            for (index, (_, key)) in page.iter().enumerate() {
-                assert!(
-                    page[index + 1..]
-                        .iter()
-                        .all(|(_, other)| !other.eq_ignore_ascii_case(key)),
-                    "page {first} repeats {key}"
-                );
-            }
-        }
-    }
     use arcforge_core::archive::rar::SOLID_RAR4_WARNING;
 
     use crate::{
@@ -2037,13 +2294,42 @@ mod tests {
         let index = alert
             .actions
             .iter()
-            .position(|action| action.label == label)
+            .position(|action| action.label == platform_case(label))
             .unwrap_or_else(|| panic!("missing {label} in {alert:?}"));
         workspace.answer_creation_alert(
             NativeAlertAnswer::Action(index),
             Some(choices[index]),
             context,
         );
+    }
+
+    /// Choose `label` on a paged question, turning pages with Other
+    /// Levels… or Other Sizes… until it shows.
+    fn choose_paged(workspace: &mut ArchiveWorkspace, context: &egui::Context, label: &str) {
+        for _ in 0..12 {
+            let (alert, _) = workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, true)
+                .unwrap();
+            if alert
+                .actions
+                .iter()
+                .any(|action| action.label == platform_case(label))
+            {
+                return choose(workspace, context, label);
+            }
+            let next = alert
+                .actions
+                .iter()
+                .find(|action| action.label.starts_with("Other "))
+                .unwrap_or_else(|| panic!("no {label} and no other page in {alert:?}"))
+                .label
+                .clone();
+            choose(workspace, context, &next);
+        }
+        panic!("{label} is on no page");
     }
 
     fn choose_destination(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
@@ -2053,6 +2339,41 @@ mod tests {
             workspace.native_picker_request.take(),
             Some(NativePickerPurpose::CreateDestination { separate: false })
         );
+    }
+
+    /// Answer the save panel with `destination` as Save does with the type
+    /// it opened with.
+    fn save_as_reviewed(
+        workspace: &mut ArchiveWorkspace,
+        destination: PathBuf,
+        context: &egui::Context,
+    ) {
+        let selected = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .destination_request()
+            .3
+            .selected;
+        workspace.creation_destination_picked(Some(destination), Some(selected), context);
+    }
+
+    /// Answer the save panel with `destination` as the type `chosen`.
+    fn save_as_type(
+        workspace: &mut ArchiveWorkspace,
+        destination: PathBuf,
+        chosen: PanelFormat,
+        context: &egui::Context,
+    ) {
+        let index = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .panel_formats()
+            .iter()
+            .position(|format| *format == chosen)
+            .unwrap_or_else(|| panic!("the panel does not offer {chosen:?}"));
+        workspace.creation_destination_picked(Some(destination), Some(index), context);
     }
 
     #[test]
@@ -2071,7 +2392,7 @@ mod tests {
             alert
                 .actions
                 .iter()
-                .any(|action| action.label == "ZIP Write Limits…")
+                .any(|action| action.label == platform_case("ZIP Write Limits…"))
         );
     }
 
@@ -2113,11 +2434,11 @@ mod tests {
 
         choose(&mut workspace, &context, "Compression Options…");
         choose(&mut workspace, &context, "Deflate…");
-        choose(&mut workspace, &context, "Level 1");
+        choose_paged(&mut workspace, &context, "Level 1");
         choose(&mut workspace, &context, "Automatic");
         choose_destination(&mut workspace, &context);
         let destination = fixture.path().join("New Large.zip");
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         finish_job_with_timeout(&mut workspace, std::time::Duration::from_secs(180));
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
@@ -2176,10 +2497,10 @@ mod tests {
         choose(&mut workspace, &context, "Store");
         choose(&mut workspace, &context, "Classic ZIP");
         choose_destination(&mut workspace, &context);
-        workspace.creation_destination_picked(None, &context);
+        workspace.creation_destination_picked(None, None, &context);
         assert!(!destination.exists());
         choose_destination(&mut workspace, &context);
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         assert!(workspace.file_job_active(), "{:?}", workspace.error);
         finish_job(&mut workspace);
         assert!(workspace.new_archive.is_none());
@@ -2193,6 +2514,50 @@ mod tests {
         assert!(empty.is_dir());
     }
 
+    /// The labels of the step New Archive offers now.
+    fn names(workspace: &ArchiveWorkspace) -> Vec<String> {
+        shown(workspace)
+            .actions
+            .iter()
+            .map(|action| action.label.to_string())
+            .collect()
+    }
+
+    fn shown(workspace: &ArchiveWorkspace) -> NativeAlert {
+        workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, true)
+            .unwrap()
+            .0
+    }
+
+    /// `labels` as this platform writes them.
+    fn cased(labels: &[&str]) -> Vec<String> {
+        labels.iter().map(|label| platform_case(label)).collect()
+    }
+
+    fn plan(workspace: &mut ArchiveWorkspace, context: &egui::Context, sources: Vec<PathBuf>) {
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, context);
+        workspace.creation_sources_picked(Some(sources));
+        choose(workspace, context, "Review Contents…");
+        finish_job(workspace);
+    }
+
+    /// From the review, choose `chosen` in the save panel with `name` in
+    /// `folder`; nothing is written, and the type's settings follow.
+    fn panel_type(
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+        destination: PathBuf,
+        chosen: PanelFormat,
+    ) {
+        choose_destination(workspace, context);
+        save_as_type(workspace, destination, chosen, context);
+        assert!(!workspace.file_job_active());
+    }
+
     #[test]
     fn one_file_can_become_a_verified_stream_and_more_inputs_return_to_zip() {
         let folder = tempfile::tempdir().unwrap();
@@ -2202,60 +2567,79 @@ mod tests {
         std::fs::write(&other, b"other").unwrap();
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        choose(&mut workspace, &context, "Add Files…");
-        workspace.native_picker_request.take();
-        workspace.creation_sources_picked(Some(vec![source.clone()]));
-        choose(&mut workspace, &context, "Review Contents…");
-        finish_job(&mut workspace);
+        plan(&mut workspace, &context, vec![source.clone()]);
+        // A ZIP is reviewed first; Compression Options offers its methods only.
         choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "Single-File Formats…");
-        // Paging cycles through every writable format.
-        let names = |workspace: &ArchiveWorkspace| {
-            let (alert, _) = workspace
-                .new_archive
-                .as_ref()
-                .unwrap()
-                .offer(workspace.appearance, true)
-                .unwrap();
-            alert
-                .actions
-                .iter()
-                .map(|action| action.label.to_string())
-                .collect::<Vec<_>>()
-        };
+        assert_eq!(names(&workspace), cased(&["Deflate…", "Store"]));
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+
+        // The save panel offers every type, and for one file the single-file
+        // formats as well, with the reviewed ZIP selected.
+        choose_destination(&mut workspace, &context);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        let (title, name, directory, formats) = creation.destination_request();
+        assert_eq!(title, platform_case("Create Archive"));
+        assert_eq!(name, "notes.txt.zip");
+        assert_eq!(directory, None);
+        assert_eq!(formats.label, "Format:");
+        assert_eq!(formats.selected, 0);
+        let types = formats
+            .formats
+            .iter()
+            .map(|format| (format.name.as_str(), format.extension.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(types.len(), 18);
         assert_eq!(
-            names(&workspace),
-            ["gzip", "XZ", "Zstandard", "Other Formats…"]
+            types[..5],
+            [
+                ("ZIP archive", "zip"),
+                ("7z archive", "7z"),
+                ("RAR archive", "rar"),
+                ("TAR archive", "tar"),
+                ("TAR archive with gzip", "tar.gz"),
+            ]
         );
-        choose(&mut workspace, &context, "Other Formats…");
-        assert_eq!(
-            names(&workspace),
-            ["bzip2", "lzip", "Brotli", "Other Formats…"]
+        assert_eq!(types[11..13], [("gzip file", "gz"), ("XZ file", "xz")]);
+        let separated = formats
+            .formats
+            .iter()
+            .enumerate()
+            .filter(|(_, format)| format.separated)
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        assert_eq!(separated, [3, 11]);
+
+        // The panel chose an XZ file and kept the name it was given; the
+        // name gets the type's suffix, and XZ's levels follow, the default
+        // first and at most three buttons to a page.
+        save_as_type(
+            &mut workspace,
+            folder.path().join("notes.txt.zip"),
+            PanelFormat::Stream(StreamFormat::Xz),
+            &context,
         );
-        choose(&mut workspace, &context, "Other Formats…");
-        assert_eq!(names(&workspace), ["zlib", "gzip", "XZ", "Other Formats…"]);
-        choose(&mut workspace, &context, "XZ");
-        assert_eq!(
-            names(&workspace),
-            ["Level 0", "Level 1", "Level 2", "Other Levels…"]
-        );
+        let destination = folder.path().join("notes.txt.xz");
+        assert!(!destination.exists());
+        assert_eq!(shown(&workspace).question, platform_case("XZ Level"));
+        assert_eq!(names(&workspace), cased(&["Level 6", "Other Levels…"]));
         choose(&mut workspace, &context, "Other Levels…");
-        choose(&mut workspace, &context, "Other Levels…");
-        assert_eq!(names(&workspace), ["Level 6", "Other Levels…"]);
-        choose(&mut workspace, &context, "Level 6");
+        assert_eq!(
+            names(&workspace),
+            cased(&["Level 0", "Level 1", "Other Levels…"])
+        );
+        choose(&mut workspace, &context, "Level 1");
         // A stream has no write limits, so the inputs are planned again
         // without the ZIP ones.
         assert!(workspace.new_archive.as_ref().unwrap().step == Step::Planning);
         finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         assert!(creation.planned_unlimited);
-        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
-        assert_eq!(review.question, "Review New Compressed File");
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New Compressed File"));
         assert!(
             review
                 .detail
-                .contains("XZ level 6 · One file, without a ZIP"),
+                .contains("XZ level 1 · One file, without a ZIP"),
             "{}",
             review.detail
         );
@@ -2265,16 +2649,16 @@ mod tests {
         assert!(
             !names(&workspace)
                 .iter()
-                .any(|name| name == "One ZIP per Input…")
+                .any(|name| *name == platform_case("One ZIP per Input…"))
         );
-        assert_eq!(
-            creation.stream_destination(),
-            Some((StreamFormat::Xz, "notes.txt.xz".into()))
-        );
+        // Choose Destination opens the panel again where it was, as XZ.
+        let (_, name, directory, formats) = creation.destination_request();
+        assert_eq!(name, "notes.txt.xz");
+        assert_eq!(directory.as_deref(), Some(folder.path()));
+        assert_eq!(formats.selected, 12);
 
         choose_destination(&mut workspace, &context);
-        let destination = folder.path().join("notes.txt.xz");
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
@@ -2285,14 +2669,16 @@ mod tests {
         assert_eq!(snapshot.entries[0].recorded_size(), Some(43));
         assert_eq!(super::super::method_label(&snapshot.entries[0]), "LZMA2");
 
-        // A second input cannot go into a stream: the plan becomes a ZIP.
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        workspace.creation_sources_picked(Some(vec![source.clone()]));
-        choose(&mut workspace, &context, "Review Contents…");
-        finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "Single-File Formats…");
-        choose(&mut workspace, &context, "Zstandard");
+        // Zstandard has one level, so the panel's choice goes straight to
+        // its review. A second input cannot go into a stream: the plan
+        // becomes a ZIP.
+        plan(&mut workspace, &context, vec![source.clone()]);
+        panel_type(
+            &mut workspace,
+            &context,
+            folder.path().join("notes.txt.zst"),
+            PanelFormat::Stream(StreamFormat::Zstd),
+        );
         finish_job(&mut workspace);
         assert!(workspace.new_archive.as_ref().unwrap().stream().is_some());
         choose(&mut workspace, &context, "Add More Inputs…");
@@ -2301,7 +2687,7 @@ mod tests {
         finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         assert_eq!(creation.options.format, CreateFormat::Zip);
-        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+        let review = shown(&workspace);
         assert!(
             review.detail.contains("Zstandard compresses one file"),
             "{}",
@@ -2316,12 +2702,11 @@ mod tests {
         let creation = workspace.new_archive.as_ref().unwrap();
         assert!(!creation.planned_unlimited);
         assert!(creation.step == Step::Review);
-        choose(&mut workspace, &context, "Compression Options…");
-        assert!(
-            !names(&workspace)
-                .iter()
-                .any(|name| name == "Single-File Formats…")
-        );
+        // Two files offer no single-file format, and the name the panel
+        // chose comes back as a ZIP.
+        let (_, name, _, formats) = creation.destination_request();
+        assert_eq!(formats.formats.len(), 11);
+        assert_eq!(name, "notes.txt.zip");
     }
 
     #[test]
@@ -2331,26 +2716,40 @@ mod tests {
         std::fs::write(&source, b"Field notes.\n").unwrap();
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        workspace.creation_sources_picked(Some(vec![source]));
-
-        // Choose 7z before the ZIP limits can exclude an input.
-        choose(&mut workspace, &context, "7z Archive…");
+        plan(&mut workspace, &context, vec![source]);
+        let destination = folder.path().join("Field Notes.7z");
+        // Cancel in the 7z question keeps the ZIP.
+        panel_type(
+            &mut workspace,
+            &context,
+            destination.clone(),
+            PanelFormat::SevenZip,
+        );
+        assert_eq!(shown(&workspace).question, platform_case("7z Compression"));
+        assert_eq!(names(&workspace), cased(&["LZMA2", "Store"]));
         workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
-        assert!(workspace.new_archive.as_ref().unwrap().step == Step::Sources);
-        choose(&mut workspace, &context, "7z Archive…");
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert!(creation.step == Step::Review);
+        assert_eq!(creation.options.format, CreateFormat::Zip);
+        assert_eq!(creation.destination_request().1, "Field Notes.zip");
+
+        panel_type(
+            &mut workspace,
+            &context,
+            destination.clone(),
+            PanelFormat::SevenZip,
+        );
         choose(&mut workspace, &context, "LZMA2");
         finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         assert!(creation.planned_unlimited);
-        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
-        assert_eq!(review.question, "Review New 7z Archive");
-        assert_eq!(creation.destination_panel().2, "7z");
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New 7z Archive"));
         assert!(review.detail.contains(SEVENZ_CREATE_POLICY.summary));
+        assert_eq!(creation.destination_request().1, "Field Notes.7z");
 
         choose_destination(&mut workspace, &context);
-        let destination = folder.path().join("Field Notes.7z");
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
@@ -2369,73 +2768,55 @@ mod tests {
         std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
-        let names = |workspace: &ArchiveWorkspace| {
-            let (alert, _) = workspace
-                .new_archive
-                .as_ref()
-                .unwrap()
-                .offer(workspace.appearance, true)
-                .unwrap();
-            alert
-                .actions
-                .iter()
-                .map(|action| action.label.to_string())
-                .collect::<Vec<_>>()
-        };
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        workspace.creation_sources_picked(Some(vec![source.clone()]));
-        choose(&mut workspace, &context, "Review Contents…");
-        finish_job(&mut workspace);
-        // Cancel in each RAR dialog goes back to the review and keeps the
-        // plan, as in the ZIP and stream dialogs.
-        for path in [
-            &["RAR Archive…"][..],
-            &["RAR Archive…", "RAR 5…"],
-            &["RAR Archive…", "RAR 5…", "Normal"],
-        ] {
-            choose(&mut workspace, &context, "Compression Options…");
+        plan(&mut workspace, &context, vec![source.clone()]);
+        let destination = folder.path().join("Field Notes.rar");
+        // Cancel in each RAR question goes back to the review of the ZIP,
+        // keeps the plan and opens the panel again at the chosen name.
+        for path in [&[][..], &["RAR 5…"], &["RAR 5…", "Normal"]] {
+            panel_type(
+                &mut workspace,
+                &context,
+                folder.path().join("Field Notes.zip"),
+                PanelFormat::Rar,
+            );
+            assert!(!destination.exists());
             for label in path {
                 choose(&mut workspace, &context, label);
             }
             workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
             let creation = workspace.new_archive.as_ref().expect("still planned");
             assert!(creation.step == Step::Review, "{path:?}");
-            let (review, _) = creation.offer(workspace.appearance, true).unwrap();
-            assert_eq!(review.question, "Review New ZIP Archive", "{path:?}");
+            assert_eq!(
+                shown(&workspace).question,
+                platform_case("Review New ZIP Archive"),
+                "{path:?}"
+            );
+            assert_eq!(creation.destination_request().1, "Field Notes.zip");
         }
-        choose(&mut workspace, &context, "Compression Options…");
-        // Several inputs cannot become a stream, but they can become a RAR.
-        assert_eq!(
-            names(&workspace),
-            [
-                "Deflate…",
-                "Store",
-                "RAR Archive…",
-                "7z Archive…",
-                "TAR Archive…"
-            ]
+        panel_type(
+            &mut workspace,
+            &context,
+            folder.path().join("Field Notes.zip"),
+            PanelFormat::Rar,
         );
-        choose(&mut workspace, &context, "RAR Archive…");
-        assert_eq!(names(&workspace), ["RAR 5…", "RAR 4…"]);
+        assert_eq!(shown(&workspace).question, platform_case("RAR Format"));
+        assert_eq!(names(&workspace), cased(&["RAR 5…", "RAR 4…"]));
         choose(&mut workspace, &context, "RAR 4…");
-        // RAR's default level comes first.
+        // RAR's default level comes first, two levels to a page.
         assert_eq!(
             names(&workspace),
-            ["Normal", "Good", "Best", "Other Levels…"]
+            cased(&["Normal", "Good", "Other Levels…"])
         );
+        choose(&mut workspace, &context, "Other Levels…");
+        assert_eq!(names(&workspace), cased(&["Best", "Other Levels…"]));
         choose(&mut workspace, &context, "Other Levels…");
         assert_eq!(
             names(&workspace),
-            ["Store", "Fastest", "Fast", "Other Levels…"]
+            cased(&["Store", "Fastest", "Other Levels…"])
         );
-        choose(&mut workspace, &context, "Fast");
-        let (solid, _) = workspace
-            .new_archive
-            .as_ref()
-            .unwrap()
-            .offer(workspace.appearance, true)
-            .unwrap();
-        assert_eq!(solid.question, "Solid Compression");
+        choose_paged(&mut workspace, &context, "Fast");
+        let solid = shown(&workspace);
+        assert_eq!(solid.question, platform_case("Solid Compression"));
         assert!(
             solid.detail.contains(SOLID_RAR4_WARNING),
             "{}",
@@ -2448,8 +2829,8 @@ mod tests {
         finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         assert!(creation.planned_unlimited);
-        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
-        assert_eq!(review.question, "Review New RAR Archive");
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New RAR Archive"));
         assert!(
             review.detail.contains("RAR 4 · Fast · Solid · RAR archive"),
             "{}",
@@ -2465,21 +2846,12 @@ mod tests {
         assert!(
             !names(&workspace)
                 .iter()
-                .any(|name| name == "One ZIP per Input…")
+                .any(|name| *name == platform_case("One ZIP per Input…"))
         );
-        assert_eq!(
-            creation.destination_panel(),
-            (
-                "Create RAR Archive".into(),
-                "RAR archive",
-                "rar",
-                "Untitled.rar".into()
-            )
-        );
+        assert_eq!(creation.destination_request().1, "Field Notes.rar");
 
         choose_destination(&mut workspace, &context);
-        let destination = folder.path().join("Field Notes.rar");
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         assert!(
@@ -2496,28 +2868,28 @@ mod tests {
 
         // Store has no stream to make solid, so it skips that question, and
         // RAR 5 has no libarchive warning.
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        workspace.creation_sources_picked(Some(vec![source]));
-        choose(&mut workspace, &context, "Review Contents…");
-        finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "RAR Archive…");
+        plan(&mut workspace, &context, vec![source]);
+        panel_type(
+            &mut workspace,
+            &context,
+            folder.path().join("Station Log.rar"),
+            PanelFormat::Rar,
+        );
         choose(&mut workspace, &context, "RAR 5…");
-        // RAR 5 offers Smallest past RAR's Best, on a page of its own.
+        // RAR 5 offers Smallest past RAR's Best.
         choose(&mut workspace, &context, "Other Levels…");
-        assert_eq!(names(&workspace), [RAR_SMALLEST_CHOICE, "Other Levels…"]);
-        let (level, _) = workspace
-            .new_archive
-            .as_ref()
-            .unwrap()
-            .offer(workspace.appearance, true)
-            .unwrap();
-        assert!(level.detail.contains("Smallest packs"), "{}", level.detail);
-        choose(&mut workspace, &context, "Other Levels…");
-        choose(&mut workspace, &context, "Store");
+        assert_eq!(
+            names(&workspace),
+            cased(&["Best", RAR_SMALLEST_CHOICE, "Other Levels…"])
+        );
+        assert!(
+            shown(&workspace).detail.contains("Smallest packs"),
+            "{}",
+            shown(&workspace).detail
+        );
+        choose_paged(&mut workspace, &context, "Store");
         finish_job(&mut workspace);
-        let creation = workspace.new_archive.as_ref().unwrap();
-        let (review, _) = creation.offer(workspace.appearance, true).unwrap();
+        let review = shown(&workspace);
         assert!(
             review
                 .detail
@@ -2527,6 +2899,9 @@ mod tests {
         );
         assert!(!review.detail.contains("libarchive"));
         assert!(matches!(review.kind, AlertKind::Question));
+        // Compression Options changes the reviewed RAR's settings.
+        choose(&mut workspace, &context, "Compression Options…");
+        assert_eq!(names(&workspace), cased(&["RAR 5…", "RAR 4…"]));
     }
 
     #[test]
@@ -2538,72 +2913,41 @@ mod tests {
         std::fs::write(source.join("README.txt"), b"Read me.\n").unwrap();
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
-        let offer = |workspace: &ArchiveWorkspace| {
-            workspace
-                .new_archive
-                .as_ref()
-                .unwrap()
-                .offer(workspace.appearance, true)
-                .unwrap()
-                .0
-        };
-        let names = |workspace: &ArchiveWorkspace| {
-            offer(workspace)
-                .actions
-                .iter()
-                .map(|action| action.label.to_string())
-                .collect::<Vec<_>>()
-        };
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        workspace.creation_sources_picked(Some(vec![source.clone()]));
-        choose(&mut workspace, &context, "Review Contents…");
-        finish_job(&mut workspace);
-        // Cancel in each TAR dialog goes back to the review.
-        for path in [
-            &["TAR Archive…"][..],
-            &["TAR Archive…", "PAX…"],
-            &["TAR Archive…", "PAX…", "gzip"],
-        ] {
-            choose(&mut workspace, &context, "Compression Options…");
+        plan(&mut workspace, &context, vec![source.clone()]);
+        let destination = folder.path().join("Field Notes.tar.xz");
+        let tar_xz = PanelFormat::Tar(Some(StreamFormat::Xz));
+        // Cancel in each TAR question goes back to the review.
+        for path in [&[][..], &["PAX…"]] {
+            panel_type(&mut workspace, &context, destination.clone(), tar_xz);
             for label in path {
                 choose(&mut workspace, &context, label);
             }
             workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
             let creation = workspace.new_archive.as_ref().expect("still planned");
             assert!(creation.step == Step::Review, "{path:?}");
+            assert_eq!(creation.options.format, CreateFormat::Zip);
         }
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "TAR Archive…");
-        assert_eq!(offer(&workspace).question, "TAR Format");
-        assert_eq!(names(&workspace), ["PAX…", "GNU…", "USTAR…"]);
+        // The panel chose the compression; the header format and the level
+        // follow.
+        panel_type(&mut workspace, &context, destination.clone(), tar_xz);
+        assert_eq!(shown(&workspace).question, platform_case("TAR Format"));
+        assert_eq!(names(&workspace), cased(&["PAX…", "GNU…", "USTAR…"]));
         choose(&mut workspace, &context, "PAX…");
-        assert_eq!(offer(&workspace).question, "TAR Compression");
-        assert_eq!(
-            names(&workspace),
-            ["gzip", "XZ", "Not Compressed", "Other Compression…"]
-        );
-        choose(&mut workspace, &context, "Other Compression…");
-        assert_eq!(
-            names(&workspace),
-            ["Zstandard", "bzip2", "lzip", "Other Compression…"]
-        );
-        choose(&mut workspace, &context, "Other Compression…");
-        choose(&mut workspace, &context, "Other Compression…");
-        choose(&mut workspace, &context, "XZ");
         // The default level comes first.
-        assert_eq!(names(&workspace), ["Level 6", "Other Levels…"]);
+        assert_eq!(names(&workspace), cased(&["Level 6", "Other Levels…"]));
+        choose(&mut workspace, &context, "Other Levels…");
         choose(&mut workspace, &context, "Other Levels…");
         assert_eq!(
             names(&workspace),
-            ["Level 0", "Level 1", "Level 2", "Other Levels…"]
+            cased(&["Level 2", "Level 3", "Other Levels…"])
         );
         choose(&mut workspace, &context, "Level 2");
         // A TAR has no write limits, so the inputs are planned again.
         finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
         assert!(creation.planned_unlimited);
-        let review = offer(&workspace);
-        assert_eq!(review.question, "Review New TAR Archive");
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New TAR Archive"));
         assert!(
             review
                 .detail
@@ -2616,25 +2960,20 @@ mod tests {
                 .detail
                 .contains(TarVariant::Pax.create_policy().summary)
         );
-        assert!(!names(&workspace).iter().any(|name| name == "Password…"));
         assert!(
             !names(&workspace)
                 .iter()
-                .any(|name| name == "One ZIP per Input…")
+                .any(|name| *name == platform_case("Password…"))
         );
-        assert_eq!(
-            creation.destination_panel(),
-            (
-                "Create TAR Archive".into(),
-                "TAR archive",
-                "xz",
-                "Untitled.tar.xz".into()
-            )
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| *name == platform_case("One ZIP per Input…"))
         );
+        assert_eq!(creation.destination_request().1, "Field Notes.tar.xz");
 
         choose_destination(&mut workspace, &context);
-        let destination = folder.path().join("Field Notes.tar.xz");
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         assert!(
@@ -2649,25 +2988,177 @@ mod tests {
         assert_eq!(snapshot.capabilities().format.id, "tar-pax");
         assert_eq!(snapshot.entries.len(), 3);
 
-        // Not Compressed skips the levels and suggests a plain .tar.
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        workspace.creation_sources_picked(Some(vec![source]));
-        choose(&mut workspace, &context, "Review Contents…");
-        finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "TAR Archive…");
-        choose(&mut workspace, &context, "USTAR…");
-        choose(&mut workspace, &context, "Not Compressed");
+        // A plain TAR has no levels, so the header format is the last
+        // question. A name typed with another suffix gets .tar.
+        plan(&mut workspace, &context, vec![source]);
+        panel_type(
+            &mut workspace,
+            &context,
+            folder.path().join("Field Notes.tar.gz"),
+            PanelFormat::Tar(None),
+        );
+        assert_eq!(names(&workspace), cased(&["PAX", "GNU", "USTAR"]));
+        choose(&mut workspace, &context, "USTAR");
         finish_job(&mut workspace);
         let creation = workspace.new_archive.as_ref().unwrap();
-        let review = offer(&workspace);
+        let review = shown(&workspace);
         assert!(
             review.detail.contains("Not compressed · TAR (USTAR)"),
             "{}",
             review.detail
         );
-        assert_eq!(creation.destination_panel().2, "tar");
-        assert_eq!(creation.destination_panel().3, "Untitled.tar");
+        assert_eq!(creation.destination_request().1, "Field Notes.tar");
+    }
+
+    /// The panel returns the type it showed: the reviewed one writes at
+    /// once, and a name typed with another type's suffix is written with
+    /// the shown type's suffix, so the file's name matches its contents.
+    #[test]
+    fn the_reviewed_type_writes_with_its_own_suffix() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"notes").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, folder.path().join("Notes.RAR"), &context);
+        assert!(workspace.file_job_active(), "{:?}", workspace.error);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), folder.path().join("Notes.zip"));
+        assert_eq!(snapshot.capabilities().format.id, "zip");
+    }
+
+    /// Every question of every type has at most three buttons besides
+    /// Cancel, in every page of its levels, sizes and shares (#502).
+    #[test]
+    fn no_type_or_setting_question_has_more_than_three_buttons() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"notes").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let mut steps = vec![
+            Step::Compression,
+            Step::SevenZipCompression,
+            Step::RarFormat,
+            Step::RarSolid(RarVersion::Rar4, 3),
+            Step::RarPassword,
+        ];
+        steps.extend((0..9).map(Step::Level));
+        steps.extend(
+            [
+                CreateCompression::Stored,
+                CreateCompression::Deflate { level: 6 },
+            ]
+            .map(Step::Size),
+        );
+        for format in STREAM_FORMATS {
+            steps.extend((0..12).map(|offset| Step::StreamLevel(format, offset)));
+        }
+        for version in RarVersion::ALL {
+            steps.extend((0..7).map(|offset| Step::RarLevel(version, offset)));
+        }
+        for compression in TAR_COMPRESSION {
+            steps.push(Step::TarFormat(compression));
+            if let Some(format) = compression {
+                for variant in [TarVariant::Pax, TarVariant::Gnu, TarVariant::Ustar] {
+                    steps.extend((0..12).map(|offset| Step::TarLevel(variant, format, offset)));
+                }
+            }
+        }
+        steps.extend((0..8).map(Step::RarVolumes));
+        steps.extend((0..4).map(Step::RarRecoveryRecord));
+        steps.extend((0..4).map(Step::RarRecoveryVolumes));
+        for volume_size in [None, Some(100_000_000)] {
+            for version in RarVersion::ALL {
+                let creation = workspace.new_archive.as_mut().unwrap();
+                creation.options.format = CreateFormat::Rar(RarWriteOptions {
+                    version,
+                    volume_size,
+                    ..RarWriteOptions::default()
+                });
+                for (index, step) in steps.iter().enumerate() {
+                    workspace.new_archive.as_mut().unwrap().step = *step;
+                    let Some((alert, choices)) = workspace
+                        .new_archive
+                        .as_ref()
+                        .unwrap()
+                        .offer(workspace.appearance, true)
+                    else {
+                        continue;
+                    };
+                    assert!(
+                        alert.actions.len() <= 3,
+                        "step {index}: {:?}",
+                        alert.actions
+                    );
+                    assert_eq!(alert.actions.len(), choices.len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn windows_labels_are_in_sentence_case() {
+        for (title, sentence) in [
+            ("Review New ZIP Archive", "Review new ZIP archive"),
+            ("Choose Destination…", "Choose destination…"),
+            ("Other Levels…", "Other levels…"),
+            ("Encrypt Files and Names…", "Encrypt files and names…"),
+            ("No Recovery Record", "No recovery record"),
+            ("10% of the Volumes", "10% of the volumes"),
+            ("Not Solid", "Not solid"),
+            ("RAR 5…", "RAR 5…"),
+            ("XZ Level", "XZ level"),
+            ("7z Compression", "7z compression"),
+            ("Brotli Level", "Brotli level"),
+            ("Level 6", "Level 6"),
+            ("Create Archive", "Create archive"),
+            ("TAR Format", "TAR format"),
+        ] {
+            assert_eq!(windows_case(title), sentence);
+        }
+    }
+
+    #[test]
+    fn a_name_takes_the_suffix_of_the_chosen_type() {
+        let formats = SaveFormats {
+            label: "Format:".into(),
+            formats: [
+                ("ZIP archive", "zip"),
+                ("TAR archive", "tar"),
+                ("TAR archive with gzip", "tar.gz"),
+                ("gzip file", "gz"),
+            ]
+            .map(|(name, extension)| SaveFormat {
+                name: name.into(),
+                extension: extension.into(),
+                separated: false,
+            })
+            .into(),
+            selected: 0,
+        };
+        assert_eq!(formats.name_with_suffix("Notes.zip", 2), "Notes.tar.gz");
+        assert_eq!(formats.name_with_suffix("Notes.TAR.GZ", 0), "Notes.zip");
+        assert_eq!(formats.name_with_suffix("Notes.tar.gz", 3), "Notes.tar.gz");
+        assert_eq!(formats.name_with_suffix("Notes.tar.gz", 1), "Notes.tar");
+        assert_eq!(formats.name_with_suffix("notes.txt", 3), "notes.txt.gz");
+        assert_eq!(formats.name_with_suffix("Notes.ZIP", 0), "Notes.ZIP");
+    }
+
+    #[test]
+    fn a_level_page_holds_at_most_two_levels_beside_other_levels() {
+        assert_eq!(level_page(2, 0), (0..2, None));
+        assert_eq!(level_page(3, 1), (0..3, None));
+        assert_eq!(level_page(9, 5), (5..7, Some(7)));
+        assert_eq!(level_page(9, 7), (7..9, Some(0)));
+        assert_eq!(level_page(7, 6), (6..7, Some(0)));
+        assert_eq!(default_offset(&(1..=9), 6), 5);
+        assert_eq!(default_offset(&(0..=6), 6), 6);
     }
 
     #[test]
@@ -2687,55 +3178,40 @@ mod tests {
                 .unwrap()
                 .0
         };
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
-        workspace.creation_sources_picked(Some(vec![source.clone()]));
-        choose(&mut workspace, &context, "Review Contents…");
-        finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "RAR Archive…");
-        choose(&mut workspace, &context, "RAR 5…");
-        choose(&mut workspace, &context, "Normal");
-        choose(&mut workspace, &context, "Not Solid");
-        finish_job(&mut workspace);
+        rar_review(&mut workspace, &context, &source, "RAR 5…");
         choose(&mut workspace, &context, "Volumes…");
         let volumes = offer(&workspace);
-        assert_eq!(volumes.question, "Volumes");
+        assert_eq!(volumes.question, platform_case("Volumes"));
         assert!(
             volumes.detail.contains("Archive.part01.rar"),
             "{}",
             volumes.detail
         );
-        let labels: Vec<_> = volumes
-            .actions
-            .iter()
-            .map(|action| action.label.as_ref())
-            .collect();
+        // One file first, then the sizes two to a page.
         assert_eq!(
-            labels,
-            ["One File", "100 MB", "700 MB (CD)", "1 GB", "Other Sizes…"]
+            names(&workspace),
+            cased(&["One File", "100 MB", "Other Sizes…"])
         );
         // Cancel goes back to the review and keeps one file.
         workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
         assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
         choose(&mut workspace, &context, "Volumes…");
         choose(&mut workspace, &context, "Other Sizes…");
-        let sizes = offer(&workspace);
-        let labels: Vec<_> = sizes
-            .actions
-            .iter()
-            .map(|action| action.label.as_ref())
-            .collect();
         assert_eq!(
-            labels,
-            [
-                "One File",
-                "4 GB (FAT32)",
-                "4.7 GB (DVD)",
-                "25 GB (Blu-ray)",
-                "Other Sizes…"
-            ]
+            names(&workspace),
+            cased(&["700 MB (CD)", "1 GB", "Other Sizes…"])
         );
-        choose(&mut workspace, &context, "4 GB (FAT32)");
+        choose(&mut workspace, &context, "Other Sizes…");
+        assert_eq!(
+            names(&workspace),
+            cased(&["4 GB (FAT32)", "4.7 GB (DVD)", "Other Sizes…"])
+        );
+        choose(&mut workspace, &context, "Other Sizes…");
+        assert_eq!(
+            names(&workspace),
+            cased(&["25 GB (Blu-ray)", "Other Sizes…"])
+        );
+        choose_paged(&mut workspace, &context, "4 GB (FAT32)");
         let review = offer(&workspace);
         assert!(
             review
@@ -2747,7 +3223,7 @@ mod tests {
         // A set this small has one volume, named as the first of a set.
         choose_destination(&mut workspace, &context);
         let destination = folder.path().join("Field Notes.rar");
-        workspace.creation_destination_picked(Some(destination), &context);
+        save_as_reviewed(&mut workspace, destination, &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let first = folder.path().join("Field Notes.part01.rar");
@@ -2771,12 +3247,13 @@ mod tests {
         source: &std::path::Path,
         version: &str,
     ) {
-        workspace.dispatch_command(WorkspaceCommand::NewArchive, context);
-        workspace.creation_sources_picked(Some(vec![source.to_owned()]));
-        choose(workspace, context, "Review Contents…");
-        finish_job(workspace);
-        choose(workspace, context, "Compression Options…");
-        choose(workspace, context, "RAR Archive…");
+        plan(workspace, context, vec![source.to_owned()]);
+        panel_type(
+            workspace,
+            context,
+            source.with_extension("rar"),
+            PanelFormat::Rar,
+        );
         choose(workspace, context, version);
         choose(workspace, context, "Normal");
         choose(workspace, context, "Not Solid");
@@ -2815,24 +3292,31 @@ mod tests {
         choose(&mut workspace, &context, "100 MB");
         choose(&mut workspace, &context, "Recovery…");
         let (record, labels) = offered(&workspace);
-        assert_eq!(record.question, "Recovery Record");
-        assert_eq!(labels, ["No Recovery Record", "3%", "5%", "10%"]);
+        assert_eq!(record.question, platform_case("Recovery Record"));
+        assert_eq!(
+            labels,
+            cased(&["No Recovery Record", "3%", "Other Percentages…"])
+        );
         assert!(
             record.detail.contains(&crate::recovery::repair_menu_path()),
             "{}",
             record.detail
         );
+        choose(&mut workspace, &context, "Other Percentages…");
+        assert_eq!(
+            offered(&workspace).1,
+            cased(&["5%", "10%", "Other Percentages…"])
+        );
         choose(&mut workspace, &context, "5%");
         let (volumes, labels) = offered(&workspace);
-        assert_eq!(volumes.question, "Recovery Volumes");
+        assert_eq!(volumes.question, platform_case("Recovery Volumes"));
         assert_eq!(
             labels,
-            [
+            cased(&[
                 "No Recovery Volumes",
                 "10% of the Volumes",
-                "30% of the Volumes",
-                "50% of the Volumes"
-            ]
+                "Other Percentages…"
+            ])
         );
         assert!(
             volumes
@@ -2841,7 +3325,7 @@ mod tests {
             "{}",
             volumes.detail
         );
-        choose(&mut workspace, &context, "30% of the Volumes");
+        choose_paged(&mut workspace, &context, "30% of the Volumes");
         let (review, _) = offered(&workspace);
         assert!(
             review.detail.contains(
@@ -2904,8 +3388,8 @@ mod tests {
         choose(&mut workspace, &context, "100 MB");
         choose(&mut workspace, &context, "Recovery…");
         let (record, labels) = offered(&workspace);
-        assert_eq!(record.question, "Recovery Record");
-        assert_eq!(labels, ["No Recovery Record"]);
+        assert_eq!(record.question, platform_case("Recovery Record"));
+        assert_eq!(labels, cased(&["No Recovery Record"]));
         assert_eq!(record.detail, RAR4_RECOVERY_RECORD_VOLUMES);
         choose(&mut workspace, &context, "No Recovery Record");
         assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
@@ -2914,7 +3398,10 @@ mod tests {
         choose(&mut workspace, &context, "One File");
         choose(&mut workspace, &context, "Recovery…");
         let (_, labels) = offered(&workspace);
-        assert_eq!(labels, ["No Recovery Record", "3%", "5%", "10%"]);
+        assert_eq!(
+            labels,
+            cased(&["No Recovery Record", "3%", "Other Percentages…"])
+        );
         choose(&mut workspace, &context, "3%");
         assert!(workspace.new_archive.as_ref().unwrap().step == Step::Review);
         let (review, _) = offered(&workspace);
@@ -2965,8 +3452,11 @@ mod tests {
         choose(&mut workspace, &context, "3%");
         choose(&mut workspace, &context, "10% of the Volumes");
         choose_destination(&mut workspace, &context);
-        workspace
-            .creation_destination_picked(Some(folder.path().join("Field Notes.rar")), &context);
+        save_as_reviewed(
+            &mut workspace,
+            folder.path().join("Field Notes.rar"),
+            &context,
+        );
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let first = folder.path().join("Field Notes.part01.rar");
@@ -3025,8 +3515,12 @@ mod tests {
         workspace.creation_sources_picked(Some(vec![source]));
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "RAR Archive…");
+        panel_type(
+            &mut workspace,
+            &context,
+            folder.path().join("Field Notes.rar"),
+            PanelFormat::Rar,
+        );
         choose(&mut workspace, &context, "RAR 4…");
         choose(&mut workspace, &context, "Normal");
         choose(&mut workspace, &context, "Not Solid");
@@ -3103,28 +3597,36 @@ mod tests {
                 .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
-        assert!(!names(&workspace).iter().any(|name| name == "Password…"));
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "RAR Archive…");
+        assert!(
+            !names(&workspace)
+                .iter()
+                .any(|name| *name == platform_case("Password…"))
+        );
+        panel_type(
+            &mut workspace,
+            &context,
+            folder.path().join("Field Notes.rar"),
+            PanelFormat::Rar,
+        );
         choose(&mut workspace, &context, "RAR 5…");
         choose(&mut workspace, &context, "Normal");
         choose(&mut workspace, &context, "Not Solid");
         finish_job(&mut workspace);
         assert_eq!(
             names(&workspace),
-            [
+            cased(&[
                 "Choose Destination…",
                 "Compression Options…",
                 "Password…",
                 "Volumes…",
                 "Recovery…",
                 "Add More Inputs…"
-            ]
+            ])
         );
         choose(&mut workspace, &context, "Password…");
         assert_eq!(
             names(&workspace),
-            ["No Password", "Encrypt Files…", "Encrypt Files and Names…"]
+            cased(&["No Password", "Encrypt Files…", "Encrypt Files and Names…"])
         );
         choose(&mut workspace, &context, "Encrypt Files and Names…");
         // The prompt asks again after fields that differ and an empty one.
@@ -3157,7 +3659,7 @@ mod tests {
 
         choose_destination(&mut workspace, &context);
         let destination = folder.path().join("Field Notes.rar");
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         assert!(
@@ -3225,8 +3727,12 @@ mod tests {
         workspace.creation_sources_picked(Some(vec![source]));
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
-        choose(&mut workspace, &context, "Compression Options…");
-        choose(&mut workspace, &context, "RAR Archive…");
+        panel_type(
+            &mut workspace,
+            &context,
+            folder.path().join("Field Notes.rar"),
+            PanelFormat::Rar,
+        );
         choose(&mut workspace, &context, "RAR 5…");
         choose(&mut workspace, &context, "Normal");
         choose(&mut workspace, &context, "Not Solid");
@@ -3254,7 +3760,7 @@ mod tests {
 
         choose_destination(&mut workspace, &context);
         let destination = folder.path().join("Field Notes.rar");
-        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         for _ in 0..8 {
@@ -3327,7 +3833,7 @@ mod tests {
             workspace.native_picker_request.take(),
             Some(NativePickerPurpose::CreateDestination { separate: true })
         );
-        workspace.creation_destination_picked(Some(output.clone()), &context);
+        save_as_reviewed(&mut workspace, output.clone(), &context);
         finish_job(&mut workspace);
         let (result, _) = workspace
             .new_archive
@@ -3354,7 +3860,7 @@ mod tests {
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
         choose_destination(&mut workspace, &context);
-        workspace.creation_destination_picked(Some(existing.clone()), &context);
+        save_as_reviewed(&mut workspace, existing.clone(), &context);
         finish_job(&mut workspace);
         let original = std::fs::read(&existing).unwrap();
         workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
@@ -3370,12 +3876,12 @@ mod tests {
             if fail {
                 choose_destination(&mut workspace, &context);
                 std::fs::write(&occupied, b"existing output").unwrap();
-                workspace.creation_destination_picked(Some(occupied.clone()), &context);
+                save_as_reviewed(&mut workspace, occupied.clone(), &context);
                 finish_job(&mut workspace);
                 assert!(workspace.error.is_some());
                 assert_eq!(std::fs::read(&occupied).unwrap(), b"existing output");
                 choose_destination(&mut workspace, &context);
-                workspace.creation_destination_picked(None, &context);
+                workspace.creation_destination_picked(None, None, &context);
             }
             workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
             assert!(workspace.new_archive.is_none());

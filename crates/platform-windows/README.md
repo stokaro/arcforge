@@ -151,7 +151,34 @@ and COM interfaces on the same thread.
   this app" checkbox (`OAIF_ALLOW_REGISTRATION`, `OAIF_REGISTER_EXT`), as
   Explorer does; a cancelled dialog is not an error.
 
-The crate depends on `windows-sys` 0.61 (`Wdk_System_SystemServices`,
+- New Archive's save panel (#502) is the common item Save dialog,
+  `IFileSaveDialog` from the `windows` crate. Its "Save as type" list is
+  the archive type: `SetFileTypes` lists each type with the pattern
+  `*.<suffix>`, `SetFileTypeIndex` selects the current one, and
+  `GetFileTypeIndex` reports the one chosen. `save_file` refuses an empty
+  list, a selection outside it, text with a NUL, and a suffix that is
+  empty, starts with a dot, or holds a wildcard, `;` or a path separator,
+  before any call. The strings and the `COMDLG_FILTERSPEC` array are NUL-terminated
+  buffers owned by `save_file`'s frame until the dialog closes; the dialog
+  copies them. An event sink made with the `windows` crate's `implement`
+  macro answers `OnTypeChange`: it reads the name with `GetFileName`, frees
+  it with `CoTaskMemFree`, replaces the previous type's suffix with the
+  chosen one (safe code in `src/save_name.rs`, tested on every platform),
+  and sets the name and the default suffix, as Windows applications keep
+  the name with the type. The other events return S_OK or `E_NOTIMPL`, so
+  the dialog keeps its own overwrite question (`FOS_OVERWRITEPROMPT`). The
+  sink is advised before `Show` and unadvised after it. The dialog runs on
+  the calling thread in a single-threaded apartment entered with
+  `COINIT_DISABLE_OLE1DDE` and left by a guard (or the thread's existing
+  apartment), so the app calls it off its event loop, as rfd does. A
+  canceled dialog (`ERROR_CANCELLED`) is `None`; the chosen path comes from
+  `GetDisplayName(SIGDN_FILESYSPATH)`, freed with `CoTaskMemFree`.
+
+The crate depends on `windows` 0.62 (`Win32_Foundation`,
+`Win32_Graphics_Imaging`, `Win32_System_Com`, `Win32_UI_Shell`,
+`Win32_UI_Shell_Common` and `Win32_UI_WindowsAndMessaging`), on
+`windows-core` 0.62, whose name the `implement` macro's code uses, and on
+`windows-sys` 0.61 (`Wdk_System_SystemServices`,
 `Win32_Foundation`, `Win32_Graphics_Dwm`, `Win32_Graphics_Gdi`, `Win32_System_Com`,
 `Win32_System_LibraryLoader`, `Win32_System_SystemInformation`,
 `Win32_UI_Accessibility`, `Win32_UI_Controls`, `Win32_UI_HiDpi`,

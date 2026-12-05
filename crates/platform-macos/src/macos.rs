@@ -46,6 +46,7 @@ mod filename_review;
 mod open_path;
 mod password;
 mod quick_look;
+mod save_panel;
 mod settings;
 mod sidebar_surface;
 pub use alert::show_alert;
@@ -54,6 +55,7 @@ pub use file_icons::{
     generic_file_icon,
 };
 pub use password::ask_password;
+pub use save_panel::save_panel;
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]
@@ -3366,10 +3368,16 @@ impl NativeShell {
         let window_id = u32::try_from(panel.windowNumber())
             .ok()
             .filter(|id| *id != 0)?;
+        let (formats, selected_format) = save_panel::format_items(&panel).map_or_else(
+            || (Vec::new(), None),
+            |(items, selected)| (items, Some(selected)),
+        );
         Some(FilePanelInfo {
             window_id,
             parent_window_id: self.window_id()?,
             is_open: panel.downcast_ref::<NSOpenPanel>().is_some(),
+            formats,
+            selected_format,
         })
     }
 

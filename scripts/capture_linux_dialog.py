@@ -20,11 +20,9 @@ from pathlib import Path
 
 
 CREATION_ACTIONS = {
-    "CompressionOptions": ("Review New ZIP Archive", "action-1:default:Compression _Options…", "o", "Compression Options…"),
-    "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
-    "Automatic": ("ZIP Compatibility", "action-0:suggested:_Automatic", "a", "Automatic"),
     "ChooseDestination": ("Review New ZIP Archive", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
-    "StreamXz": ("Single-File Format", "action-1:default:_XZ", "x", "XZ"),
+    "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
+    "StreamOtherLevels": ("XZ Level", "action-1:default:_Other Levels…", "o", "Other Levels…"),
     "StreamLevel0": ("XZ Level", "action-0:suggested:Level _0", "0", "Level 0"),
     "ChooseStreamDestination": ("Review New Compressed File", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
     "RarSolid": ("Solid Compression", "action-1:default:_Solid", "s", "Solid"),

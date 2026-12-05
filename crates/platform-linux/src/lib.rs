@@ -27,7 +27,7 @@ pub use window::{WindowExport, export_window};
 
 pub use applications::{Application, Environment, applications_for};
 #[cfg(target_os = "linux")]
-pub use file_chooser::{ChooserMode, ChooserRequest, choose_files};
+pub use file_chooser::{ChooserFormats, ChooserMode, ChooserRequest, Chosen, choose_files};
 #[cfg(target_os = "linux")]
 pub use file_icons::file_type_icon;
 
