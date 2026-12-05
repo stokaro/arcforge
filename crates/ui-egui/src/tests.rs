@@ -6138,6 +6138,91 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
 }
 
 #[test]
+fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() {
+    use egui::{Event, Key, Modifiers};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::Poll;
+
+    let press = |key, modifiers| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    for (width, reply_in_same_frame, dismissal) in [
+        (980.0, true, None),
+        (280.0, false, None),
+        (980.0, false, Some(press(Key::Escape, Modifiers::NONE))),
+        (980.0, false, Some(Event::WindowFocused(false))),
+    ] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let fixture = Fixture::new(b"notes.txt");
+        let mut workspace = moving_workspace(&fixture, &context);
+        workspace.set_native_context_menus(true);
+
+        let picker_ready = Arc::new(AtomicBool::new(reply_in_same_frame));
+        let ready = picker_ready.clone();
+        workspace.native_picker = Some(PendingNativePicker {
+            generation: workspace.generation,
+            purpose: NativePickerPurpose::ExportListing,
+            future: Box::pin(std::future::poll_fn(move |_| {
+                if ready.load(Ordering::Relaxed) {
+                    Poll::Ready(Ok(None))
+                } else {
+                    Poll::Pending
+                }
+            })),
+            waker: Waker::noop().clone(),
+        });
+        assert!(!workspace.toolbar_state().can_export_listing);
+
+        let render = |workspace: &mut ArchiveWorkspace, events: Vec<Event>| {
+            let input = egui::RawInput {
+                focused: !events
+                    .iter()
+                    .any(|event| matches!(event, Event::WindowFocused(false))),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 420.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.show_windows_title_bar(ui, 32.0, 144.0);
+            });
+            output.textures_delta.clear();
+        };
+        render(&mut workspace, vec![]);
+        render(&mut workspace, vec![press(Key::F, Modifiers::ALT)]);
+        workspace.poll_native_picker(&context);
+
+        if !reply_in_same_frame {
+            assert!(workspace.take_context_menu().is_none());
+            if let Some(event) = &dismissal {
+                render(&mut workspace, vec![event.clone()]);
+            }
+            picker_ready.store(true, Ordering::Relaxed);
+            workspace.poll_native_picker(&context);
+        }
+
+        assert_eq!(workspace.status, "Listing export cancelled.");
+        if dismissal.is_some() {
+            assert!(workspace.take_context_menu().is_none());
+            continue;
+        }
+        let menu = workspace.take_context_menu().expect("Alt+F opens File");
+        assert!(menu.entries.iter().any(|entry| matches!(
+            entry,
+            MenuEntry::Submenu { title, enabled: true, .. } if title == "Export listing"
+        )));
+        assert!(workspace.take_context_menu().is_none());
+    }
+}
+
+#[test]
 fn windows_caption_mnemonic_opens_go_without_typing_in_the_focused_editor() {
     use egui::{Event, Key, Modifiers};
 
