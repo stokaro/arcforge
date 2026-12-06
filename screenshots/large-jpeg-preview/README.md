@@ -51,6 +51,23 @@ The Windows/macOS fixture contains the synthetic baseline gradient used in
 the standalone memory probe. ImageMagick generated it at quality 83 with
 2 × 2 chroma sampling. The target in this scene is the built-in Inspector.
 
+## Windows Server 2025 x64
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47654459778)
+built `1bb11c84` with
+`cargo build --locked --release -p arcforge --target x86_64-pc-windows-msvc`.
+The [original window frame](windows-x64/01-large-jpeg.png) shows the
+8000 × 6000, 848,723-byte JPEG in Inspector. The 900 × 620 client ran at 96 DPI in light appearance on build 26100. The
+composed 902 × 621 PNG includes the caption, menus, and window controls.
+
+The [Win32 driver](https://github.com/stokaro/arcforge/blob/8ff44798f26e24c586936fae6be2a1ec39506a92/scripts/probe_windows_large_jpeg.ps1)
+clicks the visible archive row through native pointer input, samples the
+rendered image in Inspector, and checks the selected entry's CRC32 status.
+It measured 643 ms from the pointer action to the frame with the expected
+pixels. The [replay report](windows-x64/replay.json) records the source,
+render timing, and byte-identical archive. The runner restored its original
+input desktop on exit.
+
 ## Decoder memory
 
 A standalone Rust release probe on macOS ARM64 read synthetic 8000 × 6000
