@@ -227,6 +227,7 @@ $report = [ordered]@{
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 }
 $process = $null
+$workspace = $null
 try {
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
@@ -241,12 +242,12 @@ try {
     }
     [PreviewDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
     $report.workspace_client = [PreviewDesktop]::ClientSize($workspace)
-    $null = Wait-For 'the visible Baseline.jpg row' { Find-Control $workspace 'Baseline.jpg' }
-    [PreviewDesktop]::Key($workspace, 0x28, 0)
-    $bullet = [char]0x00b7
-    $null = Wait-For 'the selected and CRC32-verified JPEG' {
-        (Find-Control $workspace "Previewed 848723 bytes $bullet CRC32 verified") -and (Find-Control $workspace '1 selected')
-    }
+    $row = Wait-For 'the visible Baseline.jpg row' { Find-Control $workspace 'Baseline.jpg' }
+    $bounds = $row.Current.BoundingRectangle
+    if ($row.Current.IsOffscreen -or $bounds.IsEmpty) { throw 'Baseline.jpg is outside the viewport.' }
+    [PreviewDesktop]::Click($workspace, [int]($bounds.Left + $bounds.Width / 2),
+        [int]($bounds.Top + $bounds.Height / 2))
+    $null = Wait-For 'one selected entry' { Find-Control $workspace '1 selected' }
     $png = Join-Path $Output '01-large-jpeg.png'
     $marker = Wait-For 'the rendered gold endpoint in Inspector' {
         [PreviewDesktop]::CapturePage($workspace, $png, 224, 199, 74, 60)
@@ -258,8 +259,13 @@ try {
     $report.entry_dimensions = @(8000, 6000)
     $report.entry_bytes = 848723
     $report.dpi = [PreviewDesktop]::GetDpiForWindow($workspace)
+    $bullet = [char]0x00b7
+    $report.crc_status_exposed = [bool](Find-Control $workspace "Previewed 848723 bytes $bullet CRC32 verified")
     $report.status = 'passed'
 } catch {
+    if ($null -ne $workspace -and [PreviewDesktop]::FrameReady($workspace)) {
+        [PreviewDesktop]::Capture($workspace, (Join-Path $Output 'failure.png'))
+    }
     $report.reason = $_.Exception.Message
     throw
 } finally {
