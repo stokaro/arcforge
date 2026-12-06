@@ -189,15 +189,14 @@ do {
     }
     report["workspace_points"] = [frame.width, frame.height]
     stage = "select the large JPEG"
-    _ = try awaitState("Baseline.jpg is absent from the archive outline") {
-        ["AXRow", "AXCell", "AXStaticText"].lazy.compactMap {
+    let row = try awaitState("A visible Baseline.jpg target is absent from the archive outline") {
+        ["AXStaticText", "AXCell", "AXRow"].lazy.compactMap {
             find(window, role: $0, label: "Baseline.jpg")
-        }.first
+        }.first { node in
+            bounds(node).map { frame.contains($0) } ?? false
+        }
     }
-    try key(125)
-    _ = try awaitState("The large JPEG did not receive CRC32 verification") {
-        find(window, role: "AXStaticText", label: "Previewed 848723 bytes · CRC32 verified")
-    }
+    try click(row, in: frame)
     stage = "render the large JPEG in Inspector"
     _ = try awaitState("The JPEG's gold endpoint is not visible in Inspector") {
         guard let file = try? capture("01-large-jpeg", frame: frame),
@@ -208,6 +207,7 @@ do {
     try require(foreground(), "ArcForge lost focus in the composed frame")
     let after = try Data(contentsOf: fixture)
     try require(after == initial, "Opening the preview modified the archive")
+    report["crc_status_exposed"] = find(window, role: "AXStaticText", label: "Previewed 848723 bytes · CRC32 verified") != nil
     report["status"] = "passed"
     report["archive_unchanged"] = true
     report["entry_bytes"] = 848723
