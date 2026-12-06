@@ -658,13 +658,24 @@ impl Method {
 
     /// The memory decoding `size` bytes takes: the dictionary, or the
     /// size where that is smaller, as a window holds no more than the
-    /// data decoded so far and the decoder is given no larger a one.
+    /// data decoded so far and the decoder is given no larger a one, and
+    /// the decoder's state: its literal probabilities, 0x300 of two bytes
+    /// for each literal state, and 40 KiB besides, as lzma-rust2 counts
+    /// it for LZMA2.
     fn memory(self, size: u64) -> u64 {
+        const STATE: u64 = 40 * 1024;
+        let literals = |lc_lp: u8| (0x300_u64 * 2) << lc_lp.min(12);
         match self {
             Self::Stored => 0,
-            Self::Lzma { dictionary, .. } | Self::Lzma2 { dictionary } => {
-                window(dictionary, size).into()
+            Self::Lzma {
+                dictionary,
+                properties,
+            } => {
+                let lc_lp = properties % 9 + (properties / 9) % 5;
+                u64::from(window(dictionary, size)) + literals(lc_lp) + STATE
             }
+            // LZMA2 keeps lc + lp at most 4.
+            Self::Lzma2 { dictionary } => u64::from(window(dictionary, size)) + literals(4) + STATE,
         }
     }
 

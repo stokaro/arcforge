@@ -184,6 +184,7 @@ pub fn memory_label(bytes: u64) -> String {
 pub fn available_memory() -> Option<u64> {
     #[cfg(test)]
     if let Some(bytes) = test_memory::get() {
+        test_memory::count();
         return bytes;
     }
     arcforge_platform_fs::available_memory()
@@ -196,21 +197,33 @@ pub(crate) mod test_memory {
 
     thread_local! {
         static AVAILABLE: Cell<Option<Option<u64>>> = const { Cell::new(None) };
+        static MEASURED: Cell<u64> = const { Cell::new(0) };
     }
 
     pub(crate) fn get() -> Option<Option<u64>> {
         AVAILABLE.with(Cell::get)
     }
 
+    pub(super) fn count() {
+        MEASURED.with(|cell| cell.set(cell.get() + 1));
+    }
+
+    /// How many times the memory set here was measured on this thread.
+    pub(crate) fn measured() -> u64 {
+        MEASURED.with(Cell::get)
+    }
+
     /// Report `bytes` available until the guard is dropped.
     pub(crate) fn set(bytes: u64) -> Reset {
         AVAILABLE.with(|cell| cell.set(Some(Some(bytes))));
+        MEASURED.with(|cell| cell.set(0));
         Reset
     }
 
     /// Report that the platform does not say what is available.
     pub(crate) fn unmeasured() -> Reset {
         AVAILABLE.with(|cell| cell.set(Some(None)));
+        MEASURED.with(|cell| cell.set(0));
         Reset
     }
 

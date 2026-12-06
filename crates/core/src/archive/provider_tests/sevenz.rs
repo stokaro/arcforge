@@ -691,18 +691,65 @@ fn a_7z_dictionary_larger_than_its_data_takes_only_the_data() {
     let cancel = CancellationToken::new();
     let preview = preview_entry_payload(&snapshot, 0, &limits, &cancel).unwrap();
     assert_eq!(preview.text(), Some(text.as_str()));
-    // The bound still holds for a block that needs more.
+    // The bound still holds for a block that needs more. It needs a
+    // window of 4 KiB for its 3,648 bytes, the decoder's literal tables
+    // and its state.
     let limits = ArchiveLimits {
         decoder_memory: DecoderMemory::Allowed(1024),
         ..ArchiveLimits::user_started()
     };
-    assert!(matches!(
-        preview_entry_payload(&snapshot, 0, &limits, &cancel),
-        Err(ArchiveError::MemoryNeeded {
-            needed,
+    assert_eq!(
+        preview_entry_payload(&snapshot, 0, &limits, &cancel).unwrap_err(),
+        ArchiveError::MemoryNeeded {
+            needed: 4096 + 24 * 1024 + 40 * 1024,
             limit: MemoryLimit::Allowed { bytes: 1024 },
-        }) if needed < 64 * 1024
-    ));
+        }
+    );
+}
+
+/// Checking a selection's memory measures the memory available once, not
+/// once for each entry: the entries of one block share one figure. The
+/// block's size is written as 1 GiB and its dictionary as 1536 MiB, so its
+/// need is past what is taken without measuring.
+#[test]
+fn a_7z_selection_measures_the_memory_available_once() {
+    let mut bytes = sevenz_of(&[
+        ("a.txt", &[b'a'; 100]),
+        ("b.txt", &[b'b'; 100]),
+        ("c.txt", &[b'c'; 100]),
+    ]);
+    let offset = next_header(&bytes);
+    assert_eq!(bytes[offset], 0x01);
+    let at = bytes[offset..]
+        .windows(3)
+        .position(|window| window == [0x21, 0x21, 0x01])
+        .unwrap()
+        + offset
+        + 3;
+    bytes[at] = 37;
+    // kCodersUnpackSize, then 300 in two bytes; 1 GiB takes five.
+    let at = bytes[offset..]
+        .windows(3)
+        .position(|window| window == [0x0c, 0x81, 0x2c])
+        .unwrap()
+        + offset
+        + 1;
+    bytes.splice(at..at + 2, [0xf0, 0, 0, 0, 0x40]);
+    let size = u64::from_le_bytes(bytes[20..28].try_into().unwrap()) + 3;
+    bytes[20..28].copy_from_slice(&size.to_le_bytes());
+    let file = TempArchive::new(&with_start_header_crcs(bytes));
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::user_started()).unwrap();
+    let _available = super::super::memory::test_memory::set(4 << 30);
+    let limits = StreamLimits {
+        decoder_memory: DecoderMemory::Available,
+        ..StreamLimits::user_started()
+    };
+    let cancel = CancellationToken::new();
+    // Reading the header again takes the allowance for its parser.
+    let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+    let before = super::super::memory::test_memory::measured();
+    stream.preflight_entries(&mut (0..3)).unwrap();
+    assert_eq!(super::super::memory::test_memory::measured() - before, 1);
 }
 
 /// The vendored parser decodes an encoded header with a dictionary cut to
@@ -728,4 +775,19 @@ fn a_7z_header_with_a_large_dictionary_opens_within_its_size() {
     let file = TempArchive::new(&with_start_header_crcs(bytes));
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     assert_eq!(snapshot.entries.len(), count);
+    // The decoded header and its decoder are held together, so a bound
+    // under their sum names the sum: 1 KiB for the decoded header, which
+    // is smaller, and 26 KiB for the LZMA decoder's 4 KiB window, literal
+    // tables and state, as lzma-rust2 counts them.
+    let limits = ArchiveLimits {
+        max_central_directory_bytes: 16 * 1024,
+        ..ArchiveLimits::default()
+    };
+    assert_eq!(
+        open_with_limits(&file.path, &limits).unwrap_err(),
+        ArchiveError::MemoryNeeded {
+            needed: 27 * 1024,
+            limit: MemoryLimit::Background { bytes: 16 * 1024 },
+        }
+    );
 }

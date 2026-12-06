@@ -710,6 +710,10 @@ impl EntryStream for Entries<'_> {
             self.check()?;
             let mut count = 0_u64;
             let mut size = 0_u64;
+            // The most memory a selected entry's block takes, checked once
+            // for the selection: a block's memory is one figure, and the
+            // check may measure the memory available.
+            let mut memory = None;
             for id in entries {
                 self.check()?;
                 self.session.check_entry(EntryAccess::Extract, id)?;
@@ -722,8 +726,6 @@ impl EntryStream for Entries<'_> {
                     .ok_or_else(|| ArchiveError::LimitExceeded("7z selected entry bytes".into()))?;
                 count += 1;
                 self.selection_fits(count, size)?;
-                // The memory of the entry's block, checked before the
-                // caller creates anything.
                 if let Some(layout) = self
                     .session
                     .archive
@@ -735,10 +737,12 @@ impl EntryStream for Entries<'_> {
                     .and_then(|block| self.session.blocks.get(block))
                     && let Ok(spec) = &layout.decoder
                 {
-                    self.limits
-                        .decoder_memory
-                        .check(spec.method.memory(layout.size))?;
+                    memory = memory.max(Some(spec.method.memory(layout.size)));
                 }
+            }
+            // Checked before the caller creates anything.
+            if let Some(needed) = memory {
+                self.limits.decoder_memory.check(needed)?;
             }
             Ok(())
         })();

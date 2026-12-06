@@ -334,6 +334,30 @@ fn get_ppmd_order_memory_size(coder: &Coder, max_mem_limit_kb: usize) -> Result<
     Ok((order, memory_size))
 }
 
+/// ArcForge: the memory in KiB that `add_decoder` would check for `coder`
+/// decoding `uncompressed_len` bytes: an LZMA or LZMA2 window and state,
+/// and nothing for other coders, whose state is small.
+pub(crate) fn memory_usage_kb(coder: &Coder, uncompressed_len: u64) -> Result<usize, Error> {
+    let Some(method) = EncoderMethod::by_id(coder.encoder_method_id()) else {
+        return Ok(0);
+    };
+    Ok(match method.id() {
+        EncoderMethod::ID_LZMA => {
+            if coder.properties.len() < 5 {
+                return Err(Error::Other("LZMA properties too short".into()));
+            }
+            let dict_size = window_for(get_lzma_dic_size(coder)?, uncompressed_len);
+            lzma_get_memory_usage_by_props(dict_size, coder.properties[0])
+                .map_err(|e| Error::bad_password(e, false))? as usize
+        }
+        EncoderMethod::ID_LZMA2 => {
+            lzma2_get_memory_usage(window_for(get_lzma2_dic_size(coder)?, uncompressed_len))
+                as usize
+        }
+        _ => 0,
+    })
+}
+
 /// ArcForge: the dictionary a decoder of `uncompressed_len` bytes needs.
 /// Every match lies in the data decoded so far, so a dictionary larger
 /// than the output changes nothing; the cut keeps at least LZMA's 4 KiB.
