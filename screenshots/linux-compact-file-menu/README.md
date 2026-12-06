@@ -173,14 +173,39 @@ source ZIP bytes.
 | Plasma | [Settings focused](inventory/plasma/light/file-last-command.png) | [Customize toolbar focused](inventory/plasma/dark/view-last-command.png) | [Light](inventory/plasma/light/replay.json), [dark](inventory/plasma/dark/replay.json) |
 
 The observer recorded 22 File, 7 Edit, 17 View, and 7 Help focus stops
-on GNOME. On Plasma it recorded 18, 7, 16, and 7 respectively. Five
-submenu headings still need focus confirmation on this Plasma package:
-Open recent, Extract, Export listing, Update from disk, and Appearance.
-The earlier Plasma replay above covers opening Open recent and Export
-listing on its own package. Enabled Go commands remain outside this
-replay's fixture.
+on GNOME. On Plasma it recorded 18, 7, 16, and 7 respectively.
+That observer omitted five Plasma submenu headings. This replay covered
+Go with the commands disabled. The follow-up below exercises both.
 
 [Replay workflow](https://github.com/stokaro/arcforge/blob/a7cbd8dd4efdf8be54dbd9ce32209e9eb99fdffc/.github/workflows/wayland-compact-menu-inventory.yml)
 · [GNOME original evidence](https://github.com/stokaro/arcforge/actions/runs/47685266381/artifacts/16003060453)
 · [Plasma original evidence](https://github.com/stokaro/arcforge/actions/runs/47685266381/artifacts/16003126299)
 · [Shared workspace verification](https://github.com/stokaro/arcforge/issues/475)
+
+## Enter submenus and navigate archive history
+
+A second replay used the same packaged source and synthetic archive at a
+requested 900 × 660 client area and a measured Wayland scale of 1×.
+The window received the same 14 app zoom-in steps. Down focused Open
+recent, Extract, Export listing, Update from disk, and Appearance. Right
+moved focus to a child of each submenu. The replay dismissed each menu
+without running the child command and kept the selected file. Plasma's
+accessibility tree reports the focused anchors as buttons. GNOME reports
+them as push buttons.
+
+After selecting Documents, the replay invoked Open Folder, Back,
+Forward, and Enclosing Folder by keyboard from the Go menu. Guide.txt
+marked Documents and README.txt marked the root. The markers alternated
+after each command and the archive bytes stayed unchanged. All four
+light and dark runs passed on GNOME and Plasma. The frames retain the
+desktop and window caption. At this zoom, the Inspector can wrap a long
+name inside a word.
+
+| Desktop | Light Go menu | Dark submenu | Reports |
+| --- | --- | --- | --- |
+| GNOME | [Open Folder focused](submenu-and-go/gnome/light/go-1-focused.png) | [Full archive focused](submenu-and-go/gnome/dark/submenu-export-listing.png) | [Light](submenu-and-go/gnome/light/replay.json), [dark](submenu-and-go/gnome/dark/replay.json) |
+| Plasma | [Open Folder focused](submenu-and-go/plasma/light/go-1-focused.png) | [Full archive focused](submenu-and-go/plasma/dark/submenu-export-listing.png) | [Light](submenu-and-go/plasma/light/replay.json), [dark](submenu-and-go/plasma/dark/replay.json) |
+
+[Reproducible driver](https://github.com/stokaro/arcforge/blob/1f3dd3f0a622d0b6cf2e42bf8407b08c59dfaef9/scripts/probe_wayland_compact_menu_inventory.py)
+· [GNOME original evidence](https://github.com/stokaro/arcforge/actions/runs/47689368857/artifacts/16004696512)
+· [Plasma original evidence](https://github.com/stokaro/arcforge/actions/runs/47689368857/artifacts/16004801456)
