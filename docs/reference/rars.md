@@ -10,7 +10,7 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`855143068e2766a5b7eaf8cc2f1658091d0a304e`](https://github.com/stokaro/rars/commit/855143068e2766a5b7eaf8cc2f1658091d0a304e), the head of the `arcforge` branch of stokaro/rars since 6 December 2026; the crate builds as `0.13.2+arcforge` |
+| Pinned commit | [`74f75a1eb539b1d4597d1c3fa9b76534d894f294`](https://github.com/stokaro/rars/commit/74f75a1eb539b1d4597d1c3fa9b76534d894f294), the head of the `arcforge` branch of stokaro/rars since 6 December 2026; the crate builds as `0.13.2+arcforge` |
 | Upstream base | [`b709d091b5df83caf2952abfb6ae527c7a20defe`](https://github.com/bitplane/rars/commit/b709d091b5df83caf2952abfb6ae527c7a20defe), 5 December 2026 (the merge of bitplane/rars#1099), upstream `master` |
 | Before | `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
@@ -267,9 +267,12 @@ d3cb550d), so the branch's commit now holds only the settings:
   of each job seeding its own tree from the dictionary. Each stretch sets
   aside the tree links it overwrites, so its descents find exactly what
   descents in order would, and the archive is byte-identical at any thread
-  count. On #403's bench this took 0.74 to 0.99 of the previous wall time
-  and 0.82 to 0.93 of its CPU time on three and six threads, and the same
-  time on one and two (`EncodeOptions::side_by_side_runs`,
+  count. The descents of a stretch are split into two shares a thread,
+  which the threads take as they finish, so one thread held up by other
+  work does not hold up the stretch. On #403's bench this took 0.71 to 0.98
+  of the previous wall time and 0.83 to 0.95 of its CPU time on three to
+  six threads, on aarch64 and on x86_64, and the same time on one and two
+  (`EncodeOptions::side_by_side_runs`,
   `TreeMatchFinder::matches_side_by_side`). Fewer than three threads, or a
   budget without room for the up to 19 MiB the search holds ahead, keep a
   job a run. This is the branch's own commit; see the branch's
@@ -311,7 +314,7 @@ predate the lazy level 3; levels 4 and 5 write the same bytes since.
   `level_five_searches_a_member_in_runs_side_by_side_alike_on_any_thread_count`.
 - Issue: #403.
 - Fork commits: [`2411927a`](https://github.com/stokaro/rars/commit/2411927ac5ec8c3a72d15fd9854d2d6a94dedd7c), "write: Bring the rar-like levels 3 to 5 close to rar's time";
-  [`3efe32d4`](https://github.com/stokaro/rars/commit/3efe32d4d5d932c19e55a8fb8a42b1b8c2bf52e9), "rar50: Search a level 5 member in runs side by side in one job".
+  [`6507b524`](https://github.com/stokaro/rars/commit/6507b52465cdddfb9742750f9f4f2b75cf2fcfcc), "rar50: Search a level 5 member in runs side by side in one job".
 - Upstream: ArcForge's settings and the side-by-side search, not offered.
   The mechanisms the settings use are upstream: bitplane/rars#1098 (36671266, the impatient tree descent;
   ceb5dfc1, joined solid runs; d3cb550d, the single-pass parse's token

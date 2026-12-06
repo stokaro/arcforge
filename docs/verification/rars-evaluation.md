@@ -30,7 +30,7 @@ plans among them; the two left are official RAR's repairs. At rars
 `53fd0ca2`, whose key cache reports and stops RAR 5 key derivations and
 drops a refused password's key (#566) and which changes no writer or codec
 path, the same check on 6 December 2026 reproduced the same 625 results.
-At rars `85514306`, which adds level 5's side-by-side search (#403) and
+At rars `74f75a1e`, which adds level 5's side-by-side search (#403) and
 writes the same bytes, it reproduced them again the same day.
 
 ## How to reproduce
