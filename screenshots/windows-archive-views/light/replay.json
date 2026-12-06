@@ -1,0 +1,119 @@
+{
+  "status": "passed",
+  "source": "13b1b9ce4f269f85bc9663ebb4d2d1ed4da6796c",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "appearance": "light",
+  "stages": [
+    {
+      "name": "list-selected",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "list-preview",
+      "dpi": 96,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    {
+      "name": "flat-list-selected",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "flat-list-preview",
+      "dpi": 96,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    {
+      "name": "columns-selected",
+      "dpi": 96,
+      "pixels": [
+        902,
+        621
+      ]
+    },
+    {
+      "name": "columns-preview",
+      "dpi": 96,
+      "pixels": [
+        782,
+        572
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "name": "Docs/List.txt",
+      "point": [
+        267,
+        172
+      ],
+      "rect": "211,160,600,24",
+      "type": "ControlType.DataItem"
+    },
+    {
+      "name": "Flat.txt",
+      "point": [
+        267,
+        196
+      ],
+      "rect": "211,184,460,24",
+      "type": "ControlType.DataItem"
+    },
+    {
+      "name": "Docs",
+      "point": [
+        267,
+        145
+      ],
+      "rect": "211,133,210,24",
+      "type": "ControlType.ListItem"
+    },
+    {
+      "name": "Column.txt",
+      "point": [
+        460,
+        145
+      ],
+      "rect": "404,133,210,24",
+      "type": "ControlType.ListItem"
+    }
+  ],
+  "views": {
+    "list": {
+      "row": "Docs/List.txt",
+      "clipboard_utf8_bytes": 33,
+      "focus_restored": true
+    },
+    "flat-list": {
+      "row": "Flat.txt",
+      "clipboard_utf8_bytes": 46,
+      "focus_restored": true
+    },
+    "columns": {
+      "row": "Column.txt",
+      "clipboard_utf8_bytes": 43,
+      "focus_restored": true,
+      "returned_to_parent": true
+    }
+  },
+  "reason": null,
+  "workspace_client": [
+    900,
+    620
+  ],
+  "archive_unchanged": true
+}

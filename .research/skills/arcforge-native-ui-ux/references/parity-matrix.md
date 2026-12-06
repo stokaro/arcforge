@@ -161,3 +161,12 @@ in both appearances. A real scrollbar drag at 900 logical points revealed
 Ratio with the same PNG selected and metadata collapsed. The compositor
 and Wayland client trace establish the scale and buffer sizes.
 [Plasma 200% replay and composed frames](../../../../screenshots/plasma-hidpi-workspace/README.md)
+
+## Supplemental Windows archive-view evidence
+
+Windows Server 2025 x64 at 96 DPI verified the full path in List, the basename
+in Flat List, and folder navigation in Columns at a 900 × 620 pixel client
+size. Both appearances exercised the detached Preview, exact fixture text in
+the system clipboard, and focus return to the selected archive row. Columns
+also returned to the parent. See the [original workspace and Preview frames](../../../../screenshots/windows-archive-views/README.md)
+and the remaining [archive browsing coverage](https://github.com/stokaro/arcforge/issues/473).
