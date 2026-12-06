@@ -120,7 +120,7 @@ These bound work the user did not start and is not waiting for. Each has a user-
 
 ## Display bounds
 
-Names and values over 1,024 characters are shortened in rows and the inspector; 20 diagnostics are shown and the rest are in the CLI's JSON; the macOS path bar shows 64 folders; review pages show 256 rows at a time; previews page through 262,144 rows; long text lines wrap at 200 characters. macOS metadata values page through 64 KiB of text or 4 KiB of hex, and a property list tree shows 2,000 values; the core decodes at most 20,000 property list objects 64 levels deep, and past that the value is not decoded while its original bytes stay available through Hex and Export Value. Nothing is lost: the full value is in the CLI's output or on the next page.
+Names and values over 1,024 characters are shortened in rows and the inspector; 20 diagnostics are shown and the rest are in the CLI's JSON; the macOS path bar shows 64 folders; review pages show 256 rows at a time; previews page through 262,144 rows; long text lines wrap at 200 characters. macOS metadata values page through 64 KiB of text or 4 KiB of hex, and a property list tree shows 2,000 values; the core decodes at most 20,000 property list objects 64 levels deep and produces at most 16 MiB of decoded values for one member (`MAX_DECODED_BYTES` in [`apple_double_inspect.rs`](../../crates/core/src/archive/apple_double_inspect.rs), a shared object counted each time it is shown), and past that the value is not decoded while its original bytes stay available through Hex, Copy Value and Export Value; an inspection lists 100 problems and counts the rest. Nothing is lost: the full value is in the CLI's output or on the next page.
 
 ## Arbitrary restrictions that remain
 

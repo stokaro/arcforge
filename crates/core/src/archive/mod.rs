@@ -63,8 +63,8 @@ pub use apple_double_index::{
 };
 pub use apple_double_inspect::{
     AppleDoubleInspection, AttributeView, ByteSpan, FinderField, FinderInfoView, PlistValue,
-    RecordView, ValueView, inspect_apple_double, label_color, plist_date, read_plist, utc_time,
-    write_value as write_apple_double_value,
+    RecordView, ValueView, inspect_apple_double, label_color, plist_date, read_plist,
+    text_of as apple_double_text, utc_time, write_value as write_apple_double_value,
 };
 pub use capabilities::*;
 pub use checksums::{

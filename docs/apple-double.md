@@ -222,13 +222,15 @@ property list, binary) and size, and, for names macOS gives a meaning, that
 meaning in words (Finder tags with their colors, where a download came
 from, the quarantine record, the last-opened date); the resource fork; other
 records; and what could not be read. A value opens as text, as a tree of
-its property list (at most 2,000 values shown, all of them copied), or as
-hex rows, 64 KiB of text or 4 KiB of hex to a page with Previous and Next.
+its property list (at most 2,000 values shown, all of them copied, and the
+first 32 bytes of a data value in its row), or as hex rows, 64 KiB of text
+or 4 KiB of hex to a page with Previous and Next.
 An attribute that extraction never sets says why. A damaged member shows
 everything it holds up to the damage and why it is an ordinary file.
 
 Each value's context menu has **Copy Name**, **Copy Value** (the text, the
-tree as indented text, or hex rows) and **Export Value…**, which writes the
+tree as indented text with every data value whole, or hex rows, made on a
+thread of its own) and **Export Value…**, which writes the
 value's exact bytes to the file the platform's save panel confirms, staged
 beside it and renamed into place, with the free-space reserve extraction
 keeps on its volume. The
@@ -244,6 +246,14 @@ operation starts; a canceled read keeps nothing and can be started again.
 
 - A folder that has no entry of its own in the archive gets no metadata
   from its member; the member is an ordinary file.
+- What the inspector holds for a member stays proportional to its size:
+  text and data are shown from the member's bytes, not copied; bytes that
+  two attribute entries share, which no tool writes, are shown once, with
+  the first; and decoding a member's property lists and meanings produces
+  at most 16 MiB, counting a shared object each time it is shown. A value
+  past that is shown as bytes with the reason, and Copy Value and Export
+  Value… still give it whole. At most 100 problems are listed, then
+  counted.
 - Until its members are read, the desktop counts a ZIP, 7z or RAR member as
   an item when it decides whether **Automatic** placement needs a new folder.
 - Creating an archive writes no AppleDouble files, and extraction never

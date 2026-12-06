@@ -416,45 +416,31 @@ fn copy_value_gives_the_text_or_the_bytes_and_export_names_the_value() {
     let id = entry_id(workspace.document.as_ref().unwrap(), "._a.txt");
     settle(&mut workspace, &context, id);
     let note = Part::Attribute(1);
-    workspace.run_apple_double_command(
-        ValueCommand::CopyValue {
-            member: id,
-            part: note,
-        },
-        &context,
-    );
-    let output = draw(&context, &mut workspace);
-    assert!(
-        output
-            .platform_output
-            .commands
-            .contains(&egui::OutputCommand::CopyText("tagged by test".into()))
-    );
-    // Bytes are copied as hex rows, formatted off the interface thread.
-    workspace.run_apple_double_command(
-        ValueCommand::CopyValue {
-            member: id,
-            part: Part::FinderInfo,
-        },
-        &context,
-    );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let copied = loop {
-        let output = draw(&context, &mut workspace);
-        if let Some(text) = output
-            .platform_output
-            .commands
-            .iter()
-            .find_map(|command| match command {
-                egui::OutputCommand::CopyText(text) => Some(text.clone()),
-                _ => None,
-            })
-        {
-            break text;
+    // A value is copied off the interface thread, as it may be large.
+    let mut copy = |part| {
+        workspace.run_apple_double_command(ValueCommand::CopyValue { member: id, part }, &context);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let output = draw(&context, &mut workspace);
+            if let Some(text) =
+                output
+                    .platform_output
+                    .commands
+                    .iter()
+                    .find_map(|command| match command {
+                        egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                        _ => None,
+                    })
+            {
+                break text;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(5));
     };
+    assert_eq!(copy(note), "tagged by test");
+    // Bytes are copied as hex rows.
+    let copied = copy(Part::FinderInfo);
     assert!(
         copied.starts_with("00000000  54 45 58 54 74 74 78 74 "),
         "{copied}"
