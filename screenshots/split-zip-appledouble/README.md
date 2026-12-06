@@ -15,7 +15,8 @@ the first two volumes. The TAR goes to a new, empty test destination.
 | 99, AppleDouble report | The extraction reports three payload files and four restored modification times on each platform. macOS and Linux also restore four permission settings. With the default AppleDouble choice, macOS applies four members and leaves one out. Windows and Linux leave all five out. The driver checks the payload contents, output paths, and source archive bytes. |
 
 The expected files are documented under [Native GUI capture](../../docs/native-captures.md).
-Change the AppleDouble choice through [macOS Metadata in Archives](../tar-macos-metadata/README.md).
+The [current macOS metadata gallery](../macos-archive-metadata/README.md)
+shows the macOS Metadata in Archives command and the updated scenes 98 and 99.
 
 ## Native replays
 

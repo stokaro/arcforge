@@ -1,0 +1,212 @@
+{
+  "run_id": 47626948413,
+  "artifact_id": 15978435847,
+  "source_commit": "7dc256273e65b5139bcbe56cd4170923697684b3",
+  "target": "aarch64-apple-darwin",
+  "metadata_inputs_preserved": true,
+  "extracted_files_verified": true,
+  "search_input_preserved": true,
+  "scenes": [
+    {
+      "scene": "98-appledouble-review",
+      "artifact_path": "98-appledouble-review-native-window.png",
+      "sha256": "f48a857610b116758087f133f18b116bd4f05eca3d87fd9c983b621cbd3c27a1",
+      "dimensions": [
+        492,
+        663
+      ],
+      "capture": "native-window",
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "observed": {
+        "question": "Review Extraction Metadata",
+        "actions": [
+          "Extract with Metadata"
+        ],
+        "default_button": "Extract with Metadata"
+      }
+    },
+    {
+      "scene": "99-appledouble-report",
+      "artifact_path": "99-appledouble-report-native-window.png",
+      "sha256": "3f19ca454ec5381ea0c981a3b9299741488c8977556917e2c2140c216906bc7d",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "capture": "native-window",
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "observed": {
+        "files_written": 3,
+        "members": 5,
+        "modification_times_restored": 4,
+        "permissions_restored": 4,
+        "summary": "AppleDouble members (._ files): 4 applied as macOS metadata · 1 left out (the folder it describes existed before and keeps its own metadata)"
+      }
+    },
+    {
+      "scene": "100-macos-metadata-choice",
+      "artifact_path": "100-macos-metadata-choice-native-window.png",
+      "sha256": "abf9d3afe09237fa8c4135e24749fc13779b7137fb75dc9ffd38f0385da3bfdb",
+      "dimensions": [
+        542,
+        320
+      ],
+      "capture": "native-window",
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "observed": {
+        "question": "macOS Metadata in Archives",
+        "actions": [
+          "Apply to Files",
+          "Keep as ._ Files",
+          "Leave Out"
+        ],
+        "default_button": "Apply to Files"
+      }
+    },
+    {
+      "scene": "101-macos-metadata-item",
+      "artifact_path": "101-macos-metadata-item-native-window.png",
+      "sha256": "3c3005726c3449239f75781d7b6c98edaa4662da09acabd8dc2a1b7a7b45ac2b",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "capture": "native-window",
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "observed": {
+        "attributes": [
+          "com.apple.provenance",
+          "com.example.note"
+        ],
+        "content": "metadata",
+        "finder_info_set": true,
+        "heading": "macOS Metadata",
+        "heading_in_view": true,
+        "inspector_tab": 0,
+        "inspector_tabs": true,
+        "inspector_width": 422,
+        "kind": "Plain text",
+        "member": "__MACOSX/Notes/._a.txt",
+        "no_matching_item_in_view": null,
+        "summary": "Finder info · 2 attributes",
+        "summary_in_view": true,
+        "target": "entry"
+      }
+    },
+    {
+      "scene": "102-macos-metadata-narrow-dark",
+      "artifact_path": "102-macos-metadata-narrow-dark-native-window.png",
+      "sha256": "968d8ff5ebacc7e9bfd45f110466d4e1d0ad738da22ad2f11b4bbdd70214e8a1",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "capture": "native-window",
+      "theme": "dark",
+      "ui_zoom": 1.0,
+      "observed": {
+        "attributes": [
+          "com.apple.metadata:_kMDItemUserTags",
+          "com.apple.metadata:kMDItemWhereFroms",
+          "com.apple.provenance"
+        ],
+        "content": "metadata",
+        "finder_info_set": false,
+        "heading": "macOS Metadata",
+        "heading_in_view": true,
+        "inspector_tab": 0,
+        "inspector_tabs": true,
+        "inspector_width": 280,
+        "kind": "Plain text",
+        "member": "__MACOSX/Notes/Sub/._d.txt",
+        "no_matching_item_in_view": null,
+        "summary": "3 attributes",
+        "summary_in_view": true,
+        "target": "entry"
+      }
+    },
+    {
+      "scene": "103-appledouble-file",
+      "artifact_path": "103-appledouble-file-native-window.png",
+      "sha256": "454abccfadb1bfea2285ceb05dfa23faeaf4ef6008467593bd21c5179c3312ad",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "capture": "native-window",
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "observed": {
+        "attributes": [
+          "com.apple.provenance",
+          "com.example.note"
+        ],
+        "content": "metadata",
+        "finder_info_set": true,
+        "heading": "Metadata for “a.txt”",
+        "heading_in_view": true,
+        "inspector_tab": 0,
+        "inspector_tabs": true,
+        "inspector_width": 422,
+        "kind": "macOS metadata (AppleDouble)",
+        "member": "__MACOSX/Notes/._a.txt",
+        "no_matching_item_in_view": null,
+        "summary": "Finder info · 2 attributes",
+        "summary_in_view": true,
+        "target": "entry"
+      }
+    },
+    {
+      "scene": "104-appledouble-orphan",
+      "artifact_path": "104-appledouble-orphan-native-window.png",
+      "sha256": "f27c4e6d688b6a0b19681dbff4ef77b71a5ba65c09542810b37ec0c25918a00f",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "capture": "native-window",
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "observed": {
+        "attributes": [
+          "com.apple.provenance",
+          "com.example.note"
+        ],
+        "content": "metadata",
+        "finder_info_set": true,
+        "heading": "Metadata for “lonely.txt”",
+        "heading_in_view": true,
+        "inspector_tab": 0,
+        "inspector_tabs": true,
+        "inspector_width": 422,
+        "kind": "macOS metadata (AppleDouble)",
+        "member": "__MACOSX/Notes/._lonely.txt",
+        "no_matching_item_in_view": true,
+        "summary": "Finder info · 2 attributes",
+        "summary_in_view": true,
+        "target": "missing"
+      }
+    },
+    {
+      "scene": "105-archive-search-status",
+      "artifact_path": "105-archive-search-status-native-window.png",
+      "sha256": "2c4280ef83a582087cde10bb5bf38f7067274e397df7791821437f2860941129",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "capture": "native-window",
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "observed": {
+        "archive_open": false,
+        "opening_archive": "Field Notes Setup.exe",
+        "workspace_status": "Looking for the archive… 64.0 KiB of 3.0 MiB"
+      }
+    }
+  ]
+}

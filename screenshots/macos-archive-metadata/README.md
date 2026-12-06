@@ -1,0 +1,59 @@
+# macOS metadata in archives
+
+The File menu's **macOS Metadata in Archives…** dialog selects how extraction
+handles AppleDouble members. The File tab in the Inspector shows the metadata
+stored in a Finder-created ZIP and links the ordinary entry to its AppleDouble
+member. See the [extraction and inspection contract](../../docs/apple-double.md).
+
+## Captures
+
+| Scene | macOS 26 ARM64 | Windows Server 2025 x64 | Ubuntu 24.04 X11 x64 |
+| --- | --- | --- | --- |
+| 98. Review extraction metadata | [AppKit sheet](aarch64-apple-darwin/98-appledouble-review.png) | [Win32 dialog](x86_64-pc-windows-msvc/98-appledouble-review.png) | [GTK/libadwaita dialog](x86_64-unknown-linux-gnu/98-appledouble-review.png) |
+| 99. Extraction report | [Workspace](aarch64-apple-darwin/99-appledouble-report.png) | [Workspace](x86_64-pc-windows-msvc/99-appledouble-report.png) | [Client area](x86_64-unknown-linux-gnu/99-appledouble-report.png) |
+| 100. Metadata choice | [AppKit sheet](aarch64-apple-darwin/100-macos-metadata-choice.png) | [Win32 dialog](x86_64-pc-windows-msvc/100-macos-metadata-choice.png) | [GTK/libadwaita dialog](x86_64-unknown-linux-gnu/100-macos-metadata-choice.png) |
+| 101. Metadata for an archive entry | [Workspace](aarch64-apple-darwin/101-macos-metadata-item.png) | [Client area](x86_64-pc-windows-msvc/101-macos-metadata-item.png) | [Client area](x86_64-unknown-linux-gnu/101-macos-metadata-item.png) |
+| 102. Narrow Inspector in dark appearance | [Workspace](aarch64-apple-darwin/102-macos-metadata-narrow-dark.png) | [Client area](x86_64-pc-windows-msvc/102-macos-metadata-narrow-dark.png) | [Client area](x86_64-unknown-linux-gnu/102-macos-metadata-narrow-dark.png) |
+| 103. AppleDouble member for an existing file | [Workspace](aarch64-apple-darwin/103-appledouble-file.png) | [Client area](x86_64-pc-windows-msvc/103-appledouble-file.png) | [Client area](x86_64-unknown-linux-gnu/103-appledouble-file.png) |
+| 104. AppleDouble member without a matching file | [Workspace](aarch64-apple-darwin/104-appledouble-orphan.png) | [Client area](x86_64-pc-windows-msvc/104-appledouble-orphan.png) | [Client area](x86_64-unknown-linux-gnu/104-appledouble-orphan.png) |
+
+Scene 98 reviews `Notes from macOS.tar.gz` before writing any files. Scene 99
+reports three extracted files and four restored modification times on each
+platform. macOS restores four permission settings and applies four
+AppleDouble members, leaving one out. Linux restores four permission settings
+and leaves all five members out. Windows marks the permission settings as
+unsupported and leaves all five members out. The driver verified the file
+contents and the original archive bytes.
+
+Scene 100 opens the same settings command in front of `Field Notes.tar.gz` and
+cancels. Apply to Files is active and is the default action on macOS. Leave
+Out is active and is the default action on Windows and Linux. Each system
+also offers Keep as ._ Files and Cancel, using its own menu and dialog casing.
+
+Scenes 101–104 open `Notes from Finder.zip`. Selecting `a.txt` shows the stored
+member path, Finder info, and the attribute count. At 280 points wide, the
+dark Inspector keeps the metadata heading and three-attribute summary visible.
+Attribute details continue below the visible area. Selecting `._a.txt` offers
+**Show “a.txt”**. Selecting `._lonely.txt` shows **No matching item** and explains
+that extraction treats the member as an ordinary file. The driver verified
+that the ZIP stayed byte-identical.
+
+## Reproduction and provenance
+
+[CI run 47626948413](https://github.com/stokaro/arcforge/actions/runs/47626948413)
+built the clean PR merge snapshot `7dc256273e65b5139bcbe56cd4170923697684b3`
+with Rust 1.100.1 and the `native-capture` feature. The application, fixtures,
+and capture code match merged `34db4c7f`. Run
+`cargo xtask gui-capture --target <target> --directory <new-directory>` on
+the corresponding desktop. The
+[native sequence](../../docs/native-captures.md#run-and-inspect) explains how
+scenes 98–104 use the bsdtar and Finder fixtures.
+
+| Desktop | Capture environment | Original manifest and scene records | Gallery evidence |
+| --- | --- | --- | --- |
+| macOS | macOS 26.7.2 (25G332), 1×, Metal | [Artifact](https://github.com/stokaro/arcforge/actions/runs/47626948413/artifacts/15978435847) | [Dimensions and results](aarch64-apple-darwin/evidence.json) |
+| Windows | Windows Server 2025 (10.0.26100.33828), 96 DPI, Mesa llvmpipe | [Artifact](https://github.com/stokaro/arcforge/actions/runs/47626948413/artifacts/15979450212) | [Dimensions and results](x86_64-pc-windows-msvc/evidence.json) |
+| Linux | Ubuntu 24.04, Xvfb X11 and Openbox at 1×, Mesa software OpenGL | [Artifact](https://github.com/stokaro/arcforge/actions/runs/47626948413/artifacts/15979161428) | [Dimensions and results](x86_64-unknown-linux-gnu/evidence.json) |
+
+The original PNGs match their CI manifest digests. All scenes use 1× app zoom.
+Scene 102 is dark. The other scenes use light appearance.
