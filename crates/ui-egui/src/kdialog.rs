@@ -201,7 +201,8 @@ fn invocation(alert: &NativeAlert, parent: &str) -> Option<Invocation> {
         return None;
     }
     // KDE applications warn before a choice that loses work.
-    let warning = alert.destructive.is_some() || alert.kind != AlertKind::Question;
+    let warning =
+        alert.destructive.is_some() || matches!(alert.kind, AlertKind::Warning | AlertKind::Error);
     let label = |index: usize| {
         let action = &alert.actions[index];
         with_mnemonic(&action.label, action.access_key)
