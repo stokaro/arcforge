@@ -213,6 +213,23 @@ fn open_path(
     }
 }
 
+/// As [`open_path`], with the password of the RAR key derivation fixture.
+fn open_path_with_password(
+    path: &Path,
+) -> impl Fn(&CancellationToken, &OpenProgressSink) -> Result<ArchiveSnapshot, ArchiveError> + Sync + '_
+{
+    move |cancel, progress| {
+        open_archive_with_progress(
+            path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            cancel,
+            Some(&super::rar::key_derivation_tests::password()),
+            progress,
+        )
+    }
+}
+
 /// A ustar header block for a regular file.
 fn ustar_header(name: &str, size: u64) -> [u8; 512] {
     let mut block = [0_u8; 512];
@@ -336,6 +353,21 @@ fn rar(level: u8, solid: bool, volume_size: Option<u64>) -> CreateFormat {
         recovery_record: None,
         recovery_volumes: None,
     })
+}
+
+#[test]
+#[ignore = "measurement: writes large fixtures; see the module documentation"]
+fn measure_rar_key_derivation() {
+    use super::rar::key_derivation_tests::{encrypted_files, with_kdf_count};
+    let scratch = Scratch::new();
+    // 2^22 iterations; RAR allows 2^24, WinRAR writes 2^15.
+    let count = 22;
+    let path = scratch.path("slow-password.rar");
+    fs::write(&path, with_kdf_count(&encrypted_files(), count)).unwrap();
+    measure(
+        &format!("RAR 5 with a password, key derivation of 2^{count} iterations"),
+        &open_path_with_password(&path),
+    );
 }
 
 #[test]

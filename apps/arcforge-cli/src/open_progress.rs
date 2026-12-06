@@ -104,6 +104,10 @@ fn status(sample: &OpenProgress) -> String {
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
         OpenPhase::Copying => format!("Copying the archive to a private file… {bytes}"),
+        OpenPhase::Password => match sample.steps_percent() {
+            Some(percent) => format!("Checking the password… {percent}%"),
+            None => "Checking the password…".into(),
+        },
     }
 }
 
@@ -168,5 +172,23 @@ mod tests {
         let (next, _) = rewrite(width, "Reading names… 1");
         assert!(!line.contains('\x1b') && !next.contains('\x1b'));
         assert_eq!(next.chars().count(), 1 + width);
+        // A key derivation counts steps; its percentage stays below 100
+        // until the next phase.
+        assert_eq!(
+            status(&OpenProgress::steps(
+                OpenPhase::Password,
+                1 << 17,
+                Some(1 << 18)
+            )),
+            "Checking the password… 50%"
+        );
+        assert_eq!(
+            status(&OpenProgress::steps(
+                OpenPhase::Password,
+                1 << 18,
+                Some(1 << 18)
+            )),
+            "Checking the password… 99%"
+        );
     }
 }

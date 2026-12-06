@@ -26,6 +26,10 @@ pub enum OpenPhase {
     /// Copying an archive into a private file before it is opened, such
     /// as an entry opened as an archive of its own: bytes of the copy.
     Copying,
+    /// Deriving the key of the password the archive was opened with, to
+    /// check it or to read encrypted headers: the derivation's iterations
+    /// as steps. It reads nothing.
+    Password,
 }
 
 /// One progress report of an open. Counts start again at each phase.
@@ -41,29 +45,60 @@ pub struct OpenProgress {
     pub bytes: u64,
     /// The bytes this phase reads in all, where known.
     pub total_bytes: Option<u64>,
+    /// Steps done of work that reads nothing, such as the iterations of a
+    /// password's key derivation.
+    pub steps: u64,
+    /// The steps in all, where known.
+    pub total_steps: Option<u64>,
 }
 
 impl OpenProgress {
     /// A report of `entries` done of `total_entries`.
     pub fn entries(phase: OpenPhase, entries: u64, total_entries: Option<u64>) -> Self {
         Self {
-            phase,
             entries,
             total_entries,
-            bytes: 0,
-            total_bytes: None,
+            ..Self::new(phase)
         }
     }
 
     /// A report of `bytes` done of `total_bytes`.
     pub fn bytes(phase: OpenPhase, bytes: u64, total_bytes: Option<u64>) -> Self {
         Self {
+            bytes,
+            total_bytes,
+            ..Self::new(phase)
+        }
+    }
+
+    /// A report of `steps` done of `total_steps`.
+    pub fn steps(phase: OpenPhase, steps: u64, total_steps: Option<u64>) -> Self {
+        Self {
+            steps,
+            total_steps,
+            ..Self::new(phase)
+        }
+    }
+
+    /// A report of `phase` with nothing counted yet.
+    pub const fn new(phase: OpenPhase) -> Self {
+        Self {
             phase,
             entries: 0,
             total_entries: None,
-            bytes,
-            total_bytes,
+            bytes: 0,
+            total_bytes: None,
+            steps: 0,
+            total_steps: None,
         }
+    }
+
+    /// The share of this phase that is done, as a whole percentage below
+    /// 100, where the phase counts steps with a known total.
+    pub fn steps_percent(&self) -> Option<u64> {
+        let total = self.total_steps.filter(|&total| total != 0)?;
+        let percent = u128::from(self.steps.min(total)) * 100 / u128::from(total);
+        Some((percent as u64).min(99))
     }
 }
 

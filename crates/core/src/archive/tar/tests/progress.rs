@@ -425,11 +425,8 @@ fn measure_throttled(scenario: &str, bytes: Vec<u8>, chunk: usize, delay: Durati
     .unwrap();
     let result = parse::list(&mut input, unlimited(), true, &mut |bytes, entries| {
         sink.report(OpenProgress {
-            phase: OpenPhase::Reading,
             entries,
-            total_entries: None,
-            bytes,
-            total_bytes: Some(total),
+            ..OpenProgress::bytes(OpenPhase::Reading, bytes, Some(total))
         });
     })
     .map(|listing| listing.members.len());

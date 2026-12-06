@@ -358,11 +358,8 @@ pub(super) fn open(
     // The headers are read in one pass: how far into the file it has come
     // (compressed bytes for a compressed TAR) and the members found.
     let reading = |bytes, entries| OpenProgress {
-        phase: OpenPhase::Reading,
         entries,
-        total_entries: None,
-        bytes,
-        total_bytes: Some(stamp.length),
+        ..OpenProgress::bytes(OpenPhase::Reading, bytes, Some(stamp.length))
     };
     let mut report = |bytes, entries| progress.report(reading(bytes, entries));
     // `read` is what the listing read from the file, `reached` how far into

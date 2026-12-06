@@ -86,7 +86,7 @@ parses (`rar/mod.rs:303-333,449-495`), and the open repeats that search.
 | TAR, raw | Reading: file offset of file length (`tar/mod.rs:357-365`); members are passed with a seek. At 16c0170a the last report fell back to the header bytes read (`tar/mod.rs:398,482`). **Fixed here** | None | None | Listing (`tar/entries.rs:237,389`) |
 | TAR, compressed | Reading: compressed bytes of file length. At 16c0170a a member was passed whole before a report, and reports needed 4 MiB of source (`tar/parse.rs:1592,1656`); the reader waited on `recv()` (`tar/input.rs:394`). **Fixed here** | The whole stream is decoded on a thread; the decoder's own progress callback is a no-op (`tar/input.rs:336`), the listing reports the compressed position instead | The stream's own check at the end | Listing, as raw |
 | 7z | Reading: header bytes read, with **no total** although the header size is known (`sevenz.rs:294-299,370`) | An encoded header (up to 128 MiB) is decoded in `sevenz-rust2`; reads report and check Cancel, the in-memory parse after it has neither (`vendor/sevenz-rust2/src/reader.rs:676-723`). Solid blocks are not read | Stamp and handle recheck (`sevenz.rs:225`) | Cancel per entry, report every 1,024 (`sevenz.rs:205-223`); `layout()` has no Cancel check |
-| RAR, single or solid | rars reads headers and seeks over data, solid or not; Reading is the archive offset of the file length (`rar/mod.rs:1721-1757`) | Encrypted headers are parsed twice (`377-381`) | With a password and plain headers, RAR 5 key derivation runs with **no progress and no Cancel** (`rar/mod.rs:735,2317-2320`) | Cancel and a report every 1,024 entries (`1431-1438`) |
+| RAR, single or solid | rars reads headers and seeks over data, solid or not; Reading is the archive offset of the file length (`rar/mod.rs:1721-1757`) | Encrypted headers are parsed twice (`377-381`); the first parse has no password and derives nothing | With a password, RAR 5 key derivation ran with no progress and no Cancel (`rar/mod.rs:735,2317-2320`). **Fixed in #566**: it reports the Password phase with its iterations as steps and stops within 4096 iterations of Cancel, and every parse of one open shares one key cache, so a header-encrypted set derives its key once and a password checked at open is not derived again to read | Cancel and a report every 1,024 entries (`1431-1438`) |
 | RAR volume set | Volume 1 as above; **`volumes::open_set` takes no sink** and parses every later volume and the selected one again (`rar/mod.rs:585-595`, `rar/volumes.rs:200-209,546-837`) | – | Per-volume checks, silent | Cancel per volume (`volumes.rs:663`) |
 | Split ZIP | **`rewrite_directory` reads every central record and local header across parts with no report** (`source/split_zip.rs:1132-1313`), then the ZIP provider repeats its phases with progress | – | As ZIP | As ZIP |
 | Numbered pieces (`.001`) and other joined bytes | Copying: bytes written of the known length, Cancel per 64 KiB (`source.rs:813,845-849,955`) | The provider opens the copy | A named part may be opened alone first, with detection again (`source/nested.rs:316-368`) | As the provider |
@@ -101,8 +101,8 @@ three times, `provider.rs:1539-1546`); reads (`provider/io.rs:475`,
 `rar/mod.rs:1723`, `source.rs:1033`, `source/parts.rs:568`,
 `source/split_zip.rs:404`, `stream/provider.rs:151`, `recovery.rs:697`);
 free-space queries (`source.rs:673-693`); library work without a hook
-(rars key derivation, `sevenz-rust2`'s header parse, the `zip` crate's
-`try_new`); and the join in `rar/stream.rs:286`. On a local disk each of
+(`sevenz-rust2`'s header parse, the `zip` crate's `try_new`; rars key
+derivation until #566); and the join in `rar/stream.rs:286`. On a local disk each of
 these is short. On an unresponsive network share any of them can block for
 as long as the share does.
 
@@ -170,6 +170,7 @@ the open had already returned when the cancel came, so it completed.
 | RAR 5 solid, 20,000 files | Reading, Listing | 3 / 3 | 0.1 / 0.0 ms | 21 ms before the end / 8.7 ms | 53 / 23 ms | 22 / 7.2 ms | done |
 | RAR 5 volume set, 80 volumes of 1 MiB, 20,000 stored files | Reading, Listing | 3 / 3 | 0.1 / 0.0 ms | 26 / 12 ms, before Listing | 46 / 25 ms | 2.4 / 0.7 ms | done |
 | gzip stream of 512 MiB | none | 0 | none | the whole open | 0.3 / 0.2 ms | done | 0.0 ms / done |
+| RAR 5 with a password, key derivation of 2^22 iterations (#566, macOS) | Reading, Listing, Password | 7 | 0.7 ms | 100 ms, before Password (the sink's pace) | 282 ms | 0.2 ms | 0.1 ms |
 
 ### Desktop
 
@@ -232,6 +233,7 @@ skipped. The phase names are those of `OpenPhase`, with two to add.
 | Detecting | `Detecting` (new) | Signatures, end records, a program's scan | bytes scanned | the bytes the scan will read, when it reads more than 1 MiB |
 | Copying | `Copying` | A private copy: joined pieces, an entry opened as an archive | bytes written; decoded bytes for a solid predecessor | the declared size |
 | Reading | `Reading` | Headers or directory, and the decode a format needs to find them | source bytes read; entries found; decoded bytes where a decode is needed | file or directory size; the recorded entry count |
+| Password | `Password` (#566) | Deriving the key of the password the archive was opened with, which reads nothing; between or after reads | iterations as steps | the iterations the archive declares |
 | Checking | `Checking` | Each entry's own header against the directory | entries | the count |
 | Verifying | `Verifying` | Reading the same headers again | entries; bytes re-read | the count; the directory size |
 | Listing | `Listing` | Names and the core listing | entries | the count |
@@ -328,11 +330,11 @@ end by itself at its next read or check.
   thread blocked in `ReadFile`, or overlapped reads canceled with
   `CancelIoEx`, end many network reads early. Whether a redirector honors
   them varies; adopt them only with a measurement on an SMB share.
-- **Library calls without a hook** (rars key derivation, the `sevenz-rust2`
-  header parse, the `zip` crate's `try_new`) are bounded CPU work, not
-  blocked I/O. They need a cancellation hook upstream (rars on the
-  ArcForge branch, per its sync policy) or the same abandon-the-thread
-  containment.
+- **Library calls without a hook** (the `sevenz-rust2` header parse, the
+  `zip` crate's `try_new`) are bounded CPU work, not blocked I/O. They need
+  a cancellation hook upstream or the same abandon-the-thread containment.
+  rars key derivation got its hook on the ArcForge branch (#566): an
+  observer that reports and can stop it every 4096 iterations.
 - **The CLI** already ends the process 2 s after the first signal, which
   bounds every case at the cost of an abrupt exit; that stays.
 - A **helper process** per open would make every case killable, but costs a
@@ -391,9 +393,9 @@ same measurement: the next open waited as long as the blocked read in the
    on drop.
 5. #565: counters for the desktop's list preparation, and the percentage
    and estimate rules in the desktop and CLI.
-6. #566: progress and Cancel for RAR 5 key derivation at open (rars, on
-   the ArcForge branch). Last, because it needs an upstream change and
-   only archives with raised iteration counts take long.
+6. #566 (done): progress and Cancel for RAR 5 key derivation at open
+   (rars, on the ArcForge branch), and one derivation per distinct key per
+   open.
 
 ## Not checked
 

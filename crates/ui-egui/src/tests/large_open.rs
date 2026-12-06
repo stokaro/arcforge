@@ -18,6 +18,7 @@ fn reports_open_progress(status: &str) -> bool {
         "Verifying entry headers… ",
         "Reading names… ",
         "Copying the archive to a private file… ",
+        "Checking the password…",
         "Preparing the list of ",
     ]
     .iter()
@@ -216,6 +217,28 @@ fn a_private_copy_shows_how_far_it_has_come() {
     let status = open_progress_status(&sample);
     assert!(reports_open_progress(&status), "{status}");
     assert!(status.contains(" of "), "{status}");
+}
+
+/// A password's key derivation reads nothing; the status says what it is
+/// and how far it has come, and never 100% before the next phase.
+#[test]
+fn a_password_check_shows_its_share_done() {
+    use arcforge_core::archive::{OpenPhase, OpenProgress};
+    let status = open_progress_status(&OpenProgress::steps(
+        OpenPhase::Password,
+        1 << 16,
+        Some(1 << 18),
+    ));
+    assert!(reports_open_progress(&status), "{status}");
+    assert_eq!(status, "Checking the password… 25%");
+    assert_eq!(
+        open_progress_status(&OpenProgress::steps(OpenPhase::Password, 9, Some(9))),
+        "Checking the password… 99%"
+    );
+    assert_eq!(
+        open_progress_status(&OpenProgress::new(OpenPhase::Password)),
+        "Checking the password…"
+    );
 }
 
 fn millis(duration: Duration) -> String {

@@ -27,6 +27,8 @@ mod encrypted_edit_tests;
 #[cfg(test)]
 mod header_encrypted_tests;
 #[cfg(test)]
+pub(in crate::archive) mod key_derivation_tests;
+#[cfg(test)]
 mod password_tests;
 mod recovery;
 #[cfg(test)]
@@ -63,6 +65,7 @@ pub use recovery::{
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -73,7 +76,8 @@ use same_file::Handle;
 use rars::filename::LegacyNameEncoding;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, ArchiveReader, ErrorKind, ReadCancellation,
+    ArchiveReadOptions, ArchiveReader, ErrorKind, KeyCache, KeyDerivationProgress,
+    ReadCancellation,
 };
 use sha2::{Digest, Sha256};
 
@@ -547,8 +551,15 @@ impl RarProvider {
         let ProviderSource { path, file, meter } = source;
         let stamp = Stamp::of(&file)?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
+        // Every parse of this open, each volume of a set included, derives
+        // a password's key through one cache, which the archive keeps; the
+        // open reports each derivation and stops it on Cancel.
+        let key_watch = KeyWatch::default();
+        let keys = key_watch.cache();
+        let _watching = key_watch.watch(progress, cancel);
         let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
+            .with_keys(&keys)
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.map(ArchivePassword::expose);
@@ -725,6 +736,8 @@ impl RarProvider {
             legacy_separator,
             password: Mutex::new(None),
             volumes: set,
+            keys: Arc::clone(&keys),
+            key_watch: key_watch.clone(),
         };
         if let Some(password) = password {
             if headers_encrypted {
@@ -1695,6 +1708,90 @@ pub(super) struct RarSession {
     /// then its first volume, and `members` the set's members with each
     /// split member folded into one.
     volumes: Option<Arc<volumes::VolumeSet>>,
+    /// The keys the archive's parse derived and its reads derive, shared
+    /// with the archive: a password checked against a file's check value
+    /// is not derived again to read the file.
+    keys: Arc<KeyCache>,
+    /// What sees the derivations of `keys`.
+    key_watch: KeyWatch,
+}
+
+/// What sees the key derivations of one archive's key cache, which the
+/// archive keeps: while the open runs, its progress sink and its Cancel;
+/// while a later password check runs, that check's Cancel; otherwise
+/// nothing, so the cache never holds a finished open's sink.
+#[derive(Clone, Default)]
+struct KeyWatch(Arc<Mutex<Option<(OpenProgressSink, CancellationToken)>>>);
+
+impl std::fmt::Debug for KeyWatch {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("KeyWatch")
+            .field(&self.is_watching())
+            .finish()
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// RAR 5 key derivations started on this thread, for tests.
+    pub(super) static KEY_DERIVATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl KeyWatch {
+    /// A key cache this watch sees.
+    fn cache(&self) -> Arc<KeyCache> {
+        let watch = self.clone();
+        Arc::new(KeyCache::new().with_observer(move |progress| watch.observe(progress)))
+    }
+
+    fn observe(&self, progress: KeyDerivationProgress) -> ControlFlow<()> {
+        #[cfg(test)]
+        if progress.done == 0 {
+            KEY_DERIVATIONS.with(|count| count.set(count.get() + 1));
+        }
+        let watching = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((sink, cancel)) = &*watching else {
+            return ControlFlow::Continue(());
+        };
+        if cancel.is_cancelled() {
+            return ControlFlow::Break(());
+        }
+        let sample = OpenProgress::steps(OpenPhase::Password, progress.done, Some(progress.total));
+        if progress.done == progress.total {
+            sink.finish(sample);
+        } else {
+            sink.report(sample);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn is_watching(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
+    /// Report to `sink` and stop on `cancel` until the guard drops.
+    fn watch(&self, sink: &OpenProgressSink, cancel: &CancellationToken) -> KeyWatching<'_> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((sink.clone(), cancel.clone()));
+        KeyWatching(self)
+    }
+}
+
+/// Watching a cache's derivations, until dropped.
+struct KeyWatching<'a>(&'a KeyWatch);
+
+impl Drop for KeyWatching<'_> {
+    fn drop(&mut self) {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+    }
 }
 
 /// The password a session keeps.
@@ -1978,7 +2075,7 @@ impl RarSession {
         let Some(file) = self.rar5_header(index) else {
             return error;
         };
-        match file.password_matches(password.expose()) {
+        match file.password_matches_with(password.expose(), &self.keys) {
             Ok(Some(false)) => ArchiveError::WrongPassword {
                 entry_id: Some(id),
                 evidence: PasswordEvidence::CheckValue,
@@ -2314,9 +2411,13 @@ impl ArchiveSession for RarSession {
         let candidate =
             wanted.or_else(|| (0..self.members.len()).find(|&index| self.has_check_value(index)));
         cancel.check()?;
+        // An open watches the derivation already; a later check watches it
+        // for its own Cancel.
+        let _watching = (!self.key_watch.is_watching())
+            .then(|| self.key_watch.watch(&OpenProgressSink::default(), cancel));
         let checked = match candidate.and_then(|index| self.rar5_header(index)) {
             Some(file) => match file
-                .password_matches(password.expose())
+                .password_matches_with(password.expose(), &self.keys)
                 .map_err(|error| map_error(&error, entry))?
             {
                 Some(true) => true,
