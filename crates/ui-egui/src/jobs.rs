@@ -22,7 +22,7 @@ use arcforge_core::archive::{
     plan_new_archive_inputs, plan_new_folder, plan_portable_cleanup_with_progress,
     plan_rename_with_edits, preview_entry_payload, preview_extraction, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    test_limits_of, validate_archive_comment,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -2294,7 +2294,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                 snapshot,
                 &selection,
                 mode,
-                &test_limits_of(snapshot),
+                &StreamLimits::user_started(),
                 &request.cancel,
                 &mut |step| {
                     // The progress channel carries extraction progress; a

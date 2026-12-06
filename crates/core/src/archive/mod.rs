@@ -68,15 +68,16 @@ pub use apple_double_inspect::{
 };
 pub use capabilities::*;
 pub use checksums::{
-    ChecksumCheck, ChecksumListError, ChecksumReport, ChecksumResult, ListedChecksum,
-    MAX_LIST_BYTES, MAX_LIST_LINES, checksum_list, list_line, parse_checksum_list,
-    verify_checksums,
+    ChecksumCheck, ChecksumCheckError, ChecksumChecks, ChecksumList, ChecksumListError,
+    ChecksumListFile, ChecksumReport, ChecksumResult, ChecksumRun, ChecksumSummary, ListedChecksum,
+    check_checksums, checksum_list, list_line, parse_checksum_list, verify_checksums,
 };
 pub use container::*;
 pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
-    ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
+    ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, MAX_RAR_COMMENT_BYTES,
+    MAX_RAR15_COMMENT_BYTES, MAX_ZIP_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
     check_new_folders, check_staged_files, copy_name, plan_copy, plan_move, plan_new_folder,
     plan_rename, plan_rename_with_edits, project_names, validate_archive_comment,
 };
@@ -95,7 +96,6 @@ pub use inputs::{
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
-    test_limits, test_limits_of,
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;

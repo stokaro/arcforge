@@ -10,15 +10,15 @@ use super::{
     EntryKind, NameState,
 };
 
-const MAX_TREE_BYTES: usize = 32 * 1024 * 1024;
-const MAX_RECORDS: usize = 100_000;
-
 enum Record {
     Directory { explicit: bool },
     File { id: EntryId, size: u64 },
 }
 
-/// Complete, validated view before a single byte is emitted to MC.
+/// Complete, validated view before a single byte is emitted to MC. The
+/// user entered the archive in Midnight Commander and waits for it, so the
+/// view has no count or size limit of its own: it holds each path and its
+/// folded form, and grows with the listing the open already holds (#543).
 pub struct McArchiveTree {
     records: BTreeMap<String, Record>,
     revision: String,
@@ -34,7 +34,6 @@ impl McArchiveTree {
         snapshot.session.verify_metadata(limits, cancel)?;
         let mut records = BTreeMap::new();
         let mut aliases = HashSet::new();
-        let mut remaining = MAX_TREE_BYTES;
         for entry in &snapshot.entries {
             cancel.check()?;
             if entry.name.state != NameState::Resolved || entry.encrypted {
@@ -77,12 +76,11 @@ impl McArchiveTree {
                 add(
                     &mut records,
                     &mut aliases,
-                    &mut remaining,
                     &path[..separator],
                     Record::Directory { explicit: false },
                 )?;
             }
-            add(&mut records, &mut aliases, &mut remaining, path, record)?;
+            add(&mut records, &mut aliases, path, record)?;
         }
         Ok(Self {
             records,
@@ -167,7 +165,6 @@ fn validate_copyout_leaf(path: &str) -> Result<(), ArchiveError> {
 fn add(
     records: &mut BTreeMap<String, Record>,
     aliases: &mut HashSet<String>,
-    remaining: &mut usize,
     path: &str,
     record: Record,
 ) -> Result<(), ArchiveError> {
@@ -184,12 +181,6 @@ fn add(
         ));
     }
     let alias = portable_collision_key(path);
-    *remaining = remaining
-        .checked_sub(path.len() + alias.len())
-        .ok_or_else(|| invalid("the view exceeds its name budget"))?;
-    if records.len() >= MAX_RECORDS {
-        return Err(invalid("the view contains too many paths"));
-    }
     if !aliases.insert(alias) {
         return Err(invalid(
             "names collide after case folding or Unicode normalization",

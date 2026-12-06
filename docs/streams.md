@@ -60,9 +60,9 @@ Test reports an entry as verified only when a check in the format covered all of
 The decoder enforces these budgets while it reads, and checks cancellation between reads:
 
 - Decoded bytes: the preview limit for Preview. Extract and Test, which the user starts and can stop, have no output limit, as for ZIP: extraction stops while 256 MiB (less on a small volume) are still free on the destination ([extraction limits](zip-browser.md#default-extraction-limits)). When the size is recorded (XZ, lzip, `.lzma`) and would leave less than that, nothing is written; a gzip, bzip2, Zstandard, Brotli, zlib or compress stream, which records none, is written until the reserve is reached and the partial file is reported. A limit that a CLI flag sets applies in the same way. Progress shows the bytes decoded.
-- Input bytes: the read budget of the operation. Extract has none; Test may read the file a few times over.
+- Input bytes: the read budget of the operation. Extract and Test have none.
 - Time: the deadline of the operation that reads. Opening and Preview have the archive limits' short deadline; Extract and Test have none, and Stop ends them.
-- Memory: 256 MiB for the decoder's window or dictionary. lzip and `.lzma` dictionaries and Zstandard windows are checked against their headers before decoding; XZ uses the decoder's own memory limit.
+- Memory: 256 MiB for the decoder's window or dictionary. lzip and `.lzma` dictionaries and Zstandard windows are checked against their headers before decoding; XZ uses the decoder's own memory limit. [Size and work limits](reference/limits.md) lists this and the other limits that remain.
 
 Opening reads a few KiB of headers. For XZ it also walks back from the end of the file through each stream's footer, index and header to sum the recorded sizes, and for lzip through each member's trailer. Both walks spend the read budget, stop at the deadline or a cancel, and give up after 4,096 streams or members, or on an index over 1 MiB, leaving the size unknown; decoding still reads every stream. A gzip header longer than the facts read (RFC 1952 sets no limit on its name or comment) opens without the stored name and comment.
 

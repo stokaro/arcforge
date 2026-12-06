@@ -1043,6 +1043,27 @@ fn linux_mount_group_policy_uses_the_exact_mounts_superblock_options() {
     assert_eq!(linux_mount_inherits_group(mounts, b"45"), None);
 }
 
+/// The mount table used to be read whole and refused past 4 MiB (#543); a
+/// host with many mounts has a longer one. It is read a line at a time.
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_mount_group_policy_reads_a_long_mount_table_a_line_at_a_time() {
+    let mut mounts = Vec::new();
+    let mut id = 100_u64;
+    while mounts.len() < 6 << 20 {
+        mounts.extend_from_slice(
+            format!("{id} 29 0:{id} / /run/containers/{id:0>64} rw - overlay overlay rw\n")
+                .as_bytes(),
+        );
+        id += 1;
+    }
+    mounts.extend_from_slice(b"41 29 8:1 / /mnt/a rw shared:1 - ext4 /dev/vda rw,grpid\n");
+    let read = |id: &[u8]| linux_mount_table_inherits_group(std::io::Cursor::new(&mounts), id);
+    assert_eq!(read(b"41").unwrap(), Some(true));
+    assert_eq!(read(b"100").unwrap(), Some(false));
+    assert_eq!(read(b"40").unwrap(), None);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn overlay_group_probe_matches_direct_creation_without_a_public_name() {

@@ -36,6 +36,7 @@ use super::{
 mod entries;
 mod header;
 mod index;
+pub(in crate::archive) use index::spill_file;
 mod input;
 mod parse;
 mod pax;
@@ -384,18 +385,12 @@ pub(super) fn open(
             )?
             .metered(&meter);
             let mut listing = parse::list(&mut input, walk, false, &mut report)?;
-            // Record padding after the end marker is zeros, at most a few
-            // KiB. Anything else is reported, never read as members.
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);
             if rest > 0 && listing.damage.is_none() {
-                if rest > TRAILING_SCAN {
-                    listing.trailing_data = true;
-                } else {
-                    let mut tail = vec![0; rest as usize];
-                    input.read_exact_at(after, &mut tail)?;
-                    listing.trailing_data |= tail.iter().any(|&byte| byte != 0);
-                }
+                let entries = listing.members.len() as u64;
+                listing.trailing_data |=
+                    !zeros_to_end(&mut input, (after, rest), entries, &mut report)?;
             }
             let reached = input.position_in_file();
             (listing, None, input.bytes_read(), 0, reached)
@@ -519,9 +514,45 @@ impl Seek for Counted<'_> {
     }
 }
 
-/// How many bytes after the end marker of a raw TAR are read to tell
-/// record padding from other data.
-const TRAILING_SCAN: u64 = 1024 * 1024;
+/// The piece of the tail after a raw TAR's end marker read at a time.
+const TRAILING_PIECE: u64 = 1024 * 1024;
+
+/// Whether the `rest` bytes of `input` from `after`, the tail after the end
+/// marker, are all zeros. Record padding is zeros: a few KiB from tar, more
+/// from a tape or a disk image padded to its block. Anything else is
+/// reported, never read as members, and turns editing off, as a save would
+/// lose it. The tail is read in pieces to its end, or to its first byte
+/// that is not zero (#543), under the open's read budget: a script's read
+/// limit or a background budget the tail passes stops the open there, as
+/// any other read past it does, rather than calling zeros data. Each read
+/// checks for Cancel, and progress goes on with the `entries` listed.
+fn zeros_to_end(
+    input: &mut FileInput,
+    (after, rest): (u64, u64),
+    entries: u64,
+    report: parse::ListProgress<'_>,
+) -> Result<bool, ArchiveError> {
+    let mut piece = vec![0; rest.min(TRAILING_PIECE) as usize];
+    let mut offset = after;
+    let mut reported = after;
+    let end = after + rest;
+    while offset < end {
+        let length = (end - offset).min(TRAILING_PIECE) as usize;
+        input.read_exact_at(offset, &mut piece[..length])?;
+        if piece[..length].iter().any(|&byte| byte != 0) {
+            return Ok(false);
+        }
+        offset += length as u64;
+        if offset - reported >= TRAILING_REPORT_EVERY {
+            report(offset, entries);
+            reported = offset;
+        }
+    }
+    Ok(true)
+}
+
+/// How often the check of a long tail reports progress, in bytes.
+const TRAILING_REPORT_EVERY: u64 = 4 * TRAILING_PIECE;
 
 #[allow(clippy::too_many_arguments)]
 fn finish_open(

@@ -960,11 +960,12 @@ fn first_volume_names_cover_widths_and_self_extracting_volumes() {
     );
 }
 
-/// Test and Hash take their read allowance from every volume of a set, not
-/// from the volume that was opened (#84).
+/// A set's archive bytes are every volume's, not the opened volume's
+/// (#84), and a test reads them all: it has no read allowance of its own
+/// (#543).
 #[test]
-fn a_set_counts_every_volume_for_the_test_s_read_allowance() {
-    use super::super::{test_limits, test_limits_of};
+fn a_set_counts_every_volume_and_a_test_reads_them_all() {
+    use super::super::{IntegrityMode, TestOutcome, test_archive};
     let scratch = Scratch::new();
     let volumes = write_set(
         &scratch.0.join("set.rar"),
@@ -980,11 +981,18 @@ fn a_set_counts_every_volume_for_the_test_s_read_allowance() {
     let last = volumes.last().unwrap();
     let snapshot = open(last).unwrap();
     assert_eq!(snapshot.archive_bytes(), total);
-    assert_eq!(
-        test_limits_of(&snapshot).max_read_bytes,
-        test_limits(total).max_read_bytes
-    );
     assert!(total > fs::metadata(last).unwrap().len());
+    let report = test_archive(
+        &snapshot,
+        &std::collections::BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
+    assert!(report.bytes_read >= total - fs::metadata(last).unwrap().len());
 }
 
 /// A set whose volumes differ in the case of their extension, as one

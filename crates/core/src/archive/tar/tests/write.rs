@@ -762,6 +762,50 @@ fn editing_is_off_when_a_save_would_lose_trailing_data() {
     );
 }
 
+/// Padding after the end marker is zeros, however long: a tape or disk
+/// image pads to its block. Only the first 1 MiB used to be read, and a
+/// longer tail turned editing off (#543); the whole tail is read now, and a
+/// byte that is not zero at its end still turns editing off. The tail is a
+/// hole in a sparse file.
+#[test]
+fn a_long_tail_of_zeros_after_the_end_marker_keeps_editing_on() {
+    let folder = Folder::new();
+    let tail = 8 << 20;
+    let zeros = folder.write("zeros.tar", &rich_archive());
+    let file = fs::OpenOptions::new().write(true).open(&zeros).unwrap();
+    file.set_len(file.metadata().unwrap().len() + tail).unwrap();
+    let opened = |path: &Path| {
+        super::super::super::open_archive(
+            path,
+            &super::super::super::FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    };
+    let source = opened(&zeros);
+    assert!(
+        source.capabilities().supports(ArchiveCapability::SaveCopy),
+        "{:?}",
+        source.warnings
+    );
+    let output = folder.path("saved.tar");
+    let removed = BTreeSet::from([id(&source, "docs/drop.txt")]);
+    save(
+        &source,
+        edits(&removed, &Renames::new()),
+        SaveTarget::NewFile(&output),
+    )
+    .unwrap();
+    assert_eq!(opened(&output).entries.len(), source.entries.len() - 1);
+
+    let mut bytes = fs::read(&zeros).unwrap();
+    *bytes.last_mut().unwrap() = 1;
+    let data = folder.write("data.tar", &bytes);
+    let source = opened(&data);
+    assert!(!source.capabilities().supports(ArchiveCapability::SaveCopy));
+}
+
 #[test]
 fn a_saved_copy_keeps_both_suffixes_of_a_compressed_tar() {
     use super::super::split_name;
