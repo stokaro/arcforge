@@ -532,6 +532,7 @@ fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
     configure_style(&context);
     let mut workspace = ArchiveWorkspace {
         favorites_rows: vec![FavoritesRow {
+            root_id: egui::Id::NULL,
             path: PathBuf::from("Sample location"),
             label: "Sample location".into(),
             depth: 0,
@@ -623,6 +624,7 @@ fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
         show_inspector: true,
         sidebar_width: 220.0,
         favorites_rows: vec![FavoritesRow {
+            root_id: egui::Id::NULL,
             path: PathBuf::from("Desk"),
             label: "Desk".into(),
             depth: 0,

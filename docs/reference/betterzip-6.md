@@ -824,6 +824,13 @@ and reorder commands. The list ends above these controls. The workspace status
 strip reserves space for the version and operation controls before laying out
 long messages.
 
+In Files, Tab can focus a visible folder or archive row. Shift+F10 or the
+Menu key opens that row's context menu. Escape returns focus to the row.
+Opening the menu preserves the selection in the archive contents. The same
+menu and commands are available by pointer and keyboard.
+[Windows keyboard shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows) ·
+[GNOME Menu key](https://help.gnome.org/gnome-help/keyboard-key-menu.html)
+
 On macOS, the native titlebar backing and AppKit split view use the pane
 widths measured after the workspace lays out both panes in the current
 frame. The Files divider is aligned to the closest backing pixel, including

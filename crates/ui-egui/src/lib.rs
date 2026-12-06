@@ -478,6 +478,7 @@ enum FavoritesRowKind {
 
 #[derive(Clone)]
 struct FavoritesRow {
+    root_id: egui::Id,
     path: PathBuf,
     label: String,
     depth: usize,
@@ -6871,10 +6872,17 @@ impl ArchiveWorkspace {
                                 }
                                 continue;
                             }
-                            let (rect, response) = ui.allocate_exact_size(
-                                egui::vec2(content_width, METRICS.sidebar_row),
-                                egui::Sense::click(),
-                            );
+                            let (_, rect) =
+                                ui.allocate_space(egui::vec2(content_width, METRICS.sidebar_row));
+                            // Scroll virtualization and an arriving directory scan can move
+                            // a row. Its keyboard focus follows the path, not its index.
+                            let id = ui.make_persistent_id((
+                                row.root_id,
+                                &row.path,
+                                row.depth,
+                                std::mem::discriminant(&row.kind),
+                            ));
+                            let response = ui.interact(rect, id, egui::Sense::click());
                             #[cfg(feature = "native-capture")]
                             if matches!(
                                 row.kind,
@@ -6904,6 +6912,22 @@ impl ArchiveWorkspace {
                             let enabled = !self.native_picker_pending()
                                 && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
                             let contrast = appearance::system_contrast(ui.ctx());
+                            let focus_rect = response.interact_rect.shrink(1.0);
+                            if enabled && response.has_focus() && focus_rect.is_positive() {
+                                let color = contrast.map_or_else(selection_color, |colors| {
+                                    if selected {
+                                        colors.selected_text
+                                    } else {
+                                        colors.window_text
+                                    }
+                                });
+                                ui.painter().rect_stroke(
+                                    focus_rect,
+                                    5,
+                                    egui::Stroke::new(1.0, color),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
                             let color = if let Some(colors) = contrast {
                                 if selected {
                                     colors.selected_text
@@ -7130,24 +7154,34 @@ impl ArchiveWorkspace {
                             };
                             let (context_click, control_release) =
                                 row_menu::row_context_click(&response);
-                            if context_click
-                                && self.workspace_idle()
-                                && !self.native_picker_pending()
-                                && matches!(
-                                    row.kind,
-                                    FavoritesRowKind::Archive | FavoritesRowKind::Directory { .. }
-                                )
-                            {
-                                let anchor = ui
-                                    .ctx()
-                                    .pointer_interact_pos()
-                                    .unwrap_or(response.rect.left_bottom());
-                                row_menu = Some((row.clone(), anchor));
+                            if matches!(
+                                row.kind,
+                                FavoritesRowKind::Archive | FavoritesRowKind::Directory { .. }
+                            ) {
+                                if context_click
+                                    && self.workspace_idle()
+                                    && !self.native_picker_pending()
+                                {
+                                    let anchor = ui
+                                        .ctx()
+                                        .pointer_interact_pos()
+                                        .unwrap_or(response.rect.left_bottom());
+                                    row_menu = Some((row.clone(), anchor, None));
+                                } else if enabled
+                                    && response.has_focus()
+                                    && focus_rect.is_positive()
+                                    && self.keyboard_context_menu_pressed(ui.ctx())
+                                {
+                                    row_menu =
+                                        Some((row.clone(), focus_rect.left_bottom(), Some(id)));
+                                }
                             }
                             if response.on_hover_text(tip).clicked()
                                 && enabled
                                 && !context_click
                                 && !control_release
+                                && !self.drawn_menu_open()
+                                && row_menu.is_none()
                             {
                                 match row.kind {
                                     FavoritesRowKind::Directory { .. } => {
@@ -7162,8 +7196,8 @@ impl ArchiveWorkspace {
                         }
                     },
                 );
-                if let Some((row, anchor)) = row_menu {
-                    self.open_files_context_menu(row, anchor, ui.ctx());
+                if let Some((row, anchor, focus)) = row_menu {
+                    self.open_files_context_menu(row, anchor, ui.ctx(), focus);
                 }
                 if let Some(path) = toggle {
                     self.toggle_place(path);
@@ -10273,7 +10307,7 @@ fn build_favorites_rows(
         path: &Path,
         label: &str,
         depth: usize,
-        status: Option<&str>,
+        root_id: egui::Id,
     ) {
         if rows.len() >= MAX_ROWS || depth > 32 {
             return;
@@ -10281,6 +10315,7 @@ fn build_favorites_rows(
         let listing = browser.listing(path);
         let is_expanded = expanded.contains(path);
         rows.push(FavoritesRow {
+            root_id,
             path: path.to_path_buf(),
             label: label.to_owned(),
             depth,
@@ -10288,12 +10323,13 @@ fn build_favorites_rows(
                 expanded: is_expanded,
                 count: listing.and_then(|listing| listing.supported_archive_count()),
             },
-            status: status.map(str::to_owned),
+            status: None,
         });
         if !is_expanded {
             return;
         }
         let notice = |label: String| FavoritesRow {
+            root_id,
             path: path.to_path_buf(),
             label,
             depth: depth + 1,
@@ -10322,11 +10358,12 @@ fn build_favorites_rows(
                     &entry.path,
                     &entry.label,
                     depth + 1,
-                    None,
+                    root_id,
                 );
             } else if entry.is_supported_archive {
                 visible = true;
                 rows.push(FavoritesRow {
+                    root_id,
                     path: entry.path.clone(),
                     label: entry.label.clone(),
                     depth: depth + 1,
@@ -10357,6 +10394,11 @@ fn build_favorites_rows(
 
     let mut rows = Vec::new();
     for place in browser.roots() {
+        let start = rows.len();
+        // System locations can name the same directory. The two trees keep
+        // distinct widget identities even when their descendants share paths.
+        let system_label = (!place.custom).then_some(&place.label);
+        let root_id = egui::Id::unique(("Files root", &place.path, system_label));
         append_directory(
             &mut rows,
             browser,
@@ -10364,8 +10406,11 @@ fn build_favorites_rows(
             &place.path,
             &place.label,
             0,
-            place.status.detail(),
+            root_id,
         );
+        if let Some(row) = rows.get_mut(start) {
+            row.status = place.status.detail().map(str::to_owned);
+        }
     }
     if !query.is_empty() {
         let query = query.to_lowercase();

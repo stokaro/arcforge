@@ -560,6 +560,7 @@ impl ArchiveWorkspace {
         row: FavoritesRow,
         anchor: egui::Pos2,
         context: &egui::Context,
+        return_focus: Option<egui::Id>,
     ) {
         use self::FilesAction as Action;
 
@@ -673,6 +674,10 @@ impl ArchiveWorkspace {
             }
             FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => return,
         };
+        if return_focus.is_some() {
+            self.open_keyboard_menu(entries, anchor, return_focus);
+            return;
+        }
         self.open_context_menu(entries, anchor);
         let pressed_at = context.input(|input| input.time);
         if let Some(pending) = self.opened_menu() {
@@ -867,8 +872,22 @@ impl ArchiveWorkspace {
         )
     }
 
+    /// Ask for the context menu of the control that currently has focus.
+    pub(super) fn keyboard_context_menu_pressed(&self, context: &egui::Context) -> bool {
+        !context.text_edit_focused()
+            && !egui::Popup::is_any_open(context)
+            && self.workspace_idle()
+            && !self.native_picker_pending()
+            && !self.drawn_menu_open()
+            && self.context_menu.is_none()
+            && context.input_mut(|input| {
+                input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)
+                    || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu)
+            })
+    }
+
     /// Shift+F10 and the Menu key open the focused column header's menu or
-    /// the menu for the selected row on Windows and Linux.
+    /// the menu for the selected archive row on Windows and Linux.
     pub(super) fn keyboard_context_menu(
         &mut self,
         context: &egui::Context,
@@ -876,22 +895,7 @@ impl ArchiveWorkspace {
     ) {
         // Only use a row or header drawn in this layout pass.
         let selected_rect = self.selected_row_rect.take();
-        if cfg!(target_os = "macos")
-            || context.text_edit_focused()
-            || egui::Popup::is_any_open(context)
-        {
-            return;
-        }
-        // The keyboard's menu key and Shift+F10, as on Windows and in GTK.
-        let pressed = context.input_mut(|input| {
-            input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)
-                || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu)
-        });
-        if !pressed
-            || !self.workspace_idle()
-            || self.drawn_menu_open()
-            || self.context_menu.is_some()
-        {
+        if cfg!(target_os = "macos") || !self.keyboard_context_menu_pressed(context) {
             return;
         }
         let Some(document) = self.document.clone() else {
