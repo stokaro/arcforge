@@ -416,6 +416,68 @@ fn two_entries_can_swap_names() {
     assert_tests_clean(&output);
 }
 
+/// A save used to refuse an archive with a file comment over 1 MiB, and
+/// opening turned editing off for an archive comment over 1 MiB (#543).
+/// rars holds each comment as one buffer while it writes; a save keeps
+/// comments of any size byte for byte.
+#[test]
+fn a_save_keeps_archive_and_file_comments_over_one_mib() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("comments.rar");
+    let archive_comment: Vec<u8> = (0..(2 << 20))
+        .map(|index| b'a' + (index % 26) as u8)
+        .collect();
+    let file_comment: Vec<u8> = (0..(3 << 20) / 2)
+        .map(|index| b'A' + (index % 23) as u8)
+        .collect();
+    let mut builder =
+        rars::Builder::new(rars::ArchiveVersion::Rar50).comment(Some(archive_comment.clone()));
+    builder
+        .add_bytes(b"kept.txt".to_vec(), b"kept\n".to_vec(), None, None)
+        .unwrap();
+    let kept = builder.member_ids().last().unwrap();
+    builder
+        .set_file_comment_by_id(kept, Some(file_comment.clone()))
+        .unwrap();
+    builder
+        .add_bytes(b"deleted.txt".to_vec(), b"deleted\n".to_vec(), None, None)
+        .unwrap();
+    builder.write_to_path(&path, None).unwrap();
+
+    let source = super::super::open_archive(
+        &path,
+        &super::super::FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(source.capabilities().supports(ArchiveCapability::SaveCopy));
+    let output = scratch.0.join("saved.rar");
+    let removed = BTreeSet::from([id(&source, "deleted.txt")]);
+    save_archive(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+
+    let written = rars::ArchiveReader::read_path(&output).unwrap();
+    let mut comment = written.comment(None).unwrap().unwrap();
+    while comment.last() == Some(&0) {
+        comment.pop();
+    }
+    assert!(comment == archive_comment, "the archive comment changed");
+    let comments = written.member_comments(None).unwrap();
+    assert_eq!(comments.len(), 1);
+    assert!(
+        comments[0].as_deref() == Some(file_comment.as_slice()),
+        "the file comment changed"
+    );
+    assert_tests_clean(&output);
+}
+
 #[test]
 fn the_comment_is_set_changed_and_cleared() {
     for version in RarVersion::ALL {

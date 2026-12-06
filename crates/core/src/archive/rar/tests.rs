@@ -366,18 +366,67 @@ fn the_archive_comment_is_shown() {
     );
 }
 
+/// RAR writes comments of at most 256 KB; opening used to decode at most
+/// 1 MiB of one and turned editing off past that (#543). An open the user
+/// started reads a comment of any size, which rars holds as one buffer.
 #[test]
-fn a_comment_longer_than_rar_writes_is_not_decoded_and_the_files_still_open() {
+fn a_comment_longer_than_rar_writes_opens_whole_and_keeps_editing_on() {
     let scratch = Scratch::new();
     let path = scratch.0.join("long-comment.rar");
-    // RAR limits comments to 256 KB; opening decodes up to 1 MiB.
+    let text = "x".repeat(2 << 20);
+    let mut builder =
+        rars::Builder::new(rars::ArchiveVersion::Rar50).comment(Some(text.as_bytes().to_vec()));
+    builder
+        .add_bytes(b"inside.txt".to_vec(), b"inside\n".to_vec(), None, None)
+        .unwrap();
+    builder.write_to_path(&path, None).unwrap();
+    let snapshot = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(names(&snapshot), ["inside.txt"]);
+    assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    let properties = archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(properties.comment.text.as_deref(), Some(text.as_str()));
+    assert!(
+        snapshot
+            .capabilities()
+            .supports(super::super::ArchiveCapability::SaveCopy)
+    );
+}
+
+/// Background work keeps its metadata budget: a comment over it is not
+/// decoded, the files still open, and editing is off, as a save could not
+/// keep a comment it did not read.
+#[test]
+fn a_comment_over_a_background_budget_is_not_decoded_and_the_files_still_open() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("long-comment.rar");
     let mut builder =
         rars::Builder::new(rars::ArchiveVersion::Rar50).comment(Some(b"x".repeat(2 << 20)));
     builder
         .add_bytes(b"inside.txt".to_vec(), b"inside\n".to_vec(), None, None)
         .unwrap();
     builder.write_to_path(&path, None).unwrap();
-    let snapshot = open(&path).unwrap();
+    let snapshot = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits {
+            max_metadata_bytes: 1 << 20,
+            ..ArchiveLimits::default()
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
     assert_eq!(names(&snapshot), ["inside.txt"]);
     assert!(
         snapshot
