@@ -242,10 +242,27 @@ for that entire interval.
 done" includes the wait for the canceled job on the one worker, then a
 whole open of a one-entry archive.
 
-After #563 the archive's own stages show a new status at least every
-112 ms on both platforms. The longest wait left on Linux is preparing
-the list once the archive is read, which shows one status and no counter
-(#565).
+After #563 the archive's own stages showed a new status at least every
+112 ms on both platforms. In that Linux run, the longest wait was in list
+preparation, which still showed one status.
+
+The list-indexing follow-up for #565 reran `measure_desktop_open` twice on
+macOS 27.2.1 ARM64 with the release profile. The range records both runs
+with the same fixture while workspace verification was running.
+
+| Measure | macOS ARM64, with counted indexing |
+| --- | --- |
+| Status lines during the open | 31–37 |
+| First progress status | 26–27 ms |
+| Longest time without a new status | 150–200 ms, before the document or before preparation |
+| Preparing the list, after the archive is read | 209–302 ms |
+| Whole open | 2,904–3,319 ms |
+| Stop while reading: Stop shown / next open done | 0 ms / 9–11 ms |
+| Stop while checking: Stop shown / next open done | 0 ms / 15–25 ms |
+| Stop while preparing the list: Stop shown / next open done | 0 ms / 93–116 ms |
+
+Both runs kept the document absent when Stop ended preparation. The
+next one-entry archive opened after the worker returned.
 
 ### What the numbers say
 
