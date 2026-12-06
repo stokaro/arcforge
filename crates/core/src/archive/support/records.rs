@@ -1715,7 +1715,7 @@ const RAR_CODECS: &[CodecRecord] = &[
         encode: S::Partial,
         evidence: None,
         pending: &[403],
-        note: "RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 take within 1.2 times RAR's time, except the CPU time of non-solid level 3, about 1.3 times (#403).",
+        note: "RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes and times: on the benchmark set levels 3 to 5 take within 1.2 times RAR's time, but at level 3 source code and executables pack about 8% larger than RAR, executables in 1.3 to 1.6 times its time, and on source code levels 4 and 5 take 2.5 to 3 times its CPU time (#403).",
     },
     CodecRecord {
         id: "rar7",
