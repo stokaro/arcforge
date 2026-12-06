@@ -137,10 +137,13 @@ def run(app, output, source):
                 assert looks_dark(final["archive_client"]) == dark_client
                 observed = portal_scheme()
                 assert (observed == 1) == (scheme == 1), "The portal preference changed while capturing the window"
+                # Plasma reads an omitted ColorScheme as BreezeLight.
                 configured = subprocess.check_output([
-                    "kreadconfig6", "--file", "kdeglobals", "--group", "General", "--key", "ColorScheme",
+                    "kreadconfig6", "--file", "kdeglobals", "--group", "General",
+                    "--key", "ColorScheme", "--default", "BreezeLight",
                 ], text=True, timeout=5).strip()
-                assert configured == ("BreezeDark" if scheme == 1 else "BreezeLight"), configured
+                expected = "BreezeDark" if scheme == 1 else "BreezeLight"
+                assert configured == expected, f"Plasma configured {configured!r}, expected {expected}"
                 report["scenes"][name] = {"portal_scheme": observed, "desktop_scheme": configured,
                                           "luminance": final, "regions": regions}
 
