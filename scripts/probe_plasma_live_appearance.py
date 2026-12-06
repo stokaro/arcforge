@@ -39,13 +39,20 @@ def apply_scheme(output, name):
     ))["scheme"]
 
 
-def colors(image, left, top):
+def sample_regions(left, top):
+    return {
+        "kwin_caption": (left + 88, top - 20, left + 144, top - 11),
+        "archive_client": (left + 315, top + 400, left + 366, top + 430),
+    }
+
+
+def colors(image, regions):
     with Image.open(image) as screenshot:
         gray = screenshot.convert("L")
-        return {
-            "kwin_caption": round(median(gray.crop((left + 88, top - 20, left + 144, top - 11)).getdata())),
-            "archive_client": round(median(gray.crop((left + 315, top + 400, left + 366, top + 430)).getdata())),
-        }
+        for box in regions.values():
+            left, top, right, bottom = box
+            assert 0 <= left < right <= gray.width and 0 <= top < bottom <= gray.height, box
+        return {name: round(median(gray.crop(box).getdata())) for name, box in regions.items()}
 
 
 def looks_dark(level):
@@ -94,6 +101,7 @@ def run(app, output, source):
             assert initial["window_geometry"] == [900, 660] and initial["decoration_mode"] == 2, initial
             report["window"] = initial
             x, y = origin(trace, initial["surface"])
+            regions = sample_regions(x, y)
             report["client_origin"] = [x, y]
             row = wait("the visible selection row", lambda: matching(
                 desktop, process.pid, ("Selection.txt",), pyatspi.STATE_SHOWING,
@@ -106,24 +114,35 @@ def run(app, output, source):
 
             wait("the same file selected", selected)
 
-            def sample(name, scheme, dark_client):
+            def sample(name, scheme, dark_client, saved="system"):
                 report["stage"] = name
                 preview = output / "last-frame.png"
 
                 def matching_tones():
                     subprocess.run(["import", "-window", "root", str(preview)], check=True, timeout=6)
-                    measured = colors(preview, x, y)
+                    measured = colors(preview, regions)
                     report["last_colors"] = measured
                     return (measured if looks_dark(measured["kwin_caption"]) == (scheme == 1)
                             and looks_dark(measured["archive_client"]) == dark_client else None)
 
                 wait(f"the title bar and archive tones at {name}", matching_tones)
                 assert window() == initial and selected(), "The transition did not retain the same window and selection"
+                assert json.loads(settings.read_text()).get("appearance") == saved
+                # Calibrate after the colors settle. Moving the pointer before
+                # the assertion could repaint a client that missed the update.
+                assert origin(trace, initial["surface"]) == (x, y), "The workspace moved outside the sample regions"
                 capture(output, name)
-                final = colors(output / f"{name}.png", x, y)
+                final = colors(output / f"{name}.png", regions)
                 assert looks_dark(final["kwin_caption"]) == (scheme == 1)
                 assert looks_dark(final["archive_client"]) == dark_client
-                report["scenes"][name] = {"portal_scheme": scheme, "luminance": final}
+                observed = portal_scheme()
+                assert (observed == 1) == (scheme == 1), "The portal preference changed while capturing the window"
+                configured = subprocess.check_output([
+                    "kreadconfig6", "--file", "kdeglobals", "--group", "General", "--key", "ColorScheme",
+                ], text=True, timeout=5).strip()
+                assert configured == ("BreezeDark" if scheme == 1 else "BreezeLight"), configured
+                report["scenes"][name] = {"portal_scheme": observed, "desktop_scheme": configured,
+                                          "luminance": final, "regions": regions}
 
             def choose(visible_label, saved):
                 report["stage"] = f"select {visible_label} in Appearance"
@@ -138,11 +157,15 @@ def run(app, output, source):
             dark = apply_scheme(output, "BreezeDark")
             sample("02-system-dark", dark, True)
             choose("Light", "light")
-            sample("03-light-override-under-dark", dark, False)
-            choose("Follow System Style", "system")
-            sample("04-system-dark-restored", dark, True)
+            sample("03-light-override-under-dark", dark, False, "light")
             light = apply_scheme(output, "BreezeLight")
-            sample("05-system-light-restored", light, False)
+            sample("04-light-override-under-light", light, False, "light")
+            dark = apply_scheme(output, "BreezeDark")
+            sample("05-light-override-back-under-dark", dark, False, "light")
+            choose("Follow System Style", "system")
+            sample("06-system-dark-restored", dark, True)
+            light = apply_scheme(output, "BreezeLight")
+            sample("07-system-light-restored", light, False)
             assert archive_path.read_bytes() == original
             report.update(status="passed", archive_unchanged=True)
         except Exception as error:
