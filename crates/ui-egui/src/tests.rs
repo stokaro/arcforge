@@ -6944,6 +6944,49 @@ fn clicking_empty_archive_space_clears_the_selected_file() {
 }
 
 #[test]
+fn icon_names_select_files_and_open_folders() {
+    let fixture = Fixture::new(b"Documents/Guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ViewIcons, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(900.0, 660.0);
+    let root = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (folder_name, _) = painted_text_rect(&root, "Documents").expect("folder tile name");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        folder_name.center(),
+        egui::PointerButton::Primary,
+        2,
+    );
+    assert_eq!(workspace.selection_count(), 1, "clicking the folder name");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        folder_name.center(),
+        egui::PointerButton::Primary,
+        4,
+    );
+    finish_job(&mut workspace);
+    let inside = native_workspace_frame(&context, &mut workspace, size, 8, vec![]);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Documents/"));
+    let (file_name, _) = painted_text_rect(&inside, "Guide.txt").expect("file tile name");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        file_name.center(),
+        egui::PointerButton::Primary,
+        9,
+    );
+    assert_eq!(workspace.selected, Some(0));
+}
+
+#[test]
 fn opening_a_replacement_archive_returns_each_view_to_its_first_entry() {
     let fixture = Fixture::new(b"unused.txt");
     let replacement = fixture.directory.join("replacement.zip");
