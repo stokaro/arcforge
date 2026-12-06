@@ -121,9 +121,9 @@ jobs:
           "$control" false
           test "$("$control" read)" = false
           printf 'effective=false\n' >> "$out/preferences.txt"
-          for trial in 01-control 02-traced 03-traced 04-control \
-                       05-traced 06-control 07-control 08-traced \
-                       09-control 10-traced 11-traced 12-control; do
+          for trial in 01-traced 02-control 03-control 04-traced \
+                       05-control 06-traced 07-traced 08-control \
+                       09-traced 10-control 11-control 12-traced; do
             folder="$out/trial-$trial"
             mkdir "$folder"
             probe="$ARCFORGE_PROBE_CONTROL"

@@ -6,10 +6,10 @@ import sys
 
 
 EVENT_LOOP_PHASES = (
-    "repaint_enqueued", "repaint_received", "redraw_requested", "native_redraw_delivered",
+    "repaint_callback", "repaint_received", "redraw_requested", "native_redraw_delivered",
 )
 METAL_HAL_PHASES = (
-    "hal_present_make_command_buffer", "hal_present_commit", "hal_present_wait_scheduled",
+    "hal_present", "hal_present_make_command_buffer", "hal_present_commit", "hal_present_wait_scheduled",
     "hal_drawable_present", "hal_next_drawable",
 )
 

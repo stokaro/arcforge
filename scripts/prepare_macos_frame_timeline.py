@@ -86,7 +86,7 @@ def main(root, hal_source):
         (
             '                log::trace!("request_repaint_callback: {info:?}");\n',
             mark('                log::trace!("request_repaint_callback: {info:?}");\n',
-                 "repaint_enqueued", "info.viewport_id == ViewportId::ROOT"),
+                 "repaint_callback", "info.viewport_id == ViewportId::ROOT"),
         ),
         (
             "        let mut shared = self.shared.borrow_mut();\n        shared.painter.destroy();\n",
@@ -199,6 +199,12 @@ def instrument_hal(root, source):
     manifest.write_text(text.replace(patch_table, patch_table + 'wgpu-hal = { path = "../traced-wgpu-hal" }\n'))
     instrument(hal, "src/metal/mod.rs", [
         (
+            '        texture: SurfaceTexture,\n    ) -> Result<(), crate::SurfaceError> {\n'
+            '        autoreleasepool(|_| {\n',
+            '        texture: SurfaceTexture,\n    ) -> Result<(), crate::SurfaceError> {\n'
+            + span('        autoreleasepool(|_| {\n', "hal_present"),
+        ),
+        (
             '            let command_buffer = self.shared.raw.commandBuffer().unwrap();\n'
             '            command_buffer.setLabel(Some(ns_string!("(wgpu internal) Present")));\n',
             '            let command_buffer = {\n'
@@ -237,9 +243,12 @@ pub fn flush_arcforge_frame_timeline() {
     instrument(hal, "src/metal/surface.rs", [
         (
             '            render_layer\n                .nextDrawable()\n',
-            '            #[cfg(target_os = "macos")]\n'
-            '            let _timeline = super::frame_timeline::span(true, "hal_next_drawable");\n'
-            '            render_layer\n                .nextDrawable()\n',
+            '            let drawable = {\n'
+            '                #[cfg(target_os = "macos")]\n'
+            '                let _timeline = super::frame_timeline::span(true, "hal_next_drawable");\n'
+            '                render_layer.nextDrawable()\n'
+            '            };\n'
+            '            drawable\n',
         ),
     ], module="")
 
