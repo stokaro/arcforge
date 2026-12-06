@@ -63,15 +63,24 @@ class ComposedFrameTests(unittest.TestCase):
         ]
 
     @staticmethod
-    def frame(id_, timestamp):
-        return {"frameId": id_, "presentation": timestamp / 1e9, "paneWidths": [221, 250]}
+    def frame(id_, timestamp, inspector_width=250):
+        return {"frameId": id_, "presentation": timestamp / 1e9, "paneWidths": [221, inspector_width]}
 
     def test_pairs_by_decoded_id_when_layout_widths_repeat(self):
         frames = [self.frame(None, 65), self.frame(2, 90), self.frame(2, 110), self.frame(3, 190)]
         pairs, counts = pair_composed_frames(frames, self.events)
         self.assertEqual([(row["id"], row["layout"], row["present_call"], row["observed"]) for row in pairs],
                          [(2, 40, 60, 90), (3, 150, 160, 190)])
-        self.assertEqual(counts, {"complete": 4, "decoded": 3, "repeated": 1, "unpaired": 0, "paired": 2})
+        self.assertEqual(counts, {"complete": 4, "decoded": 3, "repeated": 1, "unpaired": 0,
+                                  "paired_surfaces": 2, "same_id_width_updates": 0})
+
+    def test_retains_pane_change_under_the_same_metal_surface(self):
+        frames = [self.frame(2, 90, 350), self.frame(2, 95, 250), self.frame(2, 100, 250)]
+        pairs, counts = pair_composed_frames(frames, self.events)
+        self.assertEqual([(row["id"], row["observed"], row["observed_widths"][1], row["same_surface_as_previous"])
+                          for row in pairs], [(2, 90, 350, False), (2, 95, 250, True)])
+        self.assertEqual(counts["paired_surfaces"], 1)
+        self.assertEqual(counts["same_id_width_updates"], 1)
 
     def test_never_assigns_the_present_of_a_superseding_layout(self):
         pairs, counts = pair_composed_frames([self.frame(1, 90)], self.events)

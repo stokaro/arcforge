@@ -143,7 +143,7 @@ def pair_composed_frames(frames, events):
     present_calls = [event["start"] for event in events if event["phase"] == "metal_present"]
     layout_times = [event["start"] for event in layouts]
     redraw_at = span_lookup(events, "redraw")
-    counts = dict(complete=len(frames), decoded=0, repeated=0, unpaired=0)
+    counts = dict(complete=len(frames), decoded=0, repeated=0, unpaired=0, same_id_width_updates=0)
     result = []
     previous_id = 0
     for frame in frames:
@@ -151,15 +151,22 @@ def pair_composed_frames(frames, events):
         if frame_id is None:
             continue
         counts["decoded"] += 1
+        observed = host_ns(frame["presentation"])
         if frame_id == previous_id:
             counts["repeated"] += 1
+            previous = result[-1] if result and result[-1]["id"] == frame_id else None
+            if previous is not None and frame["paneWidths"] != previous["observed_widths"]:
+                # AppKit can change its pane while the archive's Metal surface
+                # still has the same layout marker. Preserve that observation.
+                result.append({**previous, "observed": observed, "observed_widths": frame["paneWidths"],
+                               "same_surface_as_previous": True})
+                counts["same_id_width_updates"] += 1
             continue
         if frame_id < previous_id or frame_id not in layout_by_id:
             raise ValueError("A composed image contains an out-of-order or unknown frame ID")
         previous_id = frame_id
         event = layout_by_id[frame_id]
         layout = event["start"]
-        observed = host_ns(frame["presentation"])
         if not 0 <= observed - layout <= 5_000_000_000:
             raise ValueError("The layout and composed image host timestamps do not align")
         index = bisect_right(present_calls, layout)
@@ -171,8 +178,9 @@ def pair_composed_frames(frames, events):
             counts["unpaired"] += 1
             continue
         result.append({"id": frame_id, "layout": layout, "present_call": present, "observed": observed,
-                       "widths": event["widths"], "observed_widths": frame["paneWidths"]})
-    counts["paired"] = len(result)
+                       "widths": event["widths"], "observed_widths": frame["paneWidths"],
+                       "same_surface_as_previous": False})
+    counts["paired_surfaces"] = len(result) - counts["same_id_width_updates"]
     return result, counts
 
 
@@ -216,6 +224,10 @@ def transition_sample(step, frames, ticks, events, drawables=(), composed=()):
             if paired is not None:
                 sample["first_paired_composed_change"] = {
                     "frame_id": paired["id"],
+                    "layout_width_points": paired["widths"][pane],
+                    "composed_width_points": paired["observed_widths"][pane],
+                    "width_difference_points": round(paired["observed_widths"][pane] - paired["widths"][pane], 3),
+                    "same_surface_as_previous": paired["same_surface_as_previous"],
                     "appkit_to_layout_ms": round((paired["layout"] - dispatch) / 1e6, 3),
                     "layout_to_present_call_ms": round((paired["present_call"] - paired["layout"]) / 1e6, 3),
                     "present_call_to_composed_ms": round((paired["observed"] - paired["present_call"]) / 1e6, 3),
@@ -264,6 +276,7 @@ def transition_sample(step, frames, ticks, events, drawables=(), composed=()):
     if composed:
         sample["paired_ids_during_hold"] = [
             {"frame_id": row["id"], "width": row["widths"][pane], "composed_width": row["observed_widths"][pane],
+             "same_surface_as_previous": row["same_surface_as_previous"],
              "observed_after_hold_start_ms": round((row["observed"] - start) / 1e6, 3)}
             for row in composed if start <= row["observed"] <= end
         ]
