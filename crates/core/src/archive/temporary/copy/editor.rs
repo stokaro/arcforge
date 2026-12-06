@@ -1,20 +1,23 @@
 use std::fs::File;
 use std::io::{self, Read as _, Write};
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Metadata, OpenOptions};
 use jiff::tz::TimeZone;
+use same_file::Handle;
 use sha2::{Digest as _, Sha256};
 
 use super::{
     HASH_LIMIT, Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos,
     private,
 };
+use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::inputs::{InputStamp, StagedInput};
-use crate::archive::{ArchiveError, CancellationToken};
+use crate::archive::provider::StagingZip;
+use crate::archive::{ArchiveError, CancellationToken, DownloadMark};
 
 /// A read-only reference to the copy handed to an editor. The original
 /// `TemporaryCopy` still owns its lifetime and cleanup.
@@ -24,6 +27,7 @@ pub struct EditorCopy {
     payload: PathBuf,
     original: Written,
     sensitivity: Sensitivity,
+    download_mark: Option<DownloadMark>,
 }
 
 /// One version of the file at the exact name handed to the editor.
@@ -62,6 +66,7 @@ impl TemporaryCopy {
             payload: self.payload(),
             original: self.details.record.written.clone(),
             sensitivity: self.sensitivity(),
+            download_mark: self.details.download_mark.clone(),
         }
     }
 }
@@ -129,36 +134,23 @@ impl EditorCopy {
         progress: &mut impl FnMut(u64),
     ) -> Result<Option<StagedInput>, ArchiveError> {
         cancel.check()?;
-        if expected.matches_original() == Some(true) {
-            return Ok(None);
-        }
-        let Some(mut file) = self.open_payload()? else {
+        let Some((mut file, metadata)) = self.open_version(expected, cancel)? else {
             return Ok(None);
         };
-        let metadata = file.metadata()?;
-        let comparable = Metadata::from_just_metadata(metadata.clone());
-        let stamp = InputStamp::from_file(&file, &comparable)?;
-        if !same_stamp(expected.stamp, stamp) {
-            return Ok(None);
-        }
-        let size = metadata.len();
         let folder = self
             .session
             .private_folder("editor-edit", self.sensitivity)?;
-        check_needed(volume_space(folder.dir()), size)?;
+        check_needed(volume_space(folder.dir()), metadata.len())?;
         let name = "contents";
         let mut output = SpaceChecked::new(folder.dir().create(name)?.into_std());
-        let Some(digest) = read_version(&mut file, size, &mut output, cancel, progress)? else {
-            return Ok(None);
-        };
-        cancel.check()?;
-        let Some(named) = self.open_payload()? else {
-            return Ok(None);
-        };
-        if expected.digest.is_some_and(|expected| expected != digest)
-            || !same_stamp(stamp, read_stamp(&file)?)
-            || !same_stamp(stamp, read_stamp(&named)?)
-        {
+        if !self.write_approved(
+            &mut file,
+            metadata.len(),
+            expected,
+            &mut output,
+            cancel,
+            progress,
+        )? {
             return Ok(None);
         }
 
@@ -177,6 +169,94 @@ impl EditorCopy {
         );
         drop(output);
         Ok(Some(input.with_private_folder(folder)))
+    }
+
+    /// Save a checked editor version to a new file without moving the editor
+    /// copy or replacing any file at the chosen destination.
+    pub fn export_version(
+        &self,
+        expected: &EditorVersion,
+        destination: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<bool, ArchiveError> {
+        let Some((mut file, metadata)) = self.open_version(expected, cancel)? else {
+            return Ok(false);
+        };
+        let target = DestinationParent::open_file(destination, "choose a new filename")?;
+        target.refuse_stage_name(&target.leaf)?;
+        #[cfg(windows)]
+        if crate::archive::extraction::reserved_device_name(&target.leaf.to_string_lossy()) {
+            return Err(ArchiveError::InvalidDestination(
+                "choose a regular filename".into(),
+            ));
+        }
+        match target.parent.symlink_metadata(&target.leaf) {
+            Ok(_) => return Err(target.exists_error()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        check_needed(volume_space(&target.parent), metadata.len())?;
+        let stage = StagingZip::new(&target)?;
+        let output = stage.create_file()?;
+        if let Some(mark) = &self.download_mark {
+            stage.mark_export_file(&output, mark)?;
+        }
+        let mut output = SpaceChecked::new(output.into_std());
+        if !self.write_approved(
+            &mut file,
+            metadata.len(),
+            expected,
+            &mut output,
+            cancel,
+            &mut |_| {},
+        )? {
+            return Ok(false);
+        }
+        let output = output.finish()?;
+        if let Ok(modified) = metadata.modified() {
+            output.set_modified(modified)?;
+        }
+        crate::durable::sync_all(&output)?;
+        let identity = Handle::from_file(output)?;
+        cancel.check()?;
+        stage.publish(&identity)?;
+        Ok(true)
+    }
+
+    fn open_version(
+        &self,
+        expected: &EditorVersion,
+        cancel: &CancellationToken,
+    ) -> Result<Option<(File, std::fs::Metadata)>, ArchiveError> {
+        cancel.check()?;
+        let Some(file) = self.open_payload()? else {
+            return Ok(None);
+        };
+        let metadata = file.metadata()?;
+        let comparable = Metadata::from_just_metadata(metadata.clone());
+        let stamp = InputStamp::from_file(&file, &comparable)?;
+        Ok(same_stamp(expected.stamp, stamp).then_some((file, metadata)))
+    }
+
+    fn write_approved(
+        &self,
+        file: &mut File,
+        size: u64,
+        expected: &EditorVersion,
+        output: &mut impl Write,
+        cancel: &CancellationToken,
+        progress: &mut impl FnMut(u64),
+    ) -> Result<bool, ArchiveError> {
+        let Some(digest) = read_version(file, size, output, cancel, progress)? else {
+            return Ok(false);
+        };
+        cancel.check()?;
+        let Some(named) = self.open_payload()? else {
+            return Ok(false);
+        };
+        Ok(expected.digest.is_none_or(|expected| expected == digest)
+            && same_stamp(expected.stamp, read_stamp(file)?)
+            && same_stamp(expected.stamp, read_stamp(&named)?))
     }
 
     fn matches_original(

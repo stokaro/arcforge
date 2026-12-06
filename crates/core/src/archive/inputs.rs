@@ -186,6 +186,12 @@ fn matches_observation(expected: &Metadata, actual: &Metadata, stamp: InputStamp
 }
 
 impl StagedInput {
+    /// Bytes ArcForge keeps in a private working file for this input.
+    /// Ordinary inputs only keep a reference to a file the user owns.
+    pub fn private_payload_bytes(&self) -> u64 {
+        self.private_folder.as_ref().map_or(0, |_| self.size)
+    }
+
     pub(super) fn new(
         source: PathBuf,
         metadata: &Metadata,

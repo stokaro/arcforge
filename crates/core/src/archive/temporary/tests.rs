@@ -184,6 +184,37 @@ fn an_editor_repeating_an_atomic_save_keeps_the_same_content_version() {
 }
 
 #[test]
+fn saving_an_editor_copy_refuses_stale_versions_and_existing_destinations() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+    let saved = scratch.0.join("edited.txt");
+
+    fs::write(copy.path(), b"first save").unwrap();
+    let stale = editor.observe(&cancel).unwrap().unwrap();
+    fs::write(copy.path(), b"second save").unwrap();
+    assert!(!editor.export_version(&stale, &saved, &cancel).unwrap());
+    assert!(!saved.exists());
+
+    let latest = editor.observe(&cancel).unwrap().unwrap();
+    fs::write(&saved, b"existing destination").unwrap();
+    assert!(matches!(
+        editor.export_version(&latest, &saved, &cancel),
+        Err(ArchiveError::DestinationExists(_))
+    ));
+    assert_eq!(fs::read(&saved).unwrap(), b"existing destination");
+    fs::remove_file(&saved).unwrap();
+    assert!(editor.export_version(&latest, &saved, &cancel).unwrap());
+    assert_eq!(fs::read(&saved).unwrap(), b"second save");
+    assert_eq!(fs::read(copy.path()).unwrap(), b"second save");
+}
+
+#[test]
 fn an_approved_editor_save_is_frozen_until_the_staged_archive_is_written() {
     use std::collections::BTreeSet;
     use std::io::Read as _;

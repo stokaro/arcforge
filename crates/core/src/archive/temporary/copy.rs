@@ -14,9 +14,9 @@ use super::session::{Session, write_atomic};
 use super::{HASH_LIMIT, RECORD_FORMAT, hex, now_ms, private};
 use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::{
-    AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome,
-    EntryId, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionSelection, ExtractionStatus,
-    extract_archive_with,
+    AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMark,
+    DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
+    ExtractionSelection, ExtractionStatus, extract_archive_with,
 };
 
 mod editor;
@@ -160,6 +160,7 @@ struct Details {
     path: PathBuf,
     source: PathBuf,
     record: CopyRecord,
+    download_mark: Option<DownloadMark>,
 }
 
 impl fmt::Debug for TemporaryCopy {
@@ -241,7 +242,7 @@ impl Session {
                     match self.record(
                         &folder, &directory, &relative, snapshot, entry, sensitive, name, origin,
                     ) {
-                        Ok(record) => {
+                        Ok((record, download_mark)) => {
                             self.hold(record.written.size);
                             drop(folder);
                             return Ok((
@@ -252,6 +253,7 @@ impl Session {
                                         relative,
                                         source: snapshot.path().to_path_buf(),
                                         record,
+                                        download_mark,
                                     }),
                                     directory,
                                     open: true,
@@ -295,8 +297,16 @@ impl Session {
         sensitive: bool,
         name: Option<String>,
         origin: CopyOrigin,
-    ) -> io::Result<CopyRecord> {
+    ) -> io::Result<(CopyRecord, Option<DownloadMark>)> {
         let written = observe(&*self.dir()?, &Path::new(directory).join(relative), true)?;
+        let payload = folder
+            .open_with(
+                relative,
+                OpenOptions::new().read(true).follow(FollowSymlinks::No),
+            )?
+            .into_std();
+        let download_mark =
+            DownloadMark::read(&payload, &self.path().join(directory).join(relative))?;
         let record = CopyRecord {
             format: RECORD_FORMAT,
             sensitive,
@@ -312,7 +322,7 @@ impl Session {
         };
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
         write_atomic(folder, RECORD_FILE, &bytes)?;
-        Ok(record)
+        Ok((record, download_mark))
     }
 }
 
@@ -395,7 +405,7 @@ pub(super) fn sha256(mut file: &std::fs::File) -> io::Result<String> {
 }
 
 /// Compare a payload's state now with the state written. `hash` reads the
-/// file again when its size, timestamps and identity agree.
+/// file again when its size, modification time and identity agree.
 pub(super) fn compare(
     dir: &Dir,
     relative: &Path,
@@ -414,7 +424,6 @@ pub(super) fn compare(
     if now.size != written.size
         || now.modified != written.modified
         || (written.identity.is_some() && now.identity != written.identity)
-        || (written.change_time.is_some() && now.change_time != written.change_time)
     {
         return Ok(CopyState::Modified);
     }
@@ -425,9 +434,20 @@ pub(super) fn compare(
                 OpenOptions::new().read(true).follow(FollowSymlinks::No),
             )?
             .into_std();
-        if sha256(&file)? != *expected {
+        let actual = sha256(&file)?;
+        let latest = observe(dir, relative, false)?;
+        if actual != *expected
+            || latest.size != now.size
+            || latest.modified != now.modified
+            || latest.identity != now.identity
+            || latest.change_time != now.change_time
+        {
             return Ok(CopyState::Modified);
         }
+    } else if now.change_time != written.change_time
+        || (written.change_time.is_none() && written.sha256.is_none())
+    {
+        return Ok(CopyState::Modified);
     }
     Ok(CopyState::Unmodified)
 }
@@ -456,6 +476,11 @@ impl TemporaryCopy {
     /// The archive the copy was read from.
     pub fn source(&self) -> &Path {
         &self.details.source
+    }
+
+    /// The archive revision the entry identifier belongs to.
+    pub fn source_revision(&self) -> &str {
+        &self.details.record.revision
     }
 
     /// The entry's ID in the snapshot it was read from.

@@ -3258,6 +3258,10 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return;
         };
+        let editor_update = self
+            .temporary
+            .editors
+            .update_finished(reply.ticket, &result);
         // Work the user started that stopped before decoding for memory
         // asks whether it may take it, after the window shows why it
         // stopped.
@@ -3345,6 +3349,11 @@ impl ArchiveWorkspace {
                 }
             },
             Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
+            Ok(Completed::EditorFileChanged) => {
+                self.status =
+                    "The editor file changed during review. Watching for the next settled save."
+                        .into();
+            }
             // An unlock replaced by a later request: its answer is not used.
             Ok(Completed::Unlocked) => {}
             Ok(Completed::Edited {
@@ -3367,6 +3376,9 @@ impl ArchiveWorkspace {
                     }
                 }
                 self.apply_edit(document, rows, folder, expanded, relocation);
+                if editor_update {
+                    self.status = "Staged the edited file. Save to update the archive.".into();
+                }
                 self.created_folder = created;
                 self.select_copies(copies);
                 if changed_only
@@ -3454,7 +3466,12 @@ impl ArchiveWorkspace {
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
-                self.temporary.adopt(copy);
+                let entry_name = self
+                    .document
+                    .as_ref()
+                    .and_then(|document| document.entry(copy.entry()))
+                    .map(|entry| entry.name.display.clone());
+                self.temporary.adopt(copy, entry_name);
             }
             Ok(Completed::Extraction(report)) => {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
@@ -3958,6 +3975,7 @@ impl ArchiveWorkspace {
             }
         }
         self.current = None;
+        self.temporary.editors.cancel_update();
         self.unlock_canceled();
         self.edit_pending = false;
         // A cancelled rename stages nothing, so nothing waits for it.
