@@ -979,3 +979,41 @@ fn reading_a_long_list_stops_when_canceled() {
         .expect("a canceled read stops");
     assert_eq!(error, ChecksumCheckError::Archive(ArchiveError::Cancelled));
 }
+
+/// Blank lines count toward the checks for Cancel too: a list of nothing
+/// but line feeds is read to its end otherwise.
+#[test]
+fn reading_a_list_of_blank_lines_stops_when_canceled() {
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let error = ChecksumList::read(std::io::Cursor::new(vec![b'\n'; 10_000]), &cancel)
+        .err()
+        .expect("a canceled read stops");
+    assert_eq!(error, ChecksumCheckError::Archive(ArchiveError::Cancelled));
+}
+
+/// A line longer than any path an archive holds is refused once it passes
+/// that length, so a file without line feeds, here a sparse run of zeros,
+/// is not read into memory whole.
+#[test]
+fn a_line_longer_than_any_archive_path_is_refused() {
+    let file = TempArchive::new(b"");
+    let path = file.directory.join("SHA256SUMS");
+    let prefix = format!("{}  ", "a".repeat(64));
+    let list = fs::File::create(&path).unwrap();
+    (&list).write_all(prefix.as_bytes()).unwrap();
+    list.set_len(prefix.len() as u64 + (256 << 20) + 1).unwrap();
+    drop(list);
+    let error = ChecksumList::read(fs::File::open(&path).unwrap(), &CancellationToken::new())
+        .err()
+        .expect("the line is refused");
+    let ChecksumCheckError::List(error) = error else {
+        panic!("the list is refused: {error:?}");
+    };
+    assert_eq!(error.line, 1);
+    assert!(
+        error.reason.contains("longer than 256 MiB"),
+        "{}",
+        error.reason
+    );
+}

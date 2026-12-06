@@ -464,8 +464,10 @@ pub(crate) fn check(
 }
 
 /// The checks of a JSON report, serialized as the list is read again. A
-/// list that changed or could not be read ends the array; the error is
-/// kept in `failed` for the command to report.
+/// list that changed or could not be read stops the output where it was:
+/// what was written stays on standard output as an incomplete document,
+/// and the error is kept in `failed` for the command to report on standard
+/// error with its exit code.
 struct StreamedChecks<'c, 'r, 'a> {
     checks: RefCell<Option<ChecksumChecks<'r, 'a, ChecksumListFile>>>,
     failed: &'c RefCell<Option<ChecksumCheckError>>,

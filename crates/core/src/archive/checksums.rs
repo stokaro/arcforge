@@ -24,9 +24,16 @@ use super::{
     ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, StreamLimits, TestReport,
 };
 
-/// How many lines a pass over a list reads between checks for
-/// cancellation.
+/// How many lines, blank ones included, a pass over a list reads between
+/// checks for cancellation.
 const CANCEL_INTERVAL: u64 = 4096;
+
+/// The longest line a list may have: longer than any path in an archive
+/// ArcForge opens, escaped. The longest name a format holds is a 7z one,
+/// at most half of the 128 MiB header in UTF-16, so at most 192 MiB in
+/// UTF-8. A line is read whole, so this also bounds the memory of a file
+/// that is not a list at all, such as a disk image given by mistake.
+const MAX_LINE_BYTES: u64 = 256 << 20;
 
 /// One line of a checksum list.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -176,10 +183,7 @@ impl<R: Read + Seek> ChecksumList<R> {
         let mut seen: HashSet<u128> = HashSet::new();
         let mut lines = 0u64;
         let mut reader = ListReader::new(&mut source);
-        while let Some((line, listed)) = reader.next().map_err(|error| list(error.into_list()))? {
-            if line % CANCEL_INTERVAL == 0 {
-                cancel.check()?;
-            }
+        while let Some((line, listed)) = reader.next(cancel).map_err(LineError::first)? {
             if !seen.insert(fingerprint(&listed.path)) {
                 return Err(list(ChecksumListError {
                     line,
@@ -268,10 +272,11 @@ fn copy_list(
             Ok(0) => break,
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(ChecksumCheckError::List(LineError::Read(error).into_list())),
+            Err(error) => return Err(LineError::Read(error).first()),
         };
+        // A shortage of free space keeps its own error.
         copy.write_all(&buffer[..read])
-            .map_err(|error| ArchiveError::Io(format!("could not copy the list: {error}")))?;
+            .map_err(ArchiveError::from)?;
     }
     Ok(ChecksumListFile {
         file: copy.finish()?,
@@ -291,7 +296,11 @@ pub fn parse_checksum_list(text: &str) -> Result<Vec<ListedChecksum>, ChecksumLi
     }
     let mut reader = ListReader::new(text());
     let mut listed = Vec::new();
-    while let Some((_, line)) = reader.next().map_err(LineError::into_list)? {
+    let cancel = CancellationToken::new();
+    while let Some((_, line)) = reader.next(&cancel).map_err(|error| match error {
+        LineError::Invalid(error) => error,
+        other => ChecksumListError::whole(other.first().to_string()),
+    })? {
         listed.push(line);
     }
     Ok(listed)
@@ -310,15 +319,17 @@ fn fingerprint(path: &str) -> u128 {
 enum LineError {
     Read(io::Error),
     Invalid(ChecksumListError),
+    Cancelled,
 }
 
 impl LineError {
     /// The error of the first pass, which checks the list.
-    fn into_list(self) -> ChecksumListError {
-        match self {
+    fn first(self) -> ChecksumCheckError {
+        ChecksumCheckError::List(match self {
             Self::Read(error) => ChecksumListError::whole(format!("could not read it: {error}")),
             Self::Invalid(error) => error,
-        }
+            Self::Cancelled => return ChecksumCheckError::Archive(ArchiveError::Cancelled),
+        })
     }
 
     /// The error of a later pass: the list was valid when it was read
@@ -332,6 +343,7 @@ impl LineError {
                 line: error.line,
                 reason: format!("{LIST_CHANGED} ({})", error.reason),
             },
+            Self::Cancelled => return ChecksumCheckError::Archive(ArchiveError::Cancelled),
         })
     }
 }
@@ -356,19 +368,35 @@ impl<R: Read> ListReader<R> {
         }
     }
 
-    /// The next checksum line and its 1-based number, past blank lines.
-    fn next(&mut self) -> Result<Option<(u64, ListedChecksum)>, LineError> {
+    /// The next checksum line and its 1-based number, past blank lines,
+    /// checking `cancel` every [`CANCEL_INTERVAL`] lines read.
+    fn next(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<Option<(u64, ListedChecksum)>, LineError> {
         loop {
             self.line.clear();
-            let read = self
-                .reader
+            let read = (&mut self.reader)
+                .take(MAX_LINE_BYTES + 1)
                 .read_until(b'\n', &mut self.line)
                 .map_err(LineError::Read)?;
             if read == 0 {
                 return Ok(None);
             }
-            self.hasher.update(&self.line);
             self.number += 1;
+            if self.number.is_multiple_of(CANCEL_INTERVAL) && cancel.check().is_err() {
+                return Err(LineError::Cancelled);
+            }
+            if self.line.len() as u64 > MAX_LINE_BYTES && self.line.last() != Some(&b'\n') {
+                return Err(LineError::Invalid(ChecksumListError {
+                    line: self.number,
+                    reason: format!(
+                        "the line is longer than {} MiB, longer than any path in an archive",
+                        MAX_LINE_BYTES >> 20
+                    ),
+                }));
+            }
+            self.hasher.update(&self.line);
             if self.line.last() == Some(&b'\n') {
                 self.line.pop();
             }
@@ -567,10 +595,7 @@ pub fn check_checksums<'a, R: Read + Seek>(
     let mut missing = 0u64;
     let digest = list.digest;
     let mut reader = list.again()?;
-    while let Some((line, listed)) = reader.next().map_err(LineError::again)? {
-        if line % CANCEL_INTERVAL == 0 {
-            cancel.check()?;
-        }
+    while let Some((_, listed)) = reader.next(cancel).map_err(LineError::again)? {
         match by_path.get_key_value(listed.path.as_str()) {
             Some((path, ids)) => {
                 listed_paths.insert(path);
@@ -724,16 +749,13 @@ impl<R: Read> ChecksumChecks<'_, '_, R> {
         let Some(reader) = self.reader.as_mut() else {
             return Ok(None);
         };
-        let Some((line, listed)) = reader.next().map_err(LineError::again)? else {
+        let Some((line, listed)) = reader.next(self.cancel).map_err(LineError::again)? else {
             let reader = self.reader.take().expect("the reader is there");
             return match reader.digest() == self.digest {
                 true => Ok(None),
                 false => Err(changed(0)),
             };
         };
-        if line % CANCEL_INTERVAL == 0 {
-            self.cancel.check()?;
-        }
         let result = match self
             .run
             .by_path
