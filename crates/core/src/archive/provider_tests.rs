@@ -37,7 +37,7 @@ mod replacement;
 mod rewrite_metadata;
 mod sevenz;
 mod split_zip;
-mod user_started;
+pub(super) mod user_started;
 mod user_started_work;
 #[cfg(windows)]
 mod windows_inputs;

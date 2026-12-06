@@ -327,3 +327,126 @@ fn a_stalled_read_ends_a_background_listing_at_its_deadline() {
     );
     assert!(gate.wait_dropped(Duration::from_secs(30)));
 }
+
+/// Compressed bytes read `chunk` at a time, each read taking `delay`, as
+/// from a slow disk or share.
+struct Throttled {
+    bytes: Vec<u8>,
+    at: usize,
+    chunk: usize,
+    delay: Duration,
+}
+
+impl Read for Throttled {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        thread::sleep(self.delay);
+        let count = buffer.len().min(self.chunk).min(self.bytes.len() - self.at);
+        buffer[..count].copy_from_slice(&self.bytes[self.at..self.at + count]);
+        self.at += count;
+        Ok(count)
+    }
+}
+
+/// List `bytes` from a throttled source through a sink, as an open does,
+/// and print the row of what the sink passed on.
+fn measure_throttled(scenario: &str, bytes: Vec<u8>, chunk: usize, delay: Duration) {
+    use super::super::super::open_progress_measure::Probe;
+    let total = bytes.len() as u64;
+    let reader = Throttled {
+        bytes,
+        at: 0,
+        chunk,
+        delay,
+    };
+    let probe = Probe::start();
+    let sink = probe.sink();
+    let mut input = PipeInput::spawn_reader(
+        reader,
+        StreamFormat::Gzip,
+        &budget(&CancellationToken::new(), None),
+        None,
+    )
+    .unwrap();
+    let result = parse::list(&mut input, unlimited(), true, &mut |bytes, entries| {
+        sink.report(OpenProgress {
+            phase: OpenPhase::Reading,
+            entries,
+            total_entries: None,
+            bytes,
+            total_bytes: Some(total),
+        });
+    })
+    .map(|listing| listing.members.len());
+    let outcome = match &result {
+        Ok(members) => format!("{members} members"),
+        Err(error) => format!("error: {error}"),
+    };
+    println!("{}", probe.row(scenario, &outcome));
+}
+
+#[test]
+#[ignore = "measurement: see open_progress_measure"]
+fn measure_a_huge_member_from_a_slow_source() {
+    // 64 KiB every 4 ms, about 16 MB/s: 64 MiB take about 4 s.
+    let bytes = gzip_stored(&one_huge_member(64 * 1024 * 1024));
+    measure_throttled(
+        "tar.gz, one 64 MiB member, source at 16 MB/s",
+        bytes,
+        64 * 1024,
+        Duration::from_millis(4),
+    );
+}
+
+#[test]
+#[ignore = "measurement: see open_progress_measure"]
+fn measure_many_small_members_from_a_slow_source() {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&many_small_members(100_000)).unwrap();
+    let bytes = encoder.finish().unwrap();
+    let size = bytes.len();
+    // 16 KiB every 20 ms, about 800 KB/s.
+    measure_throttled(
+        &format!(
+            "tar.gz, 100000 small members ({} KiB compressed), source at 800 KB/s",
+            size / 1024
+        ),
+        bytes,
+        16 * 1024,
+        Duration::from_millis(20),
+    );
+}
+
+#[test]
+#[ignore = "measurement: see open_progress_measure"]
+fn measure_cancel_while_the_source_is_stalled() {
+    use super::super::super::open_progress_measure::millis;
+    let bytes = gzip_stored(&one_huge_member(4 * 1024 * 1024));
+    let (reader, gate) = StalledReader::new(bytes, 1024 * 1024);
+    let cancel = CancellationToken::new();
+    let done = list_on_thread(reader, &budget(&cancel, None));
+    assert!(gate.wait_stalled(Duration::from_secs(60)), "no stall");
+    // The read stays blocked for 2 s after Cancel, as a share that answers
+    // late would.
+    let canceled = Instant::now();
+    cancel.cancel();
+    let outcome = done.recv_timeout(Duration::from_secs(2));
+    gate.release();
+    let released = Instant::now();
+    let (latency, outcome) = match outcome {
+        Ok((result, ended)) => (millis(ended - canceled), format!("{result:?}")),
+        Err(_) => {
+            let (result, ended) = done.recv().unwrap();
+            (
+                format!("{} (after the read returned)", millis(ended - canceled)),
+                format!("{result:?}"),
+            )
+        }
+    };
+    assert!(gate.wait_dropped(Duration::from_secs(60)));
+    let stopped = Instant::now() - released;
+    println!(
+        "CANCEL | tar.gz, decoder blocked in a read for 2 s after Cancel | stalled | {latency} | {outcome}; \
+         decoder ended and closed the source {} after the read returned |",
+        millis(stopped)
+    );
+}
