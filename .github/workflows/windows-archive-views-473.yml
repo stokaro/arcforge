@@ -1,0 +1,100 @@
+name: Replay compact archive views on Windows
+
+on:
+  push:
+    branches: [probe/windows-archive-views-473]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 13b1b9ce4f269f85bc9663ebb4d2d1ed4da6796c
+  TARGET: x86_64-pc-windows-msvc
+  RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+
+jobs:
+  win32:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product -> target
+          key: x86_64-pc-windows-msvc
+          save-if: false
+      - name: Build the verified product snapshot
+        working-directory: product
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --short)"
+          cargo build --locked -p arcforge --target "$TARGET"
+      - name: Set up the Windows OpenGL driver
+        shell: pwsh
+        working-directory: product
+        run: |
+          $env:GITHUB_WORKSPACE = (Get-Location).Path
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Write the synthetic fixture and build record
+        env:
+          OUTPUT: ${{ runner.temp }}/archive-views
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo
+
+          output = Path(os.environ['OUTPUT'])
+          output.mkdir()
+          with ZipFile(output / 'Archive Views.zip', 'x') as fixture:
+              for file, text in [
+                  ('Docs/List.txt', b'ArcForge full-path list preview.\n'),
+                  ('Docs/Flat.txt', b'ArcForge flat-list preview with the basename.\n'),
+                  ('Docs/Column.txt', b'ArcForge preview from the adjacent column.\n'),
+                  ('Top.txt', b'Root entry for compact archive views.\n'),
+              ]:
+                  fixture.writestr(ZipInfo(file, (2026, 1, 15, 10, 30, 0)), text)
+          (output / 'build-info.json').write_text(json.dumps({
+              'source_commit': os.environ['SOURCE'], 'target': os.environ['TARGET'],
+              'source_dirty': False, 'profile': 'debug',
+              'compiler': subprocess.check_output(['rustc', '--version'], text=True).strip(),
+          }, indent=2) + '\n')
+          PY
+      - name: Replay compact views in light and dark client appearances
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'archive-views'
+          $exe = Join-Path $PWD "product/target/$env:TARGET/debug/arcforge.exe"
+          $failed = 0
+          foreach ($appearance in @('light', 'dark')) {
+              $record = Join-Path $out $appearance
+              $null = New-Item -ItemType Directory -Path $record
+              try {
+                  ./scripts/probe_windows_archive_views.ps1 -Application $exe -Output $record -Appearance $appearance
+              } catch {
+                  Write-Warning $_
+                  $failed++
+              }
+          }
+          if ($failed) { throw "$failed desktop replays failed." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-archive-views
+          path: |
+            ${{ runner.temp }}/archive-views/build-info.json
+            ${{ runner.temp }}/archive-views/**/*.png
+            ${{ runner.temp }}/archive-views/**/replay.json
+          retention-days: 7
