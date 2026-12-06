@@ -31,9 +31,9 @@ use serde::Serialize;
 
 use super::apple_double::{self as format, AppleDoubleOf, AppleDoubleSummary};
 use super::{
-    ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, NameState,
-    PasswordStatus, StreamLimits, StreamProgress, WorkPhase, WorkProgress, WorkProgressSink,
-    begin_stream,
+    ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess, EntryId,
+    EntryKind, NameState, PasswordStatus, StreamLimits, StreamProgress, WorkPhase, WorkProgress,
+    WorkProgressSink, begin_stream,
 };
 
 /// The folder Finder's Compress puts AppleDouble files in, mirroring the
@@ -537,27 +537,88 @@ pub(crate) fn read_members(
         return Ok(());
     }
     let total = wanted.len() as u64;
-    let mut stream = begin_stream(snapshot, limits, cancel)?;
-    stream.preflight_entries(&mut wanted.iter().copied())?;
-    let checks_data = snapshot.session.preview_checks_data();
+    // A member the provider says it cannot read, such as one stored with a
+    // method ArcForge does not decode or one that continues in a volume the
+    // archive was not opened with, is unreadable from its metadata alone.
+    // The stream's preflight would refuse it and, with it, every other
+    // member and the extraction that asked for them.
     let mut found = Vec::with_capacity(wanted.len());
+    let mut readable = Vec::with_capacity(wanted.len());
+    for &id in wanted {
+        match snapshot.check_entry(EntryAccess::Extract, id) {
+            Ok(()) => readable.push(id),
+            Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. }) => {
+                found.push((id, AppleDoubleContent::Locked));
+            }
+            Err(error) => found.push((
+                id,
+                AppleDoubleContent::Unreadable {
+                    reason: format!("it could not be read: {error}"),
+                },
+            )),
+        }
+    }
     let mut decoded = 0;
-    for (index, &id) in wanted.iter().enumerate() {
+    if !readable.is_empty() {
+        read_readable(
+            snapshot,
+            &readable,
+            (found.len() as u64, total),
+            limits,
+            cancel,
+            &mut decoded,
+            &mut found,
+            report,
+        )?;
+    }
+    report(MembersRead {
+        done: total,
+        total,
+        bytes: decoded,
+        current: None,
+    });
+    for (id, content) in found {
+        snapshot.remember_apple_double(id, content);
+    }
+    Ok(())
+}
+
+/// Read the members in `readable`, which the provider said it can read,
+/// in one stream, adding what each holds to `found`. `(skipped, total)`
+/// places them in the whole pass for its reports.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one private step of read_members"
+)]
+fn read_readable(
+    snapshot: &ArchiveSnapshot,
+    readable: &[EntryId],
+    (skipped, total): (u64, u64),
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    decoded: &mut u64,
+    found: &mut Vec<(EntryId, AppleDoubleContent)>,
+    report: &mut dyn FnMut(MembersRead),
+) -> Result<(), ArchiveError> {
+    let mut stream = begin_stream(snapshot, limits, cancel)?;
+    stream.preflight_entries(&mut readable.iter().copied())?;
+    let checks_data = snapshot.session.preview_checks_data();
+    for (index, &id) in readable.iter().enumerate() {
         cancel.check()?;
-        let done = index as u64;
+        let done = skipped + index as u64;
         report(MembersRead {
             done,
             total,
-            bytes: decoded,
+            bytes: *decoded,
             current: Some(id),
         });
         let mut sink = Limited(Vec::new());
         let read = stream.copy_entry(id, &mut sink, &mut |at| {
-            decoded = decoded.max(at.bytes_discarded + at.total_bytes_written);
+            *decoded = (*decoded).max(at.bytes_discarded + at.total_bytes_written);
             report(MembersRead {
                 done,
                 total,
-                bytes: decoded,
+                bytes: *decoded,
                 current: Some(id),
             });
         });
@@ -578,17 +639,7 @@ pub(crate) fn read_members(
         };
         found.push((id, content));
     }
-    stream.finish()?;
-    report(MembersRead {
-        done: total,
-        total,
-        bytes: decoded,
-        current: None,
-    });
-    for (id, content) in found {
-        snapshot.remember_apple_double(id, content);
-    }
-    Ok(())
+    stream.finish().map(drop)
 }
 
 /// Read the complete bytes of member `id` for inspection, through the same

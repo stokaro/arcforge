@@ -1349,3 +1349,79 @@ fn keep_does_not_read_members_first() {
         ));
     }
 }
+
+/// Apply reads the member of a selected file although its row was not
+/// selected. When that member cannot be read, here because it uses a
+/// compression method ArcForge does not decode, the file is still
+/// extracted, as with Leave Out, and the report says its metadata could
+/// not be read.
+#[test]
+fn an_unreadable_member_of_a_selected_file_does_not_stop_apply() {
+    use std::io::Write as _;
+    let folder = Folder::new();
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in [("a.txt", b"alpha".to_vec()), ("._a.txt", file_member())] {
+        writer.start_file(name, options).unwrap();
+        writer.write_all(&data).unwrap();
+    }
+    let mut bytes = writer.finish().unwrap().into_inner();
+    // Method 12 (bzip2) for `._a.txt`, in its local and central headers.
+    for signature in [&b"PK\x03\x04"[..], &b"PK\x01\x02"[..]] {
+        let method = if signature[2] == 3 { 8 } else { 10 };
+        let name = if signature[2] == 3 { 30 } else { 46 };
+        let mut at = 0;
+        while let Some(found) = bytes[at..]
+            .windows(4)
+            .position(|window| window == signature)
+        {
+            let header = at + found;
+            if bytes[header + name..].starts_with(b"._a.txt") {
+                bytes[header + method..header + method + 2].copy_from_slice(&12_u16.to_le_bytes());
+            }
+            at = header + 4;
+        }
+    }
+    let archive = folder.write("method.zip", &bytes);
+    let snapshot = open(&archive);
+    let a = id(&snapshot, "a.txt");
+    for choice in [AppleDoubleChoice::Skip, AppleDoubleChoice::Apply] {
+        if choice == AppleDoubleChoice::Apply && !cfg!(target_os = "macos") {
+            continue;
+        }
+        let output = folder.path(&format!("selected-{choice:?}"));
+        let report = extract(
+            &snapshot,
+            ExtractionSelection::Entries(vec![a]),
+            &output,
+            &choosing(choice),
+        );
+        let report = report.unwrap_or_else(|error| panic!("{choice:?}: {error:?}"));
+        assert!(report.error.is_none(), "{choice:?}: {:?}", report.error);
+        assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"alpha");
+        assert_eq!(names(&output), ["a.txt"], "{choice:?}");
+        let unread: Vec<_> = report
+            .warnings
+            .iter()
+            .filter(|warning| warning.contains("macOS metadata"))
+            .collect();
+        if choice == AppleDoubleChoice::Apply {
+            assert_eq!(unread.len(), 1, "{:?}", report.warnings);
+            assert!(unread[0].contains("\"._a.txt\""), "{}", unread[0]);
+            assert!(unread[0].contains("method 12"), "{}", unread[0]);
+            #[cfg(target_os = "macos")]
+            assert_eq!(attribute(&output.join("a.txt"), "com.example.a"), None);
+            // Apply read the member: it is unreadable, and the inspector
+            // and `info` say why.
+            let member = member(&snapshot, "._a.txt");
+            assert!(
+                matches!(&member.content, AppleDoubleContent::Unreadable { reason } if reason.contains("method 12")),
+                "{:?}",
+                member.content
+            );
+        } else {
+            assert!(unread.is_empty(), "{:?}", report.warnings);
+        }
+    }
+}

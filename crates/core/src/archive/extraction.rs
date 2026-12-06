@@ -444,7 +444,7 @@ pub(crate) fn plan_with_apple_double(
         apple_double,
         ..Layout::default()
     };
-    let selection = apple_double_selection(
+    let (selection, _) = apple_double_selection(
         snapshot,
         selection,
         layout,
@@ -1196,7 +1196,9 @@ fn drop_metadata_folders(
 /// and anything else is refused by the path policy, as it always was.
 ///
 /// The members are read in one pass, reported to `progress` as
-/// [`ExtractionPhase::ReadingMetadata`].
+/// [`ExtractionPhase::ReadingMetadata`]. With Apply, a member of a
+/// selected item that cannot be read leaves the item without its metadata;
+/// the warnings returned with the selection name each one.
 fn apple_double_selection(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -1205,9 +1207,9 @@ fn apple_double_selection(
     cancel: &CancellationToken,
     started: Instant,
     progress: &mut dyn FnMut(ExtractionProgress),
-) -> Result<ExtractionSelection, ArchiveError> {
+) -> Result<(ExtractionSelection, Vec<String>), ArchiveError> {
     if !snapshot.has_apple_double() {
-        return Ok(selection.clone());
+        return Ok((selection.clone(), Vec::new()));
     }
     check_job(started, limits, cancel)?;
     let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
@@ -1252,7 +1254,22 @@ fn apple_double_selection(
         });
     }
     if !apply || *selection == ExtractionSelection::All {
-        return Ok(selection.clone());
+        return Ok((selection.clone(), Vec::new()));
+    }
+    // A selected item whose metadata cannot be read is extracted without
+    // it, as with Leave Out, and the review and the report say so. A
+    // member the user selected goes on as an ordinary file, as any other.
+    let mut warnings = Vec::new();
+    for &id in &members {
+        if !ids.contains(&id)
+            && let Some(member) = snapshot.apple_double_member(id)
+            && let AppleDoubleContent::Unreadable { reason } = &member.content
+        {
+            warnings.push(format!(
+                "The macOS metadata of {:?} in {:?} is not applied: {reason}.",
+                member.describes, member.path
+            ));
+        }
     }
     let mut ids = ids;
     let mut added = false;
@@ -1265,11 +1282,12 @@ fn apple_double_selection(
             added = true;
         }
     }
-    Ok(if added {
+    let selection = if added {
         ExtractionSelection::ExactEntries(ids.into_iter().collect())
     } else {
         selection.clone()
-    })
+    };
+    Ok((selection, warnings))
 }
 
 fn charge_plan(
@@ -1589,7 +1607,7 @@ pub fn preview_extraction_with_progress(
     let started = Instant::now();
     check_options(options)?;
     let layout = Layout::from(options);
-    let selection = apple_double_selection(
+    let (selection, unread_metadata) = apple_double_selection(
         snapshot, selection, layout, limits, cancel, started, progress,
     )?;
     let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
@@ -1693,7 +1711,10 @@ pub fn preview_extraction_with_progress(
         metadata_policy: options.metadata_policy(snapshot),
         apple_double,
         single_top_level: plan.single_top_level,
-        warnings: homes.take_warnings(),
+        warnings: unread_metadata
+            .into_iter()
+            .chain(homes.take_warnings())
+            .collect(),
     })
 }
 
@@ -2233,7 +2254,7 @@ fn extract_impl(
     });
     check_options(options)?;
     let layout = Layout::from(options);
-    let selection = apple_double_selection(
+    let (selection, unread_metadata) = apple_double_selection(
         snapshot,
         selection,
         layout,
@@ -2376,7 +2397,7 @@ fn extract_impl(
             .preserve_metadata
             .then(ExtractionMetadataReport::default),
         metadata_policy: options.metadata_policy(snapshot),
-        warnings: Vec::new(),
+        warnings: unread_metadata,
         apple_double: Vec::new(),
     };
     let mut apple = apple_double::AppleDoubles::new(&plan, matches!(root, Root::New(_)));

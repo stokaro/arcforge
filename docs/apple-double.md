@@ -97,7 +97,16 @@ is kept:
 - An encrypted member waits for the password and is listed as locked; a
   missing or wrong password never makes it metadata.
 - A member whose checksum or decoding fails is unreadable and an ordinary
-  file.
+  file. So is one the archive's format provider cannot read at all, such as
+  a member stored with a compression method ArcForge does not decode or one
+  that continues in a volume the archive was not opened with; it is not
+  part of the pass.
+- With Apply, a selected item whose member is unreadable is extracted
+  without that metadata, as with Leave Out, and the review and the report
+  warn: "The macOS metadata of … in … is not applied", with the reason. A
+  member that was itself selected, or every member under Extract All, is
+  extracted as an ordinary file and fails like any other file that cannot
+  be read.
 - A canceled pass, an archive that changed on disk or any failure keeps
   nothing, and the extraction stops before it writes anything.
 
