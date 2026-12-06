@@ -62,7 +62,7 @@ fn a_damaged_entry_is_reported_and_the_test_goes_on() {
     let report = run(
         &snapshot,
         IntegrityMode::Test,
-        &test_limits(before.len() as u64),
+        &StreamLimits::user_started(),
     );
     assert_eq!(
         results(&report),
@@ -95,14 +95,23 @@ fn entries_that_cannot_be_checked_never_make_a_verified_archive() {
     );
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
-    let report = run(&snapshot, IntegrityMode::Test, &test_limits(1 << 20));
+    let report = run(
+        &snapshot,
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+    );
     assert_eq!(report.outcome, TestOutcome::Unverified);
 
     let intact = zip_fixture(&[EntryFixture::stored(b"plain.txt", b"plain")], b"");
     let file = TempArchive::new(&intact.bytes);
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     assert_eq!(
-        run(&snapshot, IntegrityMode::Test, &test_limits(1 << 20)).outcome,
+        run(
+            &snapshot,
+            IntegrityMode::Test,
+            &StreamLimits::user_started()
+        )
+        .outcome,
         TestOutcome::Verified
     );
 }
@@ -121,7 +130,7 @@ fn a_limit_stops_the_test_and_marks_the_rest_not_tested() {
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     let limits = StreamLimits {
         max_total_bytes: 6000,
-        ..test_limits(1 << 20)
+        ..StreamLimits::user_started()
     };
     let report = run(&snapshot, IntegrityMode::Test, &limits);
     assert_eq!(report.outcome, TestOutcome::Incomplete);
@@ -147,7 +156,7 @@ fn a_read_or_time_limit_keeps_what_was_found() {
     for max_read_bytes in (0..4 * length).step_by(97) {
         let limits = StreamLimits {
             max_read_bytes,
-            ..test_limits(length)
+            ..StreamLimits::user_started()
         };
         let report = test_archive(
             &snapshot,
@@ -168,7 +177,7 @@ fn a_read_or_time_limit_keeps_what_was_found() {
     }
     let limits = StreamLimits {
         operation_timeout: Duration::from_nanos(1),
-        ..test_limits(length)
+        ..StreamLimits::user_started()
     };
     let report = run(&snapshot, IntegrityMode::Test, &limits);
     assert_eq!(report.outcome, TestOutcome::Incomplete);
@@ -192,7 +201,7 @@ fn a_limit_never_makes_an_intact_archive_verified() {
     for max_read_bytes in (0..4 * length).step_by(61) {
         let limits = StreamLimits {
             max_read_bytes,
-            ..test_limits(length)
+            ..StreamLimits::user_started()
         };
         let report = test_archive(
             &snapshot,
@@ -246,7 +255,7 @@ fn a_file_changed_after_a_limit_still_fails_the_test() {
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     let limits = StreamLimits {
         max_read_bytes: length / 2,
-        ..test_limits(length)
+        ..StreamLimits::user_started()
     };
     let stopped = test_archive(
         &snapshot,
@@ -280,7 +289,7 @@ fn a_file_changed_after_a_limit_still_fails_the_test() {
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     let limits = StreamLimits {
         operation_timeout: Duration::from_millis(400),
-        ..test_limits(length)
+        ..StreamLimits::user_started()
     };
     let mut change = change_after(&file.path, 3);
     let error = test_archive(
@@ -365,7 +374,11 @@ fn damaged_entries_do_not_restart_the_stream() {
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     let length = fixture.bytes.len() as u64;
-    let report = run(&snapshot, IntegrityMode::Test, &test_limits(length));
+    let report = run(
+        &snapshot,
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+    );
     assert_eq!(
         (report.damaged, report.outcome),
         (300, TestOutcome::Damaged)
@@ -401,7 +414,7 @@ fn a_link_is_read_by_the_stream_and_cannot_hide_later_damage() {
     let report = run(
         &snapshot,
         IntegrityMode::Test,
-        &test_limits(fixture.bytes.len() as u64),
+        &StreamLimits::user_started(),
     );
     assert_eq!(
         results(&report),
@@ -420,7 +433,7 @@ fn a_link_is_read_by_the_stream_and_cannot_hide_later_damage() {
     let report = run(
         &snapshot,
         IntegrityMode::Test,
-        &test_limits(fixture.bytes.len() as u64),
+        &StreamLimits::user_started(),
     );
     assert_eq!(results(&report)[0], ("link", "damaged"));
     // Extraction still refuses to stream a link.
@@ -454,7 +467,7 @@ fn a_cancelled_test_reports_nothing() {
         &snapshot,
         &BTreeSet::new(),
         IntegrityMode::Test,
-        &test_limits(fixture.bytes.len() as u64),
+        &StreamLimits::user_started(),
         &cancel,
         &mut |progress| {
             if progress.entries_done == 1 {
@@ -478,7 +491,7 @@ fn a_changed_file_fails_the_test() {
         &snapshot,
         &BTreeSet::new(),
         IntegrityMode::Test,
-        &test_limits(1 << 20),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -498,7 +511,11 @@ fn hashing_the_whole_archive_reads_only_files() {
     );
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
-    let report = run(&snapshot, IntegrityMode::Sha256, &test_limits(1 << 20));
+    let report = run(
+        &snapshot,
+        IntegrityMode::Sha256,
+        &StreamLimits::user_started(),
+    );
     let digests: Vec<_> = report
         .entries
         .iter()
@@ -535,7 +552,11 @@ fn a_recovered_listing_can_be_tested_and_a_cut_entry_does_not_pass() {
             .capabilities()
             .supports(ArchiveCapability::SaveCopy)
     );
-    let report = run(&snapshot, IntegrityMode::Test, &test_limits(1 << 20));
+    let report = run(
+        &snapshot,
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+    );
     assert!(report.recovered);
     assert_eq!(
         results(&report),
@@ -549,7 +570,7 @@ fn a_recovered_listing_can_be_tested_and_a_cut_entry_does_not_pass() {
         &snapshot,
         &BTreeSet::from([0]),
         IntegrityMode::Test,
-        &test_limits(1 << 20),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -579,7 +600,11 @@ fn a_damaged_recovered_entry_counts_its_reads_and_the_rest_is_tested() {
         &CancellationToken::new(),
     )
     .unwrap();
-    let report = run(&snapshot, IntegrityMode::Test, &test_limits(1 << 20));
+    let report = run(
+        &snapshot,
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+    );
     assert_eq!(
         results(&report),
         [("first.txt", "damaged"), ("second.txt", "verified")]
@@ -653,7 +678,7 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
     let report = verify_checksums(
         &snapshot,
         &listed,
-        &test_limits(1 << 20),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -682,7 +707,11 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
 
     // A list made from the archive leaves out the path two files share and
     // checks clean against it.
-    let hashed = run(&snapshot, IntegrityMode::Sha256, &test_limits(1 << 20));
+    let hashed = run(
+        &snapshot,
+        IntegrityMode::Sha256,
+        &StreamLimits::user_started(),
+    );
     let (text, left_out) = checksum_list(&snapshot, &hashed);
     assert_eq!(
         left_out,
@@ -696,7 +725,7 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
     let report = verify_checksums(
         &snapshot,
         &own,
-        &test_limits(1 << 20),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -710,7 +739,7 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
         &snapshot,
         &BTreeSet::from([0, 2]),
         IntegrityMode::Sha256,
-        &test_limits(1 << 20),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -736,7 +765,11 @@ fn a_list_from_the_archive_always_checks_against_it() {
     );
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
-    let hashed = run(&snapshot, IntegrityMode::Sha256, &test_limits(1 << 20));
+    let hashed = run(
+        &snapshot,
+        IntegrityMode::Sha256,
+        &StreamLimits::user_started(),
+    );
     let (text, left_out) = checksum_list(&snapshot, &hashed);
     let left: Vec<_> = left_out.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(left, ["a//b.txt", "dir/../up.txt"]);
@@ -750,7 +783,7 @@ fn a_list_from_the_archive_always_checks_against_it() {
     let report = verify_checksums(
         &snapshot,
         &parse_checksum_list(&crlf).unwrap(),
-        &test_limits(1 << 20),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -804,7 +837,7 @@ fn a_recovered_listing_never_checks_as_verified() {
     let report = verify_checksums(
         &snapshot,
         &parse_checksum_list(&list).unwrap(),
-        &test_limits(1 << 20),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )
@@ -812,4 +845,137 @@ fn a_recovered_listing_never_checks_as_verified() {
     assert_eq!(report.matches, 1);
     assert!(report.recovered);
     assert_eq!(report.outcome, TestOutcome::Unverified);
+}
+
+/// A list larger than the 64 MiB and longer than the 100,000 lines that
+/// `hash --check` used to refuse (#543), written to a file a line at a
+/// time. It is read a line at a time too, three times over: to check it,
+/// to find the files it names, and to report each line.
+#[test]
+fn a_list_past_the_former_size_and_line_limits_is_checked() {
+    let sha = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"first.txt", b"one"),
+            EntryFixture::stored(b"second.txt", b"two"),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let path = file.directory.join("SHA256SUMS");
+    let missing = 100_001u64;
+    let padding = "p".repeat(600);
+    {
+        let mut list = std::io::BufWriter::new(fs::File::create(&path).unwrap());
+        writeln!(list, "{}  first.txt", sha(b"one")).unwrap();
+        for index in 0..missing {
+            writeln!(list, "{}  gone/{index}-{padding}.txt", "0".repeat(64)).unwrap();
+        }
+        writeln!(list, "{}  second.txt", sha(b"changed")).unwrap();
+    }
+    let length = fs::metadata(&path).unwrap().len();
+    assert!(length > 64 << 20, "{length} bytes");
+
+    let cancel = CancellationToken::new();
+    let mut list = ChecksumList::read(fs::File::open(&path).unwrap(), &cancel).unwrap();
+    assert_eq!(list.lines(), missing + 2);
+    let run = check_checksums(
+        &snapshot,
+        &mut list,
+        &StreamLimits::user_started(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let summary = run.summary().clone();
+    assert_eq!(
+        (summary.matches, summary.differs, summary.missing),
+        (1, 1, missing)
+    );
+    assert_eq!(summary.outcome, TestOutcome::Damaged);
+    let mut checks = run.checks(&mut list, &cancel).unwrap();
+    let first = checks.next().unwrap().unwrap();
+    assert_eq!(
+        (first.path.as_str(), first.result),
+        ("first.txt", ChecksumResult::Matches)
+    );
+    let mut count = 1u64;
+    let mut last = None;
+    for check in checks {
+        last = Some(check.unwrap());
+        count += 1;
+    }
+    assert_eq!(count, missing + 2);
+    let last = last.unwrap();
+    assert_eq!(last.path, "second.txt");
+    assert_eq!(
+        last.result,
+        ChecksumResult::Differs {
+            actual_sha256: sha(b"two")
+        }
+    );
+}
+
+/// The list is read again to report each line; one that changed in between
+/// is refused rather than reported against what was checked.
+#[test]
+fn a_list_that_changes_while_it_is_checked_is_refused() {
+    let sha = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let fixture = zip_fixture(&[EntryFixture::stored(b"kept.txt", b"kept")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let path = file.directory.join("SHA256SUMS");
+    let original = format!("{}  kept.txt\n{}  gone.txt\n", sha(b"kept"), sha(b"gone"));
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::user_started();
+
+    // Changed after it was read and before the files were found.
+    fs::write(&path, &original).unwrap();
+    let mut list = ChecksumList::read(fs::File::open(&path).unwrap(), &cancel).unwrap();
+    fs::write(&path, original.replace("gone", "lost")).unwrap();
+    let error = check_checksums(&snapshot, &mut list, &limits, &cancel, &mut |_| {})
+        .err()
+        .expect("a changed list is refused");
+    assert!(
+        matches!(&error, ChecksumCheckError::List(error) if error.reason.contains("changed")),
+        "{error}"
+    );
+
+    // Changed after the files were read, before the lines are reported: a
+    // line that names its file with another digest stops the report there.
+    fs::write(&path, &original).unwrap();
+    let mut list = ChecksumList::read(fs::File::open(&path).unwrap(), &cancel).unwrap();
+    let run = check_checksums(&snapshot, &mut list, &limits, &cancel, &mut |_| {}).unwrap();
+    fs::write(&path, original.replace(&sha(b"kept"), &sha(b"else"))).unwrap();
+    let results: Vec<_> = run.checks(&mut list, &cancel).unwrap().collect();
+    assert_eq!(results.len(), 1);
+    assert!(
+        matches!(&results[0], Err(ChecksumCheckError::List(error)) if error.line == 1),
+        "{results:?}"
+    );
+
+    // A change to a line that names no file shows when the list ends.
+    fs::write(&path, &original).unwrap();
+    let mut list = ChecksumList::read(fs::File::open(&path).unwrap(), &cancel).unwrap();
+    let run = check_checksums(&snapshot, &mut list, &limits, &cancel, &mut |_| {}).unwrap();
+    fs::write(&path, original.replace("gone", "lost")).unwrap();
+    let results: Vec<_> = run.checks(&mut list, &cancel).unwrap().collect();
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(results[0].is_ok() && results[1].is_ok());
+    assert!(matches!(&results[2], Err(ChecksumCheckError::List(_))));
+}
+
+#[test]
+fn reading_a_long_list_stops_when_canceled() {
+    let mut text = String::new();
+    for index in 0..10_000 {
+        text.push_str(&format!("{}  file-{index}.txt\n", "a".repeat(64)));
+    }
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let error = ChecksumList::read(std::io::Cursor::new(text.into_bytes()), &cancel)
+        .err()
+        .expect("a canceled read stops");
+    assert_eq!(error, ChecksumCheckError::Archive(ArchiveError::Cancelled));
 }

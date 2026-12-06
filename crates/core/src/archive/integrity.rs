@@ -141,29 +141,6 @@ pub struct TestProgress {
     pub bytes_done: u64,
 }
 
-/// The stream limits for a test over `archive_bytes` of archive. The user
-/// started it and can cancel it, and nothing is written, so there is no
-/// output or time limit. Reads may cover the archive a few times; only
-/// entries that overlap each other read more than that.
-pub fn test_limits(archive_bytes: u64) -> StreamLimits {
-    let defaults = StreamLimits::default();
-    StreamLimits {
-        max_read_bytes: archive_bytes
-            .saturating_mul(4)
-            .saturating_add(defaults.max_read_bytes),
-        ..StreamLimits::user_started()
-    }
-}
-
-/// The stream limits for a test of `snapshot`, sized by the bytes its
-/// archive takes: every volume of a set, the copy joined from a split's
-/// parts, for an archive inside another one its private copy, not the file
-/// it came from (see [`ArchiveSnapshot::archive_bytes`]). A file that
-/// cannot be measured fails when the test opens it.
-pub fn test_limits_of(snapshot: &ArchiveSnapshot) -> StreamLimits {
-    test_limits(snapshot.archive_bytes())
-}
-
 /// Read every selected entry (all entries when `selected` is empty) and
 /// report each one, going on past damaged entries. In Sha256 mode only
 /// files are read, and each verified file carries its digest.

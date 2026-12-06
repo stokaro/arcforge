@@ -36,6 +36,7 @@ use super::{
 mod entries;
 mod header;
 mod index;
+pub(in crate::archive) use index::spill_file;
 mod input;
 mod parse;
 mod pax;

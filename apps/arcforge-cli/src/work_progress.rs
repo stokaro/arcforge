@@ -1,7 +1,7 @@
 //! Progress of user-started work over an opened archive (a filename
-//! review, a UTF-8 conversion check, a listing export, a cleanup review or
-//! a save), and of a new archive, a split or a join, on stderr when it is
-//! a terminal.
+//! review, a UTF-8 conversion check, a listing export, a cleanup review, a
+//! test, a hash or a save), and of a new archive, a split or a join, on
+//! stderr when it is a terminal.
 
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
@@ -84,7 +84,11 @@ fn status(action: &str, unit: &str, sample: &WorkProgress) -> String {
     let (done, total) = (sample.done, sample.total);
     match sample.phase {
         WorkPhase::Verifying => format!("{action}… verifying entry headers"),
-        WorkPhase::Entries => format!("{action}… {done} of {total} {unit}"),
+        WorkPhase::Entries if sample.bytes == 0 => format!("{action}… {done} of {total} {unit}"),
+        WorkPhase::Entries => format!(
+            "{action}… {done} of {total} {unit}, {:.1} MiB",
+            sample.bytes as f64 / (1024.0 * 1024.0)
+        ),
         WorkPhase::Checking => format!("{action}… checking {done} of {total} {unit}"),
         // A writer that reports its bytes only at the end shows none.
         WorkPhase::Writing if sample.bytes == 0 => {
@@ -113,6 +117,14 @@ mod tests {
                 &WorkProgress::entries(5, 10)
             ),
             "Exporting the listing… 5 of 10 entries"
+        );
+        assert_eq!(
+            status(
+                "Testing the archive",
+                "entries",
+                &WorkProgress::step(WorkPhase::Entries, 2, 10, 3 * 1024 * 1024)
+            ),
+            "Testing the archive… 2 of 10 entries, 3.0 MiB"
         );
         assert_eq!(
             status("Checking filenames", "entries", &WorkProgress::verifying()),

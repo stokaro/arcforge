@@ -19,18 +19,18 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
-    ArchiveSnapshot, CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits,
-    ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan,
-    InputRequest, IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits,
-    ListingRequest, ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction,
-    MetadataPolicy, MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest,
-    OutputAction, PasswordStatus, Placement, PlanSummary, Publication, RenameTarget,
-    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
-    TraversalBudget, TraversalLimits, UpdateMode, archive_properties, builtin_registry,
-    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
-    export_listing_with_progress, extract_archive_with, parse_checksum_list, plan_copy,
-    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
+    CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions, ExtractionPreview,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
+    FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest, IntegrityMode,
+    InventoryError, ListingFormat, ListingLimits, ListingRequest, ListingScope,
+    MAX_ARCHIVE_COMMENT_BYTES, MetadataAction, MetadataPolicy, MetadataScope, NameCandidateId,
+    NameState, NewFolders, OpenRequest, OutputAction, PasswordStatus, Placement, PlanSummary,
+    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference,
+    StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode, archive_properties,
+    builtin_registry, container_listing, diagnose_open, entry_properties, escape_display,
+    export_entry, export_listing_with_progress, extract_archive_with, plan_copy, plan_inputs,
+    plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
     preview_extraction, scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
@@ -641,7 +641,8 @@ struct ArchiveOptions {
     format: ListingFormat,
     expected_sha256: Option<String>,
     /// The sha256sum list `hash --check` verifies.
-    checksums: Option<Vec<ListedChecksum>>,
+    /// The checksum list of `hash --check`, read before the archive opens.
+    checksums: Option<PathBuf>,
     filename_profile: Option<PathBuf>,
     comment_choice: CommentChoice,
     dry_run: bool,
@@ -1449,9 +1450,7 @@ fn archive_options(
     if scan_entries && !sidecars.is_empty() {
         return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
     }
-    let checksums = checksum_file
-        .map(|file| read_checksum_file(&file))
-        .transpose()?;
+    let checksums = checksum_file;
     Ok(ArchiveOptions {
         path,
         json,
@@ -1794,16 +1793,22 @@ fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
     })
 }
 
-/// Read a checksum list for `hash --check`, refusing one past the size
-/// limit before it is all in memory.
-fn read_checksum_file(path: &Path) -> Result<Vec<ListedChecksum>, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_LIST_BYTES as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("could not read --check: {error}"))?;
-    let text = String::from_utf8(bytes).map_err(|_| "--check must be a UTF-8 text file")?;
-    parse_checksum_list(&text).map_err(|error| format!("--check {}: {error}", path.display()))
+/// Read and check the checksum list of `hash --check` before the archive
+/// opens. The list is read a line at a time, so it can be of any length;
+/// the file stays open, and the check reads it twice more.
+fn read_checksum_file(
+    path: &Path,
+    cancel: &CancellationToken,
+    json: bool,
+) -> Result<ChecksumList<ChecksumListFile>, Output> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| usage_error(&format!("could not read --check: {error}")))?;
+    ChecksumList::from_file(file, cancel).map_err(|error| match error {
+        ChecksumCheckError::List(error) => {
+            usage_error(&format!("--check {}: {error}", path.display()))
+        }
+        ChecksumCheckError::Archive(error) => archive_error(error, json),
+    })
 }
 
 /// Read a comment file without loading more than the end record can hold.
@@ -1842,6 +1847,13 @@ fn archive_operation(
     stdout: &mut dyn Write,
 ) -> Output {
     let cancel = interrupt::cancellation();
+    let mut checksums = match options.checksums.take() {
+        Some(path) => match read_checksum_file(&path, &cancel, options.json) {
+            Ok(list) => Some((path, list)),
+            Err(output) => return output,
+        },
+        None => None,
+    };
     let automatic = FilenamePolicy::default();
     let opening_policy = if operation == ArchiveOperation::FilenamePreview {
         &automatic
@@ -2203,9 +2215,9 @@ fn archive_operation(
             &cancel,
             options.json,
         ),
-        ArchiveOperation::Hash if options.checksums.is_some() => integrity::check(
+        ArchiveOperation::Hash if checksums.is_some() => integrity::check(
             &snapshot,
-            options.checksums.as_deref().unwrap_or_default(),
+            checksums.as_mut().expect("a list was read"),
             options.remaining,
             &cancel,
             options.json,

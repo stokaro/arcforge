@@ -55,9 +55,9 @@ pub use apple_double::{
 };
 pub use capabilities::*;
 pub use checksums::{
-    ChecksumCheck, ChecksumListError, ChecksumReport, ChecksumResult, ListedChecksum,
-    MAX_LIST_BYTES, MAX_LIST_LINES, checksum_list, list_line, parse_checksum_list,
-    verify_checksums,
+    ChecksumCheck, ChecksumCheckError, ChecksumChecks, ChecksumList, ChecksumListError,
+    ChecksumListFile, ChecksumReport, ChecksumResult, ChecksumRun, ChecksumSummary, ListedChecksum,
+    check_checksums, checksum_list, list_line, parse_checksum_list, verify_checksums,
 };
 pub use container::*;
 pub use creation::*;
@@ -82,7 +82,6 @@ pub use inputs::{
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
-    test_limits, test_limits_of,
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
