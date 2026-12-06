@@ -42,7 +42,10 @@ kwriteconfig6 --file kwinrc --group Windows --key Placement Centered
 
 processes=()
 trap 'if (("${#processes[@]}" > 0)); then kill "${processes[@]}" 2>/dev/null || true; fi' EXIT
-KWIN_COMPOSE=Q kwin_wayland -platform offscreen --x11-display "$DISPLAY" --width 1440 --height 900     --socket "$WAYLAND_DISPLAY" --no-lockscreen --no-kactivities --no-global-shortcuts > "$output/kwin.log" 2>&1 &
+KWIN_COMPOSE=Q WAYLAND_DEBUG=${ARCFORGE_PLASMA_PROTOCOL_TRACE:-} \
+    kwin_wayland -platform offscreen --x11-display "$DISPLAY" --width 1440 --height 900 \
+    --socket "$WAYLAND_DISPLAY" --no-lockscreen --no-kactivities --no-global-shortcuts \
+    > "$output/kwin.log" 2>&1 &
 kwin=$!
 processes+=("$kwin")
 # shellcheck disable=SC2016 # The child uses the arguments passed to bash -c.
@@ -73,5 +76,6 @@ processes+=("$!")
 gdbus wait --session --timeout 25 org.kde.plasmashell
 gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
     --method org.freedesktop.DBus.GetConnectionUnixProcessID org.kde.plasmashell > "$output/plasma-owner.txt"
-/usr/bin/python3 -B "$root/scripts/probe_gnome_archive_views.py" \
+driver=${ARCFORGE_PLASMA_REPLAY_DRIVER:-probe_gnome_archive_views.py}
+/usr/bin/python3 -B "$root/scripts/$driver" \
     "$app" "$output/replay" "$source" "$appearance"

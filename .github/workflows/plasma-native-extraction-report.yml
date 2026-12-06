@@ -1,0 +1,99 @@
+name: Replay the packaged extraction report on Plasma Wayland
+
+on:
+  push:
+    branches: [probe/plasma-native-extraction-report]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 13b1b9ce4f269f85bc9663ebb4d2d1ed4da6796c
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install an isolated Debian Plasma desktop
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git jq procps kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick wl-clipboard \
+            python3-gi python3-pyatspi at-spi2-core fonts-dejavu-core libegl-mesa0 libgl1-mesa-dri \
+            libadwaita-1-0 libgtk-4-1 libxkbcommon0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/application
+          github-token: ${{ github.token }}
+          run-id: 47641950598
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-alert-kde-debian-13-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/companion
+          github-token: ${{ github.token }}
+          run-id: 47641950672
+      - name: Verify the application and install the matching KDE package
+        run: |
+          output="$RUNNER_TEMP/plasma-extraction"
+          mkdir "$output"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          (
+            cd "$RUNNER_TEMP/application"
+            sha256sum -c "$bundle.tar.gz.sha256"
+            tar -xzf "$bundle.tar.gz"
+          )
+          app="$RUNNER_TEMP/application/$bundle"
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$app/BUILD-INFO.json"
+          cp "$app/BUILD-INFO.json" "$output/application-build.json"
+          (
+            cd "$RUNNER_TEMP/companion"
+            sha256sum -c SHA256SUMS
+            test "$(head -1 BUILD-INFO.txt)" = "$SOURCE"
+            cp BUILD-INFO.txt "$output/companion-build.txt"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./*.deb
+          )
+          helper=/usr/libexec/arcforge/arcforge-alert-kde
+          test "$(stat -c '%u:%g:%a' "$helper")" = 0:0:755
+          sha256sum "$app/arcforge" "$helper" > "$output/replay-binaries.sha256"
+          printf 'ARCFORGE_PACKAGE_APPLICATION=%s\n' "$app/arcforge" >> "$GITHUB_ENV"
+      - name: Replay extraction and dismissal in each appearance
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          output="$RUNNER_TEMP/plasma-extraction"
+          result=0
+          export ARCFORGE_PLASMA_REPLAY_DRIVER=probe_plasma_extraction_report.py
+          export ARCFORGE_PLASMA_PROTOCOL_TRACE=server
+          for appearance in light dark; do
+            bash scripts/run_plasma_archive_views.sh "$ARCFORGE_PACKAGE_APPLICATION" \
+              "$output/$appearance" "$SOURCE" "$appearance" || result=1
+          done
+          sha256sum -c "$output/replay-binaries.sha256"
+          test "$result" = 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: plasma-native-extraction-report
+          path: |
+            ${{ runner.temp }}/plasma-extraction/*.json
+            ${{ runner.temp }}/plasma-extraction/*.txt
+            ${{ runner.temp }}/plasma-extraction/*.sha256
+            ${{ runner.temp }}/plasma-extraction/**/*.log
+            ${{ runner.temp }}/plasma-extraction/**/versions.txt
+            ${{ runner.temp }}/plasma-extraction/**/wayland-info.txt
+            ${{ runner.temp }}/plasma-extraction/**/replay.json
+            ${{ runner.temp }}/plasma-extraction/**/*.png
+          retention-days: 7
