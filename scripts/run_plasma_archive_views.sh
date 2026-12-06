@@ -49,7 +49,11 @@ KWIN_COMPOSE=Q WAYLAND_DEBUG=${ARCFORGE_PLASMA_PROTOCOL_TRACE:-} \
 kwin=$!
 processes+=("$kwin")
 # shellcheck disable=SC2016 # The child uses the arguments passed to bash -c.
-timeout 25 bash -c 'until wayland-info >"$1" 2>&1; do kill -0 "$2"; sleep .2; done' bash "$output/wayland-info.txt" "$kwin"
+if ! timeout 25 bash -c 'until wayland-info >"$1" 2>&1; do kill -0 "$2" || exit 1; sleep .2; done' \
+    bash "$output/wayland-info.txt" "$kwin"; then
+    cat "$output/kwin.log" "$output/wayland-info.txt" >&2
+    exit 1
+fi
 
 export QT_QPA_PLATFORM=wayland QT_QPA_PLATFORMTHEME=kde
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP     XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME KDE_FULL_SESSION KDE_SESSION_VERSION     QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME QT_LINUX_ACCESSIBILITY_ALWAYS_ON XDG_MENU_PREFIX

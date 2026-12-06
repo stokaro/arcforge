@@ -83,17 +83,18 @@ jobs:
           done
           sha256sum -c "$output/replay-binaries.sha256"
           test "$result" = 0
+      - name: Preserve the compositor startup log and replay files
+        if: always() && !cancelled()
+        run: |
+          cd "$RUNNER_TEMP"
+          test -d plasma-extraction
+          find plasma-extraction -type f \
+            \( -name '*.log' -o -name '*.png' -o -name '*.json' -o -name 'versions.txt' \
+               -o -name '*-build.txt' -o -name 'wayland-info.txt' -o -name '*.sha256' \) -print0 \
+            | tar --null -T - -czf "$GITHUB_WORKSPACE/plasma-replay-evidence.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
           name: plasma-native-extraction-report
-          path: |
-            ${{ runner.temp }}/plasma-extraction/*.json
-            ${{ runner.temp }}/plasma-extraction/*.txt
-            ${{ runner.temp }}/plasma-extraction/*.sha256
-            ${{ runner.temp }}/plasma-extraction/**/*.log
-            ${{ runner.temp }}/plasma-extraction/**/versions.txt
-            ${{ runner.temp }}/plasma-extraction/**/wayland-info.txt
-            ${{ runner.temp }}/plasma-extraction/**/replay.json
-            ${{ runner.temp }}/plasma-extraction/**/*.png
+          path: plasma-replay-evidence.tar.gz
           retention-days: 7
