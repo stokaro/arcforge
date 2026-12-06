@@ -295,11 +295,24 @@ What happens to each member is listed in the review and in the report:
   its new name. They are set through the open file before its mode is
   restored and before a replacement takes the old name. A member stored
   after its item is applied to the item written earlier, reopened without
-  following links and checked to be the same file or folder. The
-  quarantine attribute is never applied: the download mark comes only from
-  the archive file. ACLs (`com.apple.acl.text`) and attributes the system
-  manages (`com.apple.provenance`, `com.apple.rootless`, `com.apple.macl`)
-  are listed as not applied.
+  following links and checked to be the same file or folder. With **Extract
+  with Metadata** (`--preserve-metadata`), that file's time and mode are
+  restored by then (#591). Setting a resource fork moves the modification
+  time to now, so the restored time is set again through the reopened file.
+  It counts as restored only when the filesystem reads it back; otherwise
+  the report warns and does not count it. macOS refuses metadata on a file
+  whose mode is read-only, so its owner may write it while the member is
+  set, and the mode is put back and checked the same way. The creation time
+  is not restored: on APFS it follows the earlier modification time when the
+  file's time is first restored, and a resource fork does not move it.
+  Folders keep their owner's write access, and their metadata does not move
+  their time. A solid 7z or RAR that moves files staged while its members
+  were read applies late members the same way. Only macOS applies members,
+  so on Windows and Linux nothing changes an item after its time is
+  restored. The quarantine attribute is never applied: the download mark
+  comes only from the archive file. ACLs (`com.apple.acl.text`) and
+  attributes the system manages (`com.apple.provenance`,
+  `com.apple.rootless`, `com.apple.macl`) are listed as not applied.
 - An item the extraction does not write keeps its own metadata: a skipped
   file, a folder merged with one that exists, and the folder chosen for
   **Directly in** (`existed`, `not_written`). A member whose item is not

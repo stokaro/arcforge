@@ -1056,6 +1056,70 @@ fn unicode_destination_and_empty_archive_work_without_lossy_path_reopening() {
     assert!(destination.is_dir());
     assert_eq!(report.bytes_written, 0);
 }
+
+/// A resource fork stored after its file moves the file's time, so the
+/// restored time is set again; when that fails, it is not counted (#591).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_time_not_set_again_after_a_later_member_is_not_counted() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use crate::archive::AppleDoubleResult;
+    let seconds = 1_600_000_000;
+    let member = crate::archive::apple_double::build([0; 32], &[], b"fork");
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: placement::extended_time(seconds),
+            ..Entry::file("Notes/a.txt", b"a")
+        },
+        Entry::file("__MACOSX/Notes/._a.txt", &member),
+    ]);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            apple_double: AppleDoubleChoice::Apply,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if stage == TestStage::RestoreTimeAgain {
+                Err(io::Error::other("Operation not permitted"))
+            } else {
+                Ok(())
+            }
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    let counts = report.metadata.as_ref().unwrap();
+    assert_eq!(counts.modification_times_restored, 0);
+    assert_eq!(counts.permissions_restored, 1);
+    assert_eq!(
+        report.warnings,
+        [
+            "Could not restore modification time for \"Notes/a.txt\" after applying its macOS metadata: Operation not permitted"
+        ]
+    );
+    assert_eq!(
+        report.apple_double[0].result,
+        AppleDoubleResult::Applied {
+            applied: vec!["com.apple.ResourceFork".to_owned()],
+            not_applied: Vec::new(),
+        }
+    );
+    assert_ne!(
+        fs::metadata(fixture.output().join("Notes/a.txt"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        UNIX_EPOCH + Duration::from_secs(u64::from(seconds))
+    );
+}
 use std::path::PathBuf;
 
 /// Platform helpers for the download mark tests.

@@ -56,7 +56,7 @@ mod links;
 mod spool;
 #[path = "extraction_stage.rs"]
 mod stage;
-use metadata::AppliedMetadata;
+use metadata::{AppliedMetadata, Restored};
 pub use metadata::{
     ExtractionEntryMetadata, ExtractionMetadataItem, ExtractionMetadataReport,
     ExtractionPermissionsAction, ExtractionTimeAction,
@@ -2413,6 +2413,9 @@ enum TestStage {
     /// The flush of a file on a network destination. An error here stands
     /// for an error the flush reports.
     Flush(EntryId),
+    /// The time restored on a file is set again after a member stored
+    /// after it was applied. An error here stands for an error setting it.
+    RestoreTimeAgain,
 }
 #[cfg(test)]
 type TestHook<'a> = &'a dyn Fn(TestStage) -> io::Result<()>;
@@ -3302,13 +3305,15 @@ impl<'p> Output<'_, 'p> {
             WriteKind::New => copied?,
         };
         self.crc32_verified &= verified;
+        let mut restored = Restored::default();
         if let Some(applied) = applied_metadata {
+            restored = applied.restored();
             applied.report(self.report);
         }
         self.apple.file_written(
             &entry.path,
             &output_path,
-            &file,
+            (&file, restored),
             applied_apple_double,
             &mut self.report.warnings,
         );
@@ -3437,13 +3442,15 @@ impl Output<'_, '_> {
         };
         let output_path = join(parent_actual, &written);
         self.crc32_verified &= verified;
+        let mut restored = Restored::default();
         if let Some(applied) = applied_metadata {
+            restored = applied.restored();
             applied.report(self.report);
         }
         self.apple.file_written(
             &entry.path,
             &output_path,
-            &staged.file,
+            (&staged.file, restored),
             applied_apple_double,
             &mut self.report.warnings,
         );

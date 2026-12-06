@@ -12,7 +12,11 @@
 //! stores it just before its item, so its bytes wait in memory until the
 //! item is written and are applied through the open file. A member stored
 //! after its item is applied to the item written earlier, which is reopened
-//! without following links and checked to be the same object.
+//! without following links and checked to be the same object. The item's
+//! metadata was restored by then: its owner may write a file restored
+//! read-only while the member is set, and the restored modification time,
+//! which a resource fork moves, is set again through the reopened file.
+//! Either counts as restored only when it is back.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
@@ -21,6 +25,7 @@ use cap_std::fs::{Dir, File};
 
 use super::super::apple_double::{self as format, NotAppliedMetadata};
 use super::links::Identity;
+use super::metadata::{Restored, restore_time, with_owner_write};
 use super::{
     AppleDoubleAction, AppleDoubleItem, AppleDoubleOutcome, AppleDoubleSkip, ArchiveError, EntryId,
     EntryStream, ExtractionPlan, ExtractionReport, Output, OutputAction, Placement, PreviewItem,
@@ -35,11 +40,22 @@ const MAX_WAITING_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A file or folder this extraction wrote before a member that describes it
 /// was read.
+#[derive(Clone)]
 struct Written {
     /// The actual path below the destination.
     path: String,
     identity: Identity,
     folder: bool,
+    /// The metadata restored on it, to keep after a member is applied.
+    restored: Restored,
+}
+
+/// What putting a file's restored metadata back after a member was applied
+/// to it failed with.
+#[derive(Default)]
+struct NotKept {
+    mode: Option<io::Error>,
+    time: Option<io::Error>,
 }
 
 /// Members read before their item was written, with their bytes.
@@ -211,13 +227,13 @@ impl<'p> AppleDoubles<'p> {
     }
 
     /// The file planned at `planned` is published at `actual`, with the
-    /// members in `applied` on it. A member still to come is applied
-    /// later through `file`'s identity.
+    /// members in `applied` on it and the metadata in `restored`. A member
+    /// still to come is applied later through `file`'s identity.
     pub(super) fn file_written(
         &mut self,
         planned: &str,
         actual: &str,
-        file: &File,
+        (file, restored): (&File, Restored),
         applied: AppliedMembers,
         warnings: &mut Vec<String>,
     ) {
@@ -236,6 +252,7 @@ impl<'p> AppleDoubles<'p> {
                             path: actual.to_owned(),
                             identity,
                             folder: false,
+                            restored,
                         },
                     );
                 }
@@ -291,6 +308,7 @@ impl<'p> AppleDoubles<'p> {
                             path: actual.to_owned(),
                             identity,
                             folder: true,
+                            restored: Restored::default(),
                         },
                     );
                 }
@@ -474,16 +492,19 @@ impl<'p> Output<'_, 'p> {
             } else if let Some(&reason) = self.apple.not_written.get(describes) {
                 self.apple.skipped(id, describes, reason);
             } else if let Some(written) = self.apple.written.get(describes) {
-                let path = written.path.clone();
-                let result = self.reopen_and_apply(written, &bytes);
-                match result {
-                    Ok(result) => self.apple.set(id, &path, result),
+                let written = written.clone();
+                let path = written.path.as_str();
+                match self.reopen_and_apply(&written, &bytes) {
+                    Ok((result, not_kept)) => {
+                        self.apple.set(id, path, result);
+                        self.not_kept(describes, &written, not_kept);
+                    }
                     Err(error) => {
                         self.report.warnings.push(format!(
                             "The macOS metadata in {:?} was not applied: {path:?} changed after it was written ({error}).",
                             item.path
                         ));
-                        self.apple.skipped(id, &path, AppleDoubleSkip::NotWritten);
+                        self.apple.skipped(id, path, AppleDoubleSkip::NotWritten);
                     }
                 }
             } else {
@@ -499,19 +520,75 @@ impl<'p> Output<'_, 'p> {
     }
 
     /// Apply `bytes` to an item written earlier, reopened without following
-    /// links and checked to be the item written.
-    fn reopen_and_apply(&self, written: &Written, bytes: &[u8]) -> io::Result<Option<Applied>> {
+    /// links and checked to be the item written. A file keeps the mode and
+    /// time restored on it, as far as they can be put back.
+    fn reopen_and_apply(
+        &self,
+        written: &Written,
+        bytes: &[u8],
+    ) -> io::Result<(Option<Applied>, NotKept)> {
         if written.folder {
+            // Folders stay writable by their owner, and their metadata
+            // does not change their time.
             let directory = open_path(self.root, &written.path).map_err(io::Error::other)?;
             if folder_identity(&directory)? != written.identity {
                 return Err(io::Error::other("another folder now has its name"));
             }
-            return Ok(set_on(&directory, bytes, true));
+            return Ok((set_on(&directory, bytes, true), NotKept::default()));
         }
         let (parent, name) = split_path(&written.path);
         let directory = open_path(self.root, parent).map_err(io::Error::other)?;
         let file = written.identity.open_named(&directory, name)?;
-        Ok(set_on(&file, bytes, false))
+        let (result, mode) = with_owner_write(&file, || set_on(&file, bytes, false));
+        // Setting a resource fork sets the modification time to now.
+        let time = written.restored.time.map(|time| {
+            #[cfg(test)]
+            if let Some(hook) = self.hook {
+                hook(super::TestStage::RestoreTimeAgain)?;
+            }
+            restore_time(&file, time)
+        });
+        Ok((
+            result,
+            NotKept {
+                mode: mode.err(),
+                time: time.and_then(Result::err),
+            },
+        ))
+    }
+
+    /// Warn about a mode or time not put back on the file planned at
+    /// `planned` after a member was applied to it, and stop counting it as
+    /// restored. A later member does not set that time again.
+    fn not_kept(&mut self, planned: &'p str, written: &Written, not_kept: NotKept) {
+        let path = &written.path;
+        let warn = |field: &str, error: io::Error| {
+            format!(
+                "Could not restore {field} for {path:?} after applying its macOS metadata: {error}"
+            )
+        };
+        let counts = &mut self.report.metadata;
+        if let Some(error) = not_kept.mode {
+            self.report.warnings.push(warn("permissions", error));
+            if written.restored.mode
+                && let Some(counts) = counts
+            {
+                counts.permissions_restored = counts.permissions_restored.saturating_sub(1);
+            }
+            if let Some(written) = self.apple.written.get_mut(planned) {
+                written.restored.mode = false;
+            }
+        }
+        if let Some(error) = not_kept.time {
+            self.report.warnings.push(warn("modification time", error));
+            if let Some(counts) = counts {
+                counts.modification_times_restored =
+                    counts.modification_times_restored.saturating_sub(1);
+            }
+            if let Some(written) = self.apple.written.get_mut(planned) {
+                written.restored.time = None;
+            }
+        }
     }
 
     /// Report the folder an explicit folder entry was placed at: apply the
