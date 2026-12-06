@@ -29,6 +29,8 @@ pub enum OpenPhase {
     Verifying,
     /// Reading the names and building the listing.
     Listing,
+    /// Preparing the opened listing for display after the archive is read.
+    Preparing,
     /// Copying an archive into a private file before it is opened, such
     /// as an entry opened as an archive of its own: bytes of the copy.
     Copying,
@@ -110,10 +112,19 @@ impl OpenProgress {
     /// The share of this phase that is done, as a whole percentage below
     /// 100, where the phase counts steps with a known total.
     pub fn steps_percent(&self) -> Option<u64> {
-        let total = self.total_steps.filter(|&total| total != 0)?;
-        let percent = u128::from(self.steps.min(total)) * 100 / u128::from(total);
-        Some((percent as u64).min(99))
+        phase_percent(self.steps, self.total_steps)
     }
+
+    /// The share of the phase's known entry count below 100 percent.
+    pub fn entries_percent(&self) -> Option<u64> {
+        phase_percent(self.entries, self.total_entries)
+    }
+}
+
+fn phase_percent(done: u64, total: Option<u64>) -> Option<u64> {
+    let total = total.filter(|&total| total != 0)?;
+    let percent = u128::from(done.min(total)) * 100 / u128::from(total);
+    Some((percent as u64).min(99))
 }
 
 type Receiver = dyn Fn(OpenProgress) + Send + Sync;
