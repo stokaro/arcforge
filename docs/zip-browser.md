@@ -1534,9 +1534,11 @@ access times, sub-second modification times and file comments are kept by the
 writer but not compared in the read-back. rars decodes the archive comment
 and each file comment into one buffer and its writer takes them back the same
 way, so a save holds them in memory while it writes, and keeps them byte for
-byte. A comment over 128 MiB is not held: one that size turns editing off as
-a damaged comment does, and a file comment that size makes a save refuse
-before it writes. Before [#543](https://github.com/stokaro/arcforge/issues/543)
+byte. An archive comment over 128 MiB is not held: one that size turns editing
+off as a damaged comment does. A save decodes every file comment at once, so
+it adds up the sizes they record and refuses before it writes when they come
+to more than 128 MiB together, or when one that records no size decodes past
+it. Before [#543](https://github.com/stokaro/arcforge/issues/543)
 that bound was 1 MiB, below what some writers produce. A RAR 1.5 to 4 link whose target is larger than
 64 KiB still does, because the writer decodes link targets into memory and RAR
 itself writes no such target. Save reports cancellation but not progress yet.

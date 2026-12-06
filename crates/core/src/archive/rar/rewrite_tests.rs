@@ -419,7 +419,7 @@ fn two_entries_can_swap_names() {
 /// A save used to refuse an archive with a file comment over 1 MiB, and
 /// opening turned editing off for an archive comment over 1 MiB (#543).
 /// rars holds each comment as one buffer while it writes; a save keeps
-/// comments of any size byte for byte.
+/// comments of up to 128 MiB (`COMMENT_MEMORY`) byte for byte.
 #[test]
 fn a_save_keeps_archive_and_file_comments_over_one_mib() {
     let scratch = Scratch::new();
@@ -476,6 +476,36 @@ fn a_save_keeps_archive_and_file_comments_over_one_mib() {
         "the file comment changed"
     );
     assert_tests_clean(&output);
+}
+
+/// A save decodes every file comment at once, so their recorded sizes are
+/// added up and checked together against `COMMENT_MEMORY` first; the
+/// archive comment, read on its own, is not part of that sum.
+#[test]
+fn a_save_adds_up_the_recorded_sizes_of_the_file_comments() {
+    let scratch = Scratch::new();
+    for version in [rars::ArchiveVersion::Rar50, rars::ArchiveVersion::Rar29] {
+        let path = scratch.0.join(format!("comments-{version:?}.rar"));
+        let mut builder = rars::Builder::new(version).comment(Some(vec![b'a'; 5000]));
+        for (name, length) in [("one.txt", 1000), ("two.txt", 0), ("three.txt", 2000)] {
+            builder
+                .add_bytes(name.as_bytes().to_vec(), b"text\n".to_vec(), None, None)
+                .unwrap();
+            if length > 0 {
+                let member = builder.member_ids().last().unwrap();
+                builder
+                    .set_file_comment_by_id(member, Some(vec![b'c'; length]))
+                    .unwrap();
+            }
+        }
+        builder.write_to_path(&path, None).unwrap();
+        let archive = rars::ArchiveReader::read_path(&path).unwrap();
+        assert_eq!(
+            rewrite::recorded_file_comment_bytes(&archive),
+            3000,
+            "{version:?}"
+        );
+    }
 }
 
 #[test]

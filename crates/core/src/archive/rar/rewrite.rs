@@ -266,6 +266,35 @@ fn with_password<'a>(
     options
 }
 
+/// The bytes the file comments of `archive` record that they decode to. A
+/// RAR 1.5 to 4 file comment is a comment block in the file header, whose
+/// 16-bit size follows the 7-byte block header; there is one per file, so
+/// together they can still come to gigabytes. A comment of unknown size
+/// counts as none here: decoding it under an output limit, as the save does
+/// next, refuses it. A RAR 1.3 comment is stored as it is, in the header.
+pub(super) fn recorded_file_comment_bytes(archive: &Archive) -> u64 {
+    match archive {
+        Archive::Rar50Plus(archive) => archive
+            .blocks
+            .iter()
+            .skip_while(|block| !matches!(block, rars::rar50::Block::File(_)))
+            .filter_map(|block| match block {
+                rars::rar50::Block::Service(service) if service.name == b"CMT" => {
+                    service.known_unpacked_size()
+                }
+                _ => None,
+            })
+            .fold(0, u64::saturating_add),
+        Archive::Rar15To40(archive) => archive
+            .files()
+            .filter(|file| file.has_file_comment())
+            .filter_map(|file| file.file_comment.get(7..9))
+            .map(|size| u64::from(u16::from_le_bytes([size[0], size[1]])))
+            .fold(0, u64::saturating_add),
+        _ => 0,
+    }
+}
+
 /// Whether the archive comment's data is encrypted. This is what the
 /// archive says, whether or not the session could read the comment: a
 /// save writes it again, so it needs the password either way.
@@ -591,9 +620,18 @@ impl Plan {
             .map_err(|error| map_error(&error, None))?,
             kept => kept.clone(),
         };
-        // The builder decodes every file comment into memory, as its writer
-        // takes each as one buffer; check them against the memory a comment
-        // may hold first.
+        // The builder decodes every file comment into memory at once, as
+        // its writer takes each as one buffer; check them against the
+        // memory comments may hold first, together by their recorded sizes
+        // and each one as it decodes.
+        let recorded = recorded_file_comment_bytes(&session.archive);
+        if recorded > COMMENT_MEMORY {
+            return Err(ArchiveError::Unsupported(format!(
+                "the file comments in this archive come to {}, more than the {} of comments ArcForge holds in memory",
+                size_text(recorded),
+                size_text(COMMENT_MEMORY)
+            )));
+        }
         session
             .archive
             .member_comments_with_options(with_password(

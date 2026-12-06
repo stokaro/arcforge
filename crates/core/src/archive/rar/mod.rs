@@ -1588,13 +1588,13 @@ fn is_password_error(error: &rars::Error) -> bool {
 /// exceeding 4 GB", rar.txt, `-md`). A larger one is refused per entry.
 pub(super) const DICTIONARY_LIMIT: u64 = 4 << 30;
 
-/// The most of one comment, archive or file comment, held in memory. rars
-/// decodes a comment into one buffer and its writer takes it back as one,
-/// so a comment cannot be streamed, and a header of a few bytes could
-/// otherwise have an open decode gigabytes into memory. This is a bound on
-/// that memory, as the 7z header an open the user starts may use the same
-/// 128 MiB, not a format limit: RAR itself writes at most 256 KB, other
-/// writers more.
+/// The most of an archive comment, and of all file comments together, held
+/// in memory. rars decodes a comment into one buffer and its writer takes it
+/// back as one, so a comment cannot be streamed, and a header of a few bytes
+/// could otherwise have an open decode gigabytes into memory; a save
+/// decodes every file comment at once. This is a bound on that memory, as
+/// the 7z header an open the user starts may use the same 128 MiB, not a
+/// format limit: RAR itself writes at most 256 KB, other writers more.
 pub(super) const COMMENT_MEMORY: u64 = 128 << 20;
 
 /// The ArcForge error for a rars error, for `entry` when it belongs to one.

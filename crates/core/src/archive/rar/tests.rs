@@ -368,7 +368,8 @@ fn the_archive_comment_is_shown() {
 
 /// RAR writes comments of at most 256 KB; opening used to decode at most
 /// 1 MiB of one and turned editing off past that (#543). An open the user
-/// started reads a comment of any size, which rars holds as one buffer.
+/// started reads a comment of up to 128 MiB (`COMMENT_MEMORY`), which rars
+/// holds as one buffer.
 #[test]
 fn a_comment_longer_than_rar_writes_opens_whole_and_keeps_editing_on() {
     let scratch = Scratch::new();
