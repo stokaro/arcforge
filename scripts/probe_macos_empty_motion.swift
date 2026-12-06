@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreMedia
+import Darwin
 import ImageIO
 import ScreenCaptureKit
 
@@ -146,6 +147,8 @@ enum Pane: Int, CaseIterable {
 struct MotionFrame: Codable {
     let presentation: Double
     let received: Double
+    let bufferLockMs: Double
+    let analysisCpuMs: Double
     let paneWidths: [Double]
 }
 
@@ -182,8 +185,11 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
               info.first?[.status] as? Int == SCFrameStatus.complete.rawValue,
               let buffer = sample.imageBuffer,
               CVPixelBufferGetWidth(buffer) == Int(expectedSize.width),
-              CVPixelBufferGetHeight(buffer) == Int(expectedSize.height),
-              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
+              CVPixelBufferGetHeight(buffer) == Int(expectedSize.height) else { return }
+        let lockStarted = uptime()
+        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
+        let bufferLockMs = (uptime() - lockStarted) * 1000
+        let cpuStarted = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         guard let data = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else {
             CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
             return
@@ -218,7 +224,9 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
         let left = seam(8..<(width * 44 / 100))
         let right = seam((width * 54 / 100)..<(width - 8))
         CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
-        let frame = MotionFrame(presentation: presentation, received: received, paneWidths: [
+        let cpuFinished = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let frame = MotionFrame(presentation: presentation, received: received, bufferLockMs: bufferLockMs,
+                                analysisCpuMs: Double(cpuFinished - cpuStarted) / 1e6, paneWidths: [
             left.map { Double($0 + 1) / scale } ?? 0,
             right.map { Double(width - $0) / scale } ?? 0,
         ])
@@ -289,9 +297,9 @@ func sampleTransition(_ pane: Pane, opened: Bool, initial: [Double], point: CGPo
                 "The verified ArcForge toolbar did not own the pointer location")
     mouse(.mouseMoved, at: point)
     try await Task.sleep(for: .milliseconds(90))
-    let start = uptime()
     mouse(.leftMouseDown, at: point)
     pause(0.06)
+    let start = uptime()
     mouse(.leftMouseUp, at: point)
     try await Task.sleep(for: .milliseconds(900))
 
@@ -331,6 +339,7 @@ struct MotionReport: Codable {
     let sizePoints: [Double]
     let reduceMotion: Bool
     let transitions: [Transition]
+    let issues: [String]
     let frames: [MotionFrame]
 }
 
@@ -396,10 +405,11 @@ struct EmptyMotionReplay {
         try await stream.startCapture()
         _ = NSRunningApplication(processIdentifier: pid)?.activate()
         var transitions = [Transition]()
+        var issues = [String]()
         defer {
             let report = MotionReport(sourceCommit: source, operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
                                       scale: displayScale ?? 0, sizePoints: [frame.width, frame.height],
-                                      reduceMotion: reduced, transitions: transitions, frames: observer.snapshot)
+                                      reduceMotion: reduced, transitions: transitions, issues: issues, frames: observer.snapshot)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             if let data = try? encoder.encode(report) { try? data.write(to: output.appendingPathComponent("motion.json")) }
@@ -429,14 +439,18 @@ struct EmptyMotionReplay {
                 let intermediate = Set(step.intermediateWidths).count
                 let subject = "\(pane.control) \(phase) with Reduce Motion \(reduced)"
                 print("\(subject): \(intermediate) intermediate widths; endpoint \(step.endPoints) points")
-                try require(step.oppositeWidthRangePoints <= 1.5, "Opposite pane moved during \(subject)")
-                if reduced {
-                    try require(intermediate == 0, "Intermediate widths appeared for \(subject)")
-                } else {
-                    try require(intermediate >= 3, "Too few intermediate widths for \(subject)")
+                if step.oppositeWidthRangePoints > 1.5 {
+                    issues.append("Opposite pane moved during \(subject)")
+                }
+                if reduced && intermediate > 0 {
+                    issues.append("Intermediate widths appeared for \(subject)")
+                }
+                if !reduced && intermediate < 3 {
+                    issues.append("Too few intermediate widths for \(subject)")
                 }
             }
         }
         try await stream.stopCapture()
+        try require(issues.isEmpty, issues.joined(separator: "\n"))
     }
 }

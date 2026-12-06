@@ -47,7 +47,7 @@ jobs:
           echo "ARCFORGE_PROBE_APP=$app/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
           clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
           swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"
-          swiftc -parse-as-library scripts/probe_macos_empty_motion.swift -o "$RUNNER_TEMP/empty-motion-replay"
+          swiftc -O -parse-as-library scripts/probe_macos_empty_motion.swift -o "$RUNNER_TEMP/empty-motion-replay"
       - name: Record composed transitions with both system motion preferences
         run: |
           out="$RUNNER_TEMP/empty-motion"
@@ -93,7 +93,7 @@ jobs:
               continue
             fi
             if ! jq -e --arg sha "$PRODUCT_SOURCE" --argjson reduced "$reduced" \
-              '.sourceCommit == $sha and .scale == 2 and .reduceMotion == $reduced and
+              '.sourceCommit == $sha and .scale == 2 and .reduceMotion == $reduced and (.issues | length == 0) and
               (.transitions | length == 4 and [.[].opened] == [false, true, false, true])' "$case_dir/motion.json"; then
               status=1
             fi
