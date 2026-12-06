@@ -36,13 +36,15 @@ fn counter(name: &CStr) -> Option<u64> {
     }
 }
 
-/// Free pages, speculative and purgeable ones, and pages of file data the
-/// system can drop and read again: what Activity Monitor counts as neither
-/// app memory, wired nor compressed. `None` when a counter cannot be read.
+/// Free pages, purgeable ones, and pages of file data the system can drop
+/// and read again: what Activity Monitor counts as neither app memory,
+/// wired nor compressed. The counters do not overlap: the free count
+/// leaves out speculative pages, which are file data read ahead and so
+/// among the file pages, and purgeable pages are anonymous memory, which
+/// the file pages leave out. `None` when a counter cannot be read.
 pub fn available_memory() -> Option<u64> {
     let pages = [
         c"vm.page_free_count",
-        c"vm.page_speculative_count",
         c"vm.page_purgeable_count",
         c"vm.page_pageable_external_count",
     ]
