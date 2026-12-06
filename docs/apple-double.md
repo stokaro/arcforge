@@ -87,9 +87,12 @@ something needs them:
 - `arcforge-cli info --entry ID` reads the selected members and those that
   describe the selected entries.
 
-What a read finds stays with the open document, so a later extraction or
-inspection does not read the member again. Only a result a later read
-would repeat is kept:
+What a read finds stays with the open document, so a later extraction, the
+Kind column and `info` do not read the member again. The document keeps
+what the member holds, not its bytes: the inspector reads the bytes to
+show them, once for each member while the document is open, and so does
+an extraction that applies them. Only a result a later read would repeat
+is kept:
 
 - An encrypted member waits for the password and is listed as locked; a
   missing or wrong password never makes it metadata.

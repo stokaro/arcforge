@@ -646,8 +646,8 @@ struct ArchiveOptions {
     remaining: Remaining,
     format: ListingFormat,
     expected_sha256: Option<String>,
-    /// The sha256sum list `hash --check` verifies.
-    /// The checksum list of `hash --check`, read before the archive opens.
+    /// The sha256sum list `hash --check` verifies, read before the archive
+    /// opens.
     checksums: Option<PathBuf>,
     filename_profile: Option<PathBuf>,
     comment_choice: CommentChoice,
@@ -3556,9 +3556,6 @@ fn wrong_password_line(label: &str, evidence: arcforge_core::archive::PasswordEv
     }
 }
 
-/// Where an archive was read from, for `info`: the archives it is inside,
-/// how it was read when that was not the whole file by its signature, and
-/// the other ways to read it.
 /// The lines `info` prints for a selected entry that is an AppleDouble
 /// file or has one: what it describes and what it holds, or which members
 /// carry its macOS metadata.
@@ -3627,6 +3624,9 @@ fn apple_double_text(entry: &arcforge_core::archive::EntryProperties) -> Option<
     })
 }
 
+/// Where an archive was read from, for `info`: the archives it is inside,
+/// how it was read when that was not the whole file by its signature, and
+/// the other ways to read it.
 fn location_lines(snapshot: &ArchiveSnapshot) -> String {
     let Some(location) = &snapshot.location else {
         return String::new();
