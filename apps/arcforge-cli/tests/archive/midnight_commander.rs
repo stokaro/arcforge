@@ -303,10 +303,42 @@ fn mc_extract_ctrl_c_leaves_a_report_and_skips_remaining_archives() {
 }
 
 #[test]
-fn mc_extract_rejects_overlong_packets_before_creating_output() {
+fn mc_extract_takes_more_marked_archives_than_the_former_limits() {
+    // 5,001 marked names in a selection of more than 1 MiB: the menu
+    // refused both before, at 4,096 names and 1 MiB.
+    let fixture = Fixture::new();
+    let source = fs::canonicalize(&fixture.0).unwrap();
+    fs::rename(fixture.path(), source.join("marked.zip")).unwrap();
+    let target = source.join("destination");
+    fs::create_dir(&target).unwrap();
+    let mut selection = b"marked.zip".to_vec();
+    let padding = "n".repeat(200);
+    for index in 0..5_000 {
+        selection.extend_from_slice(format!(" missing-{index:04}-{padding}.zip").as_bytes());
+    }
+    let packet = packet(&source, b"", &selection);
+    assert!(packet.len() > 1024 * 1024);
+
+    let result = menu_action(
+        &fixture,
+        &["--destination".as_ref(), target.as_os_str()],
+        &packet,
+    );
+    let report = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(4), "{report}");
+    assert!(
+        report.contains("1 succeeded, 5000 failed, 0 skipped"),
+        "{report}"
+    );
+    assert!(target.join("marked/hello.txt").is_file());
+}
+
+#[test]
+fn mc_extract_refuses_a_malformed_selection_before_creating_output() {
     let fixture = Fixture::new();
     let target = fixture.0.join("destination");
     fs::create_dir(&target).unwrap();
+    // Longer than the former 1 MiB limit, and without the menu's framing.
     let packet = vec![b'x'; 1_048_577];
     let result = menu_action(
         &fixture,
@@ -314,6 +346,8 @@ fn mc_extract_rejects_overlong_packets_before_creating_output() {
         &packet,
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("too large"));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("incomplete Midnight Commander selection")
+    );
     assert_eq!(fs::read_dir(target).unwrap().count(), 0);
 }

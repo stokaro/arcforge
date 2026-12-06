@@ -29,6 +29,14 @@ Paths below are relative to the repository root.
 | Linux mount table read whole and refused past 4 MiB | [`extraction.rs`](../../crates/core/src/archive/extraction.rs) (`linux_mount_table_inherits_group`) | Extraction on a Linux host with many mounts, when the stage must find the destination's group policy | Read a line at a time | `linux_mount_group_policy_reads_a_long_mount_table_a_line_at_a_time` in [`extraction_tests/placement.rs`](../../crates/core/src/archive/extraction_tests/placement.rs) (6 MiB table) |
 | The final open of a new single-file stream used the background budget (256 MiB of reads, 15 s) | [`stream/encode.rs`](../../crates/core/src/archive/stream/encode.rs) (`open_created`) | Creating a `.gz`, `.xz` and other streams | The open the user waits for has no limit. It reads a few KiB, so the old budget was not met in practice; no reproduction exists. | None |
 
+## Removed by the owner's decisions of 2026-12-06
+
+The owner of ArcForge decided on 2026-12-06 that the limits below go, by the rule of #543: the user marked or wrote what they hold, so they are read as they are.
+
+| Former limit | Owner (source) | Who met it | Now | Reproduction |
+| --- | --- | --- | --- | --- |
+| Midnight Commander: 4,096 marked archives and a 1 MiB selection packet for the F2 action (`MAX_SELECTED`, `MAX_PACKET_BYTES`); 1 MiB of MC configuration read and written by the installer (`MAX_FILE_BYTES`) | [`midnight_commander.rs`](../../apps/arcforge-cli/src/midnight_commander.rs), [`installer/storage.rs`](../../apps/arcforge-cli/src/midnight_commander/installer/storage.rs) | Extracting a large marked batch from the user menu; installing into a large `menu` or `mc.ext.ini` | The selection and the configuration files are read whole, without a size or count limit. Only data MC does not write is refused: a selection without its framing, an escape MC does not use, a path field with more than one name. | `mc_extract_takes_more_marked_archives_than_the_former_limits` (5,001 names, a selection over 1 MiB) and `mc_extract_refuses_a_malformed_selection_before_creating_output` in [`tests/archive/midnight_commander.rs`](../../apps/arcforge-cli/tests/archive/midnight_commander.rs); `mc_installer_view_edits_a_configuration_larger_than_the_former_limit` (1.5 MiB) in [`tests/archive/mc_installer.rs`](../../apps/arcforge-cli/tests/archive/mc_installer.rs) |
+
 ## Explicit user policy
 
 | Limit | Owner (source) | Scope | What the user sees |
@@ -132,7 +140,6 @@ None of these refuses the main work on large input; each was left for a separate
 | A `.tar.xz` or `.tar.lz` save uses at most an 8 MiB dictionary | [`stream/encode.rs`](../../crates/core/src/archive/stream/encode.rs) (`MAX_KEPT_DICTIONARY`) | The review says the dictionary changes | A writer choice shown before the save, not a refusal |
 | Keep Both and copy names stop at 9,999 | [`placement.rs`](../../crates/core/src/archive/placement.rs) (`MAX_KEEP_BOTH`), [`editing.rs`](../../crates/core/src/archive/editing.rs) (`MAX_COPY_NUMBER`) | "no free name to keep both copies of …" | Met only with 9,999 copies of one name in one folder |
 | Filename profiles keep 4,096 overrides, 2 MiB, 64 archives | [`filename_profiles.rs`](../../crates/core/src/archive/filename_profiles.rs) | Decisions for more entries cannot be remembered or exported | A settings-like store read at startup; a disk-backed store is a design change of its own |
-| Midnight Commander: 4,096 marked archives and a 1 MiB selection packet for the F2 action; 1 MiB of MC configuration | [`midnight_commander.rs`](../../apps/arcforge-cli/src/midnight_commander.rs), [`installer/storage.rs`](../../apps/arcforge-cli/src/midnight_commander/installer/storage.rs) | "Midnight Commander selection is too large" | Interprocess input from the menu; it bounds what is parsed before any work starts |
 | The inline rename field takes 255 characters | [`rename.rs`](../../crates/ui-egui/src/rename.rs) | Typing stops at 255 characters | Counts characters, not the 255 bytes a file system takes; it belongs with the rename design |
 | A listing filter or folder text of 64 KiB | [`listing.rs`](../../crates/core/src/archive/listing.rs) | "listing filter or folder text" | Typed text, far above any real filter |
 | 32 Favorites | [`settings.rs`](../../crates/core/src/settings.rs) (`MAX_FAVORITE_PLACES`) | "Files has reached its 32-location limit." | Each favorite is watched; not archive work |

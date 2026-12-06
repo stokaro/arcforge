@@ -13,8 +13,6 @@ use rustix::fs::{FlockOperation, OFlags, RenameFlags, flock, renameat_with};
 use super::super::report::verify_directory;
 use super::ownership::{Edit, hash};
 
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
-
 #[derive(PartialEq, Eq)]
 pub(super) struct Snapshot {
     pub bytes: Vec<u8>,
@@ -39,9 +37,6 @@ pub(super) fn backup_name(
     existing: Option<&Snapshot>,
     edit: &Edit,
 ) -> io::Result<Option<String>> {
-    if let Edit::Write(bytes) = edit {
-        verify_size(bytes)?;
-    }
     let Some(existing) = existing.filter(|_| !matches!(edit, Edit::None)) else {
         return Ok(None);
     };
@@ -50,15 +45,6 @@ pub(super) fn backup_name(
         backup.check_backup(existing)?;
     }
     Ok(Some(name))
-}
-
-fn verify_size(bytes: &[u8]) -> io::Result<()> {
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(io::Error::other(
-            "resulting Midnight Commander configuration exceeds 1 MiB",
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn read_source(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -76,7 +62,7 @@ pub(super) fn read_source(path: &Path) -> io::Result<Option<Vec<u8>>> {
             "expected a regular Midnight Commander file",
         ));
     }
-    bounded(file).map(Some)
+    read_whole(file).map(Some)
 }
 
 pub(super) fn read_user(config: &Path, name: &str) -> io::Result<Option<Snapshot>> {
@@ -135,20 +121,18 @@ fn read_named(dir: &Dir, name: &str) -> io::Result<Option<Snapshot>> {
     }
     reject_acl(&file)?;
     Ok(Some(Snapshot {
-        bytes: bounded(file)?,
+        bytes: read_whole(file)?,
         mode: meta.mode() & 0o777,
         identity: (meta.dev(), meta.ino()),
     }))
 }
 
-fn bounded(file: impl Read) -> io::Result<Vec<u8>> {
+/// A configuration file, read whole: the installer edits the user's own
+/// files, which have no size limit; only what MC would read differently is
+/// refused, by the parsers.
+fn read_whole(mut file: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(io::Error::other(
-            "Midnight Commander configuration exceeds 1 MiB",
-        ));
-    }
+    file.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -224,7 +208,6 @@ struct Stage<'a> {
 
 impl<'a> Stage<'a> {
     fn write(directory: &'a Dir, bytes: &[u8], mode: u32) -> io::Result<Self> {
-        verify_size(bytes)?;
         let mut random = [0; 16];
         getrandom::fill(&mut random).map_err(io::Error::other)?;
         let name = format!(".arcforge-profile-{:032x}.tmp", u128::from_ne_bytes(random));

@@ -22,8 +22,6 @@ use arcforge_core::archive::{
 use super::{Output, encoding, usage_error};
 use report::BatchReport;
 
-const MAX_PACKET_BYTES: usize = 1024 * 1024;
-const MAX_SELECTED: usize = 4096;
 const MAX_REPLY_BYTES: u64 = 4096;
 const CANCELED_EXIT: u8 = 130;
 const MC_VERSION: &str = "GNU Midnight Commander 4.8.33";
@@ -109,15 +107,14 @@ struct Packet {
 }
 
 impl Packet {
-    fn read(input: impl Read) -> Result<Self, String> {
+    /// Read the menu's selection whole. The user marked every name in it,
+    /// so it has no size or count limit; only framing and escapes that MC
+    /// does not write are refused.
+    fn read(mut input: impl Read) -> Result<Self, String> {
         let mut bytes = Vec::new();
         input
-            .take((MAX_PACKET_BYTES + 1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|error| format!("could not read the Midnight Commander selection: {error}"))?;
-        if bytes.len() > MAX_PACKET_BYTES {
-            return Err("Midnight Commander selection is too large".into());
-        }
         let body = bytes
             .strip_suffix(b"\n")
             .ok_or("incomplete Midnight Commander selection")?;
@@ -125,7 +122,7 @@ impl Packet {
         let (other, selection) = split_field(body, SELECTION)?;
         let source = decode_path(source)?.ok_or("the current panel has no directory")?;
         let other = decode_path(other)?;
-        let mut selected = decode_words(selection, MAX_SELECTED)?;
+        let mut selected = decode_words(selection, None)?;
         if selected.is_empty() {
             return Err("select an archive or mark a batch in Midnight Commander".into());
         }
@@ -155,14 +152,17 @@ fn split_field<'a>(input: &'a [u8], marker: &[u8]) -> Result<(&'a [u8], &'a [u8]
 }
 
 fn decode_path(bytes: &[u8]) -> Result<Option<PathBuf>, String> {
-    Ok(decode_words(bytes, 1)?
+    Ok(decode_words(bytes, Some(1))?
         .pop()
         .map(|name| PathBuf::from(OsString::from_vec(name))))
 }
 
 // The quoted here-document carries MC's escaped bytes before the shell can
 // turn backslash-LF into a continuation. Only unescaped spaces separate names.
-fn decode_words(bytes: &[u8], limit: usize) -> Result<Vec<Vec<u8>>, String> {
+// A field that holds one path takes at most one word; the selection takes
+// as many as the user marked.
+fn decode_words(bytes: &[u8], limit: Option<usize>) -> Result<Vec<Vec<u8>>, String> {
+    let room = |words: &Vec<Vec<u8>>| limit.is_none_or(|limit| words.len() < limit);
     fn needs_quote(byte: u8, first: bool) -> bool {
         ALWAYS_QUOTED.contains(&byte) || (first && matches!(byte, b'#' | b'~'))
     }
@@ -179,7 +179,7 @@ fn decode_words(bytes: &[u8], limit: usize) -> Result<Vec<Vec<u8>>, String> {
                     .ok_or("invalid Midnight Commander filename escape")?;
                 word.push(literal);
             }
-            b' ' if !word.is_empty() && words.len() < limit => {
+            b' ' if !word.is_empty() && room(&words) => {
                 words.push(std::mem::take(&mut word));
             }
             b' ' | b'\0' => return Err("invalid or too many Midnight Commander names".into()),
@@ -190,7 +190,7 @@ fn decode_words(bytes: &[u8], limit: usize) -> Result<Vec<Vec<u8>>, String> {
         }
     }
     if !word.is_empty() {
-        if words.len() == limit {
+        if !room(&words) {
             return Err("too many Midnight Commander names".into());
         }
         words.push(word);
