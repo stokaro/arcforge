@@ -65,6 +65,9 @@ pub(super) struct Written {
     /// The volume and file number, which change when an editor saves by
     /// replacing the file.
     pub identity: Option<String>,
+    /// Also records in-place writes when the editor restores mtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_time: Option<(i64, i64)>,
     /// For a copy no larger than [`HASH_LIMIT`].
     pub sha256: Option<String>,
 }
@@ -345,6 +348,12 @@ pub(super) fn observe(dir: &Dir, relative: &Path, hash: bool) -> io::Result<Writ
         size,
         modified: modified_nanos(&metadata),
         identity: identity(&file, &metadata),
+        change_time: crate::archive::inputs::InputStamp::from_file(
+            &file,
+            &cap_std::fs::Metadata::from_just_metadata(metadata),
+        )
+        .ok()
+        .and_then(|stamp| stamp.change_time),
         sha256,
     })
 }
@@ -386,7 +395,7 @@ pub(super) fn sha256(mut file: &std::fs::File) -> io::Result<String> {
 }
 
 /// Compare a payload's state now with the state written. `hash` reads the
-/// file again when its size, time and identity agree.
+/// file again when its size, timestamps and identity agree.
 pub(super) fn compare(
     dir: &Dir,
     relative: &Path,
@@ -405,6 +414,7 @@ pub(super) fn compare(
     if now.size != written.size
         || now.modified != written.modified
         || (written.identity.is_some() && now.identity != written.identity)
+        || (written.change_time.is_some() && now.change_time != written.change_time)
     {
         return Ok(CopyState::Modified);
     }

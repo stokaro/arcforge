@@ -51,7 +51,21 @@ pub struct StagedInput {
     permissions: ZipInputPermissions,
     zone: TimeZone,
     pub(super) stamp: InputStamp,
+    // Editor snapshots are private working files. The staged edit and its
+    // undo history keep the directory alive even after the watch ends.
+    private_folder: Option<InputFolder>,
 }
+
+#[derive(Clone, Debug)]
+struct InputFolder(Arc<super::temporary::PrivateFolder>);
+
+impl PartialEq for InputFolder {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for InputFolder {}
 
 #[cfg(windows)]
 type InputIdentity = arcforge_platform_fs::FileIdentity;
@@ -189,7 +203,13 @@ impl StagedInput {
             permissions,
             zone: zone.clone(),
             stamp,
+            private_folder: None,
         }
+    }
+
+    pub(super) fn with_private_folder(mut self, folder: super::temporary::PrivateFolder) -> Self {
+        self.private_folder = Some(InputFolder(Arc::new(folder)));
+        self
     }
 
     #[cfg(test)]
