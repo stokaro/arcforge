@@ -2614,11 +2614,8 @@ fn extract_selected<'s>(
             .chain(apple_double::AppleDoubles::reads(&plan)),
     )?;
     // Staged files are already on the destination's volume, where a move
-    // places them. Windows copies them from the session's folder.
-    #[cfg(unix)]
+    // places them.
     let staged = staging.as_ref().map_or(0, |staging| staging.bytes());
-    #[cfg(not(unix))]
-    let staged = 0;
     let mark = stream.download_mark()?;
     let mut marker = Marker {
         mark: mark.as_ref(),
@@ -2900,7 +2897,7 @@ struct Output<'j, 'p> {
     /// before it counts.
     volume: Volume,
     /// Files a read of the `._` members decoded and staged on its way.
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
     staging: Option<std::rc::Rc<spool::Staging>>,
     #[cfg(test)]
     hook: Option<TestHook<'j>>,
@@ -3019,7 +3016,7 @@ impl<'p> Output<'_, 'p> {
             return Ok(false);
         };
         let directory = open_output_directory(self.root, &parent_actual, anchored)?;
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if matches!(data, FileData::Stream)
             && let Some(staging) = self.staging.clone()
             && let Some(staged) = staging.take_movable(entry.entry_id, &directory)
@@ -3304,7 +3301,7 @@ impl Output<'_, '_> {
     /// Write a file the read of the `._` members staged, by moving it into
     /// place with the choices for what exists, as [`Self::write_file`]
     /// writes one from the archive. Returns whether it was written.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn move_staged(
         &mut self,
         entry: &PlannedExtractionEntry,
@@ -3322,8 +3319,12 @@ impl Output<'_, '_> {
             let file = &staged.file;
             let planned_path = join(parent_actual, name);
             // As a file written in place: marked, with its metadata and the
-            // folder's inherited ACL, before anyone can see it.
+            // folder's inherited ACL, before anyone can see it. Windows
+            // marks a file through its path.
+            #[cfg(unix)]
             self.marker.file(file, self.display_root, None)?;
+            #[cfg(windows)]
+            self.marker.file(file, staging.path(), Some(&staged.name))?;
             if self.volume == Volume::Network {
                 network_flush::flush(file).map_err(|error| flush_failed(&planned_path, &error))?;
             }
@@ -3423,7 +3424,7 @@ impl Output<'_, '_> {
 }
 
 /// Where a staged file went.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 enum Moved {
     New,
     KeptBoth(String),
@@ -3861,8 +3862,9 @@ impl<'a> Placer<'a> {
 
     /// Move `staged` in `stage`, open as `file`, to `name` in `directory`,
     /// with the choices for what exists there now, as [`Self::open_file`]
-    /// and [`finish_replace`] place a file written there.
-    #[cfg(unix)]
+    /// and [`finish_replace`] place a file written there. Windows renames
+    /// the file through its handle, as it publishes a replacement.
+    #[cfg(any(unix, windows))]
     fn move_file(
         &mut self,
         directory: &Dir,
@@ -3871,11 +3873,22 @@ impl<'a> Placer<'a> {
         time: ModifiedTime,
         (stage, staged, file): (&Dir, &str, &File),
     ) -> Result<Moved, ArchiveError> {
-        use rustix::fs::{RenameFlags, renameat_with};
+        #[cfg(unix)]
         let exclusive = |candidate: &str| {
+            use rustix::fs::{RenameFlags, renameat_with};
             renameat_with(stage, staged, directory, candidate, RenameFlags::NOREPLACE)
                 .map_err(io::Error::from)
         };
+        #[cfg(windows)]
+        let exclusive = |candidate: &str| {
+            arcforge_platform_fs::publish_open_file(
+                file,
+                directory,
+                std::ffi::OsStr::new(candidate),
+            )
+        };
+        #[cfg(windows)]
+        let _ = (stage, staged);
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
                 match exclusive(name) {
@@ -3897,7 +3910,10 @@ impl<'a> Placer<'a> {
                     // written in place is.
                     crate::durable::sync_all(file)?;
                     let expected = Handle::from_file(file.try_clone()?.into_std())?;
+                    #[cfg(unix)]
                     let renamed = stage.rename(staged, directory, name);
+                    #[cfg(windows)]
+                    let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
                     if verify_named_file(directory, name, &expected).is_ok() {
                         return Ok(Moved::Replaced);
                     }

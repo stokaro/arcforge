@@ -14,11 +14,15 @@
 //! created there gets. What is left in the stage, such as a file the plan
 //! skips, is removed with it, as it is on Cancel or a failure.
 //!
-//! On macOS and Linux the stage is in a protected folder on the
-//! destination's volume, so a staged file is moved by a rename. On Windows
-//! a rename would keep the stage's permissions and could not carry the
-//! download mark, which is set by path, so the stage is in the session's
-//! private folder and its files are copied.
+//! The stage is on the destination's volume, so a staged file is moved by
+//! a rename. On macOS and Linux it is in a protected folder elsewhere on
+//! that volume. On Windows it is a hidden folder beside the destination's
+//! files, in the folder a new destination is made in or the existing
+//! destination, and its files are open for exclusive writing and renaming,
+//! as a replacement's copy is; each is marked with the download mark
+//! through its path in the stage. A renamed file keeps the permissions it
+//! got where it was created, so a file is moved only where that gives it
+//! what one created in its folder gets, and copied elsewhere.
 //!
 //! When no stage can be made, the staged files would not fit with the free
 //! space reserve, or a read fails, the read ends and the members are read
@@ -37,17 +41,16 @@ use super::super::apple_double_index::{Limited, MembersRead, member_content, rea
 use super::{
     AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess, EntryId,
     EntryKind, EntryLink, EntryStream, ExtractionOptions, Placement, StreamLimits, StreamProgress,
-    StreamedEntry, begin_stream, create_file_with_read,
+    StreamedEntry, begin_stream,
 };
 use crate::archive::free_space::{self, SpaceGuard};
 use crate::archive::{ArchiveStream, DownloadMark, StreamTotals};
 
 /// The first part of a stage's name: a later run removes one a crash left.
-#[cfg(unix)]
 pub(super) const PREFIX: &str = ".arcforge-spool-";
 
 /// Whether `name` is that of a file in a stage: a number and `.part`.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) fn is_staged_name(name: &str) -> bool {
     name.strip_suffix(".part").is_some_and(|number| {
         !number.is_empty() && number.len() <= 20 && number.bytes().all(|byte| byte.is_ascii_digit())
@@ -136,7 +139,6 @@ impl Staging {
 
     /// The bytes the staged files hold, which a move into place does not
     /// need again.
-    #[cfg(unix)]
     pub(super) fn bytes(&self) -> u64 {
         self.files
             .borrow()
@@ -145,17 +147,25 @@ impl Staging {
     }
 
     /// The folder that holds the staged files by name.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn dir(&self) -> &Dir {
         self.stage.dir()
     }
 
+    /// The stage's path, through which a staged file gets the download
+    /// mark.
+    #[cfg(windows)]
+    pub(super) fn path(&self) -> &Path {
+        &self.stage.path
+    }
+
     /// Take staged entry `id` out, to move it into `directory`, when a move
     /// gives it what a file created there gets: the folder's group and, on
-    /// Linux, its default ACL. macOS applies an inherited ACL by creation
-    /// only, so the caller applies the folder's before the move. `None`
-    /// leaves the entry to be copied from the stage.
-    #[cfg(unix)]
+    /// Linux, its default ACL; on Windows the access entries and label the
+    /// folder passes to its files. macOS applies an inherited ACL by
+    /// creation only, so the caller applies the folder's before the move.
+    /// `None` leaves the entry to be copied from the stage.
+    #[cfg(any(unix, windows))]
     pub(super) fn take_movable(&self, id: EntryId, directory: &Dir) -> Option<Staged> {
         let movable = {
             let files = self.files.borrow();
@@ -192,7 +202,7 @@ impl Staging {
         let number = self.next.get();
         self.next.set(number + 1);
         let name = format!("{number}.part");
-        let file = create_file_with_read(self.stage.dir(), &name, true)?;
+        let file = self.stage.create(&name)?;
         Ok((name, file))
     }
 }
@@ -223,6 +233,10 @@ impl Stage {
 
     fn dir(&self) -> &Dir {
         &self.private.directory
+    }
+
+    fn create(&self, name: &str) -> io::Result<File> {
+        super::create_file_with_read(self.dir(), name, true)
     }
 
     /// Whether `file`, staged here, gets by a move into `directory` the
@@ -266,7 +280,7 @@ impl Stage {
 
 /// The folder the extraction into `target` writes in, opened, and its
 /// path: for a new folder, the folder it is made in.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn target_folder(target: Target<'_>) -> Option<(Dir, PathBuf)> {
     match target.placement {
         Placement::NewDirectory => {
@@ -280,41 +294,161 @@ fn target_folder(target: Target<'_>) -> Option<(Dir, PathBuf)> {
     }
 }
 
-#[cfg(not(unix))]
+/// The hidden folder the staged files are in, beside the destination's
+/// files. Its handle keeps others from renaming or removing it.
+#[cfg(windows)]
 struct Stage {
     dir: Dir,
-    _folder: crate::archive::source::ListedFolder,
+    path: PathBuf,
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 impl Stage {
-    fn make(_target: Target<'_>) -> Option<Self> {
-        let (folder, dir) = crate::archive::source::ListedFolder::create(
-            "spool",
-            crate::archive::temporary::Sensitivity::Sensitive,
-            |folder| folder.dir().try_clone(),
-        )
-        .ok()?;
-        Some(Self {
-            dir,
-            _folder: folder,
-        })
+    fn make(target: Target<'_>) -> Option<Self> {
+        let (folder, path) = target_folder(target)?;
+        sweep(&folder);
+        for _ in 0..100 {
+            let name = super::random_stage_name(PREFIX, "").ok()?;
+            match arcforge_platform_fs::create_stage_directory(&folder, &name) {
+                Ok(directory) => {
+                    return Some(Self {
+                        dir: Dir::from_std_file(directory),
+                        path: path.join(name),
+                    });
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return None,
+            }
+        }
+        None
     }
 
     fn dir(&self) -> &Dir {
         &self.dir
     }
 
+    /// A file open for exclusive writing and renaming, as a replacement's
+    /// copy is.
+    fn create(&self, name: &str) -> io::Result<File> {
+        use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _};
+        use cap_std::fs::OpenOptionsExt as _;
+        let mut options = cap_std::fs::OpenOptions::new();
+        options
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .follow(FollowSymlinks::No)
+            .access_mode(arcforge_platform_fs::STAGED_ACCESS)
+            .share_mode(arcforge_platform_fs::REPLACEMENT_SHARING);
+        self.dir.open_with(name, &options)
+    }
+
+    /// Whether `file`, staged here, gets by a rename into `directory` what
+    /// a file created there gets: the volume is the same, and the folders
+    /// pass the same access entries and label to their files.
+    fn moves_into(&self, _file: &File, directory: &Dir) -> io::Result<bool> {
+        use cap_fs_ext::MetadataExt as _;
+        if directory.dir_metadata()?.dev() != self.dir.dir_metadata()?.dev() {
+            return Ok(false);
+        }
+        Ok(arcforge_platform_fs::file_inheritance(directory)?
+            == arcforge_platform_fs::file_inheritance(&self.dir)?)
+    }
+
     fn remove(&self, name: &str, file: File) {
-        // The folder is private to this account; the file is closed first,
-        // as Windows refuses to remove an open file.
-        drop(file);
-        let _ = self.dir.remove_file(name);
+        let _ = super::remove_temporary(self.dir(), name, &file);
+    }
+
+    /// Remove the folder once the handle that holds it closes. Every staged
+    /// file is gone or moved by then.
+    fn close(&self, warnings: &mut Vec<String>) {
+        if let Err(error) = arcforge_platform_fs::discard_open_file(&self.dir) {
+            warnings.push(format!(
+                "Could not remove the staged files at {:?}: {error}",
+                self.path
+            ));
+        }
+    }
+}
+
+/// Remove the stages in `folder` that runs left when they ended, and return
+/// how many: those that belong to this account, hold nothing but staged
+/// files, and that no program holds open. A stage in use is held open, as
+/// each of its files is, without letting others delete it.
+#[cfg(windows)]
+fn sweep(folder: &Dir) -> usize {
+    let Ok(entries) = folder.entries() else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with(PREFIX) && super::stage::is_stage_name(name))
+        .filter(|name| remove_ended(folder, name).unwrap_or(false))
+        .count()
+}
+
+/// Remove stage `name` in `folder` and its files, as [`sweep`] says.
+#[cfg(windows)]
+fn remove_ended(folder: &Dir, name: &str) -> io::Result<bool> {
+    // The names are checked before anything is opened to be removed.
+    let mut files = Vec::new();
+    for entry in folder.read_dir(name)? {
+        let entry = entry?;
+        let Ok(file) = entry.file_name().into_string() else {
+            return Ok(false);
+        };
+        if !entry.file_type()?.is_file() || !is_staged_name(&file) {
+            return Ok(false);
+        }
+        files.push(file);
+    }
+    let stage = arcforge_platform_fs::open_for_removal(folder, name, true)?;
+    if !arcforge_platform_fs::owned_by_current_user(&stage)? {
+        return Ok(false);
+    }
+    // Every file is opened before any is removed, so one still held keeps
+    // them all, and so does one that another account put there.
+    let files = files
+        .iter()
+        .map(|file| arcforge_platform_fs::open_for_removal(&stage, file, false))
+        .collect::<io::Result<Vec<_>>>()?;
+    for file in &files {
+        if !arcforge_platform_fs::owned_by_current_user(file)? {
+            return Ok(false);
+        }
+    }
+    for file in files {
+        arcforge_platform_fs::discard_open_file(&file)?;
+    }
+    arcforge_platform_fs::discard_open_file(&stage)?;
+    Ok(true)
+}
+
+/// No stage where there is no way to keep it from others.
+#[cfg(not(any(unix, windows)))]
+enum Stage {}
+
+#[cfg(not(any(unix, windows)))]
+impl Stage {
+    fn make(_target: Target<'_>) -> Option<Self> {
+        None
+    }
+
+    fn dir(&self) -> &Dir {
+        match *self {}
+    }
+
+    fn create(&self, _name: &str) -> io::Result<File> {
+        match *self {}
+    }
+
+    fn remove(&self, _name: &str, _file: File) {
+        match *self {}
     }
 
     fn close(&self, _warnings: &mut Vec<String>) {
-        // The session removes the folder, with anything left in it, when
-        // the folder drops.
+        match *self {}
     }
 }
 

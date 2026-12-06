@@ -400,8 +400,73 @@ impl Drop for Homes {
     }
 }
 
+/// Where the stages of an extraction go, for a test to see them: on macOS
+/// and Linux a home folder in the test's folder, which the stage code uses
+/// while the value lives; on Windows the folder the extraction writes in,
+/// which holds its hidden stage.
+struct Stages {
+    folder: PathBuf,
+    #[cfg(unix)]
+    _homes: Homes,
+}
+
+impl Stages {
+    /// For an extraction into `output`, in `folder`, with `placement`.
+    fn new(folder: &Folder, output: &Path, placement: Placement) -> Self {
+        #[cfg(unix)]
+        {
+            let _ = (output, placement);
+            let home = folder.path("home");
+            let homes = Homes::at(&home);
+            Self {
+                folder: home,
+                _homes: homes,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = folder;
+            let folder = match placement {
+                Placement::NewDirectory => output.parent().unwrap().to_owned(),
+                Placement::ExistingDirectory => output.to_owned(),
+            };
+            Self { folder }
+        }
+    }
+
+    /// The stages there now.
+    fn listed(&self) -> Vec<String> {
+        listed(&self.folder)
+            .into_iter()
+            .filter(|name| name.starts_with(".arcforge-spool-"))
+            .collect()
+    }
+
+    /// The one stage there.
+    fn stage(&self) -> PathBuf {
+        let stages = self.listed();
+        assert_eq!(stages.len(), 1, "{stages:?}");
+        self.folder.join(&stages[0])
+    }
+
+    /// The files in the one stage there.
+    fn staged(&self) -> Vec<String> {
+        listed(&self.stage())
+    }
+}
+
+/// What a stage holds while a review waits, here the large file, the
+/// other before the members and both members, and on macOS and Linux the
+/// stage's lock.
+fn waiting() -> Vec<&'static str> {
+    let mut names = vec!["0.part", "1.part", "2.part", "3.part"];
+    if cfg!(unix) {
+        names.push("lock");
+    }
+    names
+}
+
 /// The names in `folder`.
-#[cfg(unix)]
 fn listed(folder: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
@@ -413,13 +478,32 @@ fn listed(folder: &Path) -> Vec<String> {
     names
 }
 
-/// The files in the one stage in `home`.
-#[cfg(unix)]
-fn staged(home: &Path) -> Vec<String> {
-    let stages = listed(home);
-    assert_eq!(stages.len(), 1, "{stages:?}");
-    assert!(stages[0].starts_with(".arcforge-spool-"), "{stages:?}");
-    listed(&home.join(&stages[0]))
+/// The volume and number of the file at `path`, read through its handle.
+fn identity(path: &Path) -> (u64, u64) {
+    use cap_fs_ext::MetadataExt as _;
+    let metadata = cap_std::fs::File::open_ambient(path, cap_std::ambient_authority())
+        .unwrap()
+        .metadata()
+        .unwrap();
+    (metadata.dev(), metadata.ino())
+}
+
+/// The access entries of the file at `path`, as `icacls` lists them,
+/// without the path and the indent that follows its length.
+#[cfg(windows)]
+fn access(path: &Path) -> Vec<String> {
+    let output = std::process::Command::new("icacls")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout)
+        .replace(&*path.to_string_lossy(), "")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 #[test]
@@ -427,11 +511,8 @@ fn cancel_at_review_writes_nothing_and_removes_the_stage() {
     for kind in KINDS {
         let folder = Folder::new();
         let path = archive(&folder, kind);
-        #[cfg(unix)]
-        let home = folder.path("home");
-        #[cfg(unix)]
-        let _homes = Homes::at(&home);
         let output = folder.path("out");
+        let stages = Stages::new(&folder, &output, Placement::NewDirectory);
         let mut asked = 0;
         let (result, passes) = decodes(|| {
             reviewed(
@@ -443,14 +524,18 @@ fn cancel_at_review_writes_nothing_and_removes_the_stage() {
                     asked += 1;
                     assert_eq!(preview.blocked, 0);
                     assert!(!output.exists());
-                    // The large file, the other before the members and
-                    // both members wait in the stage, beside its lock.
-                    #[cfg(unix)]
-                    assert_eq!(
-                        staged(&home),
-                        ["0.part", "1.part", "2.part", "3.part", "lock"],
-                        "{kind:?}"
-                    );
+                    assert_eq!(stages.staged(), waiting(), "{kind:?}");
+                    // Another run that stages beside it leaves it alone.
+                    #[cfg(windows)]
+                    {
+                        let holder = cap_std::fs::Dir::open_ambient_dir(
+                            &stages.folder,
+                            cap_std::ambient_authority(),
+                        )
+                        .unwrap();
+                        assert_eq!(super::sweep(&holder), 0);
+                        assert_eq!(stages.staged(), waiting(), "{kind:?}");
+                    }
                     Err(ArchiveError::Cancelled)
                 },
             )
@@ -458,8 +543,7 @@ fn cancel_at_review_writes_nothing_and_removes_the_stage() {
         assert_eq!(result.unwrap_err(), ArchiveError::Cancelled);
         assert_eq!((asked, passes), (1, 1), "{kind:?}");
         assert!(!output.exists());
-        #[cfg(unix)]
-        assert_eq!(listed(&home), Vec::<String>::new());
+        assert_eq!(stages.listed(), Vec::<String>::new());
     }
 }
 
@@ -473,13 +557,9 @@ fn a_reviewed_extraction_goes_on_from_the_held_stream() {
         let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
         read_members(&snapshot);
         let expected = extract(&snapshot, &separate, &options).unwrap();
-        #[cfg(unix)]
-        let home = folder.path("home");
-        #[cfg(unix)]
-        let _homes = Homes::at(&home);
         let output = folder.path("out");
+        let stages = Stages::new(&folder, &output, Placement::NewDirectory);
         let mut previews = Vec::new();
-        #[cfg(unix)]
         let mut staged_big = None;
         let (result, passes) = decodes(|| {
             reviewed(
@@ -489,12 +569,7 @@ fn a_reviewed_extraction_goes_on_from_the_held_stream() {
                 ReviewPoint::Always,
                 &mut |preview| {
                     previews.push(preview);
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::MetadataExt;
-                        let stage = home.join(&listed(&home)[0]);
-                        staged_big = Some(fs::metadata(stage.join("0.part")).unwrap().ino());
-                    }
+                    staged_big = Some(identity(&stages.stage().join("0.part")));
                     Ok(ReviewAnswer::Extract(options.clone()))
                 },
             )
@@ -503,15 +578,25 @@ fn a_reviewed_extraction_goes_on_from_the_held_stream() {
             panic!("{kind:?}: {result:?}");
         };
         assert_eq!(passes, 1, "{kind:?}");
-        // The large file was moved into place, not copied.
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        // The large file was moved into place, not copied, and has what a
+        // file created in its folder has.
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        assert_eq!(
+            Some(identity(&output.join("Notes/a.txt"))),
+            staged_big,
+            "{kind:?}"
+        );
+        #[cfg(windows)]
         {
-            use std::os::unix::fs::MetadataExt;
-            let placed = fs::metadata(output.join("Notes/a.txt")).unwrap().ino();
-            assert_eq!(Some(placed), staged_big, "{kind:?}");
+            fs::write(output.join("Notes/created"), b"created").unwrap();
+            assert_eq!(
+                access(&output.join("Notes/a.txt")),
+                access(&output.join("Notes/created")),
+                "{kind:?}"
+            );
+            fs::remove_file(output.join("Notes/created")).unwrap();
         }
-        #[cfg(unix)]
-        assert_eq!(listed(&home), Vec::<String>::new());
+        assert_eq!(stages.listed(), Vec::<String>::new());
         assert_eq!(tree(&output), tree(&separate), "{kind:?}");
         assert_eq!(summary(&report), summary(&expected), "{kind:?}");
         // The review is the one a preview gives.
@@ -540,11 +625,8 @@ fn a_source_changed_during_review_writes_nothing() {
     for kind in KINDS {
         let folder = Folder::new();
         let path = archive(&folder, kind);
-        #[cfg(unix)]
-        let home = folder.path("home");
-        #[cfg(unix)]
-        let _homes = Homes::at(&home);
         let output = folder.path("out");
+        let stages = Stages::new(&folder, &output, Placement::NewDirectory);
         let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
         let result = reviewed(
             &open(&path),
@@ -560,8 +642,7 @@ fn a_source_changed_during_review_writes_nothing() {
         );
         assert_eq!(result.unwrap_err(), ArchiveError::SourceChanged, "{kind:?}");
         assert!(!output.exists());
-        #[cfg(unix)]
-        assert_eq!(listed(&home), Vec::<String>::new());
+        assert_eq!(stages.listed(), Vec::<String>::new());
     }
 }
 
@@ -582,12 +663,9 @@ fn conflicts_are_reviewed_and_resolved_on_the_held_stream() {
         ] {
             let folder = Folder::new();
             let path = archive(&folder, kind);
-            #[cfg(unix)]
-            let home = folder.path("home");
-            #[cfg(unix)]
-            let _homes = Homes::at(&home);
             let output = folder.path("out");
             existing(&output);
+            let stages = Stages::new(&folder, &output, Placement::ExistingDirectory);
             let stop = options(AppleDoubleChoice::Skip, Placement::ExistingDirectory);
             let mut blocked = Vec::new();
             let (result, passes) = decodes(|| {
@@ -638,8 +716,7 @@ fn conflicts_are_reviewed_and_resolved_on_the_held_stream() {
                 }
             }
             assert_eq!(read("Notes/plain"), b"plain");
-            #[cfg(unix)]
-            assert_eq!(listed(&home), Vec::<String>::new());
+            assert_eq!(stages.listed(), Vec::<String>::new());
         }
     }
 }
@@ -649,11 +726,8 @@ fn without_room_for_the_stage_the_extraction_is_as_before() {
     for kind in KINDS {
         let folder = Folder::new();
         let path = archive(&folder, kind);
-        #[cfg(unix)]
-        let home = folder.path("home");
-        #[cfg(unix)]
-        let _homes = Homes::at(&home);
         let output = folder.path("out");
+        let stages = Stages::new(&folder, &output, Placement::NewDirectory);
         let _space = test_space::set(crate::archive::FREE_SPACE_RESERVE + 1024);
         let (result, passes) = decodes(|| {
             extract(
@@ -670,8 +744,7 @@ fn without_room_for_the_stage_the_extraction_is_as_before() {
         // stopped before it decoded anything.
         assert_eq!(passes, 1, "{kind:?}");
         assert!(!output.exists());
-        #[cfg(unix)]
-        assert_eq!(listed(&home), Vec::<String>::new());
+        assert_eq!(stages.listed(), Vec::<String>::new());
     }
 }
 
@@ -680,11 +753,8 @@ fn a_failure_after_the_review_removes_the_stage() {
     for kind in KINDS {
         let folder = Folder::new();
         let path = archive(&folder, kind);
-        #[cfg(unix)]
-        let home = folder.path("home");
-        #[cfg(unix)]
-        let _homes = Homes::at(&home);
         let output = folder.path("out");
+        let stages = Stages::new(&folder, &output, Placement::NewDirectory);
         let snapshot = open(&path);
         let after = id(&snapshot, "zz-after.txt");
         let report = super::super::extract_impl(
@@ -707,8 +777,7 @@ fn a_failure_after_the_review_removes_the_stage() {
         // What was written before the failure stays, as always.
         assert_eq!(fs::read(output.join("Notes/a.txt")).unwrap(), big());
         assert!(!output.join("zz-after.txt").exists());
-        #[cfg(unix)]
-        assert_eq!(listed(&home), Vec::<String>::new());
+        assert_eq!(stages.listed(), Vec::<String>::new());
     }
 }
 
@@ -743,6 +812,59 @@ fn changed_options_let_the_held_read_go() {
     }
 }
 
+/// A folder that passes its files access entries the stage does not get
+/// receives a copy, which gets them as a file created there does.
+#[cfg(windows)]
+#[test]
+fn a_folder_that_passes_other_access_receives_a_copy() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        let output = folder.path("out");
+        fs::create_dir_all(output.join("Notes")).unwrap();
+        // Read and run for the local Users group, on the files in Notes.
+        let granted = std::process::Command::new("icacls")
+            .arg(output.join("Notes"))
+            .args(["/grant", "*S-1-5-32-545:(OI)(RX)"])
+            .output()
+            .unwrap();
+        assert!(granted.status.success(), "{granted:?}");
+        let stages = Stages::new(&folder, &output, Placement::ExistingDirectory);
+        let options = options(AppleDoubleChoice::Skip, Placement::ExistingDirectory);
+        let mut staged_big = None;
+        let (result, passes) = decodes(|| {
+            reviewed(
+                &open(&path),
+                &output,
+                &options,
+                ReviewPoint::Always,
+                &mut |_| {
+                    staged_big = Some(identity(&stages.stage().join("0.part")));
+                    Ok(ReviewAnswer::Extract(options.clone()))
+                },
+            )
+        });
+        let Ok(Reviewed::Extracted(report)) = result else {
+            panic!("{kind:?}: {result:?}");
+        };
+        assert_eq!(
+            (passes, report.status),
+            (1, ExtractionStatus::Completed),
+            "{kind:?}"
+        );
+        let placed = output.join("Notes/a.txt");
+        assert_eq!(fs::read(&placed).unwrap(), big());
+        assert_ne!(Some(identity(&placed)), staged_big, "{kind:?}");
+        fs::write(output.join("Notes/created"), b"created").unwrap();
+        assert_eq!(
+            access(&placed),
+            access(&output.join("Notes/created")),
+            "{kind:?}"
+        );
+        assert_eq!(stages.listed(), Vec::<String>::new());
+    }
+}
+
 /// A stage that a run left when it ended is removed by the next run that
 /// stages in the same folder, with the files it held.
 #[cfg(unix)]
@@ -766,4 +888,48 @@ fn a_spool_left_by_an_ended_run_is_swept() {
     fs::remove_file(stage.join("notes.txt")).unwrap();
     assert_eq!(super::super::stage::sweep(&holder), 1);
     assert_eq!(listed(&folder.0), Vec::<String>::new());
+}
+
+/// A stage that a run left when it ended is removed by the next run that
+/// stages in the same folder, with its files. One that a run holds open, or
+/// whose file it holds open, and one that holds anything else, stay.
+#[cfg(windows)]
+#[test]
+fn a_spool_left_by_an_ended_run_is_swept() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    let folder = Folder::new();
+    let stage = |digit: char| {
+        let path = folder.path(&format!(".arcforge-spool-{}", digit.to_string().repeat(32)));
+        fs::create_dir(&path).unwrap();
+        for number in 0..3 {
+            fs::write(path.join(format!("{number}.part")), b"decoded").unwrap();
+        }
+        path
+    };
+    let (left, held, open, other) = (stage('0'), stage('1'), stage('2'), stage('3'));
+    // As a run holds its stage: open, and not to be renamed or removed.
+    let holding_stage =
+        cap_std::fs::Dir::open_ambient_dir(&held, cap_std::ambient_authority()).unwrap();
+    // As it holds a file it staged: written, and read by others only.
+    let holding_file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(open.join("3.part"))
+        .unwrap();
+    fs::write(other.join("notes.txt"), b"mine").unwrap();
+    let holder =
+        cap_std::fs::Dir::open_ambient_dir(&folder.0, cap_std::ambient_authority()).unwrap();
+    assert_eq!(super::sweep(&holder), 1);
+    assert!(!left.exists());
+    assert_eq!(listed(&held).len(), 3);
+    assert_eq!(listed(&open).len(), 4);
+    assert_eq!(listed(&other).len(), 4);
+    drop((holding_stage, holding_file));
+    assert_eq!(super::sweep(&holder), 2);
+    assert!(!held.exists());
+    assert!(!open.exists());
+    assert!(other.exists());
 }

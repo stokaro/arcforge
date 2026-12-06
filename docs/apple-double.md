@@ -121,12 +121,16 @@ decoder open instead:
 
 - The read goes through the extraction's own stream and stops after the
   last member it needs. Each selected file decoded on the way is written
-  to a private stage, `.arcforge-spool-…`, in a protected folder on the
-  destination's volume, as the extraction's other stages are, and never
-  into the destination itself. On Windows the stage is in the session's
-  private folder. The 256 MiB free-space reserve counts the staged bytes,
-  and the read has the extraction's password, checks, progress and Cancel,
-  with no size or time limit.
+  to a stage, `.arcforge-spool-…`, on the destination's volume. On macOS
+  and Linux the stage is in a protected folder on that volume, as the
+  extraction's other stages are, and never in the destination itself. On
+  Windows it is a hidden folder in the folder a new destination is made
+  in, or in the existing folder the extraction writes into, and its files
+  are open for exclusive writing and renaming, as a replacement's copy is;
+  no other program can rename or delete the folder while it is in use.
+  The 256 MiB free-space reserve counts the staged bytes, and the read has
+  the extraction's password, checks, progress and Cancel, with no size or
+  time limit.
 - The plan is made after the read, from what the members hold, and checked
   before anything visible is written, as before. The review, the report
   and the files written, with their metadata, are the same as with a pass
@@ -134,17 +138,22 @@ decoder open instead:
 - When the extraction goes on, the source is checked again, and each
   staged file is moved into place by rename with the plan's conflict
   choice: Replace, Keep Both or Skip. A staged file that is skipped is
-  deleted. Where a rename would not give the file what a file created in
-  the destination gets, the staged file is copied instead and checked
-  against what was decoded: on Windows, and on Unix when the stage could
-  not take the destination folder's group or default ACL, as for a folder
-  in `/tmp` on macOS, whose group is wheel. The extraction then continues
-  from the same point of the stream.
+  deleted. A renamed file keeps the permissions it got in the stage, so
+  it is renamed only where that gives it what a file created in its
+  folder gets: on Linux the same group and default ACL, on macOS the same
+  group (the folder's inherited ACL is applied before the rename), and on
+  Windows the same access entries and integrity label passed to files.
+  Elsewhere the staged file is copied and checked against what was
+  decoded, as for a folder in `/tmp` on macOS, whose group (wheel) a
+  stage cannot take, or on Windows a folder with access entries of its
+  own. On Windows a staged file gets the download mark through its path
+  in the stage before it is renamed. The extraction then continues from
+  the same point of the stream.
 - Cancel at the review, a failure, or an archive that changed on disk
-  removes the stage and leaves the destination as it was. On Unix a stage
-  that a run left when it ended is removed with its files by the next run
-  that stages in the same folder; on Windows it belongs to the session and
-  goes with it.
+  removes the stage and leaves the destination as it was. A stage that a
+  run left when it ended is removed with its files by the next run that
+  stages in the same folder: on Unix when its lock is free, on Windows
+  when no program holds it or its files open.
 - The desktop asks the review in the job that holds the decoder. The list
   of items that already exist and the metadata review answer that job,
   and Extract goes on from the held stream; Back, Cancel and Escape end it
@@ -186,8 +195,12 @@ solid 7z took 3.32 (3.12 to 4.10) with Leave Out and 3.18 (3.08 to 4.28)
 with Apply, against 2.92 (2.80 to 3.04) with Keep, and the solid RAR 5
 took 0.75 (0.66 to 0.88) and 0.73 (0.65 to 0.90) against 0.41 (0.32 to
 0.43). RAR decodes this file about as fast as it is copied, so there the
-copy costs a little more than the second decode did. Windows always
-copies; it was not measured.
+copy costs a little more than the second decode did: a copy is slower
+than decoding twice when the archive decodes faster than the volume
+copies the staged bytes, as with this RAR. Choosing between the two would
+need the decoding rate before the read has measured it, so the copy is
+kept. Windows renames the staged files as macOS and Linux do and copies
+only into a folder with access entries of its own; it was not measured.
 
 A TAR has no second pass, as its listing read the members.
 
