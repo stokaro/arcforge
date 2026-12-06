@@ -1,5 +1,6 @@
-# Run the unmodified native GUI capture suite on an isolated hosted Win32 desktop.
+# Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -157,7 +158,29 @@ if ($ChildDesktop) {
         [ArcForgeCaptureDesktop]::Verify($ChildDesktop)
         Add-Content -LiteralPath $diagnostic -Value "Capture process is on the active test desktop $ChildDesktop."
         $env:ARCFORGE_CAPTURE_DISPLAY = 'GitHub-hosted isolated native Win32 desktop'
-        & cargo xtask gui-capture --target $env:TARGET --directory $Output *> (Join-Path $RunDirectory 'capture-command.log')
+        $application = "target/$env:TARGET/debug/arcforge.exe"
+        $commandLog = Join-Path $RunDirectory 'capture-command.log'
+        $reportFile = $null
+        $global:LASTEXITCODE = 0
+        switch ($Check) {
+            'Capture' {
+                & cargo xtask gui-capture --target $env:TARGET --directory $Output *> $commandLog
+            }
+            'Marquee' {
+                $reportFile = 'marquee.json'
+                & "$PSScriptRoot/check_windows_marquee.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'ArchiveOpenScroll' {
+                $reportFile = 'replay.json'
+                & "$PSScriptRoot/check_windows_archive_open_scroll.ps1" -Application $application -Output $Output *> $commandLog
+            }
+        }
+        if ($LASTEXITCODE -eq 0 -and $reportFile) {
+            $report = Get-Content -LiteralPath (Join-Path $Output $reportFile) -Raw | ConvertFrom-Json
+            if ($report.status -ne 'captured') {
+                throw "The $Check check did not capture native input. See $reportFile for $($report.status) details."
+            }
+        }
         exit $LASTEXITCODE
     } catch {
         Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
@@ -174,7 +197,7 @@ $RunDirectory = Join-Path $env:RUNNER_TEMP $desktop
 $diagnostic = Join-Path $RunDirectory 'capture-desktop.log'
 $app = [Environment]::ProcessPath
 $arguments = @($app, '-NoProfile', '-NonInteractive', '-File', $PSCommandPath,
-    '-Output', $Output, '-ChildDesktop', $desktop, '-RunDirectory', $RunDirectory)
+    '-Check', $Check, '-Output', $Output, '-ChildDesktop', $desktop, '-RunDirectory', $RunDirectory)
 if ($arguments | Where-Object { $_ -match '["\r\n]' -or $_.EndsWith('\') }) {
     throw 'The capture script arguments are not safe to pass to CreateProcess.'
 }
@@ -196,7 +219,7 @@ try {
     Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
     throw
 } finally {
-    # xtask creates the output itself. Collect diagnostic logs even if startup failed.
+    # The check creates its output. Collect diagnostics even if startup failed.
     New-Item -ItemType Directory -Force -Path $Output | Out-Null
     Get-ChildItem -LiteralPath $RunDirectory -File | Move-Item -Destination $Output
     Remove-Item -LiteralPath $RunDirectory

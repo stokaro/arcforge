@@ -65,13 +65,14 @@ On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
-On the GitHub-hosted Windows ARM64 runner, the workspace, menu, and dialog
-capture executes inside a temporary Win32 input desktop. This keeps system
-onboarding windows from taking foreground focus during the capture. The launcher
-verifies the active desktop, waits for the capture to exit, and restores the
-original desktop before the next CI step. The standard artifact contains the
-native frames and the capture and desktop logs. Windows x64, macOS, and
-developer captures keep their existing launch path.
+On the GitHub-hosted Windows ARM64 runner, native GUI capture and the two
+Windows pointer checks each execute inside a temporary Win32 input desktop.
+This keeps system onboarding windows from taking foreground focus during a check.
+The launcher verifies the active desktop, waits for the check to exit, and
+restores the original desktop before the next CI step. A blocked pointer test
+fails the ARM64 job and retains the reason in its report. The standard artifacts
+contain the native frames, check output, and desktop logs. Windows x64, macOS,
+and developer captures keep their existing launch path.
 
 On Windows, scenes 01, 02, 03, 41, 61, 65, 70, and 71 also attempt a full
 foreground window capture. The observer verifies the process, title, stable
