@@ -231,7 +231,9 @@ fn a_rar_7_dictionary_over_4_gib_reads_with_the_memory_its_files_need() {
 /// A RAR window over 4 GiB is read only with --max-memory-bytes, however
 /// much memory is available, as RAR reads such a dictionary only with
 /// `-md`. The sample's first file is patched to declare 5 GiB of data and
-/// an 8 GiB dictionary; the check comes before anything is decoded.
+/// an 8 GiB dictionary; the check comes before anything is decoded. A
+/// machine with less than 5 GiB available refuses it for that reason
+/// instead, with the same option to give.
 #[test]
 fn a_rar_window_over_4_gib_needs_the_memory_option() {
     const NEEDED: u64 = 5 << 30;
@@ -243,22 +245,41 @@ fn a_rar_window_over_4_gib_needs_the_memory_option() {
     let refused = cli("test", &path, &[]);
     assert_eq!(refused.status.code(), Some(4));
     let text = String::from_utf8(refused.stderr).unwrap();
-    assert!(
-        text.contains("decoding needs 5 GiB of memory, more than the 4 GiB taken without asking"),
-        "{text}"
-    );
-    assert!(
-        text.contains("To decode it, give --max-memory-bytes 5368709120 or more."),
-        "{text}"
-    );
-    let refused = cli("test", &path, &["--json"]);
-    assert_eq!(refused.status.code(), Some(4));
-    let value: Value = serde_json::from_slice(&refused.stderr).unwrap();
+    let refused_json = cli("test", &path, &["--json"]);
+    assert_eq!(refused_json.status.code(), Some(4));
+    let value: Value = serde_json::from_slice(&refused_json.stderr).unwrap();
     assert_eq!(value["data"]["error"]["kind"], "memory_needed");
-    assert_eq!(
-        value["data"]["error"]["detail"],
-        json!({"needed": NEEDED, "limit": {"kind": "unasked", "bytes": 4_u64 << 30}})
-    );
+    let detail = &value["data"]["error"]["detail"];
+    assert_eq!(detail["needed"], NEEDED);
+    if detail["limit"]["kind"] != "unasked" {
+        // Too little memory now, or none measured: that is the reason
+        // given, with the same option.
+        assert!(
+            ["available", "unmeasured"].contains(&detail["limit"]["kind"].as_str().unwrap()),
+            "{detail}"
+        );
+        assert!(
+            detail["limit"]["bytes"].as_u64().unwrap() < NEEDED,
+            "{detail}"
+        );
+        assert!(text.contains("decoding needs 5 GiB of memory"), "{text}");
+        assert!(text.contains("--max-memory-bytes 5368709120"), "{text}");
+    } else {
+        assert_eq!(
+            detail["limit"],
+            json!({"kind": "unasked", "bytes": 4_u64 << 30})
+        );
+        assert!(
+            text.contains(
+                "decoding needs 5 GiB of memory, more than the 4 GiB taken without asking"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("To decode it, give --max-memory-bytes 5368709120 or more."),
+            "{text}"
+        );
+    }
 
     // With the option the check passes, and the file, which holds 33,000
     // bytes and not the 5 GiB its header declares, fails as damaged.

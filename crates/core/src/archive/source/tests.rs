@@ -3054,9 +3054,12 @@ fn a_canceled_rar_read_returns_while_its_producer_is_blocked() {
     let _ = returned.send(());
     let canceled = canceler.join().unwrap();
     assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
+    // A producer joined on drop would hold the read for the ten seconds
+    // before the release; a loaded runner can take more than 100 ms to
+    // schedule the threads.
     let waited = back.duration_since(canceled);
     eprintln!("canceled RAR read returned after {waited:?}");
-    assert!(waited < Duration::from_millis(100), "{waited:?}");
+    assert!(waited < Duration::from_secs(2), "{waited:?}");
     let producer = stall.take_thread().expect("the producer was left running");
     assert!(!producer.is_finished(), "the producer ended while blocked");
     // The blocked producer still holds its handle of the archive, after

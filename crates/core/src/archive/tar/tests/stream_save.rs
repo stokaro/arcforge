@@ -399,7 +399,8 @@ fn python_reads_gzip(member: &[u8], header: &[u8], tar: &[u8]) {
         }
     };
     assert!(
-        output.status.success() && output.stdout == b"ok\n",
+        // Python writes "ok\r\n" on Windows.
+        output.status.success() && output.stdout.trim_ascii_end() == b"ok",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
