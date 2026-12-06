@@ -1091,8 +1091,8 @@ fn a_rar_7_dictionary_over_4_gib_takes_only_what_its_files_need() {
     };
     assert_eq!(Err(error), refused);
     assert!(!destination.join("b.txt").exists());
-    // A test stops at the first file past the bound with the amount, so
-    // the user can allow it and test again.
+    // A test stops before it reads a file past the bound, with the most a
+    // file it reads needs, so the user can allow that once and test again.
     assert_eq!(
         test_archive(
             &snapshot,
@@ -1310,6 +1310,196 @@ fn a_window_over_4_gib_waits_for_the_user_however_much_memory_is_available() {
     assert_eq!(
         preflight(&snapshot, &StreamLimits::user_started(), &[1, 2]),
         Ok(())
+    );
+}
+
+/// RAR 7.23 wrote `tests/fixtures/rar-v70-solid.hex`: four text files in
+/// one solid stream with RAR 7 compression and a 4224 MiB dictionary (see
+/// THIRD_PARTY_NOTICES.md). Here its first file is patched to declare
+/// [`FIRST`] bytes, 4 GiB and one, so every file's window is past 4 GiB:
+/// each holds the files before it. The first file holds 11,000 bytes and
+/// fails as damaged; the others read.
+fn rar7_solid_crossing(scratch: &Scratch) -> PathBuf {
+    let hex: String = include_str!("../../../../../tests/fixtures/rar-v70-solid.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let path = scratch.0.join("crossing.rar");
+    fs::write(
+        &path,
+        with_file_headers(&bytes, |file, size, _| {
+            if file == 0 {
+                *size = FIRST;
+            }
+        }),
+    )
+    .unwrap();
+    path
+}
+
+/// What the files of [`rar7_solid_crossing`] need, in order.
+const FIRST: u64 = 4 * GIB + 1;
+const SECOND: u64 = FIRST + 9_000;
+const THIRD: u64 = SECOND + 7_700;
+const LAST: u64 = THIRD + 5_500;
+
+/// Past 4 GiB each later file of a solid stream needs more than the one
+/// before. A refusal names the most that what the work reads needs, so
+/// agreeing to that amount once lets the whole work finish (#583): the
+/// files an extraction announces, the entries a test or hash reads from
+/// the one refused on, and for a read of one entry, that entry alone.
+#[test]
+fn a_refusal_names_the_most_that_the_whole_work_reads() {
+    let scratch = Scratch::new();
+    let snapshot = open(&rar7_solid_crossing(&scratch)).unwrap();
+    let cancel = CancellationToken::new();
+    let tight = memory(DecoderMemory::Allowed(GIB));
+    let refused = |needed| {
+        Err(ArchiveError::MemoryNeeded {
+            needed,
+            limit: MemoryLimit::Allowed { bytes: GIB },
+        })
+    };
+    assert_eq!(preflight(&snapshot, &tight, &[1, 2, 3]), refused(LAST));
+    assert_eq!(preflight(&snapshot, &tight, &[2, 1]), refused(THIRD));
+    assert_eq!(preflight(&snapshot, &tight, &[1]), refused(SECOND));
+    // A read of one entry that nothing announced, such as the export Open
+    // With makes, names what that entry needs.
+    let mut stream = begin_stream(&snapshot, &tight, &cancel).unwrap();
+    assert_eq!(
+        stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop),
+        refused(SECOND)
+    );
+    // The entries a test will read, whichever it reads first.
+    let mut stream = begin_stream(&snapshot, &tight, &cancel).unwrap();
+    stream.will_read(&mut [0, 1, 2].into_iter());
+    assert_eq!(
+        stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop),
+        refused(THIRD)
+    );
+    let mut stream = begin_stream(&snapshot, &tight, &cancel).unwrap();
+    stream.will_read(&mut [2, 1].into_iter());
+    assert_eq!(
+        stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop),
+        refused(THIRD)
+    );
+    let test = |selected: &[u64], limits: &StreamLimits, mode| {
+        test_archive(
+            &snapshot,
+            &selected.iter().copied().collect(),
+            mode,
+            limits,
+            &cancel,
+            &mut |_| {},
+        )
+    };
+    for mode in [IntegrityMode::Test, IntegrityMode::Sha256] {
+        assert_eq!(test(&[], &tight, mode).map(drop), refused(LAST));
+        assert_eq!(test(&[0, 1, 2], &tight, mode).map(drop), refused(THIRD));
+    }
+
+    // That amount reads every file, as the user's bound or as agreed in the
+    // desktop's memory alert after it asked, with plenty of memory, for
+    // what RAR reads only when allowed.
+    let _available = test_memory::set(64 * GIB);
+    assert_eq!(
+        test(&[], &StreamLimits::user_started(), IntegrityMode::Test).map(drop),
+        Err(ArchiveError::MemoryNeeded {
+            needed: LAST,
+            limit: MemoryLimit::Unasked { bytes: 4 * GIB },
+        })
+    );
+    for (round, limits) in [
+        memory(DecoderMemory::Allowed(LAST)),
+        memory(DecoderMemory::Agreed(LAST)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let report = test(&[], &limits, IntegrityMode::Test).unwrap();
+        let verdicts: Vec<(bool, bool)> = report
+            .entries
+            .iter()
+            .map(|entry| (entry.verdict.verified(), entry.verdict.damaged()))
+            .collect();
+        assert_eq!(
+            verdicts,
+            [(false, true), (true, false), (true, false), (true, false)],
+            "{:?}",
+            report.entries
+        );
+        let destination = scratch.0.join(format!("out-{round}"));
+        let report = extract_archive(
+            &snapshot,
+            &ExtractionSelection::Entries(vec![1, 2, 3]),
+            &destination,
+            &ExtractionLimits {
+                stream: limits.clone(),
+                ..ExtractionLimits::default()
+            },
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        assert_eq!(
+            fs::read(destination.join("d.txt")).unwrap(),
+            b"delta line\n".repeat(500)
+        );
+    }
+}
+
+/// A member the producer will not read adds nothing to what a test's
+/// refusal names: here the last file declares 2 GiB, past the stream's
+/// bound for one entry, so a test reads up to the third file and names
+/// what that needs. Without the bound it names the dictionary.
+#[test]
+fn a_refusal_leaves_out_what_the_stream_will_not_read() {
+    let scratch = Scratch::new();
+    let hex: String = include_str!("../../../../../tests/fixtures/rar-v70-solid.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let path = scratch.0.join("past-the-entry-bound.rar");
+    fs::write(
+        &path,
+        with_file_headers(&bytes, |file, size, _| match file {
+            0 => *size = FIRST,
+            3 => *size = 2 * GIB,
+            _ => {}
+        }),
+    )
+    .unwrap();
+    let snapshot = open(&path).unwrap();
+    let cancel = CancellationToken::new();
+    let bounded = StreamLimits {
+        max_entry_bytes: GIB,
+        ..memory(DecoderMemory::Allowed(GIB))
+    };
+    let refusal = |limits: &StreamLimits| {
+        let mut stream = begin_stream(&snapshot, limits, &cancel).unwrap();
+        stream.will_read(&mut [1, 2, 3].into_iter());
+        stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop)
+    };
+    assert_eq!(
+        refusal(&bounded),
+        Err(ArchiveError::MemoryNeeded {
+            needed: THIRD,
+            limit: MemoryLimit::Allowed { bytes: GIB },
+        })
+    );
+    assert_eq!(
+        refusal(&memory(DecoderMemory::Allowed(GIB))),
+        Err(ArchiveError::MemoryNeeded {
+            needed: 4224 * MIB,
+            limit: MemoryLimit::Allowed { bytes: GIB },
+        })
     );
 }
 

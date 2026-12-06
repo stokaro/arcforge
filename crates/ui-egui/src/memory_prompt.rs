@@ -26,7 +26,7 @@
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
-use arcforge_core::archive::memory::memory_label;
+use arcforge_core::archive::memory::{memory_label, memory_labels};
 use arcforge_core::archive::{ArchiveError, ExtractionReport, MemoryLimit, escape_display};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -81,22 +81,19 @@ pub(super) fn alert(
     limit: MemoryLimit,
     appearance: arcforge_core::settings::Appearance,
 ) -> NativeAlert {
+    let (need, bound) = memory_labels(needed, limit.bytes());
     let detail = match limit {
-        MemoryLimit::Unasked { bytes } => format!(
-            "Decoding this archive needs {} of memory for its dictionary. Like RAR, ArcForge takes more than {} for a dictionary only when you allow it. Nothing has been written yet.",
-            memory_label(needed),
-            memory_label(bytes)
+        MemoryLimit::Unasked { .. } => format!(
+            "Decoding this archive needs {need} of memory for its dictionary. Like RAR, ArcForge takes more than {bound} for a dictionary only when you allow it. Nothing has been written yet."
         ),
         MemoryLimit::Unmeasured { .. } => format!(
             "Decoding this archive needs {} of memory for its dictionary, window or header, and ArcForge could not measure the memory available. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been written yet.",
             memory_label(needed)
         ),
-        MemoryLimit::Available { bytes }
-        | MemoryLimit::Allowed { bytes }
-        | MemoryLimit::Background { bytes } => format!(
-            "Decoding this archive needs {} of memory for its dictionary, window or header, and {} is available now. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been written yet.",
-            memory_label(needed),
-            memory_label(bytes)
+        MemoryLimit::Available { .. }
+        | MemoryLimit::Allowed { .. }
+        | MemoryLimit::Background { .. } => format!(
+            "Decoding this archive needs {need} of memory for its dictionary, window or header, and {bound} is available now. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been written yet."
         ),
     };
     NativeAlert {

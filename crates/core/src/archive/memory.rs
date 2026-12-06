@@ -74,6 +74,17 @@ impl MemoryLimit {
             Self::Available { .. } | Self::Unmeasured { .. } | Self::Unasked { .. }
         )
     }
+
+    /// The bound, in bytes.
+    pub fn bytes(self) -> u64 {
+        match self {
+            Self::Background { bytes }
+            | Self::Available { bytes }
+            | Self::Unmeasured { bytes }
+            | Self::Allowed { bytes }
+            | Self::Unasked { bytes } => bytes,
+        }
+    }
 }
 
 impl DecoderMemory {
@@ -177,6 +188,21 @@ fn past_unasked(memory: DecoderMemory, needed: u64, unasked: u64) -> Option<Memo
 /// `bytes` as the messages about memory name it, such as "1.5 GiB".
 pub fn memory_label(bytes: u64) -> String {
     super::free_space::size_label(bytes)
+}
+
+/// A need and the bound it passed, as a message names them side by side:
+/// as [`memory_label`] names each, with the bytes added when both would
+/// read the same, as a need of 4,308,598,784 bytes past 4 GiB would.
+pub fn memory_labels(needed: u64, bound: u64) -> (String, String) {
+    let (need, limit) = (memory_label(needed), memory_label(bound));
+    let reads = |label: &str| label.replace(".0 ", " ");
+    if needed == bound || reads(&need) != reads(&limit) {
+        return (need, limit);
+    }
+    (
+        super::free_space::size_with_bytes(needed),
+        super::free_space::size_with_bytes(bound),
+    )
 }
 
 /// The physical memory this process can take now, as the platform
@@ -408,6 +434,30 @@ mod tests {
         assert!(MemoryLimit::Unmeasured { bytes: 0 }.asks());
         assert!(MemoryLimit::Unasked { bytes: 0 }.asks());
         assert!(!MemoryLimit::Allowed { bytes: 0 }.asks());
+    }
+
+    /// A need and a bound that round to the same label are told apart by
+    /// their bytes: a RAR 7 window of 4,308,598,784 bytes past 4 GiB.
+    #[test]
+    fn a_need_and_a_bound_that_read_the_same_name_their_bytes() {
+        assert_eq!(
+            memory_labels(5 * GIB, 4 * GIB),
+            ("5 GiB".to_owned(), "4 GiB".to_owned())
+        );
+        assert_eq!(
+            memory_labels(4_308_598_784, 4 * GIB),
+            (
+                "4 GiB (4,308,598,784 bytes)".to_owned(),
+                "4 GiB (4,294,967,296 bytes)".to_owned()
+            )
+        );
+        assert_eq!(
+            memory_labels(64 * MIB, 64 * MIB - 1),
+            (
+                "64 MiB (67,108,864 bytes)".to_owned(),
+                "64.0 MiB (67,108,863 bytes)".to_owned()
+            )
+        );
     }
 
     #[test]

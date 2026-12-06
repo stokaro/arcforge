@@ -726,6 +726,15 @@ pub trait EntryStream {
         self.copy_entry(entry, sink, progress)
     }
 
+    /// The entries the caller will read, in this order, with `copy_entry`
+    /// or `verify_entry`, without announcing them to `preflight_entries`:
+    /// Test and Hash, which report an entry that cannot be read and go on.
+    /// Nothing is checked or read here. A stream whose decoders need more
+    /// memory for later entries then refuses an entry with the most that
+    /// it and the ones after it need, so agreeing to that amount once lets
+    /// the whole read finish. A stream that does not use it ignores it.
+    fn will_read(&mut self, _entries: &mut dyn Iterator<Item = EntryId>) {}
+
     /// After `copy_entry` or `verify_entry` failed on the entry's own data
     /// (a size or CRC mismatch, data that does not decode, or a method or
     /// kind the stream does not read), let the stream go on with other

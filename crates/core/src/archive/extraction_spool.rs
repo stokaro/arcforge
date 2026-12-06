@@ -867,6 +867,12 @@ impl EntryStream for Spooled<'_> {
             .preflight_entries(&mut entries.filter(|id| !staged.contains(id)))
     }
 
+    fn will_read(&mut self, entries: &mut dyn Iterator<Item = EntryId>) {
+        let staged: HashSet<EntryId> = self.staging.files.borrow().keys().copied().collect();
+        self.inner
+            .will_read(&mut entries.filter(|id| !staged.contains(id)));
+    }
+
     fn copy_entry(
         &mut self,
         entry: EntryId,

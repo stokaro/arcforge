@@ -128,25 +128,37 @@ fn write_vint(mut value: u64, out: &mut Vec<u8>) {
     }
 }
 
+/// RAR 7.23 for Linux wrote this solid archive of four text files with a
+/// 4224 MiB dictionary (see THIRD_PARTY_NOTICES.md).
+const RAR7_SOLID: &str = include_str!("../../../../tests/fixtures/rar-v70-solid.hex");
+
 /// The RAR 7 sample with its first file's header declaring `size` bytes of
 /// data and RAR 7's dictionary field `power`, with the header's size and
 /// CRC32 rewritten to match.
 fn rar7_declaring(size: u64, power: u64) -> Vec<u8> {
-    let archive = fixture_bytes(RAR7_DICTIONARY);
+    first_file_declaring(&fixture_bytes(RAR7_DICTIONARY), size, |info| {
+        info & !(0x3ff << 10) | power << 10
+    })
+}
+
+/// `archive` with its first file's header declaring `size` bytes of data
+/// and the compression information `info` makes of its own, with the
+/// header's size and CRC32 rewritten to match.
+fn first_file_declaring(archive: &[u8], size: u64, info: impl Fn(u64) -> u64) -> Vec<u8> {
     let mut at = 8;
     loop {
         let start = at;
         let mut cursor = start + 4;
-        let header_size = read_vint(&archive, &mut cursor);
+        let header_size = read_vint(archive, &mut cursor);
         let body = cursor;
         let end = body + usize::try_from(header_size).unwrap();
-        let header_type = read_vint(&archive, &mut cursor);
-        let flags = read_vint(&archive, &mut cursor);
+        let header_type = read_vint(archive, &mut cursor);
+        let flags = read_vint(archive, &mut cursor);
         if flags & 1 != 0 {
-            read_vint(&archive, &mut cursor);
+            read_vint(archive, &mut cursor);
         }
         let data = if flags & 2 != 0 {
-            read_vint(&archive, &mut cursor)
+            read_vint(archive, &mut cursor)
         } else {
             0
         };
@@ -154,11 +166,11 @@ fn rar7_declaring(size: u64, power: u64) -> Vec<u8> {
             at = end + usize::try_from(data).unwrap();
             continue;
         }
-        let file_flags = read_vint(&archive, &mut cursor);
+        let file_flags = read_vint(archive, &mut cursor);
         let size_at = cursor;
-        read_vint(&archive, &mut cursor);
+        read_vint(archive, &mut cursor);
         let size_end = cursor;
-        read_vint(&archive, &mut cursor); // attributes
+        read_vint(archive, &mut cursor); // attributes
         if file_flags & 2 != 0 {
             cursor += 4;
         }
@@ -166,11 +178,11 @@ fn rar7_declaring(size: u64, power: u64) -> Vec<u8> {
             cursor += 4;
         }
         let info_at = cursor;
-        let info = read_vint(&archive, &mut cursor);
+        let compression = read_vint(archive, &mut cursor);
         let mut header = archive[body..size_at].to_vec();
         write_vint(size, &mut header);
         header.extend_from_slice(&archive[size_end..info_at]);
-        write_vint(info & !(0x3ff << 10) | power << 10, &mut header);
+        write_vint(info(compression), &mut header);
         header.extend_from_slice(&archive[cursor..end]);
         let mut sized = Vec::new();
         write_vint(header.len() as u64, &mut sized);
@@ -262,7 +274,8 @@ fn a_rar_window_over_4_gib_needs_the_memory_option() {
             detail["limit"]["bytes"].as_u64().unwrap() < NEEDED,
             "{detail}"
         );
-        assert!(text.contains("decoding needs 5 GiB of memory"), "{text}");
+        // The bytes follow when what is available reads as 5 GiB too.
+        assert!(text.contains("decoding needs 5 GiB"), "{text}");
         assert!(text.contains("--max-memory-bytes 5368709120"), "{text}");
     } else {
         assert_eq!(
@@ -287,6 +300,115 @@ fn a_rar_window_over_4_gib_needs_the_memory_option() {
     let text = String::from_utf8_lossy(&allowed.stderr);
     assert!(!allowed.status.success());
     assert!(!text.contains("decoding needs"), "{text}");
+}
+
+/// In a solid RAR 7 archive past 4 GiB each later file needs more memory
+/// than the one before, as its window holds the files before it. A refusal
+/// names what the whole test, hash or extraction needs, and giving that
+/// amount lets it finish without another refusal (#583). The solid sample's
+/// first file is patched to declare 4 GiB and a byte, so the four files
+/// need 4,294,967,297 to 4,294,989,497 bytes; the first holds 11,000 bytes
+/// and fails as damaged, and the others read. A machine with less memory
+/// available than the need, or none measured, refuses for that reason
+/// instead, with the same amount.
+#[test]
+fn a_refusal_names_what_a_solid_rar_needs_through_its_last_file() {
+    const FIRST: u64 = (4 << 30) + 1;
+    const THIRD: u64 = FIRST + 9_000 + 7_700;
+    const LAST: u64 = THIRD + 5_500;
+    let fixture = Fixture::new();
+    let path = fixture.0.join("crossing.rar");
+    fs::write(
+        &path,
+        first_file_declaring(&fixture_bytes(RAR7_SOLID), FIRST, |info| info),
+    )
+    .unwrap();
+    let refused = |output: std::process::Output, needed: u64| {
+        assert_eq!(
+            output.status.code(),
+            Some(4),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+        let detail = &value["data"]["error"]["detail"];
+        assert_eq!(value["data"]["error"]["kind"], "memory_needed", "{value}");
+        assert_eq!(detail["needed"], needed, "{detail}");
+        assert!(
+            ["unasked", "available", "unmeasured"]
+                .contains(&detail["limit"]["kind"].as_str().unwrap()),
+            "{detail}"
+        );
+    };
+    for command in ["test", "hash"] {
+        refused(cli(command, &path, &["--json"]), LAST);
+        let text = String::from_utf8(cli(command, &path, &[]).stderr).unwrap();
+        // The hint words it by the reason, but always with this amount.
+        assert!(
+            text.contains("give --max-memory-bytes 4294989497"),
+            "{command}: {text}"
+        );
+        // A selection needs what its last file needs.
+        refused(
+            cli(command, &path, &["--json", "--entry", "1", "--entry", "2"]),
+            THIRD,
+        );
+
+        let read = cli(
+            command,
+            &path,
+            &["--json", "--max-memory-bytes", &LAST.to_string()],
+        );
+        assert!(read.stderr.is_empty(), "{command}: {read:?}");
+        let value: Value = serde_json::from_slice(&read.stdout).unwrap();
+        let report = &value["data"]["report"];
+        assert_eq!(
+            (
+                &report["verified"],
+                &report["damaged"],
+                &report["not_tested"]
+            ),
+            (&json!(3), &json!(1), &json!(0)),
+            "{command}: {report}"
+        );
+        assert_eq!(report["entries"][0]["result"], "damaged", "{report}");
+    }
+
+    let destination = fixture.0.join("out");
+    refused(
+        extract(
+            &path,
+            &destination,
+            &["--entry", "1", "--entry", "2", "--entry", "3"],
+        ),
+        LAST,
+    );
+    assert!(!destination.exists());
+    let report = success(extract(
+        &path,
+        &destination,
+        &[
+            "--entry",
+            "1",
+            "--entry",
+            "2",
+            "--entry",
+            "3",
+            "--max-memory-bytes",
+            &LAST.to_string(),
+        ],
+    ));
+    assert_eq!(report["data"]["report"]["status"], "completed", "{report}");
+    for (name, line, lines) in [
+        ("b.txt", "beta line\n", 900),
+        ("c.txt", "gamma line\n", 700),
+        ("d.txt", "delta line\n", 500),
+    ] {
+        assert_eq!(
+            fs::read_to_string(destination.join(name)).unwrap(),
+            line.repeat(lines)
+        );
+    }
 }
 
 #[test]

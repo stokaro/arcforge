@@ -529,3 +529,145 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
     assert!(workspace.inline_rename.is_none());
     assert!(!workspace.drawn_menu_open());
 }
+
+/// What the files of [`rar7_solid_crossing`] need: the first 4 GiB and a
+/// byte, the last that and the three other files.
+const CROSSING_FIRST: u64 = (4 << 30) + 1;
+const CROSSING_LAST: u64 = CROSSING_FIRST + 9_000 + 7_700 + 5_500;
+
+/// RAR 7.23's solid sample of four text files with a 4224 MiB dictionary
+/// (see THIRD_PARTY_NOTICES.md), in `directory`, with its first file's
+/// header patched to declare [`CROSSING_FIRST`] bytes and its size and
+/// CRC32 rewritten. Each file's window holds the files before it, so each
+/// later file needs more memory. The first file holds 11,000 bytes and
+/// fails as damaged; the others are intact.
+fn rar7_solid_crossing(directory: &std::path::Path) -> PathBuf {
+    fn vint(bytes: &[u8], at: &mut usize) -> u64 {
+        let (mut value, mut shift) = (0, 0);
+        loop {
+            let byte = bytes[*at];
+            *at += 1;
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return value;
+            }
+            shift += 7;
+        }
+    }
+    fn put(mut value: u64, out: &mut Vec<u8>) {
+        while value >= 0x80 {
+            out.push((value & 0x7f) as u8 | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    }
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+            }
+        }
+        !crc
+    }
+    let hex: String = include_str!("../../../../tests/fixtures/rar-v70-solid.hex")
+        .split_whitespace()
+        .collect();
+    let archive: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    // The first header after the main one is the first file's.
+    let mut at = 8;
+    loop {
+        let start = at;
+        let mut cursor = start + 4;
+        let size = vint(&archive, &mut cursor);
+        let body = cursor;
+        let end = body + usize::try_from(size).unwrap();
+        let kind = vint(&archive, &mut cursor);
+        let flags = vint(&archive, &mut cursor);
+        if flags & 1 != 0 {
+            vint(&archive, &mut cursor);
+        }
+        let data = if flags & 2 != 0 {
+            vint(&archive, &mut cursor)
+        } else {
+            0
+        };
+        if kind != 2 {
+            at = end + usize::try_from(data).unwrap();
+            continue;
+        }
+        vint(&archive, &mut cursor); // file flags
+        let size_at = cursor;
+        vint(&archive, &mut cursor);
+        let mut header = archive[body..size_at].to_vec();
+        put(CROSSING_FIRST, &mut header);
+        header.extend_from_slice(&archive[cursor..end]);
+        let mut sized = Vec::new();
+        put(header.len() as u64, &mut sized);
+        sized.extend_from_slice(&header);
+        let mut out = archive[..start].to_vec();
+        out.extend_from_slice(&crc32(&sized).to_le_bytes());
+        out.extend_from_slice(&sized);
+        out.extend_from_slice(&archive[end..]);
+        let path = directory.join("crossing.rar");
+        fs::write(&path, out).unwrap();
+        return path;
+    }
+}
+
+/// A test of a solid RAR 7 archive past 4 GiB asks once in the memory
+/// alert, for the most that the whole test needs; after Continue it reads
+/// every file without asking again, though each later file needs more than
+/// the one before (#583). The alert asks however much memory the machine
+/// has: for a window RAR reads only when allowed, or for memory that is not
+/// available or not measured.
+#[test]
+fn a_solid_rar_past_4_gib_asks_for_its_memory_once() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = rar7_solid_crossing(&fixture.directory);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = recorded_alerts(&mut workspace, NativeAlertAnswer::Action(0));
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.memory_prompt_on_screen(), "{}", workspace.status);
+    // Continue lets the document's decoders take the amount and tests again.
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.memory_prompt_on_screen(), "{}", workspace.status);
+
+    let memory_alerts = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|alert| alert.question.starts_with("Allow ArcForge to use"))
+        .count();
+    assert_eq!(memory_alerts, 1, "{:?}", asked.lock().unwrap());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().agreed_memory(),
+        Some(CROSSING_LAST)
+    );
+    assert!(
+        matches!(
+            workspace.test_verdict(0),
+            Some(arcforge_core::archive::EntryVerdict::Damaged { .. })
+        ),
+        "{:?}",
+        workspace.test_verdict(0)
+    );
+    for (entry, bytes) in [(1, 9_000), (2, 7_700), (3, 5_500)] {
+        assert_eq!(
+            workspace.test_verdict(entry),
+            Some(&arcforge_core::archive::EntryVerdict::Verified { bytes })
+        );
+    }
+}

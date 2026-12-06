@@ -97,6 +97,9 @@ checked before anything is allocated for it:
   window can hold, because rars allocates only that. A dictionary past
   RAR 7's 64 GiB is refused for its entry as unsupported, as UnRAR reads
   such a file as an unknown version.
+- A message that names a need and a bound that round to the same amount
+  adds their bytes: a 4224 MiB RAR 7 window over 4,109 MiB of data needs
+  "4 GiB (4,308,598,784 bytes)", more than "4 GiB (4,294,967,296 bytes)".
 
 ## Where the decoders allocate
 
@@ -152,9 +155,16 @@ checked before anything is allocated for it:
   or every compressed file of its solid stream up to it; in a solid
   archive, which a read decodes from its start, the largest such need up
   to the file (`window_needs` in `crates/core/src/archive/rar/mod.rs`).
-  Stored files never pass through the window. Extraction, test, hash and
-  preview check the need of each file before rars decodes it, and a save
-  checks the files it keeps before it writes anything. Recovery repairs
+  Stored files never pass through the window. Past 4 GiB each later file
+  of a solid stream needs more than the one before, so a refusal names
+  what the whole work reads needs, and agreeing to it once lets the work
+  finish: an extraction checks the most that any file it announces needs,
+  once, before it creates anything (the held read before a review and
+  the AppleDouble index's reads included); a test or hash checks, before
+  each file, the most that it and the files the test reads after it need
+  (`EntryStream::will_read`); a preview, or a read of one file nothing
+  announced, such as the export Open With makes, checks that file's need
+  alone. A save checks the files it keeps before it writes anything. Recovery repairs
   and rebuilds without decoding file data, and an archive comment is
   decoded under its 128 MiB output bound, so neither has a window to
   check.
