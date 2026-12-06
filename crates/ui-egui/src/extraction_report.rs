@@ -107,7 +107,7 @@ impl ArchiveWorkspace {
             loses_data: false,
             destructive: None,
             document_close: false,
-            kind: AlertKind::Question,
+            kind: AlertKind::Information,
             dismiss: Dismiss::Done,
             appearance: self.appearance,
             close_requested: None,
@@ -116,7 +116,7 @@ impl ArchiveWorkspace {
             ExtractionState::Finished(Ok(report)) => {
                 alert.question = heading(report.status).into();
                 alert.kind = match report.status {
-                    ExtractionStatus::Completed => AlertKind::Question,
+                    ExtractionStatus::Completed => AlertKind::Information,
                     ExtractionStatus::Cancelled => AlertKind::Warning,
                     ExtractionStatus::Failed => AlertKind::Error,
                 };

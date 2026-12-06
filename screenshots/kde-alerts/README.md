@@ -171,6 +171,34 @@ the packaged Qt report importing the archive's Wayland parent and
 requesting modality. The damaged fixture was byte-identical throughout.
 Native amd64 packaging was exercised without a GUI replay.
 
+## Extraction results on Plasma Wayland
+
+Debian 13.8 x64 with Plasma 6.3.6 at 1× ran the native extraction confirmation
+and report with the installed `arcforge-alert-kde` companion. The workspace
+was 1080 × 700 logical pixels and the captures retain Breeze window frames.
+In the dark replay the client and the dialog use the dark appearance, while
+the parent window title bar stays light in this test session.
+
+| Scene | Light | Dark |
+| --- | --- | --- |
+| Native completion report | [Breeze dialog](debian-13-extraction-report/light/02-kde-extraction-report.png) | [Breeze dialog](debian-13-extraction-report/dark/02-kde-extraction-report.png) |
+| After Done and an archive row click | [Workspace](debian-13-extraction-report/light/04-archive-focus-restored.png) | [Workspace](debian-13-extraction-report/dark/04-archive-focus-restored.png) |
+| Interaction record | [Light replay](debian-13-extraction-report/light/replay.json) | [Dark replay](debian-13-extraction-report/dark/replay.json) |
+
+The fixture has `Docs/Guide.txt` and `Root.txt`. After extracting both files,
+the driver checked the native information icon. A click on the visible Docs
+row left Root.txt selected while the report was open. Copy Destination copied
+the exact path and reopened the same report. Return activated Done, and the
+same Docs click then selected the folder in the restored archive window.
+Both files matched the fixture contents and the original ZIP stayed byte-identical.
+
+The [pinned replay](https://github.com/stokaro/arcforge/blob/f11be4286bc6c8655b0fcd91b752de0d1d3f556e/.github/workflows/plasma-native-extraction-report.yml)
+used the source-verified [Linux application](https://github.com/stokaro/arcforge/actions/runs/47646968675/artifacts/15987151537)
+from `4ca8944c` and the [Debian helper package](https://github.com/stokaro/arcforge/actions/runs/47641950672/artifacts/15984780435)
+from `13b1b9ce`. The helper source is identical between those revisions.
+The [original replay artifact](https://github.com/stokaro/arcforge/actions/runs/47647784086/artifacts/15987066494)
+includes the composited PNGs, KWin protocol trace, and the executable checksums.
+
 ## Archive report modality on labwc Wayland
 
 This regression was reproduced with ArcForge and the Qt Breeze companion

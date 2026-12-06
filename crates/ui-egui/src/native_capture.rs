@@ -759,6 +759,7 @@ impl From<super::NativeAlert> for ReadyInputAlert {
 fn alert_kind(kind: super::AlertKind) -> &'static str {
     match kind {
         super::AlertKind::Question => "question",
+        super::AlertKind::Information => "information",
         super::AlertKind::Warning => "warning",
         super::AlertKind::Error => "error",
     }

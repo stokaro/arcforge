@@ -1,0 +1,181 @@
+{
+  "source": "d039d900f8b65019459f7d166b0c9ca41d10099f",
+  "architecture": "x86_64",
+  "desktop": "KDE",
+  "status": "passed",
+  "scenes": {
+    "01-system-light": {
+      "portal_scheme": 2,
+      "desktop_scheme": "BreezeLight",
+      "luminance": {
+        "kwin_caption": 240,
+        "archive_client": 244
+      },
+      "regions": {
+        "kwin_caption": [
+          358,
+          117,
+          414,
+          126
+        ],
+        "archive_client": [
+          585,
+          537,
+          636,
+          567
+        ]
+      }
+    },
+    "02-system-dark": {
+      "portal_scheme": 1,
+      "desktop_scheme": "BreezeDark",
+      "luminance": {
+        "kwin_caption": 44,
+        "archive_client": 38
+      },
+      "regions": {
+        "kwin_caption": [
+          358,
+          117,
+          414,
+          126
+        ],
+        "archive_client": [
+          585,
+          537,
+          636,
+          567
+        ]
+      }
+    },
+    "03-light-override-under-dark": {
+      "portal_scheme": 1,
+      "desktop_scheme": "BreezeDark",
+      "luminance": {
+        "kwin_caption": 44,
+        "archive_client": 244
+      },
+      "regions": {
+        "kwin_caption": [
+          358,
+          117,
+          414,
+          126
+        ],
+        "archive_client": [
+          585,
+          537,
+          636,
+          567
+        ]
+      }
+    },
+    "04-light-override-under-light": {
+      "portal_scheme": 2,
+      "desktop_scheme": "BreezeLight",
+      "luminance": {
+        "kwin_caption": 224,
+        "archive_client": 244
+      },
+      "regions": {
+        "kwin_caption": [
+          358,
+          117,
+          414,
+          126
+        ],
+        "archive_client": [
+          585,
+          537,
+          636,
+          567
+        ]
+      }
+    },
+    "05-light-override-back-under-dark": {
+      "portal_scheme": 1,
+      "desktop_scheme": "BreezeDark",
+      "luminance": {
+        "kwin_caption": 44,
+        "archive_client": 244
+      },
+      "regions": {
+        "kwin_caption": [
+          358,
+          117,
+          414,
+          126
+        ],
+        "archive_client": [
+          585,
+          537,
+          636,
+          567
+        ]
+      }
+    },
+    "06-system-dark-restored": {
+      "portal_scheme": 1,
+      "desktop_scheme": "BreezeDark",
+      "luminance": {
+        "kwin_caption": 44,
+        "archive_client": 38
+      },
+      "regions": {
+        "kwin_caption": [
+          358,
+          117,
+          414,
+          126
+        ],
+        "archive_client": [
+          585,
+          537,
+          636,
+          567
+        ]
+      }
+    },
+    "07-system-light-restored": {
+      "portal_scheme": 2,
+      "desktop_scheme": "BreezeLight",
+      "luminance": {
+        "kwin_caption": 224,
+        "archive_client": 244
+      },
+      "regions": {
+        "kwin_caption": [
+          358,
+          117,
+          414,
+          126
+        ],
+        "archive_client": [
+          585,
+          537,
+          636,
+          567
+        ]
+      }
+    }
+  },
+  "stage": "07-system-light-restored",
+  "window": {
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2,
+    "window_geometry": [
+      900,
+      660
+    ]
+  },
+  "client_origin": [
+    270,
+    137
+  ],
+  "last_colors": {
+    "kwin_caption": 224,
+    "archive_client": 244
+  },
+  "archive_unchanged": true
+}

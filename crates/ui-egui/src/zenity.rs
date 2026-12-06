@@ -127,6 +127,7 @@ fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
     let option = if modern { "--icon" } else { "--icon-name" };
     match alert.kind {
         AlertKind::Question => {}
+        AlertKind::Information => arguments.push(format!("{option}=dialog-information")),
         AlertKind::Warning => arguments.push(format!("{option}=dialog-warning")),
         AlertKind::Error => arguments.push(format!("{option}=dialog-error")),
     }

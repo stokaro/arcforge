@@ -219,6 +219,7 @@ fn command(
             let platform = kde_platform(parent)?;
             let icon = match alert.kind {
                 AlertKind::Question => "--icon=question",
+                AlertKind::Information => "--icon=information",
                 AlertKind::Warning => "--icon=warning",
                 AlertKind::Error => "--icon=error",
             };
@@ -567,6 +568,32 @@ mod tests {
                 key == "QT_QPA_PLATFORM" && value == Some(std::ffi::OsStr::new(platform))
             }));
         }
+    }
+
+    #[test]
+    fn the_kde_helper_receives_the_information_icon_for_a_report() {
+        let alert = NativeAlert {
+            question: "Extraction complete".into(),
+            detail: "The source archive is unchanged.".into(),
+            details: None,
+            actions: Vec::new(),
+            loses_data: false,
+            destructive: None,
+            document_close: false,
+            kind: AlertKind::Information,
+            dismiss: Dismiss::Done,
+            appearance: Appearance::System,
+            close_requested: None,
+        };
+        let (command, _) = command(
+            Path::new(KDE_HELPER),
+            &alert,
+            Some("wayland:9f2c"),
+            Toolkit::Kde,
+            Dialog::Alert,
+        )
+        .unwrap();
+        assert!(command.get_args().any(|arg| arg == "--icon=information"));
     }
 
     #[test]

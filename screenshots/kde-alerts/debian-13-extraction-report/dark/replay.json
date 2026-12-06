@@ -1,0 +1,32 @@
+{
+  "source": "4ca8944c38e91173b9e96fda7c87c295fc1893ec",
+  "architecture": "x86_64",
+  "appearance": "dark",
+  "desktop": "KDE",
+  "status": "passed",
+  "stage": "default dismissal and archive focus",
+  "workspace": {
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2,
+    "window_geometry": [
+      1080,
+      700
+    ]
+  },
+  "chooser_pid": 13220,
+  "modal_input_blocked": true,
+  "report_processes": [
+    13539,
+    13582
+  ],
+  "native_icon": "information",
+  "copy_destination_verified": true,
+  "focus_restored": true,
+  "wayland_parent_requests_observed": 2,
+  "archive_unchanged": true,
+  "extracted_files": [
+    "Docs/Guide.txt",
+    "Root.txt"
+  ]
+}
