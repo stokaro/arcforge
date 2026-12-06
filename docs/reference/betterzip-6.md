@@ -550,6 +550,11 @@ The Name column grows to fit sampled paths. In a narrow cell it shortens
 the parent path and keeps the file name in view. Flat List shows basenames.
 Columns retain the navigable parents, and Icons shows the open folder as a
 grid. All five modes work with the same archive and selection model.
+In Icons, the name and graphic share one tile. A click on a file name selects
+the file, and a double click on a folder name opens the folder. The compact
+GNOME replay also verifies detached Preview and focus return in List, Flat
+List, Columns, and Icons. [Original frames](../../screenshots/archive-views/README.md)
+
 The column menu provides Folders First, Auto Size Columns, and a choice of
 metadata columns. Heading dividers can be dragged to set persistent manual
 widths. On Windows and Linux, Shift+F10 or the Menu key opens the menu for
@@ -666,9 +671,12 @@ side by side, it places the label above the value. The stacked card reduces
 its side margins as needed to fit whole label words. Values wrap to the
 available width. The File tab accounts for the taller card when sizing a
 prepared preview and keeps the existing preview floor. The ordinary
-Inspector retains its aligned, single-line rows.
+Inspector keeps its labels and values aligned side by side. Size and
+Compressed wrap when needed to show the exact byte counts. The File tab
+reserves room for the added lines before laying out the preview.
 [Compact Inspector captures](../../screenshots/compact-inspector-properties/README.md) ·
 [Whole-word caption captures](../../screenshots/compact-inspector-property-labels/README.md) ·
+[Exact byte count captures](../../screenshots/inspector-exact-byte-counts/README.md) ·
 [Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
 
 **Compact archive overview.** Archive info and Archive metadata use the
@@ -1047,6 +1055,12 @@ captures](../../screenshots/system-appearance/README.md) show the dark window,
 alert and row menu on macOS 26, Windows and Linux; list text in both
 appearances is [measured against each platform's own
 list](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
+
+On Plasma Wayland, a live Breeze palette change updates the KWin title bar
+and, in Follow System Style, the workspace. An explicit Light choice keeps
+the workspace light through later system changes. The selected file and
+its Inspector preview stay in place.
+[Live Plasma appearance replay](../../screenshots/plasma-live-appearance/README.md)
 
 The dark palette uses the macOS dark system colors: window and sidebar
 backgrounds near (30, 30, 30) to (44, 44, 46), labels at (223, 223, 225),

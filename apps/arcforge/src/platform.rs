@@ -94,7 +94,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
                     actions: &actions,
                     dismiss: alert.dismiss.label(),
                     cancel_is_default: alert.loses_data && alert.dismiss == Dismiss::Cancel,
-                    warning: alert.kind != AlertKind::Question,
+                    warning: matches!(alert.kind, AlertKind::Warning | AlertKind::Error),
                     close_requested: alert.close_requested,
                 },
                 move |index| {
@@ -441,7 +441,7 @@ mod windows_alerts {
             // default.
             default_button,
             icon: match alert.kind {
-                AlertKind::Question => AlertIcon::None,
+                AlertKind::Question | AlertKind::Information => AlertIcon::None,
                 AlertKind::Warning => AlertIcon::Warning,
                 AlertKind::Error => AlertIcon::Error,
             },
@@ -1786,6 +1786,8 @@ fn mac_alert<'a>(
     alert: &'a arcforge_ui_egui::NativeAlert,
     actions: &'a [&'a str],
 ) -> arcforge_platform_macos::Alert<'a> {
+    use arcforge_ui_egui::AlertKind;
+
     arcforge_platform_macos::Alert {
         question: &alert.question,
         detail: &alert.detail,
@@ -1794,7 +1796,7 @@ fn mac_alert<'a>(
         dismiss: alert.dismiss.label(),
         // Cancel when the choice loses data, OK after a report.
         dismiss_is_default: alert.default_action().is_none(),
-        warning: alert.kind != arcforge_ui_egui::AlertKind::Question,
+        warning: matches!(alert.kind, AlertKind::Warning | AlertKind::Error),
         destructive: alert.macos_destructive(),
         appearance: mac_appearance(alert.appearance),
         close_requested: alert.close_requested.clone(),

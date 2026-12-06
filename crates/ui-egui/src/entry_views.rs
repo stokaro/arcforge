@@ -408,7 +408,10 @@ impl ArchiveWorkspace {
                     |ui| {
                         ui.shrink_clip_rect(label);
                         ui.add(
-                            egui::Label::new(egui::RichText::new(&name).color(color)).truncate(),
+                            // The tile handles selection and activation over both the icon and the name.
+                            egui::Label::new(egui::RichText::new(&name).color(color))
+                                .selectable(false)
+                                .truncate(),
                         );
                     },
                 );

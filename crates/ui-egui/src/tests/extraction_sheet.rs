@@ -1093,6 +1093,7 @@ fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
     assert_eq!(alerts.len(), 1);
     let alert = &alerts[0];
     assert_eq!(alert.question, "Extraction complete");
+    assert_eq!(alert.kind, crate::AlertKind::Information);
     assert!(alert.detail.contains(&native_path::display(&target)));
     assert!(alert.detail.contains("The source archive is unchanged."));
     assert!(

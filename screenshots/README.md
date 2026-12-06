@@ -15,6 +15,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Inspector property layout](inspector-property-layout/README.md) | Folder and staged-item properties on macOS, Windows Server, GNOME Wayland, and Plasma Wayland |
 | [Compact Inspector properties](compact-inspector-properties/README.md) | Stacked property labels at 2.4× app zoom, scroll access, and restoration of the ordinary layout |
 | [Compact Inspector property labels](compact-inspector-property-labels/README.md) | Whole-word macOS captions and compact overview checks on Windows, GNOME, and Plasma |
+| [Exact Inspector byte counts](inspector-exact-byte-counts/README.md) | Complete Size and Compressed values in the Inspector alongside a selected image preview |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Pinned folders in Files](files-pinned-locations/README.md) | Pin, reorder in both directions, unpin, and restore the order after restart on Windows, GNOME Wayland, and Plasma Wayland |
 | [Pinned folder status](files-row-status/README.md) | The unavailable message fits next to the folder name in a narrow Files pane |
@@ -67,6 +68,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Open or add a dropped archive](archive-disk-drop/README.md) | Disk-file drop, native choice, and resulting archive or input review on macOS 26, Windows and Linux X11 |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
 | [Detached Preview on Windows](windows-detached-preview/README.md) | Win32 caption and focus, UI Automation mode controls, and Text and Hex clipboard on Windows 11 ARM64 and Server 2025 x64 |
+| [Compact Windows archive views](windows-archive-views/README.md) | List, Flat List, and Columns at 96 DPI in both appearances, including detached Preview, clipboard readback, and focus return |
 | [Windows workspace size restoration](windows-window-restore/README.md) | Native client and frame measurements across resize, relaunch, and restore from maximized on x64 and ARM64 |
 | [Archive context menus](archive-context-menu/README.md) | AppKit, Win32, and Linux menus for archive rows and the open folder. Windows ARM64 and x64 Open with icons |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
@@ -84,11 +86,14 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
+| [Compact archive views](archive-views/README.md) | List, Flat List, Columns, and Icons on GNOME and Plasma Wayland, plus native icon name clicks on macOS and Windows |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
+| [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
+| [Live appearance on Plasma Wayland](plasma-live-appearance/README.md) | Breeze and workspace palette changes in one loaded archive, including the Light override and return to Follow System Style |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |

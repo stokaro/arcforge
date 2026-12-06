@@ -43,8 +43,8 @@ that the ZIP stayed byte-identical.
 
 ### Native extraction report
 
-[CI run 47638092603](https://github.com/stokaro/arcforge/actions/runs/47638092603)
-built the clean source commit `6b211c9372a167de4f276c3a93b57d9ce74ff68e` with
+[CI run 47646968675](https://github.com/stokaro/arcforge/actions/runs/47646968675)
+built the clean source commit `4ca8944c38e91173b9e96fda7c87c295fc1893ec` with
 `cargo build --locked -p arcforge --features native-capture --target <target>`.
 The Linux capture also built `arcforge-alert-gtk`. Run the scene sequence with
 `cargo xtask gui-capture --target <target> --directory <new-directory>` on the
@@ -52,13 +52,15 @@ corresponding desktop. The sequence opens the synthetic bsdtar fixture, confirms
 the metadata review, captures the owned system report, and chooses **Done** before
 opening the Finder ZIP. It verifies the extracted file contents and checks that
 the fixture archive keeps its bytes. All three PNGs use the light appearance,
-1× app zoom, and 1× native scale. Their digests match the original manifests.
+1× app zoom, and 1× native scale. They match the original capture artifacts
+byte for byte. The [Plasma extraction replay](../kde-alerts/README.md#extraction-results-on-plasma-wayland)
+uses the installed KDE companion on Wayland in both appearances.
 
 | Desktop | Dialog size | Source artifact |
 | --- | --- | --- |
-| macOS 26.7.2 (25G332) ARM64, Metal | 260 × 380 px | [AppKit capture](https://github.com/stokaro/arcforge/actions/runs/47638092603/artifacts/15983500499) |
-| Windows Server 2025 (10.0.26100.33828) x64, 96 DPI, Mesa llvmpipe | 352 × 254 px | [Win32 capture](https://github.com/stokaro/arcforge/actions/runs/47638092603/artifacts/15982334378) |
-| Ubuntu 24.04 x64, Xvfb X11 and Openbox, Mesa software OpenGL | 389 × 306 px | [GTK capture](https://github.com/stokaro/arcforge/actions/runs/47638092603/artifacts/15983195955) |
+| macOS 26.7.2 (25G332) ARM64, Metal | 260 × 380 px | [AppKit capture](https://github.com/stokaro/arcforge/actions/runs/47646968675/artifacts/15986419525) |
+| Windows Server 2025 x64, 96 DPI, Mesa llvmpipe | 352 × 254 px | [Win32 capture](https://github.com/stokaro/arcforge/actions/runs/47646968675/artifacts/15986554239) |
+| Ubuntu 24.04 x64, Xvfb X11 and Openbox, Mesa software OpenGL | 389 × 306 px | [GTK capture](https://github.com/stokaro/arcforge/actions/runs/47646968675/artifacts/15986444349) |
 
 ### Earlier workspace captures
 

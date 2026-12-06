@@ -5650,6 +5650,91 @@ fn inspector_property_card_keeps_labels_and_values_visible_at_high_zoom() {
     }
 }
 
+#[test]
+fn inspector_property_card_keeps_exact_byte_counts_visible() {
+    let rows = [
+        (
+            "Path",
+            "A very long path in an archive/Documents/Photos".into(),
+        ),
+        ("Size", detailed_size(9_432_592)),
+        ("Compressed", detailed_size(816_924)),
+        ("Ratio", "100%".into()),
+    ];
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut compact_width = 0.0;
+    let mut font_frame = context.run_ui(egui::RawInput::default(), |ui| {
+        let text_width = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(
+                    text.into(),
+                    typography::regular(typography::INSPECTOR_BODY),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+        };
+        // The size in full fits beside Size, but loses its last word beside Compressed.
+        compact_width = text_width("Compressed")
+            + text_width(&rows[2].1)
+            + ui.spacing().item_spacing.x
+            + 2.0 * PROPERTY_CARD_INSET
+            - 12.0;
+    });
+
+    font_frame.textures_delta.clear();
+    for (width, compressed_lines) in [(compact_width, 2), (360.0, 1)] {
+        let reserve = 80.0;
+        let available = rows.len() as f32 * COMPACT_PROPERTY_ROW_HEIGHT + reserve + 110.0;
+        let mut occupied = 0.0;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, available),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let card = InspectorCardLayout::measure(ui, &rows);
+                let split = card.split_preview(available, reserve, rows.len(), 80.0);
+                occupied = split.preview + card.show(ui, &rows, split.row).height() + reserve;
+            },
+        );
+        output.textures_delta.clear();
+        let painted = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == label => {
+                        Some((text, shape.clip_rect))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{label:?} is missing at {width} points"))
+        };
+        for ((name, value), expected_lines) in [(&rows[1], 1), (&rows[2], compressed_lines)] {
+            let (label, _) = painted(name);
+            let (value, clip) = painted(value);
+            assert!(
+                !value.galley.elided,
+                "exact byte count elided at {width} points"
+            );
+            assert_eq!(value.galley.rows.len(), expected_lines, "{width} points");
+            let rect = value.galley.rect.translate(value.pos.to_vec2());
+            assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
+            assert!(rect.left() > label.pos.x + label.galley.size().x);
+        }
+        assert_eq!(painted(&rows[0].1).0.galley.rows.len(), 1);
+        assert!(
+            occupied <= available + 0.1,
+            "{occupied} exceeds {available}"
+        );
+    }
+}
+
 #[cfg(any(windows, target_os = "linux", target_os = "freebsd"))]
 #[test]
 fn tabbed_inspector_aligns_folder_and_staged_file_property_labels() {
@@ -7026,6 +7111,49 @@ fn clicking_empty_archive_space_clears_the_selected_file() {
     if cfg!(target_os = "macos") {
         assert!(painted_text_rect(&output, "Archive info").is_some());
     }
+}
+
+#[test]
+fn icon_names_select_files_and_open_folders() {
+    let fixture = Fixture::new(b"Documents/Guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ViewIcons, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(900.0, 660.0);
+    let root = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (folder_name, _) = painted_text_rect(&root, "Documents").expect("folder tile name");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        folder_name.center(),
+        egui::PointerButton::Primary,
+        2,
+    );
+    assert_eq!(workspace.selection_count(), 1, "clicking the folder name");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        folder_name.center(),
+        egui::PointerButton::Primary,
+        4,
+    );
+    finish_job(&mut workspace);
+    let inside = native_workspace_frame(&context, &mut workspace, size, 8, vec![]);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Documents/"));
+    let (file_name, _) = painted_text_rect(&inside, "Guide.txt").expect("file tile name");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        file_name.center(),
+        egui::PointerButton::Primary,
+        9,
+    );
+    assert_eq!(workspace.selected, Some(0));
 }
 
 #[test]

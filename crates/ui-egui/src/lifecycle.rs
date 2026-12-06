@@ -29,12 +29,14 @@ pub struct AlertAction {
 }
 
 /// What an alert is, which decides its icon where the platform shows one
-/// (#191). The Windows task dialog shows none for a question, as Notepad's
-/// save prompt does, and its warning or error icon otherwise. AppKit keeps
-/// the application icon, and zenity draws its own.
+/// (#191). The Windows task dialog reserves its icons for warnings and
+/// errors. AppKit keeps the application icon, and the Linux presenter can
+/// choose the corresponding theme icon.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AlertKind {
     Question,
+    /// A report the user can read and dismiss.
+    Information,
     /// A choice that loses data, or a result that leaves something
     /// unchecked.
     Warning,
@@ -1007,7 +1009,7 @@ pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
     // styles all show the application icon.
     let dialog = rfd::AsyncMessageDialog::new()
         .set_level(match alert.kind {
-            AlertKind::Question => MessageLevel::Info,
+            AlertKind::Question | AlertKind::Information => MessageLevel::Info,
             AlertKind::Warning | AlertKind::Error => MessageLevel::Warning,
         })
         .set_buttons(buttons)

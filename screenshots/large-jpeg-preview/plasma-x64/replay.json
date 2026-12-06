@@ -1,0 +1,40 @@
+{
+  "source": "1bb11c841641fdbb18bc52eb491a3db21ec3700f",
+  "status": "passed",
+  "desktop": "KDE",
+  "scenes": {
+    "01-baseline": {
+      "entry": "Baseline.jpg",
+      "original_bytes": 816924,
+      "original_dimensions": [
+        8000,
+        6000
+      ],
+      "matching_pixels": 19093
+    },
+    "02-progressive": {
+      "entry": "Progressive.jpg",
+      "original_bytes": 344372,
+      "original_dimensions": [
+        8000,
+        6000
+      ],
+      "matching_pixels": 19089
+    }
+  },
+  "window": {
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2,
+    "window_geometry": [
+      900,
+      660
+    ]
+  },
+  "origin": [
+    270,
+    137
+  ],
+  "stage": "Progressive.jpg",
+  "archive_unchanged": true
+}
