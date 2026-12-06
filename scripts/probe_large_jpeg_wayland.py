@@ -85,7 +85,7 @@ def run(app, output, source):
                 def ready():
                     if not matching(desktop, process.pid, (entry,), pyatspi.STATE_SELECTED):
                         return None
-                    if not matching(desktop, process.pid, (f"{size} bytes · CRC32 verified",)):
+                    if not matching(desktop, process.pid, (f"Previewed {size} bytes · CRC32 verified",)):
                         return None
                     subprocess.run(["import", "-window", "root", str(observed)],
                                    check=True, timeout=6)
