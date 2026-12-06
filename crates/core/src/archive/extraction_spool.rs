@@ -134,7 +134,9 @@ impl Staging {
         }
     }
 
-    /// The bytes the staged files hold.
+    /// The bytes the staged files hold, which a move into place does not
+    /// need again.
+    #[cfg(unix)]
     pub(super) fn bytes(&self) -> u64 {
         self.files
             .borrow()

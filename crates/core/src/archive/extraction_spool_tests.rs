@@ -362,6 +362,7 @@ impl Drop for Homes {
 }
 
 /// The names in `folder`.
+#[cfg(unix)]
 fn listed(folder: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
