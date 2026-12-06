@@ -1162,6 +1162,29 @@ fn review_into(workspace: &mut ArchiveWorkspace, out: &Path, context: &egui::Con
     until_held(workspace);
 }
 
+/// The questions of the native alerts that show the finished extraction's
+/// report. The alerts stay open, and the window must not draw its own.
+fn native_report(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> Vec<String> {
+    let questions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = questions.clone();
+    let open = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert.question);
+        let open = open.clone();
+        answer_from_callback(move |callback| {
+            open.borrow_mut().push(callback);
+            Ok(())
+        })
+    }));
+    workspace.service_native_picker(&NoNativeParent, context);
+    // The window's own report has these buttons; the status line may
+    // name the result.
+    let text = frame(workspace);
+    assert!(!text.contains("Copy destination"), "{text}");
+    assert!(!text.contains("Return to archive"), "{text}");
+    questions.take()
+}
+
 /// Run the job until it ends or waits on a review.
 fn until_held(workspace: &mut ArchiveWorkspace) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -1208,6 +1231,12 @@ fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
         fs::read(out.join("__MACOSX/Notes/._a.txt")).unwrap(),
         b"just a file"
     );
+    // The held job's result is reported as any extraction's, natively.
+    assert_eq!(
+        native_report(&mut workspace, &context),
+        ["Extraction complete"]
+    );
+    assert!(!workspace.workspace_idle());
 }
 
 #[test]
@@ -1229,6 +1258,12 @@ fn closing_a_held_conflict_list_ends_its_job_with_nothing_written() {
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         assert_eq!(names(&out), ["Notes"]);
         assert_eq!(names(&out.join("Notes")), ["a.txt"]);
+        // A closed review has no report to show.
+        assert_eq!(
+            native_report(&mut workspace, &context),
+            Vec::<String>::new()
+        );
+        workspace.native_alerts = None;
 
         // The next extraction is a job of its own. The member read for the
         // closed list is known now, so nothing is held for this one.
@@ -1279,4 +1314,8 @@ fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
     assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
     assert_eq!(fs::read(copied).unwrap(), big);
     assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+    assert_eq!(
+        native_report(&mut workspace, &context),
+        ["Extraction complete"]
+    );
 }
