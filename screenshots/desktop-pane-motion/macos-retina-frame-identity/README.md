@@ -52,3 +52,23 @@ contains the build records, timing, complete frame IDs, observer data and
 screenshots. To rebuild the transition summary from that archive, run
 `python3 -B scripts/summarize_macos_frame_timeline.py <trace-directory> --require-event-loop --require-metal-hal --require-composed-ids`
 using the [reviewed reducer](https://github.com/stokaro/arcforge/blob/c7584fc86648d8e849056ac4792544dc430c95e3/scripts/summarize_macos_frame_timeline.py).
+
+## Direct redraw comparison
+
+The [same-binary comparison](https://github.com/stokaro/arcforge/actions/runs/47645550920/artifacts/15985629191)
+alternated six replays using the existing request queue with six also issuing
+direct redraw requests for immediate root repaints. All 24 transitions paired
+in each group. The direct group recorded 434 direct requests. Two trials in
+each group had too few intermediate Inspector widths.
+
+| Pane action | Existing request queue, median / maximum | With direct redraw, median / maximum |
+| --- | ---: | ---: |
+| Close Files | 111 / 187 ms | 131 / 203 ms |
+| Open Files | 96 / 124 ms | 100 / 192 ms |
+| Close Inspector | 178 / 260 ms | 214 / 250 ms |
+| Open Inspector | 197 / 254 ms | 162 / 493 ms |
+
+The table measures input to the first composed width change. Direct redraw
+shortened the median Inspector opening, while that action's slowest result
+became longer and the other medians increased. The replay did not establish
+an improvement in motion, so direct redraw remains a diagnostic only.
