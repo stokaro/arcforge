@@ -1,0 +1,24 @@
+{
+  "architecture" : "arm64",
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "copied_bytes" : 26214401,
+  "detached_pdf_fourth" : true,
+  "detached_points" : [
+    780,
+    572
+  ],
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "inspector_pdf_fourth" : true,
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "source_commit" : "3798bda8987aff1ca40306a8814a8b8462842e4d",
+  "stage" : "source validation",
+  "status" : "passed",
+  "workspace_points" : [
+    1280,
+    800
+  ]
+}
