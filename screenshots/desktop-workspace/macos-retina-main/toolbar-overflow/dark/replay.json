@@ -1,0 +1,52 @@
+{
+  "appearance" : "dark",
+  "archive_unchanged" : true,
+  "backing_scale" : 2,
+  "capture" : "Composed display region (screencapture -x -R)",
+  "cases" : {
+    "dark-900-archive" : {
+      "metadata_disclosure_visible" : true,
+      "overflow" : {
+        "03-test_labels" : [
+          "Archive",
+          "Files",
+          ">",
+          "Extract",
+          "Save",
+          "Test",
+          "Move"
+        ],
+        "06-add_labels" : [
+          "Archive",
+          "Files",
+          "Add",
+          "View",
+          "Delete",
+          "New Folder"
+        ],
+        "add_cancel_restored_selection_and_focus" : true,
+        "overflow_target" : "AppKit accessibility",
+        "picker_labels" : [
+          "Add Files",
+          "Cancel",
+          "Open"
+        ],
+        "test_archive_verified" : true,
+        "test_result" : "demo.zip\" are intact."
+      },
+      "points" : [
+        900,
+        660
+      ],
+      "size_restored_without_resize" : false,
+      "status" : "passed"
+    }
+  },
+  "display_points" : [
+    1480,
+    960
+  ],
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "product_commit" : "f5a38a76e07db9e5632b9d44c16a02553b6c0d44",
+  "renderer" : "production-default"
+}
