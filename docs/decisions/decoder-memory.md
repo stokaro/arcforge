@@ -25,28 +25,55 @@ of a few bytes. The owner decided that no fixed number stays.
 
 ## The rule
 
-A decoder takes what the data needs: the declared dictionary or window, or
-the unpacked size where that is smaller and known, since a window never
-holds more than the data decoded so far. The XZ index, the lzip trailer, the
+A decoder takes what the data needs: its window, the declared dictionary
+or window, or the unpacked size where that is smaller and known, since a
+window never holds more than the data decoded so far, and the tables and
+state the library keeps beside it. The XZ index, the lzip trailer, the
 `.lzma` header, a Zstandard frame's content size, the size a TAR's outer
 stream records and the 7z block's unpacked size all give that size. The
-need is checked before anything is allocated for it:
+amount named is what the library takes at its peak, as
+[below](#where-the-decoders-allocate) records for each one. The need is
+checked before anything is allocated for it:
 
 - Work the user starts (open, extract, test, hash, save, Load Preview)
   takes it while it fits in the physical memory available at the time, as
-  the platform measures it (`available_memory` in `arcforge-platform-fs`:
-  free, speculative, purgeable and file-backed pages from `sysctl` on
-  macOS, `GlobalMemoryStatusEx` on Windows, `MemAvailable` and the cgroup
-  v2 limit on Linux). Up to 256 MiB is taken
-  without measuring, as background work takes it.
-- A need past the memory available stops the work before it decodes or
-  writes anything, with `ArchiveError::MemoryNeeded`, which names the
-  amount needed and the amount available.
-- The desktop then asks once, in the platform's alert: "Allow ArcForge to
-  use 1.5 GiB of memory?", with Continue and Cancel. Opening an archive
-  asks in its open-failure alert, with Open Anyway. Continue lets decoders
-  take that much for the rest of the run (`memory::confirm`) and repeats
-  the work; a later need of as much or less is not asked about again.
+  the platform measures it (`available_memory` in `arcforge-platform-fs`).
+  On macOS that is free, purgeable and file-backed pages from `sysctl`,
+  which do not overlap; speculative pages are file data read ahead and
+  already among the file-backed ones. On Windows it is `ullAvailPhys` from
+  `GlobalMemoryStatusEx`. On Linux it is `MemAvailable`, lowered to the
+  least room of the process's cgroup v2 group and every group above it,
+  and of a cgroup v1 memory group: the limit less the usage, with inactive
+  file pages counted as room, since the kernel drops them first. Up to
+  256 MiB is taken without measuring, as background work takes it.
+- When the memory available cannot be measured, it is not taken as
+  plenty: a need over 256 MiB stops with `MemoryLimit::Unmeasured`, and
+  the desktop asks and the command line names the option, as for a need
+  past the memory available.
+- Before an extraction or a test creates anything, the need of every part
+  of a stream is read from its headers: every lzip member, every XZ
+  stream and block, every Zstandard frame, also under a TAR. The walk is
+  done once for a document, reads only headers, indexes and trailers, one
+  for each Zstandard block, and runs under the work's read budget,
+  deadline and Cancel. A 7z selection checks the largest need of its
+  blocks once.
+- A need past the memory available stops the work before it writes
+  anything, with `ArchiveError::MemoryNeeded`, which names the amount
+  needed and the amount available.
+- The desktop then asks, in the platform's alert: "Allow ArcForge to use
+  1.5 GiB of memory?", with Continue and Cancel. Opening an archive asks
+  in its open-failure alert, with Open Anyway, which opens it again with
+  the password it was given. Continue lets the decoders of that document
+  take that much (`DecoderMemory::Agreed`) and repeats the work; a later
+  need of as much or less in the same document is not asked about
+  again. Its edits, Revert and the filename review keep the agreement;
+  the next file opened starts without it.
+- Where a part's need could not be read before the work, as in a stream
+  whose structure the walk cannot follow, that part is checked when it
+  starts. If the work has written something by then, the desktop does
+  not ask: the alert says nothing has been written. It reports the
+  refusal with the amount and keeps what it wrote, as any failed
+  extraction does.
 - The command line refuses with the same message and names the option:
   `--max-memory-bytes N` sets the most one decoder may take, whatever is
   available, and exists next to `--max-read-bytes` and
@@ -73,24 +100,41 @@ need is checked before anything is allocated for it:
 
 ## Where the decoders allocate
 
-- lzma-rust2 0.26 grows its LZ window with the output, in steps from
-  64 KiB, up to the dictionary it was given; ArcForge gives it
-  min(dictionary, unpacked size). Its XZ reader checks each block's
-  dictionary against a memory limit before allocating; ArcForge sets that
-  limit from the rule above, and lifts it when the size the index records
-  keeps every window within it.
-- ruzstd 0.9 reserves the whole window when a frame starts. A frame with a
-  content size smaller than its window is decoded as a single-segment frame
-  of that size, so the window is the content size; the frame's checksum is
-  of the content and is unchanged. The decoder's window maximum is the
-  frame's own window, up to Zstandard's 2^31 bytes for `--long=31`.
+- lzma-rust2 0.26 grows its LZ window with the output, to twice its
+  length and at least 64 KiB, up to the window it was given, and keeps
+  the literal probabilities, 0x300 two-byte counters for each of the
+  2^(lc + lp) literal states, and about 40 KiB of other state. ArcForge
+  gives an lzip, `.lzma` or 7z decoder a window of min(dictionary,
+  unpacked size) and names that window with the tables and state. The XZ
+  reader takes the declared dictionary and grows to it as data arrives,
+  so a block takes at most the next power of two past the data plus
+  64 KiB, not the data's size: ArcForge names the smaller of that and the
+  dictionary, with the state. The reader's own check of each block's
+  dictionary, against a limit ArcForge sets from the rule above, is
+  lifted when the size the index records keeps that grown window within
+  it.
+- ruzstd 0.9 keeps the window in a ring buffer that its first reset
+  reserves at a power of two, with 256 KiB of slack for windows past that:
+  up to about twice the window. Decoding a block, 128 KiB, and a 64 KiB
+  chunk of output can pass that capacity once, and ruzstd then allocates
+  the larger buffer before it frees the old one. Its tables and scratch
+  buffers take under 2 MiB. Each frame gets a new decoder, so a buffer
+  grown for one frame is not copied again for the next. A frame with a
+  content size smaller than its window is decoded as a single-segment
+  frame of that size, so the window is the content size; the frame's
+  checksum is of the content and is unchanged. The decoder's window
+  maximum is the frame's own window, up to Zstandard's 2^31 bytes for
+  `--long=31`. ArcForge names the reserved buffer, the growth where it can
+  happen, and 2 MiB.
 - The vendored sevenz-rust2 decodes the 7z header. ArcForge changed its
   `add_decoder` to give an LZMA or LZMA2 coder a dictionary no larger than
-  its output, and `init_archive` to refuse a header whose declared decoded
-  size is over the limit before decoding it; the
-  [notices](../../THIRD_PARTY_NOTICES.md#7z-parser-source) record both.
+  its output, `read_encoded_header` to refuse a header whose decoded size
+  and decoders together are over the limit before decoding it, naming
+  that sum, and `init_archive` to reserve the decoded header once at its
+  declared size instead of growing it by doubling and copying; the
+  [notices](../../THIRD_PARTY_NOTICES.md#7z-parser-source) record them.
   7z payload blocks are decoded by ArcForge's own reader, with the same
-  window.
+  window, tables and state.
 - rars (pinned `74f75a1e` on its `arcforge` branch) grows a RAR 5 or 7
   window with the output, up to the declared dictionary. A streamed file's
   ring starts empty and doubles as decoded bytes arrive, up to the
@@ -129,6 +173,15 @@ need is checked before anything is allocated for it:
   it unless `-md` allows 4480 MiB; ArcForge reads each file with a window
   of its size.
 
+A test allocator counted what each library held while it decoded, with a
+`realloc` counted as the change in size. Before this accounting a
+Zstandard frame with a 33 MiB window named 33 MiB and held 97 MiB; it now
+names 66.3 MiB and holds 64.4 MiB. XZ and lzip with an 8 MiB dictionary
+for 3 MiB of data hold 4.1 MiB and 3.2 MiB: what they name, and up to
+152 KiB more for the input and output buffers of the decode around them.
+The allocator needs unsafe code, which the workspace forbids, so it is
+not part of the test suite.
+
 ## Options considered
 
 1. Raise the numbers. Rejected: any fixed number refuses some valid file,
@@ -146,10 +199,15 @@ need is checked before anything is allocated for it:
 - Available memory is a snapshot: other programs can take memory after
   the check. The check prevents the common case, a need far past what the
   computer has; it is not a reservation.
-- A platform that does not report available memory (none of the supported
-  three) is treated as having enough.
+- A platform or system that does not report available memory, such as
+  Linux without `/proc`, takes up to 256 MiB without asking and asks
+  past it. The measurement of a control group covers the hierarchies
+  mounted at `/sys/fs/cgroup`; one mounted elsewhere leaves
+  `MemAvailable` alone.
 - Zstandard frames without a content size, such as `zstd --long=31` from a
-  pipe, need the whole declared window.
+  pipe, need the whole declared window, and ruzstd's buffer for it.
+- The walk before an extraction reads one header for each Zstandard
+  block, about one for each 128 KiB of output, before the work starts.
 - A RAR window is counted from the sizes the headers declare. A header
   that declares more than its file holds asks for more than the read
   takes; one that declares less fails the read when the output passes it,

@@ -158,7 +158,8 @@ Options:
                              Zstandard window, a 7z or RAR dictionary or a 7z
                              header), whatever is available; without it a decoder
                              takes what the data needs while that much memory is
-                             available, and a RAR dictionary up to 4 GiB
+                             available, or up to 256 MiB where that cannot be
+                             measured, and a RAR dictionary up to 4 GiB
                              Without these options a command has no entry, size, read
                              or time limit, every create and save included; test and
                              hash read at most four times the archive plus 8 GiB.

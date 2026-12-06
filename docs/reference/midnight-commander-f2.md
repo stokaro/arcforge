@@ -212,8 +212,11 @@ the way to decode it anyway, and nothing is written for it:
 
 ```text
 long.txt.zst: decoding needs 2 GiB of memory, and 1 GiB is available now
-  To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2147483648.
+  To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2149842945.
 ```
+
+The amount is what the decoder takes: for this 2 GiB window, ruzstd's
+buffer and tables come to 2,149,842,945 bytes.
 
 `--max-memory-bytes N` in the menu command sets the most one decoder may
 take, whatever is available, as the CLI option does.
