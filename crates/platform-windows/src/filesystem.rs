@@ -29,12 +29,13 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_REVISION, AddAccessAllowedAceEx,
-    CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetLengthSid,
-    GetTokenInformation, INHERIT_ONLY_ACE, INHERITED_ACE, InitializeAcl, IsValidSid,
-    LABEL_SECURITY_INFORMATION, NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE,
-    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    TOKEN_INFORMATION_CLASS, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_REVISION, ACL_SIZE_INFORMATION, AclSizeInformation,
+    AddAccessAllowedAceEx, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, EqualSid,
+    GetAclInformation, GetLengthSid, GetSecurityDescriptorLength, GetTokenInformation,
+    INHERIT_ONLY_ACE, INHERITED_ACE, InitializeAcl, IsValidSid, LABEL_SECURITY_INFORMATION,
+    NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_INFORMATION_CLASS,
+    TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
@@ -764,11 +765,6 @@ pub fn owned_by_current_user(object: &impl AsHandle) -> io::Result<bool> {
 /// handle opened for reading has. A volume that keeps no access control
 /// gives nothing.
 pub fn file_inheritance(directory: &impl AsHandle) -> io::Result<Vec<u8>> {
-    const HOW_IT_PASSES: u32 = OBJECT_INHERIT_ACE
-        | CONTAINER_INHERIT_ACE
-        | NO_PROPAGATE_INHERIT_ACE
-        | INHERIT_ONLY_ACE
-        | INHERITED_ACE;
     let mut access: *mut ACL = ptr::null_mut();
     let mut label: *mut ACL = ptr::null_mut();
     let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
@@ -794,42 +790,144 @@ pub fn file_inheritance(directory: &impl AsHandle) -> io::Result<Vec<u8>> {
         return Err(io::Error::from_raw_os_error(status as i32));
     }
     let descriptor = LocalMemory(descriptor);
+    if descriptor.0.is_null() {
+        return Err(invalid_acl());
+    }
+    // SAFETY: GetSecurityInfo returned this security descriptor. The
+    // LocalMemory guard keeps the allocation live through both ACL reads.
+    let descriptor_size = unsafe { GetSecurityDescriptorLength(descriptor.0) } as usize;
     let mut inherited = Vec::new();
     for (list, acl) in [(0_u8, access), (1, label)] {
         inherited.push(list);
         if acl.is_null() {
             continue;
         }
-        // SAFETY: A list the call returned is a valid ACL inside the live
-        // descriptor.
-        let count = unsafe { (*acl).AceCount };
-        for index in 0..u32::from(count) {
-            let mut entry: *mut core::ffi::c_void = ptr::null_mut();
-            // SAFETY: The index is below the list's entry count and the
-            // output slot is writable.
-            if unsafe { GetAce(acl, index, &mut entry) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: GetAce returned an entry inside the list. It starts
-            // with its header and is `AceSize` bytes long.
-            let bytes = unsafe {
-                let size = (*entry.cast::<ACE_HEADER>()).AceSize;
-                std::slice::from_raw_parts(entry.cast::<u8>(), usize::from(size))
-            };
-            let Some(&[kind, flags]) = bytes.first_chunk::<2>() else {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "an access entry is shorter than its header",
-                ));
-            };
-            if u32::from(flags) & OBJECT_INHERIT_ACE == 0 {
-                continue;
-            }
-            inherited.push(kind);
-            inherited.push((u32::from(flags) & !HOW_IT_PASSES) as u8);
-            inherited.extend_from_slice(&bytes[2..]);
+        let header_size = size_of::<ACL>();
+        let remaining = acl
+            .addr()
+            .checked_sub(descriptor.0.addr())
+            .and_then(|offset| descriptor_size.checked_sub(offset))
+            .filter(|&remaining| remaining >= header_size)
+            .ok_or_else(invalid_acl)?;
+        let mut info = ACL_SIZE_INFORMATION::default();
+        // SAFETY: The nonnull ACL was returned by GetSecurityInfo within the
+        // live descriptor, and info is writable for the requested structure.
+        let status = unsafe {
+            GetAclInformation(
+                acl,
+                ptr::from_mut(&mut info).cast(),
+                size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        };
+        if status == 0 {
+            return Err(io::Error::last_os_error());
         }
+        let used = info.AclBytesInUse as usize;
+        if !(header_size..=remaining).contains(&used) {
+            return Err(invalid_acl());
+        }
+        // SAFETY: The initialized ACL entries occupy the bytes after the
+        // header through AclBytesInUse. This range fits in the live descriptor.
+        let entries = unsafe {
+            std::slice::from_raw_parts(acl.cast::<u8>().add(header_size), used - header_size)
+        };
+        append_inherited_entries(entries, info.AceCount, &mut inherited)?;
     }
     drop(descriptor);
     Ok(inherited)
+}
+
+fn invalid_acl() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid Windows access list")
+}
+
+fn append_inherited_entries(
+    mut entries: &[u8],
+    count: u32,
+    inherited: &mut Vec<u8>,
+) -> io::Result<()> {
+    const HOW_IT_PASSES: u32 = OBJECT_INHERIT_ACE
+        | CONTAINER_INHERIT_ACE
+        | NO_PROPAGATE_INHERIT_ACE
+        | INHERIT_ONLY_ACE
+        | INHERITED_ACE;
+    const HEADER_SIZE: usize = size_of::<ACE_HEADER>();
+    for _ in 0..count {
+        let &[kind, flags, low, high] = entries
+            .first_chunk::<HEADER_SIZE>()
+            .ok_or_else(invalid_acl)?;
+        let length = usize::from(u16::from_le_bytes([low, high]));
+        if length < HEADER_SIZE || !length.is_multiple_of(size_of::<u32>()) {
+            return Err(invalid_acl());
+        }
+        let (entry, rest) = entries.split_at_checked(length).ok_or_else(invalid_acl)?;
+        if u32::from(flags) & OBJECT_INHERIT_ACE != 0 {
+            inherited.push(kind);
+            inherited.push((u32::from(flags) & !HOW_IT_PASSES) as u8);
+            inherited.extend_from_slice(&entry[2..]);
+        }
+        entries = rest;
+    }
+    if !entries.is_empty() {
+        return Err(invalid_acl());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod file_inheritance_tests {
+    use super::*;
+
+    #[test]
+    fn file_inheritance_keeps_entry_order_and_clears_only_inheritance_flags() {
+        let flags = (OBJECT_INHERIT_ACE | INHERITED_ACE) as u8 | 0x40;
+        let entries = [
+            1,
+            flags,
+            8,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            CONTAINER_INHERIT_ACE as u8,
+            8,
+            0,
+            2,
+            0,
+            0,
+            0,
+            0,
+            OBJECT_INHERIT_ACE as u8,
+            8,
+            0,
+            3,
+            0,
+            0,
+            0,
+        ];
+        let mut inherited = Vec::new();
+        append_inherited_entries(&entries, 3, &mut inherited).unwrap();
+        assert_eq!(
+            inherited,
+            [1, 0x40, 8, 0, 1, 0, 0, 0, 0, 0, 8, 0, 3, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn inconsistent_access_list_sizes_are_rejected() {
+        let flags = OBJECT_INHERIT_ACE as u8;
+        for (entries, count) in [
+            (&[0, flags, 8][..], 1),
+            (&[0, flags, 0, 0][..], 1),
+            (&[0, flags, 8, 0][..], 1),
+            (&[0, flags, 4, 0][..], 2),
+            (&[0, flags, 4, 0][..], 0),
+        ] {
+            let error = append_inherited_entries(entries, count, &mut Vec::new()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        }
+    }
 }
