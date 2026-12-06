@@ -39,8 +39,9 @@ pub struct WorkProgress {
     pub done: u64,
     /// The entries this phase goes through; zero while verifying.
     pub total: u64,
-    /// Bytes written to the stage while writing, or the bytes of the
-    /// entries checked while checking it; zero in the other phases. A
+    /// Bytes written to the stage while writing, the bytes of the entries
+    /// checked while checking it, or the bytes a test has decoded; zero in
+    /// the other phases. A
     /// writer that does not report its bytes as it goes, such as rars for a
     /// RAR 5 archive, leaves them at zero until it has written the stage.
     pub bytes: u64,

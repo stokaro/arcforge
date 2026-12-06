@@ -6,14 +6,13 @@ use std::fmt::Write as _;
 
 use super::super::stream::StreamFormat;
 use super::super::{
-    AppleDoubleOf, ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind,
-    EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime,
-    NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink,
-    SkipReason,
+    ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind, EntryLink,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance,
+    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, SkipReason,
 };
 use super::TarVariant;
 use super::header::HeaderFormat;
-use super::parse::{Listing, Member, MemberKind, NameSource, Role};
+use super::parse::{ListedAppleDouble, Listing, Member, MemberKind, NameSource, Role};
 use super::pax::Timestamp;
 
 /// What the listing shows, and which member each entry is.
@@ -29,8 +28,8 @@ pub(super) struct Built {
     pub targets: HashMap<EntryId, usize>,
     /// Entries with nothing to create, and why extraction skips them.
     pub skips: HashMap<EntryId, SkipReason>,
-    /// The AppleDouble members, and what each describes.
-    pub apple_double: HashMap<EntryId, AppleDoubleOf>,
+    /// What the listing found in each regular file named `._name`.
+    pub apple_double: HashMap<EntryId, ListedAppleDouble>,
     pub warnings: Vec<String>,
     /// Some name is neither UTF-8 nor declared UTF-8.
     pub legacy_names: bool,
@@ -206,13 +205,15 @@ fn time_text(time: Timestamp) -> String {
     }
 }
 
-/// Build the entries of a listing.
+/// Build the entries of a listing. `visit` sees every member in order,
+/// including those that are not entries, so a caller that needs each one
+/// does not read the index again.
 pub(super) fn build(
     listing: &Listing,
     policy: &FilenamePolicy,
     outer: Option<StreamFormat>,
-    cancel: &CancellationToken,
-    progress: &OpenProgressSink,
+    (cancel, progress): (&CancellationToken, &OpenProgressSink),
+    visit: &mut dyn FnMut(&Member),
 ) -> Result<Built, ArchiveError> {
     let total = listing.members.len() as u64;
     let mut entries: Vec<ArchiveEntry> = Vec::new();
@@ -225,8 +226,8 @@ pub(super) fn build(
     // Hard links without data, resolved once every entry is known.
     let mut links: Vec<HardLink> = Vec::new();
     let mut skips = HashMap::new();
-    // Regular files named `._name` that start with the AppleDouble header.
-    let mut apple_candidates: Vec<(EntryId, Vec<u8>)> = Vec::new();
+    // What the listing found in each regular file named `._name`.
+    let mut apple_double = HashMap::new();
     let mut displays: HashMap<String, EntryId> = HashMap::new();
     let mut folded: HashMap<String, EntryId> = HashMap::new();
     let codec = outer.map_or("stored", StreamFormat::codec);
@@ -239,6 +240,7 @@ pub(super) fn build(
                 Some(total),
             ));
         }
+        visit(member);
         match &member.role {
             Role::Entry => {}
             Role::Label => {
@@ -366,8 +368,11 @@ pub(super) fn build(
             name,
         };
         by_name.insert(stored.to_vec(), id);
-        if member.apple_double && entry.kind == EntryKind::File && entry.link.is_none() {
-            apple_candidates.push((id, stored.to_vec()));
+        if let Some(found) = &member.apple_double
+            && entry.kind == EntryKind::File
+            && entry.link.is_none()
+        {
+            apple_double.insert(id, found.clone());
         }
         entries.push(entry);
         data.push(data_member);
@@ -375,10 +380,6 @@ pub(super) fn build(
         Ok(())
     })?;
     cancel.check()?;
-    let apple_double = apple_candidates
-        .into_iter()
-        .filter_map(|(id, stored)| Some((id, apple_double_of(&stored, &by_name)?)))
-        .collect();
     let targets = resolve_links(
         links,
         &by_name,
@@ -400,42 +401,6 @@ pub(super) fn build(
         warnings,
         legacy_names,
     })
-}
-
-/// What the AppleDouble member stored as `stored` describes: the latest
-/// entry `name` for `._name` in the same folder, or the archive's own
-/// folder for `._.` at the top. `None` when nothing in the archive has that
-/// name, so the member is an ordinary file.
-fn apple_double_of(stored: &[u8], by_name: &HashMap<Vec<u8>, EntryId>) -> Option<AppleDoubleOf> {
-    if stored == b"._." {
-        return Some(AppleDoubleOf::Root);
-    }
-    // The folder part keeps its slash, so an absolute name pairs only with
-    // an absolute name, which extraction refuses.
-    let leaf_start = stored
-        .iter()
-        .rposition(|&byte| byte == b'/')
-        .map_or(0, |slash| slash + 1);
-    let (folder, leaf) = stored.split_at(leaf_start);
-    let companion = leaf.strip_prefix(b"._")?;
-    let name = if companion == b"." {
-        // `folder/._.` describes the folder itself.
-        folder
-            .strip_suffix(b"/")
-            .filter(|name| !name.is_empty())?
-            .to_vec()
-    } else {
-        [folder, companion].concat()
-    };
-    let mut slashed = name.clone();
-    slashed.push(b'/');
-    // A later member with the name replaces an earlier one.
-    [by_name.get(&name), by_name.get(&slashed)]
-        .into_iter()
-        .flatten()
-        .copied()
-        .max()
-        .map(AppleDoubleOf::Entry)
 }
 
 /// A hard link without data, as the listing found it.

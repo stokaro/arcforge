@@ -323,21 +323,29 @@ impl BudgetReader {
         self.bytes_read
     }
 
+    /// The length of the archive this reader reads.
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
     /// Freeze only the bounded directory/footer and the dependency's small
     /// discovery window. A second preflight must validate this exact copy before
     /// exposing it to the dependency: the source can change during this copy.
+    /// `copied` sees each piece with its offset, in order, as it is copied,
+    /// so a caller can hash the frozen bytes without reading them again.
     /// `progress` receives the bytes copied and the window's size.
     pub fn freeze_metadata(
         &mut self,
         directory_offset: u64,
         eocd_offset: u64,
+        copied: &mut dyn FnMut(u64, &[u8]),
         progress: &dyn Fn(u64, u64),
     ) -> Result<(), ArchiveError> {
         self.check()?;
         let discovery_start = (eocd_offset + 22).saturating_sub(DISCOVERY_TAIL);
         let start = directory_offset.min(discovery_start);
         let bytes = if self.len - start > spill_at() {
-            self.spill(start, progress)?
+            self.spill(start, copied, progress)?
         } else {
             let size = usize::try_from(self.len - start)
                 .map_err(|_| ArchiveError::LimitExceeded("frozen metadata window".into()))?;
@@ -347,11 +355,12 @@ impl BudgetReader {
             })?;
             bytes.resize(size, 0);
             self.seek(SeekFrom::Start(start))?;
-            let mut copied = 0_u64;
+            let mut done = 0_u64;
             for piece in bytes.chunks_mut(FREEZE_PIECE) {
                 self.read_exact(piece)?;
-                copied += piece.len() as u64;
-                progress(copied, size as u64);
+                copied(start + done, piece);
+                done += piece.len() as u64;
+                progress(done, size as u64);
             }
             FrozenBytes::Memory(bytes)
         };
@@ -372,6 +381,7 @@ impl BudgetReader {
     fn spill(
         &mut self,
         start: u64,
+        observe: &mut dyn FnMut(u64, &[u8]),
         progress: &dyn Fn(u64, u64),
     ) -> Result<FrozenBytes, ArchiveError> {
         let size = self.len - start;
@@ -385,6 +395,7 @@ impl BudgetReader {
         while copied < size {
             let take = (size - copied).min(FREEZE_PIECE as u64) as usize;
             self.read_exact(&mut piece[..take])?;
+            observe(start + copied, &piece[..take]);
             file.write_all(&piece[..take])?;
             copied += take as u64;
             unchecked += take as u64;

@@ -10,7 +10,7 @@ dialog: one secure edit field, and OK and Cancel with the IDOK and IDCANCEL
 IDs, which the helper cancels without typing anything. With -WriteLimits the
 alert is ZIP Write Limits with No Limits active, whose buttons must be
 Use standard|Use large archives|Cancel in sentence case; the helper cancels it.
-With -TarMetadata the alert is macOS Metadata in TAR with Leave Out active,
+With -MacMetadata the alert is macOS Metadata in Archives with Leave Out active,
 whose buttons must be Leave out|Keep as ._ files|Cancel; the helper cancels it.
 
 Pixels come from the interactive desktop or the verified HWND's PrintWindow
@@ -39,7 +39,7 @@ param(
     [string]$CreationAction,
     [switch]$WriteLimits,
     [switch]$ExtractWithMetadata,
-    [switch]$TarMetadata
+    [switch]$MacMetadata
 )
 
 $ErrorActionPreference = 'Stop'
@@ -107,7 +107,7 @@ try {
     if ($ExtractWithMetadata) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
             $Buttons -cnotin @('Extract with Metadata|Cancel', 'Extract with Metadata|Next Page|Cancel') -or
-            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction -or $WriteLimits -or $TarMetadata) {
+            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction -or $WriteLimits -or $MacMetadata) {
             throw 'Extract with Metadata requires the owned ArcForge metadata review.'
         }
         $ActionLabel = 'Extract with Metadata'
@@ -121,13 +121,13 @@ try {
             throw 'ZIP Write Limits requires the owned ArcForge alert with its sentence-case buttons.'
         }
     }
-    if ($TarMetadata) {
+    if ($MacMetadata) {
         # Windows cannot apply macOS metadata, so it offers two choices,
         # in sentence case like every alert ArcForge asks (#494).
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $WriteLimits -or $ExtractWithMetadata -or
             $Buttons -cne 'Leave out|Keep as ._ files|Cancel' -or
             $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction) {
-            throw 'macOS Metadata in TAR requires the owned ArcForge alert with its two sentence-case choices.'
+            throw 'macOS Metadata in Archives requires the owned ArcForge alert with its two sentence-case choices.'
         }
     }
     if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($CapturePath))) {

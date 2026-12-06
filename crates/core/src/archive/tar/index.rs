@@ -2,13 +2,16 @@
 //!
 //! Opening a file the user chose has no entry or metadata limit, so the
 //! index must not grow without bound in memory. A small one stays in
-//! memory. Past [`SPILL_AT`] bytes the members move to a file in a private
-//! folder of the process's ArcForge session, the same place as the other
-//! private temporary data, and only the place of each record stays in
-//! memory. The file is unlinked as soon as it is created on Unix and
-//! deleted when it is closed on Windows; the folder is removed with the
-//! document. After a crash only the folder can remain, and the next start's
-//! scan offers to delete it. The volume keeps its free-space reserve.
+//! memory. Once the members held reach [`SPILL_AT`] bytes they stay there,
+//! and every later member goes to a file in a private folder of the
+//! process's ArcForge session, the same place as the other private
+//! temporary data, with only the place of each record in memory. Moving
+//! the members already held to the file as well stopped the listing for
+//! a fifth of a second with nothing to report (#563). The file is unlinked
+//! as soon as it is created on Unix and deleted when it is closed on
+//! Windows; the folder is removed with the document. After a crash only
+//! the folder can remain, and the next start's scan offers to delete it.
+//! The volume keeps its free-space reserve.
 
 use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
@@ -22,7 +25,7 @@ use super::super::temporary::{PrivateFolder, Sensitivity};
 use super::header::HeaderFormat;
 use super::parse::{Member, Role};
 
-/// Bytes of members kept in memory before the index moves to a file.
+/// Bytes of members kept in memory before later members go to a file.
 const SPILL_AT: u64 = 64 * 1024 * 1024;
 
 /// Written bytes between two checks of the volume's free space.
@@ -126,16 +129,14 @@ impl MemberIndex {
     }
 
     pub(super) fn len(&self) -> usize {
-        self.spill
-            .as_ref()
-            .map_or(self.memory.len(), |spill| spill.starts.len())
+        self.memory.len() + self.spill.as_ref().map_or(0, |spill| spill.starts.len())
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Whether the members are in a file.
+    /// Whether some members are in a file.
     #[cfg(test)]
     pub(super) fn spilled(&self) -> bool {
         self.spill.is_some()
@@ -152,12 +153,8 @@ impl MemberIndex {
         self.held = self.held.saturating_add(cost(&member));
         self.memory.push(member);
         if self.held > spill_at() {
-            let mut spill = Spill::new()?;
-            for member in self.memory.drain(..) {
-                spill.write(&member)?;
-            }
             self.memory.shrink_to_fit();
-            self.spill = Some(spill);
+            self.spill = Some(Spill::new()?);
         }
         Ok(())
     }
@@ -176,12 +173,12 @@ impl MemberIndex {
 
     /// The member at `index`.
     pub(super) fn get(&self, index: usize) -> Result<Cow<'_, Member>, ArchiveError> {
+        if let Some(member) = self.memory.get(index) {
+            return Ok(Cow::Borrowed(member));
+        }
+        let index = index - self.memory.len();
         let Some(spill) = &self.spill else {
-            return self
-                .memory
-                .get(index)
-                .map(Cow::Borrowed)
-                .ok_or_else(|| ArchiveError::InvalidArchive("no such TAR member".into()));
+            return Err(ArchiveError::InvalidArchive("no such TAR member".into()));
         };
         let start = *spill
             .starts
@@ -204,12 +201,13 @@ impl MemberIndex {
         &self,
         mut visit: impl FnMut(usize, &Member) -> Result<(), ArchiveError>,
     ) -> Result<(), ArchiveError> {
+        for (index, member) in self.memory.iter().enumerate() {
+            visit(index, member)?;
+        }
         let Some(spill) = &self.spill else {
-            for (index, member) in self.memory.iter().enumerate() {
-                visit(index, member)?;
-            }
             return Ok(());
         };
+        let held = self.memory.len();
         let mut file = spill.file.lock().unwrap_or_else(PoisonError::into_inner);
         file.seek(SeekFrom::Start(0))?;
         let mut reader = BufReader::with_capacity(256 * 1024, &mut *file);
@@ -222,7 +220,7 @@ impl MemberIndex {
             );
             reader.read_exact(&mut bytes)?;
             let member: Member = serde_json::from_slice(&bytes).map_err(|_| index_damaged())?;
-            visit(index, &member)?;
+            visit(held + index, &member)?;
         }
         Ok(())
     }
@@ -236,10 +234,11 @@ fn index_damaged() -> ArchiveError {
 /// file in it, checked against the volume's free-space reserve. A TAR has
 /// no encryption of its own, but one inside an encrypted ZIP or RAR is read
 /// from a decrypted copy, so its names and data in the folder are decrypted
-/// too: the folder is always marked sensitive. It is listed with the
+/// too: the folder is always marked sensitive, and so is the copy of a
+/// checksum list, which names files of an archive. It is listed with the
 /// private copies, so a CLI interrupted by a signal removes it before it
 /// removes its session folder.
-pub(super) fn spill_file(purpose: &str) -> Result<(ListedFolder, File), ArchiveError> {
+pub(in crate::archive) fn spill_file(purpose: &str) -> Result<(ListedFolder, File), ArchiveError> {
     let (folder, file) = ListedFolder::create(purpose, Sensitivity::Sensitive, private_file)?;
     check_needed(volume_space(&file), SPACE_CHECK)?;
     Ok((folder, file))

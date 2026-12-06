@@ -20,9 +20,9 @@ use arcforge_core::archive::{
     check_creation_options, check_staged_files, create_archive_batch, export_listing_with_progress,
     extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
     plan_new_archive_inputs, plan_new_folder, plan_portable_cleanup_with_progress,
-    plan_rename_with_edits, preview_entry_payload, preview_extraction, project_names, reinterpret,
-    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    test_limits_of, validate_archive_comment,
+    plan_rename_with_edits, preview_entry_payload, preview_extraction_with_progress, project_names,
+    reinterpret, revalidate_archive_with_progress, save_archive_reviewed_with_progress,
+    test_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -308,6 +308,10 @@ impl PreparedDocument {
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
+        // Index the AppleDouble names here, on the worker: the Kind column
+        // and the inspector ask on the interface thread, and the index of
+        // a projection with staged names is its own.
+        snapshot.has_apple_double();
         // Every folder of the names: their number and size have no limit,
         // and the list grows with the listing (see `FolderList`).
         let mut folders = FolderListBuilder::new(&snapshot);
@@ -1058,7 +1062,7 @@ pub(super) fn format_preview_hex(
     Ok(result)
 }
 
-fn write_hex_row(output: &mut String, index: usize, bytes: &[u8]) {
+pub(super) fn write_hex_row(output: &mut String, index: usize, bytes: &[u8]) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     write!(output, "{:08x}  ", index * 16).expect("writing to a String");
     for &byte in bytes {
@@ -1401,8 +1405,123 @@ pub(super) type ReportProgress = Arc<dyn Fn(JobProgress) + Send + Sync>;
 
 /// A sink for an open's progress that reports through the job's channel.
 fn open_progress(progress: &ReportProgress) -> OpenProgressSink {
+    open_progress_of(progress, None)
+}
+
+/// The same for the open of `path`, which a capture may hold.
+fn open_progress_of(progress: &ReportProgress, path: Option<&std::path::Path>) -> OpenProgressSink {
     let progress = Arc::clone(progress);
-    OpenProgressSink::new(move |sample| progress(JobProgress::Open(sample)))
+    #[cfg(feature = "native-capture")]
+    let hold = path.and_then(open_hold::armed);
+    #[cfg(not(feature = "native-capture"))]
+    let _ = path;
+    OpenProgressSink::new(move |sample| {
+        progress(JobProgress::Open(sample));
+        #[cfg(feature = "native-capture")]
+        if let Some(hold) = &hold {
+            hold.after(&sample);
+        }
+    })
+}
+
+/// Maintainer captures only: an open that waits after a report of the
+/// search for an archive, with the report on screen, until the capture
+/// lets it go (#563). The open's own reports, from its own work, are what
+/// the window shows; the hold only paces them.
+#[cfg(feature = "native-capture")]
+pub(crate) mod open_hold {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Condvar, Mutex, PoisonError};
+    use std::time::{Duration, Instant};
+
+    use arcforge_core::archive::{OpenPhase, OpenProgress};
+
+    /// The longest an open waits for its capture, so a failed run ends.
+    const LONGEST: Duration = Duration::from_secs(120);
+
+    /// The holds the next opens of these files take.
+    static ARMED: Mutex<Vec<(PathBuf, Arc<Hold>)>> = Mutex::new(Vec::new());
+
+    #[derive(Default)]
+    pub(crate) struct Hold {
+        state: Mutex<State>,
+        changed: Condvar,
+    }
+
+    #[derive(Default)]
+    struct State {
+        held: Option<OpenProgress>,
+        released: bool,
+    }
+
+    /// Hold the next open of `path` after its first report of the search
+    /// with some bytes scanned.
+    pub(crate) fn arm(path: &Path) -> Arc<Hold> {
+        let hold = Arc::new(Hold::default());
+        let mut armed = ARMED.lock().unwrap_or_else(PoisonError::into_inner);
+        armed.retain(|(armed, _)| armed != path);
+        armed.push((path.to_path_buf(), Arc::clone(&hold)));
+        hold
+    }
+
+    pub(super) fn armed(path: &Path) -> Option<Arc<Hold>> {
+        let mut armed = ARMED.lock().unwrap_or_else(PoisonError::into_inner);
+        let index = armed.iter().position(|(armed, _)| armed == path)?;
+        Some(armed.swap_remove(index).1)
+    }
+
+    impl Hold {
+        /// The report the open waits after, once it waits.
+        pub(crate) fn held(&self) -> Option<OpenProgress> {
+            self.state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .held
+        }
+
+        /// Let the open go on, now and for every later report.
+        pub(crate) fn release(&self) {
+            self.state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .released = true;
+            self.changed.notify_all();
+        }
+
+        pub(super) fn after(&self, sample: &OpenProgress) {
+            if sample.phase != OpenPhase::Detecting {
+                return;
+            }
+            let total = sample.total_bytes.unwrap_or(0);
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.released || state.held.is_some() {
+                return;
+            }
+            if sample.bytes == 0 {
+                // The search's next report passes the sink's 100 ms pace,
+                // so the one held shows bytes scanned rather than none.
+                drop(state);
+                std::thread::sleep(Duration::from_millis(150));
+                return;
+            }
+            if sample.bytes >= total {
+                return;
+            }
+            state.held = Some(*sample);
+            let until = Instant::now() + LONGEST;
+            while !state.released {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                state = self
+                    .changed
+                    .wait_timeout(state, left)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+            }
+        }
+    }
 }
 
 /// A sink for the progress of user-started work named `action`, which
@@ -1591,7 +1710,10 @@ impl Drop for Worker {
     }
 }
 
-fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, ArchiveError> {
+pub(super) fn execute(
+    request: &Request,
+    progress: &ReportProgress,
+) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
@@ -1766,7 +1888,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             // The user chose the file and can stop the open, so it has no
             // entry, metadata, read or time limit; it reports its progress.
             let user_started = ArchiveLimits::user_started();
-            let open_progress = open_progress(progress);
+            let open_progress = open_progress_of(progress, Some(path.as_path()));
             let opened = if *how == OpenAs::Scan {
                 arcforge_core::archive::scan_entries_with_progress(
                     path,
@@ -2294,7 +2416,7 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
                 snapshot,
                 &selection,
                 mode,
-                &test_limits_of(snapshot),
+                &StreamLimits::user_started(),
                 &request.cancel,
                 &mut |step| {
                     // The progress channel carries extraction progress; a
@@ -2319,13 +2441,14 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             options,
         } => {
             let selection = exact_selection(document, selection, folders, &request.cancel)?;
-            preview_extraction(
+            preview_extraction_with_progress(
                 &document.snapshot,
                 &selection,
                 destination,
                 options,
                 &ExtractionLimits::default(),
                 &request.cancel,
+                &mut |sample| progress(JobProgress::Extraction(sample)),
             )
             .map(|preview| Completed::ExtractionPreview(Box::new(preview)))
         }

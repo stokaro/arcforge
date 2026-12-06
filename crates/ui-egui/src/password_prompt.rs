@@ -350,6 +350,8 @@ pub(super) enum Resume {
     Extract,
     Test,
     HashEntry(EntryId),
+    /// The inspector reads an encrypted AppleDouble file's metadata (#554).
+    AppleDouble(EntryId),
     /// A save writes encrypted files again with the session's password
     /// (#507).
     Save {
@@ -1024,6 +1026,7 @@ impl ArchiveWorkspace {
             Resume::Extract => self.start_extraction(context),
             Resume::Test => self.start_test(context),
             Resume::HashEntry(entry) => self.start_entry_hash(entry, context),
+            Resume::AppleDouble(entry) => self.resume_apple_double(entry, context),
             Resume::Save {
                 destination,
                 review_timeout,

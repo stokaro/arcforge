@@ -1,6 +1,8 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
 mod apple_double;
+mod apple_double_index;
+mod apple_double_inspect;
 mod capabilities;
 mod checksums;
 mod container;
@@ -23,6 +25,8 @@ mod metadata_policy;
 mod names;
 mod network_flush;
 mod open_progress;
+#[cfg(test)]
+mod open_progress_measure;
 pub mod passphrase;
 mod password;
 mod placement;
@@ -51,19 +55,29 @@ mod provider_tests;
 
 pub use apple_double::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
-    AppleDoubleResult, AppleDoubleSkip, NotAppliedMetadata,
+    AppleDoubleResult, AppleDoubleSkip, AppleDoubleSummary, AttributeSize, NotAppliedMetadata,
+};
+pub use apple_double_index::{
+    AppleDoubleContent, AppleDoubleLayout, AppleDoubleMember, AppleDoubleTarget,
+    SEQUESTERED_FOLDER, apple_double_describes, check_apple_double, read_apple_double,
+};
+pub use apple_double_inspect::{
+    AppleDoubleInspection, AttributeView, ByteSpan, FinderField, FinderInfoView, PlistValue,
+    RecordView, ValueView, inspect_apple_double, label_color, plist_date, read_plist,
+    text_of as apple_double_text, utc_time, write_value as write_apple_double_value,
 };
 pub use capabilities::*;
 pub use checksums::{
-    ChecksumCheck, ChecksumListError, ChecksumReport, ChecksumResult, ListedChecksum,
-    MAX_LIST_BYTES, MAX_LIST_LINES, checksum_list, list_line, parse_checksum_list,
-    verify_checksums,
+    ChecksumCheck, ChecksumCheckError, ChecksumChecks, ChecksumList, ChecksumListError,
+    ChecksumListFile, ChecksumReport, ChecksumResult, ChecksumRun, ChecksumSummary, ListedChecksum,
+    check_checksums, checksum_list, list_line, parse_checksum_list, verify_checksums,
 };
 pub use container::*;
 pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
-    ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
+    ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, MAX_RAR_COMMENT_BYTES,
+    MAX_RAR15_COMMENT_BYTES, MAX_ZIP_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
     check_new_folders, check_staged_files, copy_name, plan_copy, plan_move, plan_new_folder,
     plan_rename, plan_rename_with_edits, project_names, validate_archive_comment,
 };
@@ -82,7 +96,6 @@ pub use inputs::{
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
-    test_limits, test_limits_of,
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
@@ -239,6 +252,10 @@ pub struct ArchiveSnapshot {
     /// the provider cannot relate to the file the user selected.
     #[serde(skip)]
     origin: Option<Origin>,
+    /// Which members are AppleDouble files, built when first asked, and
+    /// what reading them found.
+    #[serde(skip)]
+    apple_double_state: apple_double_index::AppleDoubleState,
 }
 
 #[derive(Clone, Debug)]
@@ -289,6 +306,7 @@ impl ArchiveSnapshot {
             path,
             session,
             origin: None,
+            apple_double_state: apple_double_index::AppleDoubleState::default(),
         }
     }
 
@@ -333,6 +351,10 @@ impl ArchiveSnapshot {
     fn with_origin_of(mut self, other: &Self) -> Self {
         self.location.clone_from(&other.location);
         self.origin.clone_from(&other.origin);
+        if Arc::ptr_eq(&self.session, &other.session) {
+            // The same bytes: what reading the members found still holds.
+            self.apple_double_state = other.apple_double_state.clone();
+        }
         self
     }
 

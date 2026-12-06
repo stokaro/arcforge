@@ -27,6 +27,8 @@ mod encrypted_edit_tests;
 #[cfg(test)]
 mod header_encrypted_tests;
 #[cfg(test)]
+pub(in crate::archive) mod key_derivation_tests;
+#[cfg(test)]
 mod password_tests;
 mod recovery;
 #[cfg(test)]
@@ -63,6 +65,7 @@ pub use recovery::{
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -73,14 +76,15 @@ use same_file::Handle;
 use rars::filename::LegacyNameEncoding;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, ArchiveReader, ErrorKind, ReadCancellation,
+    ArchiveReadOptions, ArchiveReader, ErrorKind, KeyCache, KeyDerivationProgress,
+    ReadCancellation,
 };
 use sha2::{Digest, Sha256};
 
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
-    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProgramArchive, ProgramSearch,
-    ProviderSource, WrittenArchive,
+    ArchiveContents, ArchivePlacement, ArchiveProvider, ArchiveSession, OpenedArchive,
+    ProgramArchive, ProgramSearch, ProviderSource, WrittenArchive,
 };
 use super::source::SidecarAccess;
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
@@ -274,7 +278,7 @@ impl ArchiveProvider for RarProvider {
     fn open_with_sidecars(
         &self,
         source: ProviderSource,
-        after_program: bool,
+        placement: ArchivePlacement,
         sidecars: Option<&SidecarAccess>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
@@ -282,19 +286,24 @@ impl ArchiveProvider for RarProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        // Where detection found the archive after a program, the open
+        // starts there and does not search the program again.
+        let start = match placement {
+            ArchivePlacement::AfterProgram { start } => start,
+            ArchivePlacement::Whole => None,
+        };
         let opened = self.open_found(
             source,
             policy,
             (limits, cancel),
-            None,
+            start,
             password,
             progress,
             sidecars,
         )?;
-        if after_program {
-            Ok(opened)
-        } else {
-            opened.map(Some).ok_or_else(no_archive_after_program)
+        match placement {
+            ArchivePlacement::AfterProgram { .. } => Ok(opened),
+            ArchivePlacement::Whole => opened.map(Some).ok_or_else(no_archive_after_program),
         }
     }
 
@@ -305,6 +314,7 @@ impl ArchiveProvider for RarProvider {
         file: &File,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<ProgramSearch, ArchiveError> {
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let options = ArchiveReadOptions::new()
@@ -312,12 +322,14 @@ impl ArchiveProvider for RarProvider {
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         let read = Arc::new(AtomicU64::new(0));
+        // Detection reports the scan; the candidates' headers it reads are
+        // read again, with reports, when the archive opens.
         let archive = match after_program(
             file,
             &read,
             options,
             (limits, cancel),
-            &OpenProgressSink::default(),
+            (progress, &OpenProgressSink::default()),
         ) {
             Ok(Some((_, start))) => ProgramArchive::At(start),
             Ok(None) => ProgramArchive::None,
@@ -338,8 +350,11 @@ impl ArchiveProvider for RarProvider {
 const PROGRAM_CANDIDATES: usize = 32;
 
 /// The bytes the search after a program reads at a time, between checks
-/// for cancellation.
-const SCAN_CHUNK: u64 = 1 << 20;
+/// for cancellation and reports.
+const SCAN_CHUNK: u64 = 64 * 1024;
+
+/// A search after a program that reads more than this reports Detecting.
+const SCAN_REPORTED: u64 = 1 << 20;
 
 /// The archive rars reads from `file` when it starts at `start`, the bytes
 /// before it hidden.
@@ -409,7 +424,7 @@ fn locate(
             .map_err(|error| map_header_error(file, 0, &error, read))?;
         return Ok(Some((archive, 0)));
     }
-    after_program(file, read, options, (limits, cancel), progress)
+    after_program(file, read, options, (limits, cancel), (progress, progress))
 }
 
 /// The first archive rars opens after a program, within the first 8 MiB
@@ -425,12 +440,15 @@ fn locate(
 /// may hold one by chance or as a template. After a program, an archive
 /// counts only if it holds a member or reaches its end; an empty one that
 /// breaks off is not taken for the archive. `None` when nothing counts.
+///
+/// `scanning` receives Detecting for the search, when it reads more than
+/// 1 MiB, and `progress` Reading for each candidate's headers.
 fn after_program(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
     (limits, cancel): (&ArchiveLimits, &CancellationToken),
-    progress: &OpenProgressSink,
+    (scanning, progress): (&OpenProgressSink, &OpenProgressSink),
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let length = file.metadata()?.len();
     let scan_length = length.min(rars::SFX_SCAN_LIMIT as u64 + SIGNATURE_RAR5.len() as u64);
@@ -446,6 +464,11 @@ fn after_program(
     let mut reader = file.try_clone()?;
     reader.rewind()?;
     let mut reader = reader.take(scan_length);
+    let detecting = |scanned| OpenProgress::bytes(OpenPhase::Detecting, scanned, Some(scan_length));
+    let reported = scan_length > SCAN_REPORTED;
+    if reported {
+        scanning.report(detecting(0));
+    }
     loop {
         cancel.check()?;
         let count = (&mut reader).take(SCAN_CHUNK).read_to_end(&mut scan)?;
@@ -453,6 +476,13 @@ fn after_program(
         if count == 0 {
             break;
         }
+        if reported {
+            scanning.report(detecting(scan.len() as u64));
+        }
+    }
+    if reported {
+        // The candidates come next, each with reports of its own.
+        scanning.finish(detecting(scan.len() as u64));
     }
     let mut from = 0;
     for _ in 0..PROGRAM_CANDIDATES {
@@ -505,8 +535,8 @@ fn no_archive_after_program() -> ArchiveError {
 
 impl RarProvider {
     /// Open the archive in `source`. `start` says where it begins when the
-    /// caller knows, as a save does that wrote it after a program; without
-    /// it the archive is looked for.
+    /// caller knows, as a save does that wrote it after a program, or as
+    /// detection found it; without it the archive is looked for.
     pub(super) fn open_at(
         &self,
         source: ProviderSource,
@@ -547,8 +577,15 @@ impl RarProvider {
         let ProviderSource { path, file, meter } = source;
         let stamp = Stamp::of(&file)?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
+        // Every parse of this open, each volume of a set included, derives
+        // a password's key through one cache, which the archive keeps; the
+        // open reports each derivation and stops it on Cancel.
+        let key_watch = KeyWatch::default();
+        let keys = key_watch.cache();
+        let _watching = key_watch.watch(progress, cancel);
         let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
+            .with_keys(&keys)
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.map(ArchivePassword::expose);
@@ -580,18 +617,19 @@ impl RarProvider {
                     UnsupportedLayout::EnclosedRarVolume,
                 ));
             };
-            // The set parses every volume, the selected one included,
-            // through readers of its own.
-            drop(archive);
+            // The set keeps the selected volume as it was parsed here and
+            // parses every other volume through readers of its own.
             let set = volumes::open_set(volumes::SetRequest {
                 path: &path,
                 file: file.try_clone()?,
                 start,
+                selected: Some(archive),
                 access,
                 options,
                 limits,
                 cancel,
                 read: &read,
+                progress,
             })?;
             (
                 set.archives[0].clone(),
@@ -615,7 +653,8 @@ impl RarProvider {
         .and_then(filename_encoding);
         let mut warnings = Vec::new();
         let mut comment_read = CommentRead::Read;
-        let comment = match read_comment(&archive, options.password, &token) {
+        let comment_limit = limits.max_metadata_bytes.min(COMMENT_MEMORY);
+        let comment = match read_comment(&archive, options.password, &token, comment_limit) {
             Ok(comment) => comment,
             // An encrypted comment needs the password; the archive still
             // opens. A wrong password shows when an entry is read.
@@ -630,15 +669,23 @@ impl RarProvider {
             Err(error) if error.kind() == ErrorKind::Cancelled => {
                 return Err(ArchiveError::Cancelled);
             }
-            // The comment is not part of any file: one that is damaged or
-            // larger than RAR writes leaves the files readable, but a save
+            // The comment is not part of any file: one that is damaged, or
+            // larger than a background read's metadata budget or than a
+            // comment held in memory, leaves the files readable, but a save
             // could not keep it.
             Err(error) if error.kind() == ErrorKind::ResourceLimit => {
                 comment_read = CommentRead::Unreadable;
-                warnings.push(format!(
-                    "The archive comment is larger than {} and is not shown.",
-                    size_text(COMMENT_LIMIT)
-                ));
+                warnings.push(match error.root_cause() {
+                    rars::Error::Rar50DictionaryLimitExceeded { limit, required } => format!(
+                        "The archive comment needs a {} dictionary, more than the {} RAR reads, and is not shown.",
+                        size_text(*required),
+                        size_text(*limit)
+                    ),
+                    _ => format!(
+                        "The archive comment is larger than {} and is not shown.",
+                        size_text(comment_limit)
+                    ),
+                });
                 None
             }
             Err(error) => {
@@ -725,6 +772,8 @@ impl RarProvider {
             legacy_separator,
             password: Mutex::new(None),
             volumes: set,
+            keys: Arc::clone(&keys),
+            key_watch: key_watch.clone(),
         };
         if let Some(password) = password {
             if headers_encrypted {
@@ -751,18 +800,19 @@ impl RarProvider {
     }
 }
 
-/// The archive comment, read within the limits for a comment, without the
-/// NUL that RAR's own comment editor ends the text with: it is not part of
-/// what the user wrote.
-fn read_comment(
+/// The archive comment, at most `max_bytes` of it, without the NUL that
+/// RAR's own comment editor ends the text with: it is not part of what the
+/// user wrote.
+pub(super) fn read_comment(
     archive: &Archive,
     password: Option<&[u8]>,
     token: &ReadCancellation,
+    max_bytes: u64,
 ) -> rars::Result<Option<Vec<u8>>> {
     let mut options = ArchiveReadOptions::new()
         .with_cancellation(token)
-        .with_max_member_output_bytes(COMMENT_LIMIT)
-        .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT);
+        .with_max_member_output_bytes(max_bytes)
+        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
     options.password = password;
     Ok(archive.comment_with_options(options)?.map(|mut comment| {
         while comment.last() == Some(&0) {
@@ -1578,11 +1628,14 @@ fn is_password_error(error: &rars::Error) -> bool {
 /// exceeding 4 GB", rar.txt, `-md`). A larger one is refused per entry.
 pub(super) const DICTIONARY_LIMIT: u64 = 4 << 30;
 
-/// The longest archive comment opening decodes. RAR itself writes at most
-/// 256 KiB; a crafted header can declare gigabytes packed from a few bytes.
-const COMMENT_LIMIT: u64 = 1 << 20;
-/// The largest dictionary a RAR 5 comment may ask for while opening.
-const COMMENT_DICTIONARY_LIMIT: u64 = 64 << 20;
+/// The most of an archive comment, and of all file comments together, held
+/// in memory. rars decodes a comment into one buffer and its writer takes it
+/// back as one, so a comment cannot be streamed, and a header of a few bytes
+/// could otherwise have an open decode gigabytes into memory; a save
+/// decodes every file comment at once. This is a bound on that memory, as
+/// the 7z header an open the user starts may use the same 128 MiB, not a
+/// format limit: RAR itself writes at most 256 KB, other writers more.
+pub(super) const COMMENT_MEMORY: u64 = 128 << 20;
 
 /// The ArcForge error for a rars error, for `entry` when it belongs to one.
 pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveError {
@@ -1695,6 +1748,109 @@ pub(super) struct RarSession {
     /// then its first volume, and `members` the set's members with each
     /// split member folded into one.
     volumes: Option<Arc<volumes::VolumeSet>>,
+    /// The keys the archive's parse derived and its reads derive, shared
+    /// with the archive: a password checked against a file's check value
+    /// is not derived again to read the file.
+    keys: Arc<KeyCache>,
+    /// What sees the derivations of `keys`.
+    key_watch: KeyWatch,
+}
+
+/// What sees the key derivations of one archive's key cache, which the
+/// archive keeps: each operation that may derive a key watches it while it
+/// runs, with its progress sink and its Cancel. The open watches with its
+/// sink; a later password check or check of the headers with an inactive
+/// sink. When no operation watches, a derivation runs unseen, so the cache
+/// never holds a finished operation's sink.
+///
+/// Operations of one session may run at once, and one derivation can serve
+/// several of them: rars derives a key once for every caller that waits
+/// for it, and may derive on its own threads. So each watch reports every
+/// derivation, and a derivation stops only once every operation watching
+/// is canceled. An operation canceled while another still watches returns
+/// once the derivation it waits for ends, which is at most a few seconds
+/// for the largest count RAR allows.
+#[derive(Clone, Default)]
+struct KeyWatch(Arc<Mutex<Vec<KeyWatcher>>>);
+
+/// One operation watching a key cache.
+struct KeyWatcher {
+    id: u64,
+    sink: OpenProgressSink,
+    cancel: CancellationToken,
+}
+
+impl std::fmt::Debug for KeyWatch {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("KeyWatch")
+            .field(&self.watchers())
+            .finish()
+    }
+}
+
+/// Numbers each watch, so a watch that ends removes only itself.
+static NEXT_WATCH: AtomicU64 = AtomicU64::new(0);
+
+impl KeyWatch {
+    /// A key cache this watch sees.
+    fn cache(&self) -> Arc<KeyCache> {
+        let watch = self.clone();
+        Arc::new(KeyCache::new().with_observer(move |progress| watch.observe(progress)))
+    }
+
+    fn observe(&self, progress: KeyDerivationProgress) -> ControlFlow<()> {
+        let watchers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if watchers.is_empty() {
+            return ControlFlow::Continue(());
+        }
+        if watchers.iter().all(|watcher| watcher.cancel.is_cancelled()) {
+            return ControlFlow::Break(());
+        }
+        let sample = OpenProgress::steps(OpenPhase::Password, progress.done, Some(progress.total));
+        for watcher in watchers.iter() {
+            if progress.done == progress.total {
+                watcher.sink.finish(sample);
+            } else {
+                watcher.sink.report(sample);
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn watchers(&self) -> usize {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// Report to `sink` and stop on `cancel` until the guard drops.
+    fn watch(&self, sink: &OpenProgressSink, cancel: &CancellationToken) -> KeyWatching<'_> {
+        let id = NEXT_WATCH.fetch_add(1, Ordering::Relaxed);
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(KeyWatcher {
+                id,
+                sink: sink.clone(),
+                cancel: cancel.clone(),
+            });
+        KeyWatching { watch: self, id }
+    }
+}
+
+/// One operation watching a cache's derivations, until dropped.
+struct KeyWatching<'a> {
+    watch: &'a KeyWatch,
+    id: u64,
+}
+
+impl Drop for KeyWatching<'_> {
+    fn drop(&mut self) {
+        self.watch
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|watcher| watcher.id != self.id);
+    }
 }
 
 /// The password a session keeps.
@@ -1736,14 +1892,20 @@ impl Read for Counted {
 #[derive(Clone, Default)]
 struct HeaderProgress(Option<Arc<HeaderSink>>);
 
-/// The open's sink and the archive's length, until the headers are read.
-type HeaderSink = Mutex<Option<(OpenProgressSink, Option<u64>)>>;
+/// The open's sink and the report each read fills in with its position,
+/// with the archive's length as its total, until the headers are read.
+type HeaderSink = Mutex<Option<(OpenProgressSink, OpenProgress)>>;
 
 impl HeaderProgress {
     fn new(sink: &OpenProgressSink, length: Option<u64>) -> Self {
+        Self::of(sink, OpenProgress::bytes(OpenPhase::Reading, 0, length))
+    }
+
+    /// Reports like `report`, with the position as its bytes.
+    fn of(sink: &OpenProgressSink, report: OpenProgress) -> Self {
         Self(
             sink.is_active()
-                .then(|| Arc::new(Mutex::new(Some((sink.clone(), length))))),
+                .then(|| Arc::new(Mutex::new(Some((sink.clone(), report))))),
         )
     }
 
@@ -1751,9 +1913,13 @@ impl HeaderProgress {
         let Some(shared) = &self.0 else {
             return;
         };
-        if let Some((sink, length)) = &*shared.lock().unwrap_or_else(PoisonError::into_inner) {
+        if let Some((sink, report)) = &*shared.lock().unwrap_or_else(PoisonError::into_inner) {
+            let length = report.total_bytes;
             let position = length.map_or(position, |length| position.min(length));
-            sink.report(OpenProgress::bytes(OpenPhase::Reading, position, *length));
+            sink.report(OpenProgress {
+                bytes: position,
+                ..*report
+            });
         }
     }
 
@@ -1978,7 +2144,7 @@ impl RarSession {
         let Some(file) = self.rar5_header(index) else {
             return error;
         };
-        match file.password_matches(password.expose()) {
+        match file.password_matches_with(password.expose(), &self.keys) {
             Ok(Some(false)) => ArchiveError::WrongPassword {
                 entry_id: Some(id),
                 evidence: PasswordEvidence::CheckValue,
@@ -2154,7 +2320,7 @@ fn host_os_name(family: ArchiveFamily, host: u64) -> &'static str {
 }
 
 /// A count with its thousands grouped, as Info shows exact byte counts.
-fn grouped(count: u64) -> String {
+pub(in crate::archive) fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut text = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
@@ -2253,8 +2419,13 @@ impl ArchiveSession for RarSession {
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let file = self.reopen()?;
         let password = self.password();
+        // The headers are parsed again through the session's keys: a key
+        // the open derived is not derived again for each volume, and one
+        // that must be stops on this check's Cancel.
+        let _watching = self.key_watch.watch(&OpenProgressSink::default(), cancel);
         let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
+            .with_keys(&self.keys)
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.as_ref().map(ArchivePassword::expose);
@@ -2314,9 +2485,12 @@ impl ArchiveSession for RarSession {
         let candidate =
             wanted.or_else(|| (0..self.members.len()).find(|&index| self.has_check_value(index)));
         cancel.check()?;
+        // The check watches the derivation for its own Cancel, beside an
+        // open that checks the password it was given.
+        let _watching = self.key_watch.watch(&OpenProgressSink::default(), cancel);
         let checked = match candidate.and_then(|index| self.rar5_header(index)) {
             Some(file) => match file
-                .password_matches(password.expose())
+                .password_matches_with(password.expose(), &self.keys)
                 .map_err(|error| map_error(&error, entry))?
             {
                 Some(true) => true,
@@ -2337,7 +2511,15 @@ impl ArchiveSession for RarSession {
 
     fn forget_password(&self) {
         if !self.facts.headers_encrypted {
-            *self.password.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            let forgotten = self
+                .password
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            // Nor do the keys derived from it stay.
+            if let Some(forgotten) = forgotten {
+                self.keys.forget(forgotten.password.expose());
+            }
         }
     }
 
@@ -2451,6 +2633,10 @@ impl ArchiveSession for RarSession {
 
     fn check_archive_comment(&self, comment: &str) -> Result<(), ArchiveError> {
         rewrite::check_comment(self, comment)
+    }
+
+    fn archive_comment_limit(&self) -> Option<usize> {
+        Some(rewrite::comment_limit(self))
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {

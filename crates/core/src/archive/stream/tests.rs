@@ -1080,7 +1080,7 @@ fn xz_checks_every_stream_and_every_index_record() {
         &snapshot,
         &BTreeSet::new(),
         IntegrityMode::Test,
-        &super::super::test_limits(wrong.len() as u64),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )

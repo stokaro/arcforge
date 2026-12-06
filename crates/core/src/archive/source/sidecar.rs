@@ -309,6 +309,14 @@ pub struct SidecarResolver {
     roots: Vec<(PathBuf, Result<Dir, io::ErrorKind>)>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Folder listings [`SidecarResolver::names`] made on this thread, for
+    /// tests.
+    pub(in crate::archive) static LISTINGS: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
 impl SidecarResolver {
     /// Open the policy's roots now, so a root replaced later is not
     /// followed. A root that cannot be opened provides nothing; one that
@@ -337,6 +345,8 @@ impl SidecarResolver {
     /// user chose files for: to tell a set that ends from one with a part
     /// missing in the middle. A folder that cannot be read lists nothing.
     pub fn names(&self, budget: &TraversalBudget) -> Result<Vec<OsString>, ArchiveError> {
+        #[cfg(test)]
+        LISTINGS.with(|count| count.set(count.get() + 1));
         let mut names: Vec<OsString> = self
             .policy
             .approved

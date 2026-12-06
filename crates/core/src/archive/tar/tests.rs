@@ -10,6 +10,7 @@ mod headers;
 mod interop;
 mod large;
 mod links;
+mod progress;
 mod read;
 mod retention;
 mod rewrite;

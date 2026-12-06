@@ -508,7 +508,7 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "The metadata policies in docs/zip-browser.md list what create, rewrite and extraction keep, convert or drop.",
+        "The metadata policies in docs/zip-browser.md list what create, rewrite and extraction keep, convert or drop. AppleDouble files beside their items or under __MACOSX follow the macOS metadata choice of docs/apple-double.md.",
     ),
 ];
 
@@ -700,7 +700,7 @@ macro_rules! tar {
                     O::RawExtract,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar follow the macOS metadata choice: macOS applies them by default as the extended attributes, Finder info and resource fork of the item they describe and writes no ._ file, other systems leave them out by default, and any system can keep them as ordinary ._ files; the review and report name each one.",
+                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar follow the macOS metadata choice of docs/apple-double.md, as in every format: macOS applies them by default as the extended attributes, Finder info and resource fork of the item they describe and writes no ._ file, other systems leave them out by default, and any system can keep them as ordinary ._ files; the review and report name each one.",
                 ),
                 not_offered(
                     O::TransformedExport,
@@ -1045,7 +1045,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "The explicit metadata option restores recorded UTC modification times on verified outputs.",
+                "The explicit metadata option restores recorded UTC modification times on verified outputs. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md.",
             ),
         ],
         codecs: &[
@@ -1297,7 +1297,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "The ZIP extraction policies in docs/zip-browser.md, applied to RAR's modification times and Unix permissions.",
+                "The ZIP extraction policies in docs/zip-browser.md, applied to RAR's modification times and Unix permissions. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md.",
             ),
         ],
         codecs: RAR_CODECS,
@@ -1715,7 +1715,7 @@ const RAR_CODECS: &[CodecRecord] = &[
         encode: S::Partial,
         evidence: None,
         pending: &[403],
-        note: "RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes; levels 3 to 5 take within 1.2 times RAR's time, except the CPU time of non-solid level 3, about 1.3 times (#403).",
+        note: "RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes and times: on the benchmark set levels 3 to 5 take within 1.2 times RAR's time, but at level 3 source code and executables pack about 8% larger than RAR, executables in 1.3 to 1.6 times its time, and on source code levels 4 and 5 take 2.5 to 3 times its CPU time (#403).",
     },
     CodecRecord {
         id: "rar7",

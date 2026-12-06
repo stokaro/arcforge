@@ -1064,9 +1064,9 @@ impl ArchiveWorkspace {
                 Command::ZipWriteLimits,
             ),
             action(
-                &preferences::tar_metadata_command(),
-                state.can_choose_tar_metadata,
-                Command::TarMetadata,
+                &preferences::mac_metadata_command(),
+                state.can_choose_mac_metadata,
+                Command::MacMetadata,
             ),
         ]);
         // Only where a credential store is installed (#49).

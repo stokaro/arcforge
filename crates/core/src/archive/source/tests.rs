@@ -630,11 +630,11 @@ fn a_failed_tar_attempt_leaves_the_rest_of_the_read_limit_to_the_stream() {
     assert!(read < 64 * 1024, "{read}");
 }
 
-/// A test of an archive inside another one reads its private copy, so
-/// its read limit follows the copy's length, not the enclosing file's
-/// (#458).
+/// A test of an archive inside another one reads its private copy, which
+/// can be far larger than the enclosing file (#458); a test has no read
+/// allowance of its own, so it reads all of it (#543).
 #[test]
-fn a_test_of_an_inner_archive_is_sized_by_the_inner_archive() {
+fn a_test_of_an_inner_archive_reads_all_of_the_inner_archive() {
     let folder = Folder::new();
     // Zeros compress well: the inner archive is far larger than the file
     // it is in.
@@ -649,10 +649,17 @@ fn a_test_of_an_inner_archive_is_sized_by_the_inner_archive() {
     assert_eq!(parent.layer_len(), Some(outer_length));
     assert_eq!(child.layer_len(), Some(inner.len() as u64));
     assert!(inner.len() as u64 > 4 * outer_length);
-    assert_eq!(
-        crate::archive::test_limits_of(&child).max_read_bytes,
-        crate::archive::test_limits(inner.len() as u64).max_read_bytes
-    );
+    let report = crate::archive::test_archive(
+        &child,
+        &std::collections::BTreeSet::new(),
+        crate::archive::IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.outcome, crate::archive::TestOutcome::Verified);
+    assert!(report.bytes_read >= 4 << 20, "{}", report.bytes_read);
 }
 
 /// A header-encrypted RAR asks for its password; the attempt without it is
@@ -1266,8 +1273,11 @@ fn a_failed_attempt_leaves_an_unlimited_traversal_for_the_retry() {
     request.password = Some(&password);
     let snapshot = builtin_registry().open_request(&path, &request).unwrap();
     assert!(!snapshot.entries.is_empty());
-    // The failed attempt counted one pass of the file.
-    assert!(budget.remaining_read() > u64::MAX / 2);
+    // Both attempts are counted, and the traversal stays without a limit.
+    let length = fs::metadata(&path).unwrap().len();
+    let read = budget.usage().read_bytes;
+    assert!(read >= length, "{read} of {length} bytes");
+    assert_eq!(budget.remaining_read(), u64::MAX);
 }
 
 #[test]

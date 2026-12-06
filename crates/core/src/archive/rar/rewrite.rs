@@ -70,14 +70,14 @@ use super::super::source::ReadMeter;
 use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, ArchivePassword,
-    CancellationToken, EditReport, EntryId, FilenameChoice, FilenamePolicy,
-    MAX_ARCHIVE_COMMENT_BYTES, PasswordEvidence, Publication, ReviewRewrite, RewriteCommentChange,
+    CancellationToken, EditReport, EntryId, FilenameChoice, FilenamePolicy, MAX_RAR_COMMENT_BYTES,
+    MAX_RAR15_COMMENT_BYTES, PasswordEvidence, Publication, ReviewRewrite, RewriteCommentChange,
     RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
-    ArchiveFacts, COMMENT_DICTIONARY_LIMIT, COMMENT_LIMIT, CommentRead, DICTIONARY_LIMIT,
-    MemberKind, RAR_DEFAULT_LEVEL, RarProvider, RarSession, codec_id, dictionary_bytes, map_error,
-    member_crc32, member_kind, method_level, parse_at, size_text,
+    ArchiveFacts, COMMENT_MEMORY, CommentRead, DICTIONARY_LIMIT, MemberKind, RAR_DEFAULT_LEVEL,
+    RarProvider, RarSession, codec_id, dictionary_bytes, map_error, member_crc32, member_kind,
+    method_level, parse_at, size_text,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -266,6 +266,35 @@ fn with_password<'a>(
     options
 }
 
+/// The bytes the file comments of `archive` record that they decode to. A
+/// RAR 1.5 to 4 file comment is a comment block in the file header, whose
+/// 16-bit size follows the 7-byte block header; there is one per file, so
+/// together they can still come to gigabytes. A comment of unknown size
+/// counts as none here: decoding it under an output limit, as the save does
+/// next, refuses it. A RAR 1.3 comment is stored as it is, in the header.
+pub(super) fn recorded_file_comment_bytes(archive: &Archive) -> u64 {
+    match archive {
+        Archive::Rar50Plus(archive) => archive
+            .blocks
+            .iter()
+            .skip_while(|block| !matches!(block, rars::rar50::Block::File(_)))
+            .filter_map(|block| match block {
+                rars::rar50::Block::Service(service) if service.name == b"CMT" => {
+                    service.known_unpacked_size()
+                }
+                _ => None,
+            })
+            .fold(0, u64::saturating_add),
+        Archive::Rar15To40(archive) => archive
+            .files()
+            .filter(|file| file.has_file_comment())
+            .filter_map(|file| file.file_comment.get(7..9))
+            .map(|size| u64::from(u16::from_le_bytes([size[0], size[1]])))
+            .fold(0, u64::saturating_add),
+        _ => 0,
+    }
+}
+
 /// Whether the archive comment's data is encrypted. This is what the
 /// archive says, whether or not the session could read the comment: a
 /// save writes it again, so it needs the password either way.
@@ -378,11 +407,55 @@ pub(super) fn check_rename(
     session.stored_name(member, name).map(|_| ())
 }
 
+/// The most bytes a new archive comment of `session` may have: the 256 KB
+/// official RAR writes, or less where the comment block a save writes
+/// holds less. An existing longer comment is kept as it is.
+pub(super) fn comment_limit(session: &RarSession) -> usize {
+    match writes_rar15_comment_block(&session.archive) {
+        true => MAX_RAR15_COMMENT_BYTES,
+        false => MAX_RAR_COMMENT_BYTES,
+    }
+}
+
+/// Whether a save of `archive` writes its comment as the RAR 1.5 and 2.0
+/// comment block, with a 16-bit size, rather than as a comment record. rars
+/// keeps the version a RAR 1.5 to 4 archive needs, from its files, its
+/// records and its extended times, and writes that block below RAR 2.9
+/// (`preservation_version` and `uses_old_style_archive_comment` in rars).
+/// A comment, recovery or producer record, encrypted headers or extended
+/// times all need RAR 2.9 or later.
+fn writes_rar15_comment_block(archive: &Archive) -> bool {
+    let Archive::Rar15To40(archive) = archive else {
+        return false;
+    };
+    let needs_rar29 = archive.main.has_encrypted_headers()
+        || archive.files().any(|file| file.has_ext_time())
+        || archive.new_subs().any(|sub| {
+            matches!(
+                sub.kind,
+                rars::rar15_40::NewSubKind::ArchiveComment
+                    | rars::rar15_40::NewSubKind::RecoveryRecord
+            )
+        });
+    let version = archive
+        .files()
+        .map(|file| file.unp_ver)
+        .chain(archive.new_subs().map(|sub| sub.file.unp_ver))
+        .max()
+        .unwrap_or(15);
+    !needs_rar29 && version < 29
+}
+
 pub(super) fn check_comment(session: &RarSession, comment: &str) -> Result<(), ArchiveError> {
     session.check_editable()?;
-    if comment.len() > MAX_ARCHIVE_COMMENT_BYTES {
+    let limit = comment_limit(session);
+    if comment.len() > limit {
+        let holds = match limit {
+            MAX_RAR15_COMMENT_BYTES => "the most a RAR 1.5 or 2.0 comment block holds",
+            _ => "the 256 KB official RAR writes",
+        };
         return Err(ArchiveError::LimitExceeded(format!(
-            "archive comment longer than {MAX_ARCHIVE_COMMENT_BYTES} bytes of UTF-8"
+            "archive comment longer than {limit} bytes of UTF-8, {holds}"
         )));
     }
     if comment.contains('\0') {
@@ -586,25 +659,36 @@ impl Plan {
                 &session.archive,
                 password.as_ref().map(ArchivePassword::expose),
                 &token,
+                COMMENT_MEMORY,
             )
             .map_err(|error| map_error(&error, None))?,
             kept => kept.clone(),
         };
-        // The builder decodes every file comment into memory; check them with
-        // the archive comment's limit first.
+        // The builder decodes every file comment into memory at once, as
+        // its writer takes each as one buffer; check them against the
+        // memory comments may hold first, together by their recorded sizes
+        // and each one as it decodes.
+        let recorded = recorded_file_comment_bytes(&session.archive);
+        if recorded > COMMENT_MEMORY {
+            return Err(ArchiveError::Unsupported(format!(
+                "the file comments in this archive come to {}, more than the {} of comments ArcForge holds in memory",
+                size_text(recorded),
+                size_text(COMMENT_MEMORY)
+            )));
+        }
         session
             .archive
             .member_comments_with_options(with_password(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
-                    .with_max_member_output_bytes(COMMENT_LIMIT)
-                    .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT),
+                    .with_max_member_output_bytes(COMMENT_MEMORY)
+                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
                 password.as_ref(),
             ))
-            .map_err(|error| match error.kind() {
-                rars::ErrorKind::ResourceLimit => ArchiveError::Unsupported(format!(
-                    "a file comment in this archive is larger than {}, which ArcForge does not decode",
-                    size_text(COMMENT_LIMIT)
+            .map_err(|error| match error.root_cause() {
+                rars::Error::MemberOutputLimitExceeded { .. } => ArchiveError::Unsupported(format!(
+                    "a file comment in this archive is larger than {}, the most of one comment ArcForge holds in memory",
+                    size_text(COMMENT_MEMORY)
                 )),
                 _ => rewrite_error(&error),
             })?;

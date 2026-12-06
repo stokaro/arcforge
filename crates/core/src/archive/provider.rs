@@ -631,13 +631,30 @@ fn read_zip_from(
     if let Some(hook) = mutation_hook {
         hook(OpenTestStage::BeforeFreeze, &path);
     }
+    if footer.file_len != reader.len() {
+        return invalid("the end record measured another length");
+    }
+    // The fingerprint is of the frozen bytes, hashed as they are copied:
+    // hashing them again from the copy took as long as a pass over the
+    // directory and reported nothing.
+    let mut fingerprint = fingerprint_start(&footer);
     reader.freeze_metadata(
         footer.directory_offset,
         footer.eocd_offset,
+        &mut |offset, piece| {
+            let skip = footer.directory_offset.saturating_sub(offset);
+            if let Some(hashed) = usize::try_from(skip)
+                .ok()
+                .and_then(|skip| piece.get(skip..))
+            {
+                fingerprint.update(hashed);
+            }
+        },
         &|done, total| {
             progress.report(OpenProgress::bytes(OpenPhase::Reading, done, Some(total)));
         },
     )?;
+    let fingerprint: [u8; 32] = fingerprint.finalize().into();
     let total_entries = Some(footer.count);
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
@@ -645,7 +662,6 @@ fn read_zip_from(
     if preflight(&mut reader, window.len(), limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
-    let fingerprint = metadata_fingerprint(&mut reader, &footer)?;
     check_source_identity(&reader, &path, &identity, &stamp)?;
     reader.directory_view(footer.eocd_offset);
     #[cfg(test)]
@@ -734,8 +750,18 @@ fn read_zip_from(
             metadata,
         });
     }
+    // The directory is hashed again from the file, so Verifying starts with
+    // its bytes and then counts the entries.
+    progress.report(OpenProgress::bytes(
+        OpenPhase::Verifying,
+        0,
+        Some(footer.file_len - footer.directory_offset),
+    ));
     check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
-    if metadata_fingerprint(files.reader_mut(), &footer)? != fingerprint {
+    let rehashed = metadata_fingerprint(files.reader_mut(), &footer, &|done, total| {
+        progress.report(OpenProgress::bytes(OpenPhase::Verifying, done, Some(total)));
+    })?;
+    if rehashed != fingerprint {
         return Err(ArchiveError::SourceChanged);
     }
     // Bind the returned snapshot to the same local bytes used for resolution,
@@ -940,6 +966,10 @@ impl ArchiveSession for SourceState {
 
     fn check_archive_comment(&self, comment: &str) -> Result<(), ArchiveError> {
         super::editing::check_archive_comment(comment)
+    }
+
+    fn archive_comment_limit(&self) -> Option<usize> {
+        Some(super::editing::MAX_ZIP_COMMENT_BYTES)
     }
 
     fn check_copy(
@@ -1281,6 +1311,13 @@ fn build_entries(
             }),
         });
     }
+    // Every name is read; comparing them reports nothing, so show that now
+    // rather than up to 100 ms ago.
+    progress.report_now(OpenProgress::entries(
+        OpenPhase::Listing,
+        records.len() as u64,
+        total,
+    ));
     add_collision_warnings(&mut entries, records, cancel, started, timeout)?;
     cancel.check()?;
     progress.finish(OpenProgress::entries(
@@ -1552,7 +1589,7 @@ fn check_source_identity(
 
 fn verify_source(reader: &mut BudgetReader, source: &SourceState) -> Result<(), ArchiveError> {
     check_source_identity(reader, &source.path, &source.identity, &source.stamp)?;
-    if metadata_fingerprint(reader, &source.footer)? != source.fingerprint {
+    if metadata_fingerprint(reader, &source.footer, &|_, _| {})? != source.fingerprint {
         return Err(ArchiveError::SourceChanged);
     }
     for record in &source.records {
@@ -1624,14 +1661,25 @@ fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super
     )
 }
 
-fn metadata_fingerprint(
-    reader: &mut BudgetReader,
-    footer: &Footer,
-) -> Result<[u8; 32], ArchiveError> {
+/// The hash of the directory and everything after it, with the archive's
+/// length and the directory's offset, before those bytes are added.
+fn fingerprint_start(footer: &Footer) -> Sha256 {
     let mut hash = Sha256::new();
     hash.update(footer.file_len.to_le_bytes());
     hash.update(footer.directory_offset.to_le_bytes());
-    let mut remaining = footer.file_len - footer.directory_offset;
+    hash
+}
+
+/// The fingerprint of the bytes `reader` reads now from the directory to the
+/// end, with `progress` told the bytes hashed of those to hash.
+fn metadata_fingerprint(
+    reader: &mut BudgetReader,
+    footer: &Footer,
+    progress: &dyn Fn(u64, u64),
+) -> Result<[u8; 32], ArchiveError> {
+    let mut hash = fingerprint_start(footer);
+    let total = footer.file_len - footer.directory_offset;
+    let mut remaining = total;
     reader.seek(SeekFrom::Start(footer.directory_offset))?;
     let mut chunk = [0; 64 * 1024];
     while remaining != 0 {
@@ -1641,6 +1689,7 @@ fn metadata_fingerprint(
         reader.read_exact(&mut chunk[..size])?;
         hash.update(&chunk[..size]);
         remaining -= size as u64;
+        progress(total - remaining, total);
     }
     Ok(hash.finalize().into())
 }

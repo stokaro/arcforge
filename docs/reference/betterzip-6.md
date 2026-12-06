@@ -1208,6 +1208,44 @@ already saved and names them.
 Open gaps: no type list in the folder panel (above). Scene 94 is new and
 needs a CI capture on all three platforms.
 
+### macOS metadata in the inspector — 2026-12-06
+
+**ArcForge decision (#554):** the metadata an archive stores in `._` files
+(AppleDouble) is shown where the user looks for it, on the item, and also on
+the `._` file itself, from one decoded result. The three designs compared,
+the tasks they were walked through and the mockups are recorded in the
+[decision](../decisions/apple-double-viewer.md); the hybrid won because the
+item-only design has no home for an orphan or a conflict, and the file-only
+design fails a user who has never heard of `._` files.
+
+What other tools do, as checked for this decision: Archive Utility and
+`ditto -x -k --sequesterRsrc` apply the metadata while extracting and never
+show it; Finder's Get Info shows tags and, under More Info, where a file came
+from, but only for a file on disk; `xattr -l` lists attribute names with raw
+values. None of them shows what an archive holds before extraction. How
+BetterZip 6 presents `._` files when browsing was not checked for this
+decision. ArcForge takes Finder's words for the values people know (tags
+with their colors, Where from), keeps every attribute's exact name and bytes
+for the rest, and says plainly that the values are stored in the archive and
+are not set on any file.
+
+The section sits under the property card of the File tab, open by default,
+with the `._` file's path and Show AppleDouble File first, then the summary
+and the groups Finder Info, Extended Attributes, Resource Fork, Other
+Records and Problems. The File tab keeps up to 30% of its height for the
+section, so its heading, source and summary show without scrolling at the
+default window size; the preview shrinks toward its floor to make room. A
+`._` file's File tab shows the same groups in place of a preview, and its
+Hex tab and the detached preview keep the raw bytes. Copy and Export Value…
+are in each value's context menu, a native menu; the export goes through
+the platform's save panel. The inspector's contents, the disclosures and
+the hex rows included, are drawn by ArcForge like the rest of the
+inspector, as no platform has a native control for an inspector's body.
+
+Open gaps: scenes 101 to 104 are new and need CI captures on all three
+platforms. Hiding or grouping `._` rows in the list is a separate decision
+that has not been made.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.

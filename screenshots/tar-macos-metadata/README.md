@@ -1,9 +1,12 @@
-# macOS metadata in TAR
+# macOS metadata in archives
 
 Scene 100 of the native capture sequence shows File > macOS Metadata in
-TAR… (#494), the setting that decides what extracting a TAR made by macOS
-tar does with its AppleDouble `._` members. The
-[TAR contract](../../docs/tar.md#macos-metadata-appledouble) describes the
+Archives… (#553), the setting that decides what extracting an archive of
+any format does with its AppleDouble `._` files. It was macOS Metadata in
+TAR… (#494) when it covered only TAR, and the replays below still show
+that title and text; scene `100-macos-metadata-choice` takes the new ones
+on the next CI capture. The
+[macOS metadata contract](../../docs/apple-double.md) describes the
 choices, and the
 [capture documentation](../../docs/native-captures.md#run-and-inspect) lists
 the scene's readiness record.

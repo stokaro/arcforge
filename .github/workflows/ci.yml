@@ -105,8 +105,12 @@ jobs:
     name: Native ${{ matrix.target }}
     needs: matrix
     runs-on: ${{ matrix.runner }}
-    # A cold Intel macOS build can use nearly 45 minutes before cache upload.
-    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 60 || 45 }}
+    # Measured over 20 green CI runs on 5 December 2026: Intel macOS took
+    # 31 to 57 minutes (43 on average), every other target at most 39. A slow
+    # Intel runner reached 60 minutes twice after all of its steps had passed
+    # (#559), so each limit leaves about half again the slowest green run,
+    # cache upload included.
+    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}

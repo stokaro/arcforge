@@ -2,6 +2,8 @@
 //! and archive facts in the inspector, the same archive after a program,
 //! as a self-extracting RAR, and a volume set RAR made, opened from its
 //! last volume. Scenes 87 and 88 show a gzip-compressed TAR the same way.
+//! Scene 105 shows the search for the archive after a long program while
+//! it runs.
 
 use std::path::Path;
 
@@ -16,6 +18,22 @@ pub(super) const LOCKED_FIXTURE: &str = "locked.rar";
 /// The harness writes it: a synthetic Windows program with the bytes of
 /// `RAR_FIXTURE` after it.
 const SFX_FIXTURE: &str = "Field Notes SFX.exe";
+/// The harness writes it like `SFX_FIXTURE`, with a 3 MiB program, so the
+/// search for the archive reads more than the 1 MiB that it reports from.
+pub(super) const SEARCH_FIXTURE: &str = "Field Notes Setup.exe";
+
+/// Scene 105: the open of `SEARCH_FIXTURE`, held after a report of its
+/// search, and the status line that report wrote.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyOpenStatus {
+    pub archive_name: String,
+    pub status: String,
+    /// The open is still running, with Stop shown.
+    pub opening: bool,
+    pub scanned: u64,
+    pub scan_total: Option<u64>,
+    pub error: Option<String>,
+}
 /// The harness writes it with the `tar` and `flate2` crates: a PAX TAR in
 /// gzip, opened in one step.
 pub(super) const TAR_FIXTURE: &str = "Field Notes.tar.gz";
@@ -25,6 +43,56 @@ const TAR_ENTRY: &str = "Field Notes/Data/readings.csv";
 const VOLUME_SET_FIXTURE: &str = "Survey.part06.rar";
 
 impl ArchiveWorkspace {
+    /// Scene 105: open `SEARCH_FIXTURE` with its open held after a report
+    /// of the search with bytes scanned, and wait for that report's status.
+    pub(super) fn prepare_search_status_capture(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        let Some(hold) = self.capture_search_hold.clone() else {
+            if self.current.is_some() {
+                return Ok(None);
+            }
+            if self.has_unsaved_changes() {
+                return Err(format!("{SEARCH_FIXTURE} must replace a clean document"));
+            }
+            let fixture = saved_copy.with_file_name(SEARCH_FIXTURE);
+            self.capture_search_hold = Some(crate::jobs::open_hold::arm(&fixture));
+            self.open(fixture, context);
+            return Ok(None);
+        };
+        let Some(sample) = hold.held() else {
+            if self.current.is_none() {
+                return Err(format!(
+                    "{SEARCH_FIXTURE} was not searched for an archive: {}",
+                    self.error.as_deref().unwrap_or(&self.status)
+                ));
+            }
+            return Ok(None);
+        };
+        // The held report is the open's latest, which the next poll puts
+        // on the status line.
+        if self.current.is_none() || self.status != crate::open_progress_status(&sample) {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::OpenStatus(ReadyOpenStatus {
+            archive_name: SEARCH_FIXTURE.into(),
+            status: self.status.clone(),
+            opening: self.current.is_some(),
+            scanned: sample.bytes,
+            scan_total: sample.total_bytes,
+            error: self.error.clone(),
+        })))
+    }
+
+    /// Let scene 105's open finish.
+    pub(super) fn release_search_hold(&mut self) {
+        if let Some(hold) = self.capture_search_hold.take() {
+            hold.release();
+        }
+    }
+
     pub(crate) fn prepare_rar_capture(
         &mut self,
         scene: Scene,
