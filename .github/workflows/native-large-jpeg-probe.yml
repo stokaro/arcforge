@@ -1,0 +1,110 @@
+name: Replay large JPEG previews on Plasma Wayland
+
+on:
+  push:
+    branches: [probe/native-large-jpeg-547]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 1bb11c841641fdbb18bc52eb491a3db21ec3700f
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Install Linux build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libegl-dev libgl-dev \
+            libwayland-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev
+      - name: Build the exact product candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          cargo build --locked -p arcforge --target "$TARGET"
+          output="$RUNNER_TEMP/candidate"
+          mkdir "$output"
+          cp "target/$TARGET/debug/arcforge" "$output/arcforge"
+          jq -n --arg source "$SOURCE" --arg target "$TARGET" --arg rustc "$(rustc --version)" \
+            '{source_commit:$source,target:$target,profile:"debug",compiler:$rustc,source_dirty:false}' > "$output/BUILD-INFO.json"
+          (cd "$output" && sha256sum arcforge > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: jpeg-candidate
+          path: ${{ runner.temp }}/candidate
+          retention-days: 7
+
+  replay:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install an isolated Debian Plasma desktop
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git jq kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 libglib2.0-bin wayland-utils xvfb xdotool x11-utils imagemagick \
+            python3-gi python3-pyatspi python3-pil at-spi2-core fonts-dejavu-core \
+            libegl-mesa0 libgl1-mesa-dri libadwaita-1-0 libgtk-4-1 libxkbcommon0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: jpeg-candidate
+          path: ${{ runner.temp }}/application
+      - name: Verify the ArcForge build
+        run: |
+          output="$RUNNER_TEMP/jpeg-preview-evidence"
+          mkdir "$output"
+          app="$RUNNER_TEMP/application"
+          (
+            cd "$app"
+            sha256sum -c SHA256SUMS
+            chmod 755 arcforge
+          )
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$app/BUILD-INFO.json"
+          cp "$app/BUILD-INFO.json" "$output/application-build.json"
+          sha256sum "$app/arcforge" > "$output/application.sha256"
+          printf 'ARCFORGE_PACKAGE_APPLICATION=%s\n' "$app/arcforge" >> "$GITHUB_ENV"
+      - name: Verify the baseline and progressive JPEG previews
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          output="$RUNNER_TEMP/jpeg-preview-evidence"
+          export ARCFORGE_PLASMA_REPLAY_DRIVER=probe_large_jpeg_wayland.py
+          install -m 755 /usr/bin/kwin_wayland "$RUNNER_TEMP/arcforge-probe-kwin"
+          cmp /usr/bin/kwin_wayland "$RUNNER_TEMP/arcforge-probe-kwin"
+          export ARCFORGE_PLASMA_KWIN="$RUNNER_TEMP/arcforge-probe-kwin"
+          bash scripts/run_plasma_archive_views.sh "$ARCFORGE_PACKAGE_APPLICATION" "$output/live" "$SOURCE" light
+          sha256sum -c "$output/application.sha256"
+      - name: Preserve the captured frames and measurements
+        if: always() && !cancelled()
+        run: |
+          cd "$RUNNER_TEMP"
+          test -d jpeg-preview-evidence
+          find jpeg-preview-evidence -type f \
+            \( -name '*.log' -o -name '*.png' -o -name 'application-build.json' \
+               -o -name 'replay.json' -o -name 'versions.txt' -o -name 'wayland-info.txt' \
+               -o -name '*.sha256' \) -print0 \
+            | tar --null -T - -czf "$GITHUB_WORKSPACE/jpeg-preview-evidence.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: native-jpeg-replay
+          path: jpeg-preview-evidence.tar.gz
+          retention-days: 7

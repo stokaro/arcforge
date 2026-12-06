@@ -17,7 +17,7 @@ ROOT = "ArcForge"
 OBJECT = re.compile(r"(xdg_surface|xdg_toplevel|wl_surface)[@#](\d+)")
 REQUEST = re.compile(
     r'(xdg_wm_base|xdg_surface|xdg_toplevel|wl_keyboard|zxdg_decoration_manager_v1|zxdg_toplevel_decoration_v1)[@#](\d+)\.'
-    r'(get_xdg_surface|get_toplevel|set_title|destroy|enter|leave|get_toplevel_decoration|configure)\((.*)\)'
+    r'(get_xdg_surface|get_toplevel|set_title|set_window_geometry|destroy|enter|leave|get_toplevel_decoration|configure)\((.*)\)'
 )
 
 
@@ -28,18 +28,28 @@ def window_state(trace):
     focused = {}
     decorations = {}
     modes = {}
+    geometry = {}
+    surface_of_toplevel = {}
     for kind, ident, event, args in REQUEST.findall(trace.read_text(errors="replace")):
         objects = dict(OBJECT.findall(args))
         if event == "get_xdg_surface":
             surfaces[objects["xdg_surface"]] = objects["wl_surface"]
         elif event == "get_toplevel":
-            toplevels[objects["xdg_toplevel"]] = surfaces[ident]
+            toplevel = objects["xdg_toplevel"]
+            toplevels[toplevel] = surfaces[ident]
+            surface_of_toplevel[toplevel] = ident
+        elif kind == "xdg_surface" and event == "set_window_geometry":
+            _, _, width, height = (int(value) for value in args.split(","))
+            geometry[ident] = [width, height]
+        elif kind == "xdg_surface" and event == "destroy":
+            geometry.pop(ident, None)
         elif event == "set_title":
             titles[ident] = args.strip('"')
         elif kind == "xdg_toplevel" and event == "destroy":
             titles.pop(ident, None)
             toplevels.pop(ident, None)
             modes.pop(ident, None)
+            surface_of_toplevel.pop(ident, None)
         elif kind == "wl_keyboard" and event == "enter":
             focused[ident] = objects["wl_surface"]
         elif kind == "wl_keyboard" and event in ("leave", "destroy"):
@@ -54,6 +64,7 @@ def window_state(trace):
             "surface": toplevels[ident],
             "keyboard_focus": toplevels[ident] in focused.values(),
             "decoration_mode": modes.get(ident),
+            "window_geometry": geometry.get(surface_of_toplevel[ident]),
         }
         for ident, title in titles.items()
     }

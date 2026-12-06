@@ -92,7 +92,7 @@ def locate(output, name, limits):
                  if word.partition(".")[0] == name.casefold().partition(".")[0] and left < x < right and top < y < bottom), None)
 
 
-def click(point):
+def click(point, clicks=1):
     x11 = ctypes.CDLL("libX11.so.6")
     xtest = ctypes.CDLL("libXtst.so.6")
     x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
@@ -109,11 +109,14 @@ def click(point):
         assert xtest.XTestFakeMotionEvent(display, -1, *point, 0)
         x11.XSync(display, False)
         time.sleep(0.10)
-        assert xtest.XTestFakeButtonEvent(display, 1, True, 0)
-        x11.XSync(display, False)
-        time.sleep(0.06)
-        assert xtest.XTestFakeButtonEvent(display, 1, False, 0)
-        x11.XSync(display, False)
+        for index in range(clicks):
+            if index:
+                time.sleep(0.095)
+            assert xtest.XTestFakeButtonEvent(display, 1, True, 0)
+            x11.XSync(display, False)
+            time.sleep(0.06)
+            assert xtest.XTestFakeButtonEvent(display, 1, False, 0)
+            x11.XSync(display, False)
     finally:
         x11.XCloseDisplay(display)
 
