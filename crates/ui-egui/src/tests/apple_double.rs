@@ -844,3 +844,26 @@ fn the_review_reports_reading_macos_metadata() {
         workspace.status
     );
 }
+
+/// The worker indexes the AppleDouble names of a document it prepares,
+/// with staged renames too, so the first row drawn does not.
+#[test]
+fn the_worker_indexes_apple_double_names() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace) = workspace_for(
+        &[(b"a.txt", b"alpha"), (b"._a.txt", &finder_member())],
+        &context,
+    );
+    let document = workspace.document.clone().unwrap();
+    assert!(document.snapshot.apple_double_indexed());
+    let id = entry_id(&document, "._a.txt");
+    reveal(&mut workspace, &context, "._a.txt");
+    workspace.begin_inline_rename(&context);
+    workspace.inline_rename.as_mut().expect("the editor").text = "keep-me.bin".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    let renamed = workspace.document.clone().unwrap();
+    assert!(!Arc::ptr_eq(&renamed, &document), "{:?}", workspace.error);
+    assert!(renamed.snapshot.apple_double_indexed());
+    assert_eq!(renamed.snapshot.apple_double_member(id), None);
+}

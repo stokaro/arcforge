@@ -403,9 +403,17 @@ impl ArchiveSnapshot {
         self.apple_double_member(entry)?.association()
     }
 
-    /// Whether any entry is named like an AppleDouble file.
+    /// Whether any entry is named like an AppleDouble file. The first
+    /// question builds the index of names, a pass over every entry, so a
+    /// host asks it off its interface thread.
     pub fn has_apple_double(&self) -> bool {
         !self.apple_double_index().is_empty()
+    }
+
+    /// Whether the index of names is built, so that the questions above
+    /// answer without a pass over the entries.
+    pub fn apple_double_indexed(&self) -> bool {
+        self.apple_double_state.index.get().is_some()
     }
 
     /// Record what reading member `id` found, for every snapshot of the

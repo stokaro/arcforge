@@ -308,6 +308,10 @@ impl PreparedDocument {
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
+        // Index the AppleDouble names here, on the worker: the Kind column
+        // and the inspector ask on the interface thread, and the index of
+        // a projection with staged names is its own.
+        snapshot.has_apple_double();
         // Every folder of the names: their number and size have no limit,
         // and the list grows with the listing (see `FolderList`).
         let mut folders = FolderListBuilder::new(&snapshot);
