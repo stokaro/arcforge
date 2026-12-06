@@ -513,6 +513,60 @@ fn delete_rename_and_comment_save_an_official_rar_archive() {
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
+/// `comment --text-file` takes a comment as long as the archive's format
+/// holds (#543): the 256 KB official RAR writes for a RAR 5 archive, where
+/// it took only a ZIP's 65,535 bytes before, and 65,535 bytes for a ZIP. One
+/// byte more is refused, and nothing is written.
+#[test]
+fn a_comment_file_may_be_as_long_as_the_archive_format_holds() {
+    let fixture = Fixture::new();
+    let rar = field_notes(&fixture);
+    let zip = super::nested::create_zip(&fixture.0, "plain", &[("a.txt", b"a")]);
+    let text = |length: usize| {
+        let path = fixture.0.join(format!("comment-{length}.txt"));
+        fs::write(&path, "c".repeat(length)).unwrap();
+        path
+    };
+    for (archive, limit) in [(&rar, 256 * 1024), (&zip, 65_535)] {
+        let output = fixture.0.join(format!("longest-{limit}"));
+        let report = success(cli(
+            "comment",
+            archive,
+            &[
+                "--json",
+                "--text-file",
+                text(limit).to_str().unwrap(),
+                "--output",
+                output.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(report["data"]["archive_comment_changed"], true);
+        let info = success(cli("info", &output, &["--json"]));
+        assert_eq!(
+            info["data"]["properties"]["comment"]["text"]
+                .as_str()
+                .map(str::len),
+            Some(limit)
+        );
+
+        let refused = fixture.0.join(format!("refused-{limit}"));
+        let result = cli(
+            "comment",
+            archive,
+            &[
+                "--text-file",
+                text(limit + 1).to_str().unwrap(),
+                "--output",
+                refused.to_str().unwrap(),
+            ],
+        );
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(&limit.to_string()), "{error}");
+        assert!(!refused.exists());
+    }
+}
+
 /// A save copies the files it keeps without decoding them (#448). With a
 /// recovery record in the source, damage the record finds in a kept file
 /// stops the save, to a new file and in place, and nothing changes.

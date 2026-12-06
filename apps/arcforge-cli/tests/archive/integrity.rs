@@ -333,3 +333,90 @@ fn a_path_a_list_cannot_carry_is_left_out_and_explained() {
     assert_eq!(matched["data"]["matches_expected"], true);
     assert!(matched["data"].get("left_out").is_none());
 }
+
+/// `hash --check` refused a list of more than 100,000 lines or 64 MiB
+/// (#543). It now reads the list a line at a time and writes each result
+/// as it goes.
+#[test]
+fn a_list_of_more_than_100000_lines_is_checked() {
+    use std::io::Write as _;
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let file = fixture.0.join("SHA256SUMS");
+    let missing = 100_001;
+    {
+        let mut list = std::io::BufWriter::new(fs::File::create(&file).unwrap());
+        writeln!(list, "{HELLO}  hello.txt").unwrap();
+        for index in 0..missing {
+            writeln!(list, "{}  gone/{index}.txt", "0".repeat(64)).unwrap();
+        }
+        writeln!(list, "{PRIVET}  folder/Привет.txt").unwrap();
+    }
+
+    let output = check(&path, &file, &[]);
+    assert_eq!(
+        output.status.code(),
+        Some(11),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), missing + 2);
+    assert_eq!(lines[0], "hello.txt: OK");
+    assert_eq!(lines[1], "gone/0.txt: MISSING: no such file in the archive");
+    assert_eq!(lines[missing + 1], "folder/Привет.txt: OK");
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        notes.contains(&format!("{missing} listed files were not checked")),
+        "{notes}"
+    );
+
+    let output = check(&path, &file, &["--json"]);
+    assert_eq!(output.status.code(), Some(11));
+    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["kind"], "hash_check");
+    assert_eq!(json["data"]["algorithm"], "sha256");
+    let report = &json["data"]["report"];
+    assert_eq!(report["outcome"], "unverified");
+    assert_eq!(report["matches"], 2);
+    assert_eq!(report["missing"], missing);
+    let checks = report["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), missing + 2);
+    assert_eq!(checks[0]["path"], "hello.txt");
+    assert_eq!(checks[0]["result"], "matches");
+    assert_eq!(checks[missing + 1]["result"], "matches");
+}
+
+/// A list from a pipe, as a shell's process substitution gives it, is
+/// copied to a private file so it can be read again: the check reads the
+/// list more than once (#543).
+#[cfg(unix)]
+#[test]
+fn a_list_from_a_pipe_is_checked() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let list = format!(
+        "{HELLO}  hello.txt\n{}  folder/Привет.txt\n",
+        "0".repeat(64)
+    );
+    let output = super::passwords::with_stdin(
+        &[
+            "hash".as_ref(),
+            path.as_os_str(),
+            "--check".as_ref(),
+            "/dev/stdin".as_ref(),
+        ],
+        list.as_bytes(),
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(10),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "hello.txt: OK\nfolder/Привет.txt: FAILED\n"
+    );
+}

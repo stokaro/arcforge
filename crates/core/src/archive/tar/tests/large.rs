@@ -1,17 +1,19 @@
 //! Opening is user-started: no entry, metadata, read or time limit,
 //! progress and Cancel, and a large member index in a temporary file.
 
-use std::io::Write;
+use std::collections::BTreeSet;
+use std::io::{Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
 
 use super::super::super::{
-    ArchiveError, ArchiveLimits, CancellationToken, ExtractionLimits, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, extract_archive,
-    open_archive, open_archive_with_progress, preview_entry,
+    ArchiveError, ArchiveLimits, CancellationToken, EntryId, ExtractionLimits, ExtractionSelection,
+    ExtractionStatus, FilenamePolicy, IntegrityMode, OpenPhase, OpenProgress, OpenProgressSink,
+    StreamLimits, TestOutcome, extract_archive, open_archive, open_archive_with_progress,
+    preview_entry, test_archive,
 };
 use super::super::index::{MemberIndex, last_spill_folder_for_tests, spill_at_for_tests};
 use super::super::parse::{self, WalkBudget};
-use super::fixtures::{Folder, Magic, Raw, open};
+use super::fixtures::{Folder, Header, Magic, Raw, open};
 
 /// Spill every index this thread builds while the guard lives.
 struct Spilling;
@@ -115,17 +117,57 @@ fn a_member_index_reads_back_the_same_from_memory_and_from_a_file() {
     let collect = |index: &MemberIndex| {
         let mut found = Vec::new();
         index
-            .for_each(|_, member| {
+            .for_each(|at, member| {
+                assert_eq!(at, found.len(), "members come in order");
                 found.push((member.name.clone(), member.header_offset, member.header_crc));
                 Ok(())
             })
             .unwrap();
         found
     };
-    assert_eq!(collect(&memory.members), collect(&spilled.members));
+    let members = collect(&memory.members);
+    assert_eq!(collect(&spilled.members), members);
+    // The members held when the index reached its threshold stay in
+    // memory and the later ones are read from the file (#563): each reads
+    // back by its place, on either side.
+    for (at, (name, offset, crc)) in members.iter().enumerate() {
+        let member = spilled.members.get(at).unwrap();
+        assert_eq!(
+            (&member.name, member.header_offset, member.header_crc),
+            (name, *offset, *crc),
+            "member {at}"
+        );
+    }
     let last = spilled.members.get(40).unwrap();
     assert_eq!(last.name, b"folder/file-00039.txt");
     assert!(spilled.members.get(41).is_err());
+}
+
+/// The metadata revision and the global keys are taken in the listing's
+/// pass (#563); a spilled index gives the same as one in memory, raw and
+/// compressed.
+#[test]
+fn a_spilled_listing_has_the_revision_of_one_in_memory() {
+    let bytes = many_files(300);
+    let folder = Folder::new();
+    for (name, data) in [("many.tar", bytes.clone()), ("many.tar.gz", gzip(&bytes))] {
+        let path = folder.write(name, &data);
+        let in_memory = open(&path).unwrap();
+        let spilled = {
+            let _guard = Spilling::at(4096);
+            let spilled = open(&path).unwrap();
+            assert!(last_spill_folder_for_tests().is_some(), "{name} spilled");
+            spilled
+        };
+        assert_eq!(
+            spilled.metadata_revision, in_memory.metadata_revision,
+            "{name}"
+        );
+        assert_eq!(spilled.entries.len(), in_memory.entries.len(), "{name}");
+        for (left, right) in spilled.entries.iter().zip(&in_memory.entries) {
+            assert_eq!(left.name.display, right.name.display, "{name}");
+        }
+    }
 }
 
 #[test]
@@ -265,6 +307,63 @@ fn opening_reports_progress_and_stops_when_canceled() {
     );
 }
 
+/// The zeros after the end marker are read to the end of the file (#543):
+/// progress goes on through them, and Cancel stops the check there.
+#[test]
+fn checking_a_long_tail_of_zeros_reports_progress_and_stops_when_canceled() {
+    use super::super::input::{FileInput, ReadBudget};
+
+    let folder = Folder::new();
+    let path = folder.write("tail.bin", b"");
+    let (after, rest) = (512, 16 << 20);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    file.set_len(after + rest).unwrap();
+    let input = |cancel: &CancellationToken| {
+        FileInput::new(
+            file.try_clone().unwrap(),
+            after + rest,
+            ReadBudget {
+                max_read: u64::MAX,
+                read_limit: "read".into(),
+                deadline: None,
+                time_limit: "time".into(),
+                cancel: cancel.clone(),
+            },
+        )
+        .unwrap()
+    };
+
+    let mut reports = Vec::new();
+    let zeros = super::super::zeros_to_end(
+        &mut input(&CancellationToken::new()),
+        (after, rest),
+        7,
+        &mut |bytes, entries| reports.push((bytes, entries)),
+    )
+    .unwrap();
+    assert!(zeros);
+    let step = 4 << 20;
+    assert_eq!(
+        reports,
+        (1..=4)
+            .map(|piece| (after + piece * step, 7))
+            .collect::<Vec<_>>()
+    );
+
+    let cancel = CancellationToken::new();
+    let mut reads = input(&cancel);
+    let error = super::super::zeros_to_end(&mut reads, (after, rest), 7, &mut |_, _| {
+        cancel.cancel();
+    })
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::Cancelled), "{error:?}");
+    assert_eq!(reads.bytes_read(), step);
+}
+
 #[test]
 fn a_spilled_index_lives_in_a_session_folder_and_goes_with_the_document() {
     let _guard = Spilling::at(2048);
@@ -314,4 +413,77 @@ fn a_spilled_index_lives_in_a_session_folder_and_goes_with_the_document() {
             "{name}: the folder outlived a canceled open"
         );
     }
+}
+
+/// A test has no read allowance of its own (#543). A hard link reads the
+/// data of the file it names, so a test of the links alone, without the
+/// file, reads the file once for each link. Under the former allowance,
+/// four times the archive's length plus 8 GiB, a test of 14 links to a
+/// 1 GiB file stopped incomplete before the last links; it now reads them
+/// all. The 1 GiB is a hole in a sparse file, so the archive takes almost
+/// no disk, and reading the hole back takes a few seconds; on macOS the
+/// test held 19 MB.
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "NTFS writes the 1 GiB hole of a file without the sparse flag"
+)]
+fn a_test_of_many_hard_links_to_one_large_file_has_no_read_limit() {
+    const FILE: u64 = 1 << 30;
+    const LINKS: usize = 14;
+    let folder = Folder::new();
+    let path = folder.path("links.tar");
+    {
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(&Header::new(Magic::Ustar, b"large.bin", b'0', FILE).block)
+            .unwrap();
+        file.seek(SeekFrom::Current(FILE as i64)).unwrap();
+        let mut raw = Raw::default();
+        for index in 0..LINKS {
+            raw.link(b'1', &format!("link-{index:02}"), "large.bin");
+        }
+        file.write_all(&raw.end()).unwrap();
+    }
+    let length = std::fs::metadata(&path).unwrap().len();
+    let snapshot = open(&path).unwrap();
+    let links: BTreeSet<EntryId> = snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.name.display.starts_with("link-"))
+        .map(|entry| entry.id)
+        .collect();
+    assert_eq!(links.len(), LINKS);
+    let test = |limits: &StreamLimits| {
+        test_archive(
+            &snapshot,
+            &links,
+            IntegrityMode::Test,
+            limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap()
+    };
+
+    let former = StreamLimits {
+        max_read_bytes: length * 4 + (8 << 30),
+        ..StreamLimits::user_started()
+    };
+    let stopped = test(&former);
+    assert_eq!(stopped.outcome, TestOutcome::Incomplete, "{stopped:?}");
+    assert!(stopped.not_tested > 0);
+
+    let report = test(&StreamLimits::user_started());
+    assert_eq!(report.stopped, None);
+    assert_eq!(report.not_tested, 0);
+    assert_eq!(
+        report.outcome,
+        TestOutcome::Unverified,
+        "TAR records no checksum"
+    );
+    assert!(
+        report.bytes_read >= LINKS as u64 * FILE,
+        "{}",
+        report.bytes_read
+    );
 }

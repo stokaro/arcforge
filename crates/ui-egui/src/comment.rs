@@ -2,8 +2,6 @@
 //! preview sidebar when no file is selected, with Cancel and Save under the
 //! text. Save stages the comment; the next archive save writes it.
 
-use arcforge_core::archive::MAX_ARCHIVE_COMMENT_BYTES;
-
 use super::ArchiveWorkspace;
 use super::appearance;
 use super::edits::EditAction;
@@ -140,13 +138,12 @@ impl ArchiveWorkspace {
         };
         let text = draft.text.clone();
         let length = text.len();
-        let fits = length <= MAX_ARCHIVE_COMMENT_BYTES;
-        if !fits {
+        let limit = document.snapshot.archive_comment_limit();
+        let fits = limit.is_none_or(|limit| length <= limit);
+        if let Some(limit) = limit.filter(|_| !fits) {
             ui.colored_label(
                 ui.visuals().error_fg_color,
-                format!(
-                    "{length} bytes; an archive comment holds at most {MAX_ARCHIVE_COMMENT_BYTES}."
-                ),
+                format!("{length} bytes; this archive's comment holds at most {limit}."),
             );
         }
         let mut save = false;

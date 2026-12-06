@@ -19,19 +19,20 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
-    ArchiveSnapshot, CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits,
-    ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan,
-    InputRequest, IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits,
-    ListingRequest, ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction,
-    MetadataPolicy, MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest,
-    OutputAction, PasswordStatus, Placement, PlanSummary, Publication, RenameTarget,
-    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
-    TraversalBudget, TraversalLimits, UpdateMode, archive_properties, builtin_registry,
-    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
-    export_listing_with_progress, extract_archive_with, parse_checksum_list, plan_copy,
+    ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
+    CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions, ExtractionPreview,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
+    FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest, IntegrityMode,
+    InventoryError, ListingFormat, ListingLimits, ListingRequest, ListingScope,
+    MAX_ARCHIVE_COMMENT_BYTES, MetadataAction, MetadataPolicy, MetadataScope, NameCandidateId,
+    NameState, NewFolders, OpenRequest, OutputAction, PasswordStatus, Placement, PlanSummary,
+    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference,
+    StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode, archive_properties,
+    builtin_registry, check_apple_double, container_listing, diagnose_open, entry_properties,
+    escape_display, export_entry, export_listing_with_progress, extract_archive_with, plan_copy,
     plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction, scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -53,7 +54,9 @@ Usage: arcforge-cli <command> [arguments]
   inventory ZIP              Write a versioned archive inventory as JSON
 {mc_commands}  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
                              Write one verified entry to a new file
-  info ZIP                   Inspect ZIP metadata and filename diagnostics
+  info ZIP                   Inspect ZIP metadata and filename diagnostics; with
+                             --entry, read the selected AppleDouble files and say
+                             what each describes and holds
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
   filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
@@ -201,12 +204,15 @@ Options:
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
   --preserve-metadata        Restore supported UTC times and safe permissions (extract)
-  --apple-double CHOICE      AppleDouble members of a TAR from macOS tar (._name, the
-                             macOS metadata of name): apply sets it on the extracted
-                             item and writes no ._ file (macOS only; the default
-                             there), keep writes each as an ordinary file with its
-                             bytes, skip writes and applies nothing (the default on
-                             Windows and Linux) (extract)
+  --apple-double CHOICE      AppleDouble files in any archive (._name beside name, or
+                             __MACOSX/folder/._name, the macOS metadata of name):
+                             apply sets it on the extracted item and writes no ._
+                             file (macOS only; the default there), keep writes each
+                             as an ordinary file with its bytes, skip writes and
+                             applies nothing (the default on Windows and Linux).
+                             Only a ._ file that holds nothing but metadata and
+                             names exactly one item counts; with apply, a selected
+                             file or folder brings its own (extract)
   --overwrite                With --output, replace that archive atomically if it exists,
                              or create it, for ordinary edit commands
   --expect-rewrite ID        Require the rewrite review ID from the targeted dry run
@@ -640,8 +646,9 @@ struct ArchiveOptions {
     remaining: Remaining,
     format: ListingFormat,
     expected_sha256: Option<String>,
-    /// The sha256sum list `hash --check` verifies.
-    checksums: Option<Vec<ListedChecksum>>,
+    /// The sha256sum list `hash --check` verifies, read before the archive
+    /// opens.
+    checksums: Option<PathBuf>,
     filename_profile: Option<PathBuf>,
     comment_choice: CommentChoice,
     dry_run: bool,
@@ -1449,9 +1456,7 @@ fn archive_options(
     if scan_entries && !sidecars.is_empty() {
         return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
     }
-    let checksums = checksum_file
-        .map(|file| read_checksum_file(&file))
-        .transpose()?;
+    let checksums = checksum_file;
     Ok(ArchiveOptions {
         path,
         json,
@@ -1794,19 +1799,26 @@ fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
     })
 }
 
-/// Read a checksum list for `hash --check`, refusing one past the size
-/// limit before it is all in memory.
-fn read_checksum_file(path: &Path) -> Result<Vec<ListedChecksum>, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_LIST_BYTES as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("could not read --check: {error}"))?;
-    let text = String::from_utf8(bytes).map_err(|_| "--check must be a UTF-8 text file")?;
-    parse_checksum_list(&text).map_err(|error| format!("--check {}: {error}", path.display()))
+/// Read and check the checksum list of `hash --check` before the archive
+/// opens. The list is read a line at a time, so it can be of any length;
+/// the file stays open, and the check reads it twice more.
+fn read_checksum_file(
+    path: &Path,
+    cancel: &CancellationToken,
+    json: bool,
+) -> Result<ChecksumList<ChecksumListFile>, Output> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| usage_error(&format!("could not read --check: {error}")))?;
+    ChecksumList::from_file(file, cancel).map_err(|error| match error {
+        ChecksumCheckError::List(error) => {
+            usage_error(&format!("--check {}: {error}", path.display()))
+        }
+        ChecksumCheckError::Archive(error) => archive_error(error, json),
+    })
 }
 
-/// Read a comment file without loading more than the end record can hold.
+/// Read a comment file without loading more than any archive's comment can
+/// hold. The archive's own limit is checked when the comment is staged.
 fn read_comment_file(path: &Path) -> Result<String, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -1818,7 +1830,7 @@ fn read_comment_file(path: &Path) -> Result<String, String> {
         .map_err(|error| format!("could not read --text-file: {error}"))?;
     if bytes.len() > MAX_ARCHIVE_COMMENT_BYTES {
         return Err(format!(
-            "--text-file is longer than the {MAX_ARCHIVE_COMMENT_BYTES} bytes an archive comment can hold"
+            "--text-file is longer than the {MAX_ARCHIVE_COMMENT_BYTES} bytes any archive comment can hold"
         ));
     }
     String::from_utf8(bytes).map_err(|_| "--text-file must contain UTF-8 text".into())
@@ -1842,6 +1854,13 @@ fn archive_operation(
     stdout: &mut dyn Write,
 ) -> Output {
     let cancel = interrupt::cancellation();
+    let mut checksums = match options.checksums.take() {
+        Some(path) => match read_checksum_file(&path, &cancel, options.json) {
+            Ok(list) => Some((path, list)),
+            Err(output) => return output,
+        },
+        None => None,
+    };
     let automatic = FilenamePolicy::default();
     let opening_policy = if operation == ArchiveOperation::FilenamePreview {
         &automatic
@@ -2080,6 +2099,27 @@ fn archive_operation(
             let capabilities = snapshot.capabilities();
             let format = &capabilities.format;
             let selected: BTreeSet<_> = options.entries.iter().copied().collect();
+            // The selected entries' AppleDouble files, and those that
+            // describe them, are read so that their properties say what
+            // they hold. Without --entry nothing is read, so a listing of a
+            // large archive stays quick.
+            if !selected.is_empty() && snapshot.has_apple_double() {
+                let members = selected.iter().flat_map(|&id| {
+                    std::iter::once(id).chain(snapshot.apple_double_describing(id).iter().copied())
+                });
+                let progress = work_progress::WorkLine::new("Reading macOS metadata");
+                let checked = check_apple_double(
+                    &snapshot,
+                    members.collect::<Vec<_>>(),
+                    &options.stream_limits,
+                    &cancel,
+                    progress.sink(),
+                );
+                progress.clear();
+                if let Err(error) = checked {
+                    return archive_error(error, options.json);
+                }
+            }
             let properties =
                 match archive_properties(&snapshot, &BTreeSet::new(), &selected, &cancel) {
                     Ok(value) => value,
@@ -2192,7 +2232,11 @@ fn archive_operation(
                         .map(|detail| {
                             format!("{}: {}\n", detail.label, escape_display(&detail.value))
                         })
-                        .collect::<String>(),
+                        .collect::<String>()
+                        + &entries
+                            .iter()
+                            .filter_map(apple_double_text)
+                            .collect::<String>(),
                 }
             }
         }
@@ -2203,9 +2247,9 @@ fn archive_operation(
             &cancel,
             options.json,
         ),
-        ArchiveOperation::Hash if options.checksums.is_some() => integrity::check(
+        ArchiveOperation::Hash if checksums.is_some() => integrity::check(
             &snapshot,
-            options.checksums.as_deref().unwrap_or_default(),
+            checksums.as_mut().expect("a list was read"),
             options.remaining,
             &cancel,
             options.json,
@@ -2566,6 +2610,32 @@ fn preview_output(
     }
 }
 
+/// The step an extraction or its review shows on a progress line: only
+/// reading the AppleDouble members first, which writes nothing and can take
+/// long in a solid archive.
+fn metadata_step(
+    sample: &arcforge_core::archive::ExtractionProgress,
+) -> Option<arcforge_core::archive::WorkProgress> {
+    (sample.phase == arcforge_core::archive::ExtractionPhase::ReadingMetadata).then(|| {
+        arcforge_core::archive::WorkProgress::step(
+            arcforge_core::archive::WorkPhase::Entries,
+            sample.completed_entries,
+            sample.total_entries,
+            sample.bytes_written,
+        )
+    })
+}
+
+/// Show [`metadata_step`] on `line`, and clear it when another phase starts.
+fn show_metadata_step(
+    line: &work_progress::WorkLine,
+) -> impl FnMut(arcforge_core::archive::ExtractionProgress) + '_ {
+    move |sample| match metadata_step(&sample) {
+        Some(step) => line.sink().report(step),
+        None => line.clear(),
+    }
+}
+
 fn extraction_output(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -2574,15 +2644,18 @@ fn extraction_output(
     cancel: &CancellationToken,
     json: bool,
 ) -> Output {
-    match extract_archive_with(
+    let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
+    let extracted = extract_archive_with(
         snapshot,
         selection,
         destination,
         options,
         limits,
         cancel,
-        &mut |_| {},
-    ) {
+        &mut show_metadata_step(&line),
+    );
+    drop(line);
+    match extracted {
         Ok(report) => {
             extraction_report_output(&snapshot.id, &snapshot.metadata_revision, report, json)
         }
@@ -2598,11 +2671,21 @@ fn extraction_preview_output(
     cancel: &CancellationToken,
     json: bool,
 ) -> Output {
-    let preview =
-        match preview_extraction(snapshot, selection, destination, options, limits, cancel) {
-            Ok(preview) => preview,
-            Err(error) => return filename_commands::operation_error(snapshot, error, json),
-        };
+    let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
+    let previewed = preview_extraction_with_progress(
+        snapshot,
+        selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        &mut show_metadata_step(&line),
+    );
+    drop(line);
+    let preview = match previewed {
+        Ok(preview) => preview,
+        Err(error) => return filename_commands::operation_error(snapshot, error, json),
+    };
     if json {
         return json_output(&serde_json::json!({"kind":"extract_preview","data":preview}));
     }
@@ -2729,6 +2812,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::UnknownType => "the entry type has no file to create",
         R::LinkUnresolved => "the hard link names no file in the archive",
         R::Superseded => "a later entry has the same path",
+        R::MacMetadataFolder => "it held only macOS metadata, which is applied or left out",
     }
 }
 
@@ -3472,6 +3556,74 @@ fn wrong_password_line(label: &str, evidence: arcforge_core::archive::PasswordEv
     }
 }
 
+/// The lines `info` prints for a selected entry that is an AppleDouble
+/// file or has one: what it describes and what it holds, or which members
+/// carry its macOS metadata.
+fn apple_double_text(entry: &arcforge_core::archive::EntryProperties) -> Option<String> {
+    use arcforge_core::archive::{AppleDoubleContent, AppleDoubleTarget};
+    if let Some(member) = &entry.apple_double {
+        let describes = if member.describes.is_empty() {
+            "the folder the archive was made from".to_owned()
+        } else {
+            escape_display(&member.describes)
+        };
+        let target = match &member.target {
+            AppleDoubleTarget::Entry { entry_id } => format!("entry {entry_id}"),
+            AppleDoubleTarget::Root => "the extraction's folder".into(),
+            AppleDoubleTarget::ImplicitFolder => "a folder without an entry of its own".into(),
+            AppleDoubleTarget::Missing => "no matching item".into(),
+            AppleDoubleTarget::Ambiguous { items, members } => format!(
+                "ambiguous: {} items, {} AppleDouble files",
+                items.len(),
+                members.len()
+            ),
+        };
+        let mut text = format!(
+            "Entry {}: AppleDouble file for {describes} ({target}); {}",
+            entry.id,
+            member.content.label()
+        );
+        if let AppleDoubleContent::Metadata { summary } = &member.content {
+            let mut parts = Vec::new();
+            if summary.finder_info {
+                parts.push("Finder info".to_owned());
+            }
+            if summary.resource_fork_bytes > 0 {
+                parts.push(format!(
+                    "resource fork ({} bytes)",
+                    summary.resource_fork_bytes
+                ));
+            }
+            for attribute in &summary.attributes {
+                parts.push(format!(
+                    "{} ({} bytes)",
+                    escape_display(&attribute.name),
+                    attribute.bytes
+                ));
+            }
+            parts.extend(summary.other_records.iter().cloned());
+            if !parts.is_empty() {
+                text.push_str(": ");
+                text.push_str(&parts.join(", "));
+            }
+        }
+        text.push('\n');
+        return Some(text);
+    }
+    (!entry.apple_double_members.is_empty()).then(|| {
+        let ids: Vec<String> = entry
+            .apple_double_members
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        format!(
+            "Entry {}: macOS metadata named in AppleDouble entries {}\n",
+            entry.id,
+            ids.join(", ")
+        )
+    })
+}
+
 /// Where an archive was read from, for `info`: the archives it is inside,
 /// how it was read when that was not the whole file by its signature, and
 /// the other ways to read it.
@@ -3902,6 +4054,37 @@ mod tests {
     use super::*;
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::IncompleteExtractionEntry;
+
+    /// Reading the `._` files before an extraction or its review is shown
+    /// with the files read and the bytes decoded; the other phases are not.
+    #[test]
+    fn reading_macos_metadata_is_the_step_an_extraction_shows() {
+        use arcforge_core::archive::{ExtractionPhase, ExtractionProgress, WorkPhase};
+        let sample = |phase| ExtractionProgress {
+            phase,
+            completed_entries: 2,
+            total_entries: 5,
+            bytes_written: 3 * 1024 * 1024,
+            total_bytes: 0,
+            current_entry: Some(7),
+        };
+        let step = metadata_step(&sample(ExtractionPhase::ReadingMetadata)).unwrap();
+        assert_eq!(
+            (step.phase, step.done, step.total, step.bytes),
+            (WorkPhase::Entries, 2, 5, 3 * 1024 * 1024)
+        );
+        assert_eq!(
+            work_progress::status_line("Reading macOS metadata", "._ files", &step),
+            "Reading macOS metadata… 2 of 5 ._ files, 3.0 MiB"
+        );
+        for phase in [
+            ExtractionPhase::Checking,
+            ExtractionPhase::Extracting,
+            ExtractionPhase::Finalizing,
+        ] {
+            assert_eq!(metadata_step(&sample(phase)), None);
+        }
+    }
 
     /// `--sidecar NAME=PATH` keeps both as the platform has them: on Unix a
     /// name that is not UTF-8 is given as its bytes.

@@ -25,7 +25,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::Write;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -37,8 +37,13 @@ use rars::{
     ExtractedLink, VolumeMemberPlace, VolumeMembers,
 };
 
-use super::super::source::{PartFile, Parts, SidecarAccess, SidecarKind, SidecarReference};
-use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
+use super::super::source::{
+    PartFile, PartReader, Parts, SidecarAccess, SidecarKind, SidecarReference,
+};
+use super::super::{
+    ArchiveError, ArchiveLimits, CancellationToken, OpenPhase, OpenProgress, OpenProgressSink,
+};
+use super::HeaderProgress;
 
 /// Volumes Info names one by one before it says how many more there are.
 const VOLUMES_LISTED: usize = 12;
@@ -156,16 +161,95 @@ fn parse_volume(
     file: &Arc<PartFile>,
     start: u64,
     options: ArchiveReadOptions<'_>,
+    progress: &HeaderProgress,
 ) -> Result<Archive, rars::Error> {
-    let reader = || file.reader(start);
+    let reader = || Reporting {
+        part: file.reader(start),
+        position: 0,
+        progress: progress.clone(),
+    };
     let mut plain = options;
     plain.password = None;
-    match ArchiveReader::read_reader_with_options(reader(), plain) {
+    let result = match ArchiveReader::read_reader_with_options(reader(), plain) {
         Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
             ArchiveReader::read_reader_with_options(reader(), options)
         }
         result => result,
+    };
+    // rars keeps the reader for later reads of the volume's data.
+    progress.stop();
+    result
+}
+
+/// A volume's reader that reports how far into the volume rars has read
+/// its headers.
+struct Reporting {
+    part: PartReader,
+    position: u64,
+    progress: HeaderProgress,
+}
+
+impl Read for Reporting {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.part.read(buffer)?;
+        self.position = self.position.saturating_add(count as u64);
+        self.progress.report(self.position);
+        Ok(count)
     }
+}
+
+impl Seek for Reporting {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.position = self.part.seek(to)?;
+        Ok(self.position)
+    }
+}
+
+/// The reports of a set's open: each volume as it is parsed, with its
+/// number and the volumes found so far by name.
+struct SetProgress<'a> {
+    sink: &'a OpenProgressSink,
+    /// The volumes named like the set's beside its first volume, once
+    /// that is known.
+    found: Option<u64>,
+}
+
+impl SetProgress<'_> {
+    /// What reports the parse of volume `index` (from 0) of `file`,
+    /// whose archive starts at `start`.
+    fn volume(&self, index: usize, file: &PartFile, start: u64) -> HeaderProgress {
+        let volume = index as u64 + 1;
+        HeaderProgress::of(
+            self.sink,
+            OpenProgress {
+                volume,
+                // A volume past those found means they were not all of the
+                // set: its count is not known.
+                total_volumes: self.found.filter(|&found| found >= volume),
+                ..OpenProgress::bytes(
+                    OpenPhase::Reading,
+                    0,
+                    Some(file.len().saturating_sub(start)),
+                )
+            },
+        )
+    }
+}
+
+/// How many volumes, the first included, are named like the set's in a row
+/// among `names`, in either case of the extension.
+fn named_volumes(first_archive: &Archive, first: &OsStr, names: &[OsString]) -> u64 {
+    let names: HashSet<&OsStr> = names.iter().map(OsString::as_os_str).collect();
+    let mut found = 1_usize;
+    while let Some(name) = volume_name(first_archive, first, found) {
+        let present = names.contains(name.as_os_str())
+            || other_case(&name).is_some_and(|other| names.contains(other.as_os_str()));
+        if !present {
+            break;
+        }
+        found += 1;
+    }
+    found as u64
 }
 
 // ------------------------------------------------------------------- set
@@ -202,11 +286,17 @@ pub(super) struct SetRequest<'a, 'o> {
     pub file: File,
     /// Where the archive starts in the selected file.
     pub start: u64,
+    /// The selected file's archive, when the caller has parsed it already:
+    /// the set keeps it, with the reader it was parsed through, rather than
+    /// parse and report the same headers again.
+    pub selected: Option<Archive>,
     pub access: &'a SidecarAccess,
     pub options: ArchiveReadOptions<'o>,
     pub limits: &'a ArchiveLimits,
     pub cancel: &'a CancellationToken,
     pub read: &'a Arc<AtomicU64>,
+    /// Receives Reading for each volume parsed, with its number.
+    pub progress: &'a OpenProgressSink,
 }
 
 /// The facts every volume of one set shares.
@@ -420,6 +510,7 @@ fn find_first(
         &ArchiveLimits,
         &CancellationToken,
     ),
+    reports: &SetProgress<'_>,
 ) -> Result<Checked, ArchiveError> {
     let names = first_volume_names(path);
     if names.is_empty() {
@@ -454,7 +545,13 @@ fn find_first(
             }
             Err(error) => return Err(error),
         };
-        match check_first(&file, &display, identity, (read, options, limits, cancel)) {
+        match check_first(
+            &file,
+            &display,
+            identity,
+            (read, options, limits, cancel),
+            reports,
+        ) {
             Ok(checked) => {
                 chain.push(checked.file.key());
                 return Ok(checked);
@@ -496,20 +593,24 @@ fn check_first(
         &ArchiveLimits,
         &CancellationToken,
     ),
+    reports: &SetProgress<'_>,
 ) -> Result<Checked, Rejected> {
     let start =
-        archive_start(file, read, options, limits, cancel).map_err(|error| match error {
-            ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_) => {
-                Rejected::Unrelated(in_volume(0, name, "is not a RAR archive"))
+        archive_start(file, read, options, limits, cancel, reports.sink).map_err(|error| {
+            match error {
+                ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_) => {
+                    Rejected::Unrelated(in_volume(0, name, "is not a RAR archive"))
+                }
+                other => Rejected::Stop(other),
             }
-            other => Rejected::Stop(other),
         })?;
-    let archive = parse_volume(file, start, options).map_err(|error| {
-        match volume_error(0, name, &error) {
-            error @ ArchiveError::InvalidArchive(_) => Rejected::Damaged(error),
-            other => Rejected::Stop(other),
-        }
-    })?;
+    let archive =
+        parse_volume(file, start, options, &reports.volume(0, file, start)).map_err(|error| {
+            match volume_error(0, name, &error) {
+                error @ ArchiveError::InvalidArchive(_) => Rejected::Damaged(error),
+                other => Rejected::Stop(other),
+            }
+        })?;
     if !archive.is_volume() {
         return Err(Rejected::Unrelated(in_volume(
             0,
@@ -548,12 +649,18 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
         path,
         file,
         start,
+        selected: parsed,
         access,
         options,
         limits,
         cancel,
         read,
+        progress,
     } = request;
+    let mut reports = SetProgress {
+        sink: progress,
+        found: None,
+    };
     let parts = Parts::new(
         Arc::clone(&access.resolver),
         Arc::clone(read),
@@ -561,8 +668,18 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
     );
     let selected_file = parts.push_selected(path, file)?;
     let selected_name = path.file_name().map(display_name).unwrap_or_default();
-    let selected_archive = parse_volume(&selected_file, start, options)
-        .map_err(|error| volume_error(0, &selected_name, &error))?;
+    // Only the selected file's headers say which volume it is, so its
+    // parse reports no volume number.
+    let selected_archive = match parsed {
+        Some(archive) => archive,
+        None => parse_volume(
+            &selected_file,
+            start,
+            options,
+            &HeaderProgress::new(progress, Some(selected_file.len().saturating_sub(start))),
+        )
+        .map_err(|error| volume_error(0, &selected_name, &error))?,
+    };
     let selected = selected_place(&selected_archive, path)?;
     let mut chain = vec![access.selected];
     // Opening a set is work the user started and can cancel; it has no
@@ -588,6 +705,7 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             SetIdentity::of(&selected_archive),
             (&parts, &mut chain),
             (access, read, options, limits, cancel),
+            &reports,
         )?
     };
     // The later volumes are named after the first volume's name in the
@@ -600,6 +718,18 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             .map(OsStr::to_owned)
             .unwrap_or_default()
     });
+    // Counting them lists the folder, which only an open that reports
+    // has a use for.
+    if progress.is_active() {
+        reports.found = Some(
+            named_volumes(
+                &first.archive,
+                &first_name,
+                &access.resolver.names(&access.budget)?,
+            )
+            .max(selected as u64 + 1),
+        );
+    }
     let identity = SetIdentity::of(&first.archive);
     let mut order = VolumeOrder::after(&first.archive);
     let mut members = VolumeMembers::new();
@@ -710,7 +840,7 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
                 Err(ArchiveError::MissingSidecar { .. }) if !required => break,
                 Err(error) => return Err(error),
             };
-            let archive = parse_volume(&file, 0, options)
+            let archive = parse_volume(&file, 0, options, &reports.volume(index, &file, 0))
                 .map_err(|error| refuse_chosen(&file, volume_error(index, &display, &error)))?;
             chain.push(file.key());
             Checked {
@@ -870,8 +1000,13 @@ impl VolumeSet {
     ) -> Result<Vec<ArchiveMember>, ArchiveError> {
         let mut members = VolumeMembers::new();
         for (index, volume) in self.volumes.iter().enumerate() {
-            let archive = parse_volume(&volume.file, volume.start, options)
-                .map_err(|error| volume_error(index, &volume.name, &error))?;
+            let archive = parse_volume(
+                &volume.file,
+                volume.start,
+                options,
+                &HeaderProgress::default(),
+            )
+            .map_err(|error| volume_error(index, &volume.name, &error))?;
             members
                 .push(&archive)
                 .map_err(|error| in_volume(index, &volume.name, error))?;
@@ -986,6 +1121,7 @@ fn archive_start(
     options: ArchiveReadOptions<'_>,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    scanning: &OpenProgressSink,
 ) -> Result<u64, ArchiveError> {
     let mut head = [0u8; 8];
     let count = file.read_at(0, &mut head)?;
@@ -999,7 +1135,7 @@ fn archive_start(
         read,
         options,
         (limits, cancel),
-        &super::super::OpenProgressSink::default(),
+        (scanning, &OpenProgressSink::default()),
     )? {
         Some((_, start)) => Ok(start),
         None => Err(ArchiveError::Unsupported(

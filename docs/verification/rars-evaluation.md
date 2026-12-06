@@ -23,7 +23,15 @@ after the move say so. After the move,
 without them on macOS arm64, among them reading, editing, faults, limits,
 cancellation and random access, and did so again with the fork's branch at
 the pinned commit. The checks that need RAR 7.23 or UnRAR 7.23 were not run
-again.
+again then. At rars `fda3ff61`, whose level 3 writes new bytes, the same
+check with UnRAR 7.23 for macOS arm64 and RAR still off reproduced 625 of
+the 627 recorded results, UnRAR's verdict on every archive of the write
+plans among them; the two left are official RAR's repairs. At rars
+`53fd0ca2`, whose key cache reports and stops RAR 5 key derivations and
+drops a refused password's key (#566) and which changes no writer or codec
+path, the same check on 6 December 2026 reproduced the same 625 results.
+At rars `85514306`, which adds level 5's side-by-side search (#403) and
+writes the same bytes, it reproduced them again the same day.
 
 ## How to reproduce
 
@@ -115,7 +123,7 @@ quick open, a recovery record and high-precision times.
 | Malformed archives | verified, stricter | 30 agree with UnRAR; 3 that UnRAR reads, rars refuses |
 | Create RAR 5 and RAR 7, all levels, solid, volumes, passwords, encrypted headers, comments, BLAKE2, lock, quick open, recovery records | verified | 36 plans; UnRAR 7.23 reads all, matching the source tree |
 | Create RAR 1.4, 1.5, 2.0 and 2.9 | verified | 30 plans; UnRAR 7.23 reads all. Official RAR 7 no longer creates these formats |
-| Create with RAR-like levels (`CompressionTuning::RarLike`, the default) | verified | 6 plans; UnRAR reads all. Since the move, upstream's ladder with ArcForge's level 3 to 5 settings (#403); the benchmark archives are the same size to the byte as before it |
+| Create with RAR-like levels (`CompressionTuning::RarLike`, the default) | verified | 6 plans; UnRAR reads all. Since the move, upstream's ladder with ArcForge's level 3 to 5 settings (#403); the benchmark archives were the same size to the byte as before it until rars `fda3ff61`, whose level 3, lazy where that packs smaller or codes faster, packs the benchmark set 1.3 percent smaller than RAR 7.23 (see [Benchmarks](#benchmarks)). Levels 4 and 5 still write the same bytes |
 | Create with rars's own ladder (`CompressionTuning::Rars`), ArcForge's Smallest | verified | Writes what the copy of 0.13.2 wrote, byte for byte (`tests/builder_tuning.rs`); UnRAR 6.24 tests ArcForge's Smallest archives, solid and not. See [Benchmarks](#benchmarks) |
 | Create RAR 7 archives with dictionaries over 4 GiB | unsupported in practice | rars asks for 72 GiB of working memory for 4224 MiB, where RAR uses 10.2 GiB |
 | Edit (rename, delete) archives rars made | verified | RAR 5, solid, encrypted, RAR 2.9 and RAR 2.9 encrypted |
@@ -629,6 +637,32 @@ tests every archive rars made in the second run without an error. The
 RAR-like archives of levels 3 to 5 and solid level 3 come out byte for byte
 the same on 1, 2 and 3 threads as on 6, and those of level 3, solid or not,
 on 4 and 5 threads too.
+
+Level 3 has changed since. From rars `fda3ff61` it parses lazily over
+twelve-byte chains where that packs smaller or codes faster, and keeps the
+shortest path of `c7674ee3` elsewhere; levels 4 and 5 write the same bytes
+as before. On 5 December 2026 the #403 bench packed this data set with the
+harness's `bench-op` on 6 CPUs of a shared Linux host, each run started at
+a load of 5 to 8, against `c7674ee3`, which writes the level 3 archives of
+the table above to the byte. Medians of 5 runs taken in turn; RAR 7.23's
+figures come from earlier runs on the same machine at a load of 5 to 6.5:
+
+| Create | Tool | Wall | CPU | Size | vs RAR size |
+| --- | --- | --- | --- | --- | --- |
+| m3 | RAR 7.23 | 3.10 s | 10.31 s | 37,524,082 B | |
+| m3 | rars `c7674ee3` | 3.34 s | 13.23 s | 37,678,648 B | +0.4 % |
+| m3 | rars `fda3ff61` | 2.29 s | 8.48 s | 37,024,966 B | −1.3 % |
+| m3 solid | RAR 7.23 | 3.40 s | 12.53 s | 36,922,628 B | |
+| m3 solid | rars `c7674ee3` | 4.05 s | 14.09 s | 37,088,038 B | +0.4 % |
+| m3 solid | rars `fda3ff61` | 2.44 s | 7.90 s | 36,408,979 B | −1.4 % |
+
+In these runs, on a machine that was not quiet, non-solid level 3 took 0.74
+times RAR's wall time and 0.82 times its CPU time, inside #403's target of
+1.2. The archives are the same on 1, 2, 3 and 6 threads, and UnRAR 7.23
+tests each. The [reference](../reference/rars.md#lazy-rar-like-level-3)
+gives the word text, source code and executables corpora and how members
+of each size fare: together, those of one size pack no larger than at
+`c7674ee3`.
 
 | Read | Tool | Wall | CPU | Peak memory |
 | --- | --- | --- | --- | --- |

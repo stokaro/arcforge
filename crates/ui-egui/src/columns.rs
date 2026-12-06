@@ -257,7 +257,23 @@ fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Va
             Some(Value::Bytes(size?.checked_add(companion)?))
         }
         Column::Kind if row.folder.is_some() => text("Folder"),
-        Column::Kind => Some(Value::Text(Cow::Owned(super::entry_kind(entry?)))),
+        Column::Kind => {
+            let entry = entry?;
+            // A staged copy is not in the archive yet; an AppleDouble file
+            // in it is named by what its bytes hold (#554).
+            let stored = row
+                .entry
+                .is_some_and(|index| document.staged_path(index).is_none());
+            Some(Value::Text(
+                match stored
+                    .then(|| super::apple_double_view::kind(document, entry))
+                    .flatten()
+                {
+                    Some(kind) => Cow::Borrowed(kind),
+                    None => Cow::Owned(super::entry_kind(entry)),
+                },
+            ))
+        }
         Column::Packed => (!pending).then_some(Value::Bytes(packed?)),
         Column::Ratio
             if !pending

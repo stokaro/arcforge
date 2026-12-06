@@ -1195,3 +1195,33 @@ fn a_later_run_clears_sessions_that_left_only_private_work() {
     assert!(running.join("work-1").is_dir());
     assert!(session.path().is_dir());
 }
+
+/// Open and Open With of an AppleDouble file give its exact bytes, under
+/// whatever extraction does with metadata, before and after it is read.
+#[test]
+fn a_copy_of_an_apple_double_file_holds_its_bytes() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("finder.zip");
+    let mut info = [0; 32];
+    info[..8].copy_from_slice(b"TEXTttxt");
+    let member = crate::archive::apple_double::build(info, &[("com.example", b"note")], b"");
+    zip_with(&archive, &[("a.txt", b"alpha"), ("._a.txt", &member)]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 1);
+    assert!(copy.path().ends_with("._a.txt"));
+    assert_eq!(fs::read(copy.path()).unwrap(), member);
+    copy.remove().unwrap();
+    crate::archive::check_apple_double(
+        &snapshot,
+        [1],
+        &crate::archive::StreamLimits::default(),
+        &CancellationToken::new(),
+        &crate::archive::WorkProgressSink::default(),
+    )
+    .unwrap();
+    assert!(snapshot.apple_double(1).is_some());
+    let copy = copy_of(&session, &snapshot, 1);
+    assert_eq!(fs::read(copy.path()).unwrap(), member);
+    copy.remove().unwrap();
+}

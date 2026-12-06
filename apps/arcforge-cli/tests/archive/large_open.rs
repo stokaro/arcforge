@@ -5,7 +5,7 @@
 use super::*;
 
 #[path = "../../../../tests/support/many_entries.rs"]
-mod many_entries;
+pub(super) mod many_entries;
 
 use many_entries::{many_entries_name, write_many_entries};
 

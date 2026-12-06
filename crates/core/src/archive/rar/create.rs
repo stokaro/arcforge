@@ -53,7 +53,7 @@ use super::super::metadata_policy::{
     MetadataRuleGroup, MetadataScope,
 };
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
-use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
+use super::super::registry::{ArchivePlacement, ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::source::{
     FileKey, SidecarAccess, SidecarPolicy, SidecarResolver, TraversalBudget, TraversalLimits,
 };
@@ -1479,6 +1479,7 @@ fn verify_set(
         path,
         file,
         start: 0,
+        selected: None,
         access: &access,
         options: read,
         // ArcForge wrote this set itself, so the listing limits for
@@ -1487,6 +1488,7 @@ fn verify_set(
         limits: &ArchiveLimits::user_started(),
         cancel,
         read: &counted,
+        progress: &super::super::OpenProgressSink::default(),
     })?;
     let members = set.members()?;
     if let Some(member) = members
@@ -1826,7 +1828,7 @@ fn open_snapshot(
     let opened = RarProvider
         .open_with_sidecars(
             source,
-            false,
+            ArchivePlacement::Whole,
             sidecars,
             &policy,
             &limits,

@@ -1,9 +1,13 @@
-//! Split ZIP and AppleDouble extraction capture states.
+//! Split ZIP, AppleDouble extraction and macOS metadata inspector
+//! capture states.
 
 use std::path::Path;
 
-use super::{ArchiveWorkspace, ReadyScene, Scene, WorkspaceCommand};
+use super::{ArchiveWorkspace, ReadyScene, Scene, ViewMode, WorkspaceCommand};
+use crate::Appearance;
+use crate::apple_double_view::{Shown, State};
 use crate::{ExtractionScope, ExtractionState, NativeAlertAnswer};
+use arcforge_core::archive::{AppleDoubleContent, AppleDoubleTarget};
 
 pub(super) const STORAGE_FOLDER: &str = "Storage scene fixtures";
 pub(super) const SPLIT_READY: &str = "Complete split ZIP";
@@ -12,6 +16,9 @@ pub(super) const SPLIT_DAMAGED: &str = "Damaged split ZIP";
 pub(super) const SPLIT_FIRST: &str = "Field.z01";
 const APPLE_DOUBLE: &str = "Notes from macOS.tar.gz";
 const EXTRACTION_FOLDER: &str = "Extracted Notes";
+/// The ZIP Finder's Compress would write, with one more AppleDouble file
+/// that describes nothing (scenes 101 to 104).
+const FINDER_ZIP: &str = "Notes from Finder.zip";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadySplitZip {
@@ -30,6 +37,39 @@ pub struct ReadyAppleDoubleReport {
     pub permissions_restored: u64,
     pub members: usize,
     pub summary: String,
+}
+
+/// Where the macOS metadata section's heading and summary were drawn this
+/// frame, each with whether it is entirely in view.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct MetadataLayout {
+    pub heading: Option<(String, bool)>,
+    pub summary: Option<(String, bool)>,
+    /// "No matching item", for a file that describes nothing.
+    pub no_matching_item: Option<bool>,
+}
+
+/// Scenes 101 to 104: macOS metadata in the inspector (#554).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyMetadataView {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub selected_entry: String,
+    pub selection_count: usize,
+    /// The Kind row of the selected entry.
+    pub kind: String,
+    /// The AppleDouble file whose metadata is shown.
+    pub member: String,
+    pub target: &'static str,
+    pub content: &'static str,
+    pub attributes: Vec<String>,
+    /// Whether the Finder info sets anything, when the file has one.
+    pub finder_info: Option<bool>,
+    pub layout: MetadataLayout,
+    pub inspector_tab: u8,
+    pub inspector_tabs: bool,
+    pub inspector_width: u32,
+    pub dirty: bool,
 }
 
 impl ArchiveWorkspace {
@@ -153,6 +193,199 @@ impl ArchiveWorkspace {
         Ok(self
             .capture_extraction_metadata_alert()
             .map(|alert| ReadyScene::AppleDoubleReview(alert.into())))
+    }
+
+    /// Scenes 101 to 104: an item of the Finder ZIP and its macOS metadata
+    /// section, the item narrow and dark, its AppleDouble file and one that
+    /// describes nothing.
+    pub(crate) fn prepare_metadata_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", scene.name()));
+        }
+        if self.extraction.open {
+            // Scene 99's report closes as its OK button closes it.
+            self.close_extraction_sheet();
+            return Ok(None);
+        }
+        let narrow = scene == Scene::MetadataNarrowDark;
+        let appearance = if narrow {
+            Appearance::Dark
+        } else {
+            Appearance::Light
+        };
+        if self.appearance != appearance {
+            self.show_appearance(appearance, context);
+            return Ok(None);
+        }
+        if context.global_style().visuals.dark_mode != narrow {
+            return Ok(None);
+        }
+        let fixture = saved_copy.with_file_name(STORAGE_FOLDER).join(FINDER_ZIP);
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|document| document.snapshot.path() == fixture)
+        else {
+            return self.open_storage_fixture(&fixture, context);
+        };
+        self.capture_open_failure_requested = false;
+        if document.edits.is_dirty() {
+            return Err(format!("{FINDER_ZIP} has staged changes"));
+        }
+        // Scene 102 takes the inspector's narrowest width, as a drag to it
+        // would; the next scene gives the width back.
+        let width_id = crate::side_pane::capture_width_id();
+        if context.data(|data| data.get_temp::<f32>(width_id).is_some()) {
+            return Ok(None);
+        }
+        if narrow && self.capture_wide_inspector.is_none() {
+            self.capture_wide_inspector = Some(self.native_inspector_width);
+            context.data_mut(|data| data.insert_temp(width_id, 0.0_f32));
+            return Ok(None);
+        }
+        if !narrow && let Some(width) = self.capture_wide_inspector.take() {
+            context.data_mut(|data| data.insert_temp(width_id, width));
+            return Ok(None);
+        }
+        let path = match scene {
+            Scene::MetadataItem => "Notes/a.txt",
+            Scene::MetadataNarrowDark => "Notes/Sub/d.txt",
+            Scene::AppleDoubleFile => "__MACOSX/Notes/._a.txt",
+            _ => "__MACOSX/Notes/._lonely.txt",
+        };
+        if self.view_mode != ViewMode::Outline || !self.query.is_empty() || self.folder.is_some() {
+            return Err(format!("{} requires the unfiltered Outline", scene.name()));
+        }
+        let entry = document
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == path)
+            .ok_or_else(|| format!("{FINDER_ZIP} lacks {path}"))?;
+        let mut expanded = false;
+        for (offset, character) in path.char_indices() {
+            if character == '/' {
+                expanded |= self.expanded_folders.insert(path[..=offset].to_owned());
+            }
+        }
+        if expanded {
+            self.filter(context);
+            return Ok(None);
+        }
+        if self.selected != Some(entry.id) || self.selection_count() != 1 {
+            self.capture_reveal_apple_double = None;
+            if !self.capture_select_row_path(path) {
+                return Err(format!("{path} is not in the Outline rows"));
+            }
+            self.preview_selected(context);
+            return Ok(None);
+        }
+        if !self.show_inspector {
+            self.show_inspector = true;
+            return Ok(None);
+        }
+        if self.inspector_tab != 0 {
+            self.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), context);
+            return Ok(None);
+        }
+        let shown = crate::apple_double_view::shown(&document, self.selected, None)
+            .ok_or_else(|| format!("{path} shows no macOS metadata"))?;
+        let member = match shown {
+            Shown::Member(member) => member,
+            Shown::Item { mut members, .. } if members.len() == 1 => members.remove(0),
+            Shown::Item { .. } => return Err(format!("{path} has more than one AppleDouble file")),
+        };
+        let inspected = match self.apple_double.state(member.entry_id) {
+            State::Read(inspected) => inspected,
+            State::Failed { reason, .. } => {
+                return Err(format!("{} was not read: {reason}", member.path));
+            }
+            State::Waiting | State::Canceled => {
+                return Err(format!("{} was not read automatically", member.path));
+            }
+            State::Unread | State::Reading { .. } => return Ok(None),
+        };
+        // An item's text preview fixes the File tab's split; an
+        // AppleDouble file shows its metadata in place of one.
+        if !crate::apple_double_view::replaces_preview(&document, entry)
+            && !self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.preview.entry_id == entry.id)
+        {
+            return Ok(None);
+        }
+        if self.capture_apple_double.summary.is_none() {
+            return Ok(None);
+        }
+        // The File tab keeps its preview's least height, so in a short
+        // client area (Windows adds the menu bar to it) the metadata summary
+        // can start below the tab, which then scrolls. The scene scrolls it
+        // once, as the user would, and gives the scroll a few frames.
+        if self
+            .capture_apple_double
+            .summary
+            .as_ref()
+            .is_some_and(|(_, shown)| !shown)
+        {
+            match self.capture_reveal_apple_double {
+                None => {
+                    self.capture_reveal_apple_double = Some(0);
+                    context.request_repaint();
+                    return Ok(None);
+                }
+                Some(frames) if frames < 4 => {
+                    context.request_repaint();
+                    return Ok(None);
+                }
+                Some(_) => {}
+            }
+        }
+        let inspection = &inspected.inspection;
+        Ok(Some(ReadyScene::MetadataView(ReadyMetadataView {
+            archive_name: crate::archive_label(&fixture),
+            snapshot_id: document.snapshot.id.clone(),
+            selected_entry: entry.name.display.clone(),
+            selection_count: self.selection_count(),
+            kind: crate::apple_double_view::kind(&document, entry)
+                .map_or_else(|| crate::entry_kind(entry), str::to_owned),
+            member: member.path.clone(),
+            target: match member.target {
+                AppleDoubleTarget::Entry { .. } => "entry",
+                AppleDoubleTarget::Root => "root",
+                AppleDoubleTarget::ImplicitFolder => "implicit_folder",
+                AppleDoubleTarget::Missing => "missing",
+                AppleDoubleTarget::Ambiguous { .. } => "ambiguous",
+            },
+            content: match member.content {
+                AppleDoubleContent::NotRead => "not_read",
+                AppleDoubleContent::Locked => "locked",
+                AppleDoubleContent::TooLarge => "too_large",
+                AppleDoubleContent::Metadata { .. } => "metadata",
+                AppleDoubleContent::NotAppleDouble => "not_apple_double",
+                AppleDoubleContent::NotMetadata { .. } => "not_metadata",
+                AppleDoubleContent::Unreadable { .. } => "unreadable",
+            },
+            attributes: inspection
+                .attributes
+                .iter()
+                .map(|attribute| attribute.name.clone())
+                .collect(),
+            finder_info: inspection.finder_info.as_ref().map(|info| !info.empty),
+            layout: self.capture_apple_double.clone(),
+            inspector_tab: self.inspector_tab,
+            inspector_tabs: self.uses_inspector_tabs(),
+            inspector_width: self.native_inspector_width.round() as u32,
+            dirty: document.edits.is_dirty(),
+        })))
     }
 
     fn open_storage_fixture(

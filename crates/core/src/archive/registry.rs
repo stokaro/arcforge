@@ -124,12 +124,14 @@ pub trait ArchiveProvider: Send + Sync {
     /// Where an archive this provider opens starts after a program, found
     /// by the same search [`Self::open_after_program`] makes, within
     /// `limits`. Detection calls it to list the archive as an
-    /// interpretation with its offset; it reads only headers.
+    /// interpretation with its offset; it reads only headers. A search
+    /// that reads more than 1 MiB reports it to `progress` as Detecting.
     fn locate_after_program(
         &self,
         _file: &File,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
     ) -> Result<ProgramSearch, ArchiveError> {
         Ok(ProgramSearch::default())
     }
@@ -266,14 +268,15 @@ pub trait ArchiveProvider: Send + Sync {
     /// files beside it, such as the other volumes of a set (#84).
     /// `sidecars` resolves them under the open's policy and budget; it is
     /// `None` for a layer that has no files beside it, such as an entry of
-    /// another archive. `after_program` says the archive follows a program,
-    /// as [`Self::open_after_program`] reads it. A provider without
-    /// multi-file archives keeps the default, which ignores `sidecars`.
+    /// another archive. `placement` says whether the archive follows a
+    /// program, as [`Self::open_after_program`] reads it, and where when
+    /// detection found it. A provider without multi-file archives keeps the
+    /// default, which ignores `sidecars` and searches after a program again.
     #[allow(clippy::too_many_arguments)]
     fn open_with_sidecars(
         &self,
         source: ProviderSource,
-        after_program: bool,
+        placement: ArchivePlacement,
         _sidecars: Option<&super::source::SidecarAccess>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
@@ -281,13 +284,13 @@ pub trait ArchiveProvider: Send + Sync {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        if after_program {
-            self.open_after_program_with_progress(
+        match placement {
+            ArchivePlacement::AfterProgram { .. } => self.open_after_program_with_progress(
                 source, policy, limits, cancel, password, progress,
-            )
-        } else {
-            self.open_with_progress(source, policy, limits, cancel, password, progress)
-                .map(Some)
+            ),
+            ArchivePlacement::Whole => self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some),
         }
     }
 
@@ -338,6 +341,17 @@ pub struct ProgramSearch {
     /// Bytes the search read.
     pub bytes_read: u64,
     pub archive: ProgramArchive,
+}
+
+/// Where the archive a provider opens from a file starts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArchivePlacement {
+    /// The file is the archive, read from its start.
+    Whole,
+    /// The archive follows a program, as in a self-extracting archive.
+    /// `start` is where [`ArchiveProvider::locate_after_program`] found it
+    /// during detection; without it the provider searches again.
+    AfterProgram { start: Option<u64> },
 }
 
 /// Whether an archive follows a program, and where.
@@ -494,6 +508,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::EditComment))
     }
 
+    /// The most bytes of UTF-8 a new comment of this archive may have, for
+    /// a format whose comment can be edited; [`Self::check_archive_comment`]
+    /// refuses a longer one.
+    fn archive_comment_limit(&self) -> Option<usize> {
+        None
+    }
+
     /// Damage after the last entry the listing holds, which a test of the
     /// whole archive reports: the entries before it were read.
     fn damage(&self) -> Option<String> {
@@ -506,16 +527,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
-    /// What `entry` describes when it is an AppleDouble member: macOS
-    /// metadata stored as `._name` beside `name`, which extraction applies
-    /// on macOS and otherwise leaves out, but never writes as a file.
-    fn apple_double(&self, _entry: EntryId) -> Option<super::AppleDoubleOf> {
+    /// What `entry`, named like an AppleDouble file (`._name`), holds
+    /// when the provider read it while listing the archive, as a TAR does.
+    /// `None` leaves the check to [`super::check_apple_double`], which
+    /// reads it through a stream when something needs it.
+    fn apple_double_checked(&self, _entry: EntryId) -> Option<super::AppleDoubleContent> {
         None
-    }
-
-    /// Whether any entry is an AppleDouble member.
-    fn has_apple_double(&self) -> bool {
-        false
     }
 
     /// Whether a later entry with the same path replaces an earlier one, as
@@ -1448,16 +1465,12 @@ pub fn save_without_entries(
 }
 
 impl ArchiveSnapshot {
-    /// What `entry` describes when it is an AppleDouble member, macOS
-    /// metadata that extraction applies or leaves out but never writes as
-    /// a file. Only a TAR has them.
-    pub fn apple_double(&self, entry: EntryId) -> Option<super::AppleDoubleOf> {
-        self.session.apple_double(entry)
-    }
-
-    /// Whether any entry is an AppleDouble member.
-    pub fn has_apple_double(&self) -> bool {
-        self.session.has_apple_double()
+    /// The most bytes of UTF-8 a new archive comment may have here: 65,535
+    /// for ZIP, the 256 KB official RAR writes for RAR 5 and RAR 2.9 to 4,
+    /// and what the comment block holds for RAR 1.5 and 2.0. `None` where
+    /// the comment cannot be edited.
+    pub fn archive_comment_limit(&self) -> Option<usize> {
+        self.session.archive_comment_limit()
     }
 
     /// Give this document's session the password the user typed for its

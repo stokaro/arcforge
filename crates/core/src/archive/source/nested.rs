@@ -16,8 +16,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::super::registry::{
-    ArchiveContents, OpenedArchive, ProviderRegistry, ProviderSource, RegisteredProvider,
-    snapshot_id, unrecognized, validate_entry_ids,
+    ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
+    RegisteredProvider, snapshot_id, unrecognized, validate_entry_ids,
 };
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, EntryId,
@@ -241,8 +241,13 @@ fn open_split_zip(
     path: &Path,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let Some(set) =
-        super::split_zip::open_set(path, request.sidecars, request.limits, request.budget)?
+    let Some(set) = super::split_zip::open_set(
+        path,
+        request.sidecars,
+        request.limits,
+        request.budget,
+        &request.progress,
+    )?
     else {
         return Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip));
     };
@@ -488,7 +493,14 @@ pub(in crate::archive) fn open_detected(
     parent: Option<Parent<'_>>,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let detection = detect(registry, &source, name, request.budget, request.limits)?;
+    let detection = super::detect_with_progress(
+        registry,
+        &source,
+        name,
+        request.budget,
+        request.limits,
+        &request.progress,
+    )?;
     // A file no format claims may belong to a layout ArcForge recognizes
     // and does not read, such as a split ZIP: say so, rather than that it
     // is not an archive. The selected file, or the parts of a split joined,
@@ -600,7 +612,7 @@ fn open_interpretation(
     // The count of the handle a provider keeps open, when it is one.
     let mut held = None;
     let opened = match chosen.route {
-        Route::AfterProgram => {
+        Route::AfterProgram { start } => {
             let host = source.host_window().ok_or_else(unrecognized)??;
             held = host.slot;
             let sidecars = match &parent {
@@ -612,7 +624,7 @@ fn open_interpretation(
             let meter = source_file.meter.clone();
             let attempt = provider.adapter.open_with_sidecars(
                 source_file,
-                true,
+                ArchivePlacement::AfterProgram { start },
                 sidecars.as_ref(),
                 request.policy,
                 &granted,
@@ -924,7 +936,7 @@ fn open_whole(
         .adapter
         .open_with_sidecars(
             source,
-            false,
+            ArchivePlacement::Whole,
             sidecars,
             request.policy,
             &granted,

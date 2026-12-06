@@ -413,7 +413,7 @@ fn inspector_sha256_stop_cancels_the_worker_and_leaves_no_digest() {
 
 #[test]
 fn inspector_sha256_withholds_the_digest_until_source_validation_finishes() {
-    use arcforge_core::archive::{CancellationToken, IntegrityMode, test_archive, test_limits};
+    use arcforge_core::archive::{CancellationToken, IntegrityMode, StreamLimits, test_archive};
     use std::collections::BTreeSet;
 
     let fixture = Fixture::new(b"a.txt");
@@ -428,7 +428,7 @@ fn inspector_sha256_withholds_the_digest_until_source_validation_finishes() {
         &document.snapshot,
         &BTreeSet::from([entry]),
         IntegrityMode::Sha256,
-        &test_limits(fs::metadata(&fixture.path).unwrap().len()),
+        &StreamLimits::user_started(),
         &CancellationToken::new(),
         &mut |_| {},
     )

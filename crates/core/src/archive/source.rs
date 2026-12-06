@@ -30,12 +30,15 @@ pub(in crate::archive) mod layout;
 mod nested;
 mod parts;
 mod sidecar;
+#[cfg(test)]
+pub(in crate::archive) use sidecar::LISTINGS;
 pub(in crate::archive) mod split;
 pub(in crate::archive) mod split_zip;
 #[cfg(test)]
 mod tests;
 
 pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
+pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
 pub(in crate::archive) use nested::open_host;

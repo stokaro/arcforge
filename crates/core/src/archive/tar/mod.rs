@@ -36,6 +36,7 @@ use super::{
 mod entries;
 mod header;
 mod index;
+pub(in crate::archive) use index::spill_file;
 mod input;
 mod parse;
 mod pax;
@@ -358,16 +359,15 @@ pub(super) fn open(
     // The headers are read in one pass: how far into the file it has come
     // (compressed bytes for a compressed TAR) and the members found.
     let reading = |bytes, entries| OpenProgress {
-        phase: OpenPhase::Reading,
         entries,
-        total_entries: None,
-        bytes,
-        total_bytes: Some(stamp.length),
+        ..OpenProgress::bytes(OpenPhase::Reading, bytes, Some(stamp.length))
     };
     let mut report = |bytes, entries| progress.report(reading(bytes, entries));
-    // `read` is how far into the file the listing came, for progress;
-    // `facts_read` what reading a compressed stream's facts took besides.
-    let (listing, outer, read, facts_read) = match outer_format {
+    // `read` is what the listing read from the file, `reached` how far into
+    // the file it came, for progress: further than `read` for a raw TAR,
+    // whose member data is passed with seeks. `facts_read` is what reading
+    // a compressed stream's facts took besides.
+    let (listing, outer, read, facts_read, reached) = match outer_format {
         None => {
             let mut input = FileInput::new(
                 file.try_clone()?,
@@ -382,20 +382,15 @@ pub(super) fn open(
             )?
             .metered(&meter);
             let mut listing = parse::list(&mut input, walk, false, &mut report)?;
-            // Record padding after the end marker is zeros, at most a few
-            // KiB. Anything else is reported, never read as members.
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);
             if rest > 0 && listing.damage.is_none() {
-                if rest > TRAILING_SCAN {
-                    listing.trailing_data = true;
-                } else {
-                    let mut tail = vec![0; rest as usize];
-                    input.read_exact_at(after, &mut tail)?;
-                    listing.trailing_data |= tail.iter().any(|&byte| byte != 0);
-                }
+                let entries = listing.members.len() as u64;
+                listing.trailing_data |=
+                    !zeros_to_end(&mut input, (after, rest), entries, &mut report)?;
             }
-            (listing, None, input.bytes_read(), 0)
+            let reached = input.position_in_file();
+            (listing, None, input.bytes_read(), 0, reached)
         }
         Some(format) => {
             let mut counted = Counted {
@@ -475,11 +470,12 @@ pub(super) fn open(
                 }),
                 read,
                 facts_read,
+                read,
             )
         }
     };
     cancel.check()?;
-    progress.finish(reading(read, listing.members.len() as u64));
+    progress.finish(reading(reached, listing.members.len() as u64));
     finish_open(
         path,
         file,
@@ -515,9 +511,45 @@ impl Seek for Counted<'_> {
     }
 }
 
-/// How many bytes after the end marker of a raw TAR are read to tell
-/// record padding from other data.
-const TRAILING_SCAN: u64 = 1024 * 1024;
+/// The piece of the tail after a raw TAR's end marker read at a time.
+const TRAILING_PIECE: u64 = 1024 * 1024;
+
+/// Whether the `rest` bytes of `input` from `after`, the tail after the end
+/// marker, are all zeros. Record padding is zeros: a few KiB from tar, more
+/// from a tape or a disk image padded to its block. Anything else is
+/// reported, never read as members, and turns editing off, as a save would
+/// lose it. The tail is read in pieces to its end, or to its first byte
+/// that is not zero (#543), under the open's read budget: a script's read
+/// limit or a background budget the tail passes stops the open there, as
+/// any other read past it does, rather than calling zeros data. Each read
+/// checks for Cancel, and progress goes on with the `entries` listed.
+fn zeros_to_end(
+    input: &mut FileInput,
+    (after, rest): (u64, u64),
+    entries: u64,
+    report: parse::ListProgress<'_>,
+) -> Result<bool, ArchiveError> {
+    let mut piece = vec![0; rest.min(TRAILING_PIECE) as usize];
+    let mut offset = after;
+    let mut reported = after;
+    let end = after + rest;
+    while offset < end {
+        let length = (end - offset).min(TRAILING_PIECE) as usize;
+        input.read_exact_at(offset, &mut piece[..length])?;
+        if piece[..length].iter().any(|&byte| byte != 0) {
+            return Ok(false);
+        }
+        offset += length as u64;
+        if offset - reported >= TRAILING_REPORT_EVERY {
+            report(offset, entries);
+            reported = offset;
+        }
+    }
+    Ok(true)
+}
+
+/// How often the check of a long tail reports progress, in bytes.
+const TRAILING_REPORT_EVERY: u64 = 4 * TRAILING_PIECE;
 
 #[allow(clippy::too_many_arguments)]
 fn finish_open(
@@ -532,12 +564,38 @@ fn finish_open(
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
     let variant = entries::variant_of(&listing);
+    let mut revision = Sha256::new();
+    revision.update(variant.id());
+    if let Some(outer) = &outer {
+        revision.update(outer.format.id());
+    }
+    revision.update(stamp.length.to_le_bytes());
+    if let Some(modified) = stamp
+        .modified
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+    {
+        revision.update(modified.as_nanos().to_le_bytes());
+    }
+    revision.update(&head);
+    // The keys of the global headers, shown once for the archive.
+    let mut global_keys = parse::Shown::<String>::default();
+    // The revision and the global keys are taken in the listing's own pass:
+    // a pass of their own read a spilled index back with nothing to report.
     let built = entries::build(
         &listing,
         policy,
         outer.as_ref().map(|outer| outer.format),
-        cancel,
-        progress,
+        (cancel, progress),
+        &mut |member| {
+            revision.update(member.header_offset.to_le_bytes());
+            revision.update(member.header_crc.to_le_bytes());
+            if member.role == parse::Role::Global {
+                for key in &member.other_keys.items {
+                    global_keys.add(key);
+                }
+                global_keys.more += member.other_keys.more;
+            }
+        },
     )?;
     let mut warnings = built.warnings;
     let legacy_names = built.legacy_names;
@@ -568,35 +626,6 @@ fn finish_open(
             outer.format.label()
         ));
     }
-    let mut revision = Sha256::new();
-    revision.update(variant.id());
-    if let Some(outer) = &outer {
-        revision.update(outer.format.id());
-    }
-    revision.update(stamp.length.to_le_bytes());
-    if let Some(modified) = stamp
-        .modified
-        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
-    {
-        revision.update(modified.as_nanos().to_le_bytes());
-    }
-    revision.update(&head);
-    // The keys of the global headers, shown once for the archive.
-    let mut global_keys = parse::Shown::<String>::default();
-    listing.members.for_each(|index, member| {
-        if index % 4096 == 0 {
-            cancel.check()?;
-        }
-        revision.update(member.header_offset.to_le_bytes());
-        revision.update(member.header_crc.to_le_bytes());
-        if member.role == parse::Role::Global {
-            for key in &member.other_keys.items {
-                global_keys.add(key);
-            }
-            global_keys.more += member.other_keys.more;
-        }
-        Ok(())
-    })?;
     let uncompressed_size = built
         .entries
         .iter()

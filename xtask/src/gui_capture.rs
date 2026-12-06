@@ -120,6 +120,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("77-rar-save-canceled", None),
     ("78-rar-saved-copy", None),
     ("79-files-sidebar-archives", None),
+    // Scene 105 opens a self-extracting RAR with a long program and is
+    // captured while the search for the archive runs; scene 80 opens the
+    // short one in its place.
+    ("105-archive-search-status", None),
     ("80-sfx-archive-info", None),
     ("83-changed-copy-question", None),
     ("84-recovery-alert", None),
@@ -128,7 +132,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("88-compressed-tar-info", None),
     // Scene 100 asks for the macOS metadata choice in front of scene 88's
     // TAR and is canceled.
-    ("100-tar-metadata-choice", None),
+    ("100-macos-metadata-choice", None),
     // Scenes 89 and 90 keep scene 88's TAR open behind New Archive; scene
     // 91 closes it, and scene 92 opens its RAR in the empty window.
     ("89-new-rar-recovery-record", None),
@@ -138,6 +142,13 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
+    // Scenes 101 to 104 open the Finder ZIP in place of scene 99's TAR;
+    // scene 102 is dark at the inspector's narrowest width, and scene 103
+    // returns to light and the width before.
+    ("101-macos-metadata-item", None),
+    ("102-macos-metadata-narrow-dark", None),
+    ("103-appledouble-file", None),
+    ("104-appledouble-orphan", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -155,7 +166,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
             | "64-write-limits"
-            | "100-tar-metadata-choice"
+            | "100-macos-metadata-choice"
             | "82-open-as-alert"
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
@@ -212,7 +223,10 @@ pub(super) fn password_scene(scene: &str) -> bool {
 pub(super) fn expected_theme(scene: &str) -> &'static str {
     if matches!(
         scene,
-        "41-dark-staged-changes" | "42-dark-discard-prompt" | "43-dark-row-menu"
+        "41-dark-staged-changes"
+            | "42-dark-discard-prompt"
+            | "43-dark-row-menu"
+            | "102-macos-metadata-narrow-dark"
     ) {
         "dark"
     } else {
@@ -325,6 +339,13 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 const SFX_STUB_BYTES: usize = 4_096;
 /// The Info row for that start, with the digits grouped as Info shows them.
 const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
+/// Scene 105's self-extracting RAR: the same archive after a program of
+/// `SEARCH_STUB_BYTES`, so the search for the archive reads more than the
+/// 1 MiB from which it reports what it has read (#563).
+const SEARCH_FIXTURE: &str = "Field Notes Setup.exe";
+const SEARCH_STUB_BYTES: usize = 3 * 1024 * 1024;
+/// The status line while that search runs, before the bytes it has read.
+const SEARCH_STATUS: &str = "Looking for the archive… ";
 /// The folder of the capture folder that holds the volume sets of scenes
 /// 85 and 86, so that Files in scene 79 shows one row for them.
 const VOLUME_FOLDER: &str = "Volume sets";
@@ -691,6 +712,20 @@ fn capture(
         "inputs": "scripts/generate_rar_fixture_inputs.py",
         "sha256": RAR_FIXTURE_SHA256,
         "original_content": true,
+    });
+    let search_fixture = directory.join(SEARCH_FIXTURE);
+    fs::write(
+        &search_fixture,
+        [program_stub(SEARCH_STUB_BYTES), fs::read(&rar_fixture)?].concat(),
+    )?;
+    let search_hash = file_sha256(&search_fixture)?;
+    evidence["search_status_fixture"] = json!({
+        "file": SEARCH_FIXTURE,
+        "program": "synthetic: the first bytes of a Windows program, then zeros; not a RAR self-extractor module",
+        "program_bytes": SEARCH_STUB_BYTES,
+        "archive": RAR_FIXTURE,
+        "archive_sha256": RAR_FIXTURE_SHA256,
+        "sha256": search_hash,
     });
     let sfx_fixture = directory.join(SFX_FIXTURE);
     fs::write(&sfx_fixture, [sfx_stub(), fs::read(&rar_fixture)?].concat())?;
@@ -1434,6 +1469,12 @@ fn capture(
                 verify_volume_fixtures(directory, &volume_hashes, None)?;
                 recorded["volume_fixtures_unchanged_and_staging_removed"] = json!(true);
             }
+            if *scene == "105-archive-search-status" {
+                // The open is held while it searches; it has written
+                // nothing.
+                verify_program_fixture(directory, SEARCH_FIXTURE, &search_hash)?;
+                recorded["search_fixture_unchanged_and_staging_removed"] = json!(true);
+            }
             if *scene == "80-sfx-archive-info" {
                 // The self-extracting RAR replaced scene 79's saved copy.
                 // Opening and reading it change no file and leave no stage.
@@ -1441,7 +1482,8 @@ fn capture(
                 if observed["snapshot_id"] == files["snapshot_id"] {
                     return Err("scene 80 still shows scene 79's saved copy".into());
                 }
-                verify_sfx_fixture(directory, &sfx_hash)?;
+                verify_program_fixture(directory, SFX_FIXTURE, &sfx_hash)?;
+                verify_program_fixture(directory, SEARCH_FIXTURE, &search_hash)?;
                 recorded["sfx_fixture_unchanged_and_staging_removed"] = json!(true);
                 verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
                 recorded["rar_source_and_review_target_unchanged"] = json!(true);
@@ -1467,7 +1509,7 @@ fn capture(
                 reject_save_staging(directory)?;
                 recorded["tar_fixture_unchanged_and_staging_removed"] = json!(true);
             }
-            if *scene == "100-tar-metadata-choice" {
+            if *scene == "100-macos-metadata-choice" {
                 // The choice is asked in front of scene 88's TAR and
                 // canceled; asking reads and writes no archive.
                 let tar = read_json(&clients.join("88-compressed-tar-info.json"))?;
@@ -1572,8 +1614,10 @@ fn capture(
     evidence["rar_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["encrypted_rar_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
-    verify_sfx_fixture(directory, &sfx_hash)?;
+    verify_program_fixture(directory, SFX_FIXTURE, &sfx_hash)?;
     evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
+    verify_program_fixture(directory, SEARCH_FIXTURE, &search_hash)?;
+    evidence["search_status_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
@@ -2323,12 +2367,22 @@ fn validate_scene(
         validate_files_sidebar_state(value)?;
     } else if scene == "80-sfx-archive-info" {
         validate_sfx_info_state(value)?;
+    } else if scene == "105-archive-search-status" {
+        validate_search_status_state(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if scene == "95-split-zip-info" {
         storage::validate_split_zip_info(value)?;
     } else if scene == "99-appledouble-report" {
         storage::validate_apple_double_report(value)?;
+    } else if matches!(
+        scene,
+        "101-macos-metadata-item"
+            | "102-macos-metadata-narrow-dark"
+            | "103-appledouble-file"
+            | "104-appledouble-orphan"
+    ) {
+        storage::validate_metadata_view(value, scene)?;
     } else if matches!(scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
         validate_tar_state(value, scene)?;
     } else if scene != "03-empty-window"
@@ -2912,7 +2966,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "90-new-rar-recovery-volumes"
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
-        | "100-tar-metadata-choice" => "button 1",
+        | "100-macos-metadata-choice" => "button 1",
         // The repair's report puts OK first, as its default button.
         "92-repair-result" | "98-appledouble-review" => "button 0",
         _ => return Ok(()),
@@ -2953,8 +3007,8 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "64-write-limits" {
         return validate_write_limits_state(value);
     }
-    if scene == "100-tar-metadata-choice" {
-        return validate_tar_metadata_state(value);
+    if scene == "100-macos-metadata-choice" {
+        return validate_mac_metadata_state(value);
     }
     if scene.contains("-new-archive-") {
         return validate_new_archive_state(value, scene);
@@ -3018,12 +3072,12 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Scene 100: File > macOS Metadata in TAR… in front of scene 88's TAR
+/// Scene 100: File > macOS Metadata in Archives… in front of scene 88's TAR
 /// (#494). The system's default choice is active, named first and the
 /// default button; macOS offers all three choices, Windows and Linux,
 /// which cannot apply the metadata, two.
-fn validate_tar_metadata_state(value: &Value) -> Result<()> {
-    let alert = &value["tar_metadata"];
+fn validate_mac_metadata_state(value: &Value) -> Result<()> {
+    let alert = &value["mac_metadata"];
     let macos = value["os"] == "macos";
     let actions: &[&str] = if macos {
         &["Apply to Files", "Keep as ._ Files", "Leave Out"]
@@ -3032,22 +3086,22 @@ fn validate_tar_metadata_state(value: &Value) -> Result<()> {
     };
     let active = format!("Active · {} · ", case_of(value, actions[0]));
     if value["snapshot_id"].as_str().is_none_or(str::is_empty) {
-        return Err("macOS Metadata in TAR did not record the open archive snapshot".into());
+        return Err("macOS Metadata in Archives did not record the open archive snapshot".into());
     }
     if value["archive_open"] != true
         || value["archive_name"] != TAR_FIXTURE
-        || alert["question"] != case_of(value, "macOS Metadata in TAR")
+        || alert["question"] != case_of(value, "macOS Metadata in Archives")
         || alert["actions"] != cased(value, actions)
         || alert["default_button"] != case_of(value, actions[0])
         || !alert["detail"].as_str().is_some_and(|detail| {
             detail.starts_with(
-                "A TAR made by macOS tar holds the metadata of its files and folders in ._ files (AppleDouble).",
+                "An archive made on a Mac can hold the metadata of its files and folders in ._ files (AppleDouble), beside each item or in a __MACOSX folder.",
             ) && detail.contains(&active)
                 && detail.contains("Applies to Extract.")
         })
     {
         return Err(
-            "macOS Metadata in TAR did not present the system's choices with its default active"
+            "macOS Metadata in Archives did not present the system's choices with its default active"
                 .into(),
         );
     }
@@ -3735,6 +3789,36 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
     } else {
         Err(format!(
             "80-sfx-archive-info lacks the self-extracting RAR's facts in the Info tab: {value}"
+        )
+        .into())
+    }
+}
+
+/// Scene 105: the open of `SEARCH_FIXTURE` is still running, held after a
+/// report of its search for the archive, and the status line shows that
+/// report: some bytes read of all it will read, which is more than 1 MiB.
+fn validate_search_status_state(value: &Value) -> Result<()> {
+    let search = &value["archive_search"];
+    let scanned = search["scanned_bytes"].as_u64().unwrap_or(0);
+    let total = search["scan_total_bytes"].as_u64().unwrap_or(0);
+    let valid = value["archive_open"] == false
+        && value["snapshot_id"].is_null()
+        && value["opening_archive"] == SEARCH_FIXTURE
+        && value["open_running"] == true
+        && value["workspace_error"].is_null()
+        && total > 1 << 20
+        && total >= SEARCH_STUB_BYTES as u64
+        && (1..total).contains(&scanned)
+        && value["workspace_status"].as_str().is_some_and(|status| {
+            status
+                .strip_prefix(SEARCH_STATUS)
+                .is_some_and(|bytes| bytes.contains(" of ") && bytes.ends_with("MiB"))
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "105-archive-search-status lacks a running search for the archive in the status line: {value}"
         )
         .into())
     }
@@ -4507,18 +4591,24 @@ fn verify_rar_inputs(
 /// the archive is found after it; it runs nothing and holds no RAR
 /// signature.
 fn sfx_stub() -> Vec<u8> {
-    let mut stub = vec![0; SFX_STUB_BYTES];
+    program_stub(SFX_STUB_BYTES)
+}
+
+/// The same start of a program, then zeros to `length` bytes: scene 105's
+/// program is long enough to make the search for the archive report.
+fn program_stub(length: usize) -> Vec<u8> {
+    let mut stub = vec![0; length];
     stub[..2].copy_from_slice(b"MZ");
     stub[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
     stub[0x80..0x84].copy_from_slice(b"PE\0\0");
     stub
 }
 
-/// Scene 80's self-extracting RAR keeps the bytes recorded before the run,
-/// and no save left its private stage beside it.
-fn verify_sfx_fixture(directory: &Path, sfx_hash: &str) -> Result<()> {
-    if file_sha256(&directory.join(SFX_FIXTURE))? != sfx_hash {
-        return Err(format!("the capture changed {SFX_FIXTURE}").into());
+/// The self-extracting RAR `name` of scene 80 or 101 keeps the bytes
+/// recorded before the run, and no save left its private stage beside it.
+fn verify_program_fixture(directory: &Path, name: &str, hash: &str) -> Result<()> {
+    if file_sha256(&directory.join(name))? != hash {
+        return Err(format!("the capture changed {name}").into());
     }
     reject_save_staging(directory)
 }
@@ -5288,7 +5378,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "64-write-limits"
             | "76-rar-save-review"
             | "98-appledouble-review"
-            | "100-tar-metadata-choice"
+            | "100-macos-metadata-choice"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -5835,10 +5925,10 @@ mod tests {
     }
 
     #[test]
-    fn tar_metadata_capture_requires_the_system_choices_with_its_default_first() {
+    fn mac_metadata_capture_requires_the_system_choices_with_its_default_first() {
         let detail = |active: &str, other: &[&str]| {
             let mut detail = format!(
-                "A TAR made by macOS tar holds the metadata of its files and folders in ._ files (AppleDouble).\n\nActive · {active} · neither applied nor written."
+                "An archive made on a Mac can hold the metadata of its files and folders in ._ files (AppleDouble), beside each item or in a __MACOSX folder.\n\nActive · {active} · neither applied nor written."
             );
             for name in other {
                 detail.push_str(&format!("\n\n{name} · effect."));
@@ -5851,66 +5941,66 @@ mod tests {
             "archive_open": true,
             "archive_name": TAR_FIXTURE,
             "snapshot_id": "tar-snapshot",
-            "tar_metadata": {
-                "question": "macOS Metadata in TAR",
+            "mac_metadata": {
+                "question": "macOS Metadata in Archives",
                 "detail": detail("Apply to Files", &["Keep as ._ Files", "Leave Out"]),
                 "details": null,
                 "actions": ["Apply to Files", "Keep as ._ Files", "Leave Out"],
                 "default_button": "Apply to Files",
             },
         });
-        assert!(alert_scene("100-tar-metadata-choice"));
-        assert_eq!(expected_theme("100-tar-metadata-choice"), "light");
-        assert!(validate_alert_state(&scene, "100-tar-metadata-choice").is_ok());
+        assert!(alert_scene("100-macos-metadata-choice"));
+        assert_eq!(expected_theme("100-macos-metadata-choice"), "light");
+        assert!(validate_alert_state(&scene, "100-macos-metadata-choice").is_ok());
         assert_eq!(
-            mac_sheet_flag("100-tar-metadata-choice"),
+            mac_sheet_flag("100-macos-metadata-choice"),
             Some("--sheet-region")
         );
         // Cancel, AppKit's second button, keeps the choice.
         let sheet = |answer: &str| json!({"default_button": "Apply to Files", "answer": answer});
-        assert!(validate_sheet_buttons(&sheet("button 1"), "100-tar-metadata-choice").is_ok());
-        assert!(validate_sheet_buttons(&sheet("button 0"), "100-tar-metadata-choice").is_err());
+        assert!(validate_sheet_buttons(&sheet("button 1"), "100-macos-metadata-choice").is_ok());
+        assert!(validate_sheet_buttons(&sheet("button 0"), "100-macos-metadata-choice").is_err());
         for (pointer, invalid) in [
             ("/archive_open", json!(false)),
             ("/archive_name", json!("workspace-demo.zip")),
             ("/snapshot_id", Value::Null),
             ("/snapshot_id", json!("")),
-            ("/tar_metadata/question", json!("TAR Metadata")),
-            ("/tar_metadata/default_button", json!("Leave Out")),
+            ("/mac_metadata/question", json!("Archive Metadata")),
+            ("/mac_metadata/default_button", json!("Leave Out")),
             (
-                "/tar_metadata/actions",
+                "/mac_metadata/actions",
                 json!(["Keep as ._ Files", "Leave Out"]),
             ),
             (
-                "/tar_metadata/detail",
+                "/mac_metadata/detail",
                 json!(detail("Leave Out", &["Apply to Files"])),
             ),
         ] {
             let mut changed = scene.clone();
             *changed.pointer_mut(pointer).unwrap() = invalid;
-            assert!(validate_tar_metadata_state(&changed).is_err(), "{pointer}");
+            assert!(validate_mac_metadata_state(&changed).is_err(), "{pointer}");
         }
 
         // Windows and Linux cannot apply the metadata: two choices, Leave
         // Out first; Windows writes them in sentence case.
         scene["os"] = json!("linux");
-        assert!(validate_tar_metadata_state(&scene).is_err());
-        scene["tar_metadata"] = json!({
-            "question": "macOS Metadata in TAR",
+        assert!(validate_mac_metadata_state(&scene).is_err());
+        scene["mac_metadata"] = json!({
+            "question": "macOS Metadata in Archives",
             "detail": detail("Leave Out", &["Keep as ._ Files"]),
             "actions": ["Leave Out", "Keep as ._ Files"],
             "default_button": "Leave Out",
         });
-        assert!(validate_tar_metadata_state(&scene).is_ok());
+        assert!(validate_mac_metadata_state(&scene).is_ok());
         scene["os"] = json!("windows");
-        assert!(validate_tar_metadata_state(&scene).is_err());
-        scene["tar_metadata"] = json!({
-            "question": "macOS metadata in TAR",
+        assert!(validate_mac_metadata_state(&scene).is_err());
+        scene["mac_metadata"] = json!({
+            "question": "macOS metadata in archives",
             "detail": detail("Leave out", &["Keep as ._ files"]),
             "actions": ["Leave out", "Keep as ._ files"],
             "default_button": "Leave out",
         });
-        assert!(validate_tar_metadata_state(&scene).is_ok());
+        assert!(validate_mac_metadata_state(&scene).is_ok());
     }
 
     /// Every New Archive alert is an AppKit sheet whose window-ID
@@ -8103,6 +8193,88 @@ mod tests {
         assert_eq!(&sfx[SFX_STUB_BYTES..], archive.as_slice());
     }
 
+    fn search_status_scene() -> Value {
+        let mut status = scene();
+        status["scene"] = json!("105-archive-search-status");
+        status["archive_open"] = json!(false);
+        status["snapshot_id"] = json!(null);
+        status["opening_archive"] = json!(SEARCH_FIXTURE);
+        status["open_running"] = json!(true);
+        status["workspace_error"] = json!(null);
+        status["workspace_status"] = json!("Looking for the archive… 64.0 KiB of 3.0 MiB");
+        status["archive_search"] = json!({
+            "scanned_bytes": 65_536,
+            "scan_total_bytes": 3_160_000,
+        });
+        status
+    }
+
+    #[test]
+    fn the_search_status_scene_shows_a_running_search_before_scene_80() {
+        let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+        let files = names
+            .iter()
+            .position(|name| *name == "79-files-sidebar-archives")
+            .unwrap();
+        assert_eq!(
+            names[files + 1..files + 3],
+            ["105-archive-search-status", "80-sfx-archive-info"]
+        );
+        assert!(!alert_scene("105-archive-search-status"));
+        assert_eq!(expected_theme("105-archive-search-status"), "light");
+        let status = search_status_scene();
+        assert!(validate_scene(&status, "105-archive-search-status", None, [1280, 800]).is_ok());
+        assert!(validate_scene(&status, "80-sfx-archive-info", None, [1280, 800]).is_err());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/snapshot_id", json!("opened")),
+            ("/opening_archive", json!(SFX_FIXTURE)),
+            ("/open_running", json!(false)),
+            ("/workspace_error", json!("Could not open the file")),
+            (
+                "/workspace_status",
+                json!("Reading archive metadata… 64.0 KiB of 3.0 MiB"),
+            ),
+            (
+                "/workspace_status",
+                json!("Looking for the archive… 64.0 KiB"),
+            ),
+            ("/archive_search/scanned_bytes", json!(0)),
+            ("/archive_search/scanned_bytes", json!(3_160_000)),
+            ("/archive_search/scan_total_bytes", json!(1 << 20)),
+            ("/archive_search/scan_total_bytes", json!(null)),
+        ] {
+            let mut invalid = status.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value.clone();
+            assert!(
+                validate_scene(&invalid, "105-archive-search-status", None, [1280, 800]).is_err(),
+                "{pointer}: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_search_fixture_has_a_long_program_before_the_field_notes_rar() {
+        let stub = program_stub(SEARCH_STUB_BYTES);
+        assert_eq!(stub.len(), SEARCH_STUB_BYTES);
+        assert_eq!(stub[..SFX_STUB_BYTES], sfx_stub()[..]);
+        // Longer than the 1 MiB from which the search reports.
+        const { assert!(SEARCH_STUB_BYTES > 1 << 20) };
+        assert!(
+            !stub
+                .windows(4)
+                .any(|window| window == b"Rar!" || window == b"RE~^"),
+            "the stub must hold no RAR signature"
+        );
+        let archive = decode_hex(include_str!("../../tests/fixtures/rar-field-notes.hex")).unwrap();
+        let file = [stub, archive].concat();
+        assert_eq!(
+            file.windows(7)
+                .position(|window| window == b"Rar!\x1a\x07\x01"),
+            Some(SEARCH_STUB_BYTES)
+        );
+    }
+
     #[test]
     fn the_sfx_fixture_must_keep_its_bytes_and_leave_no_stage() {
         let directory =
@@ -8113,23 +8285,23 @@ mod tests {
         let mut bytes = [sfx_stub(), b"Rar!\x1a\x07\x01\x00".to_vec()].concat();
         fs::write(&path, &bytes).unwrap();
         let hash = file_sha256(&path).unwrap();
-        verify_sfx_fixture(&directory, &hash).unwrap();
+        verify_program_fixture(&directory, SFX_FIXTURE, &hash).unwrap();
 
         // A changed byte.
         bytes[SFX_STUB_BYTES] ^= 0xff;
         fs::write(&path, &bytes).unwrap();
-        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        assert!(verify_program_fixture(&directory, SFX_FIXTURE, &hash).is_err());
         bytes[SFX_STUB_BYTES] ^= 0xff;
         fs::write(&path, &bytes).unwrap();
-        verify_sfx_fixture(&directory, &hash).unwrap();
+        verify_program_fixture(&directory, SFX_FIXTURE, &hash).unwrap();
         // A stage left beside it.
         let stage = directory.join(".arcforge-save-left");
         fs::create_dir(&stage).unwrap();
-        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        assert!(verify_program_fixture(&directory, SFX_FIXTURE, &hash).is_err());
         fs::remove_dir(&stage).unwrap();
         // The file is gone.
         fs::remove_file(&path).unwrap();
-        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        assert!(verify_program_fixture(&directory, SFX_FIXTURE, &hash).is_err());
         fs::remove_dir_all(&directory).unwrap();
     }
 
@@ -8589,7 +8761,7 @@ mod tests {
             .position(|name| *name == "88-compressed-tar-info")
             .unwrap();
         // The macOS metadata choice is asked in front of the TAR first.
-        assert_eq!(names[tar + 1], "100-tar-metadata-choice");
+        assert_eq!(names[tar + 1], "100-macos-metadata-choice");
         assert_eq!(
             names[tar + 2..tar + 6],
             [

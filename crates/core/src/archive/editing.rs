@@ -19,7 +19,22 @@ pub type NewFolders = BTreeSet<Arc<str>>;
 pub(crate) static NO_NEW_FOLDERS: NewFolders = NewFolders::new();
 
 /// The longest comment a classic ZIP end record can hold.
-pub const MAX_ARCHIVE_COMMENT_BYTES: usize = u16::MAX as usize;
+pub const MAX_ZIP_COMMENT_BYTES: usize = u16::MAX as usize;
+
+/// The longest archive comment official RAR writes, for RAR 5 and for RAR
+/// 2.9 to 4, whose comment records have sizes of 32 bits or more. RAR 7.23's
+/// rar.txt says of the `c` command: "Comment length is limited to 256 KB."
+/// UnRAR 7.23 defines the same number, `MAXCMTSIZE 0x40000`, in rardefs.hpp.
+pub const MAX_RAR_COMMENT_BYTES: usize = 0x40000;
+
+/// The longest comment a RAR 1.5 or 2.0 archive holds. Its comment block
+/// records its size in a 16-bit header size that also covers the block's 13
+/// bytes of fields, and rars writes the text there as it is.
+pub const MAX_RAR15_COMMENT_BYTES: usize = u16::MAX as usize - 13;
+
+/// The longest archive comment any format ArcForge edits takes. Each archive
+/// has its own limit; see [`ArchiveSnapshot::archive_comment_limit`].
+pub const MAX_ARCHIVE_COMMENT_BYTES: usize = MAX_RAR_COMMENT_BYTES;
 
 #[derive(Clone, Copy)]
 pub struct ArchiveEdits<'a> {
@@ -460,9 +475,9 @@ pub fn validate_archive_comment(
 
 /// The ZIP rules for an archive comment, shared with the writer.
 pub(crate) fn check_archive_comment(comment: &str) -> Result<(), ArchiveError> {
-    if comment.len() > MAX_ARCHIVE_COMMENT_BYTES {
+    if comment.len() > MAX_ZIP_COMMENT_BYTES {
         return Err(ArchiveError::LimitExceeded(format!(
-            "archive comment longer than {MAX_ARCHIVE_COMMENT_BYTES} bytes of UTF-8"
+            "archive comment longer than {MAX_ZIP_COMMENT_BYTES} bytes of UTF-8, the most a ZIP end record holds"
         )));
     }
     // Readers find the end record by scanning back for its signature, so a

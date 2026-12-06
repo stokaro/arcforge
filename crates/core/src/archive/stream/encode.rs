@@ -790,13 +790,15 @@ fn write_stream(
     })
 }
 
-/// Open the verified stage as the document the caller shows.
+/// Open the verified stage as the document the caller shows. This is the
+/// end of a create the user started and waits for, so the open has no
+/// limit of its own, as an open the user starts has none.
 fn open_created(
     source: ProviderSource,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let path = source.path.clone();
-    let limits = ArchiveLimits::default();
+    let limits = ArchiveLimits::user_started();
     let policy = FilenamePolicy::default();
     let opened = StreamProvider.open(source, &policy, &limits, cancel, None)?;
     let descriptor = StreamProvider.descriptor();

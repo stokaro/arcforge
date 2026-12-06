@@ -122,8 +122,9 @@ fn comments_that_do_not_fit_or_contain_an_end_record_signature_create_no_output(
     let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
     let archive = TempArchive::new(&fixture.bytes);
     let source = archive.open();
-    let too_long = "x".repeat(MAX_ARCHIVE_COMMENT_BYTES + 1);
-    assert!(validate_archive_comment(&source, &"x".repeat(MAX_ARCHIVE_COMMENT_BYTES)).is_ok());
+    let too_long = "x".repeat(MAX_ZIP_COMMENT_BYTES + 1);
+    assert!(validate_archive_comment(&source, &"x".repeat(MAX_ZIP_COMMENT_BYTES)).is_ok());
+    assert_eq!(source.archive_comment_limit(), Some(MAX_ZIP_COMMENT_BYTES));
     for comment in [
         too_long.as_str(),
         "before PK\u{5}\u{6} after",

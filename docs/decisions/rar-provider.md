@@ -75,10 +75,14 @@ drops it when it updates the archive.
 
 - **Levels follow RAR.** The default `CompressionTuning::RarLike`, which
   ArcForge added and upstream merged (bitplane/rars#1001), with ArcForge's
-  level 3 to 5 settings on top (#403), makes levels 1 to 5 pack within 0.9
-  percent of RAR 7.23 at the same level. UnRAR 7.23 reads every archive rars wrote in the
-  evaluation: all levels, solid, volumes, passwords, encrypted headers,
-  comments, BLAKE2, lock, quick open and recovery records.
+  level 3 to 5 settings on top (#403), makes levels 1, 2, 4 and 5 pack
+  within 0.9 percent of RAR 7.23 at the same level on the evaluation's
+  benchmark set. Level 3, which parses lazily since rars `fda3ff61` where
+  that packs smaller or codes faster, packs that set 1.3 percent smaller
+  than RAR, but source code and executables about 8 percent larger, as it
+  did before (#403). UnRAR 7.23 reads every archive rars
+  wrote in the evaluation: all levels, solid, volumes, passwords, encrypted
+  headers, comments, BLAKE2, lock, quick open and recovery records.
 - **A smaller path is offered separately.** rars's own ladder
   (`CompressionTuning::Rars`) packs 3 to 5 percent smaller than RAR at the
   same level, at 3.4 to 5.9 times RAR's CPU time. Upstream dropped it
@@ -114,8 +118,13 @@ drops it when it updates the archive.
 With the RAR-like tuning, levels 1 and 2 create archives as fast as official
 RAR. At adoption levels 3 to 5 took 1.3 to 2.2 times its wall and CPU time
 on a quiet machine. Since #403 they take 0.73 to 1.17 times its wall time
-and 0.90 to 1.17 times its CPU time, except non-solid level 3, which uses
-1.25 to 1.36 times its CPU time.
+and 0.90 to 1.17 times its CPU time, except non-solid level 3, which used
+1.25 to 1.36 times its CPU time until its lazy parse (rars `fda3ff61`). On
+the same data level 3 now takes 0.74 and 0.72 times RAR 7.23's wall time
+and 0.82 and 0.63 times its CPU time, non-solid and solid, and up to 1.2
+times either on word text and source code. Executables, which it codes as
+before, take 1.3 to 1.6 times RAR's time, and on source code levels 4 and 5
+still take 2.5 and 3.0 times its CPU time (#403).
 
 ### Editing: adopt, through ArcForge's build
 
@@ -268,10 +277,13 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
 #49 (passwords for convert mode). New work found by the evaluation:
 
 - #402: write quick-open data under header encryption, so archives with both
-  can be edited. Done: ArcForge's copy of rars writes it, and ArcForge edits
-  RAR 5 archives with encrypted headers.
+  can be edited. Done: upstream merged ArcForge's change as
+  bitplane/rars#1096, and ArcForge edits RAR 5 archives with encrypted
+  headers.
 - #403: bring the RAR-like levels 3 to 5 to RAR's time: the match finder and
-  a parallel lazy parse.
+  a parallel lazy parse. Level 3 parses lazily since rars `fda3ff61` where
+  that packs smaller or codes faster; source code and executables at level
+  3, and levels 4 and 5 on source code, remain.
 - #404: warn about solid RAR 4 in tools built on libarchive, and follow
   [libarchive/libarchive#3936](https://github.com/libarchive/libarchive/pull/3936)
   to a release.

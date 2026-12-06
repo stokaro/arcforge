@@ -1,0 +1,330 @@
+# macOS metadata in archives (AppleDouble)
+
+macOS keeps the extended attributes, Finder info and resource fork of a
+file or folder outside its data. When a tool stores the item somewhere
+that cannot hold them, it writes them to an AppleDouble file, `._name`,
+next to the item. ArcForge reads, associates, inspects and extracts these
+files the same way in every format it opens: ZIP and ZIP64, 7z, RAR, and
+TAR raw or compressed (#494, #553).
+
+| Who wrote the archive | Where the AppleDouble files are |
+| --- | --- |
+| macOS `tar` (bsdtar) | `folder/._name` just before `folder/name`, and `._.` for the folder the archive was made from ([TAR](tar.md#macos-metadata-appledouble)) |
+| Finder's Compress, `ditto -c -k --sequesterRsrc` | `__MACOSX/folder/._name` for `folder/name`, after the items |
+| `ditto -c -k` | `folder/._name` beside `folder/name`, after the item |
+| Any tool, after a copy to a volume without extended attributes (FAT, exFAT, SMB) | `folder/._name` beside `folder/name`, in any order |
+
+The layout is [RFC 1740](https://www.rfc-editor.org/rfc/rfc1740) version 2,
+with the extended attributes after the Finder info under the `ATTR` header
+that Apple's copyfile writes.
+
+## Names propose, bytes decide
+
+A member is an AppleDouble file only when all of these hold:
+
+- It is a regular file, not a folder, link or special file, and its name
+  passed the [filename policy](zip-browser.md#filename-policy-and-metadata-revisions) as resolved.
+- Its last name is `._` and at least one more character. `folder/._name`
+  describes `folder/name`; `folder/._.` describes `folder`, and `._.` at the
+  top the folder the archive was made from.
+- When its path starts with a top-level `__MACOSX/`, that folder is taken
+  off first: `__MACOSX/Notes/._a.txt` describes `Notes/a.txt`. A folder
+  named `__MACOSX` anywhere else is an ordinary folder.
+- Its data, at most 32 MiB, is AppleDouble version 2 that holds only
+  metadata, as [portable cleanup](zip-browser.md#portable-cleanup) tests it,
+  and more: no data fork, no record of unknown kind, no records that
+  overlap, nothing but zero padding between or after the records, and
+  inside the Finder info record nothing its attributes do not account for.
+
+Names match byte for byte after the provider decoded them, so case and
+Unicode normalization must agree, as they do when one file system wrote
+both. When a later entry replaces an earlier one with the same path (a TAR
+that `tar -r` appended to), only the latest counts.
+
+A member that passes is associated with what it describes only when that is
+clear:
+
+| The archive has | The member is | Extraction |
+| --- | --- | --- |
+| exactly one entry with the described path, and no other member for it | the metadata of that entry | applies, keeps or leaves it out as chosen |
+| `._.` at the top, and no other such member | the metadata of the extraction's folder | the same; with **Directly in** the folder exists, so it keeps its own metadata |
+| no entry for the path, but items inside it | the metadata of a folder without an entry of its own | an ordinary file |
+| nothing at that path | an orphan: "No matching item" | an ordinary file |
+| two entries with the path, or two members for it, such as `Notes/._a.txt` and `__MACOSX/Notes/._a.txt` | ambiguous | each is an ordinary file |
+
+A name prefix, a `__MACOSX` folder or a size alone never makes metadata.
+Every `._` file that fails a test, cannot be read or is not associated is an
+ordinary file on every system and under every choice: it is extracted with
+every byte, previewed and exported like any file, and never hidden or
+dropped. `._.` cannot be written as a file, because the path policy refuses
+a name that ends in a dot; it is then listed as not written
+(`trailing_dot`).
+
+## When members are read
+
+A TAR is read start to end to list it, so it checks each `._` member that
+starts with the AppleDouble header as it passes. ZIP, ZIP64, 7z and RAR
+list their entries without reading data; their members are read when
+something needs them:
+
+- An extraction that applies or leaves out macOS metadata reads the members
+  of its selection first, in one pass through the archive's normal stream:
+  the same password, integrity checks, read and time limits, Cancel and
+  source identity check as the extraction. A solid 7z block or solid RAR is
+  decoded once for that pass, up to the last member it needs. The review
+  and the extraction show the pass as **Reading macOS metadata**, with the
+  `._` files read and the bytes decoded, in the desktop's sheet and on the
+  CLI's progress line, and Cancel stops it before anything is written.
+- Keep as ._ Files reads no member first: it writes each one with its exact
+  bytes whatever they hold, so a member of an item is listed as kept by its
+  name. Only `._.` is read, as no file may have that name: metadata there
+  is left out (`trailing_dot`), and anything else is refused by the path
+  policy like any other name that ends in a dot.
+- The inspector reads the member it shows, and the member of the item it
+  shows: a member of at most 1 MiB that an automatic preview could read
+  within its budget at once, a larger one when Read Metadata is chosen,
+  with progress and Cancel. See [the inspector](#the-inspector).
+- `arcforge-cli info --entry ID` reads the selected members and those that
+  describe the selected entries.
+
+What a read finds stays with the open document, so a later extraction, the
+Kind column and `info` do not read the member again. The document keeps
+what the member holds, not its bytes: the inspector reads the bytes to
+show them, once for each member while the document is open, and so does
+an extraction that applies them. Only a result a later read would repeat
+is kept:
+
+- An encrypted member waits for the password and is listed as locked; a
+  missing or wrong password never makes it metadata.
+- A member whose checksum or decoding fails is unreadable and an ordinary
+  file. So is one the archive's format provider cannot read at all, such as
+  a member stored with a compression method ArcForge does not decode or one
+  that continues in a volume the archive was not opened with; it is not
+  part of the pass.
+- With Apply, a selected item whose member is unreadable is extracted
+  without that metadata, as with Leave Out, and the review and the report
+  warn: "The macOS metadata of … in … is not applied", with the reason. A
+  member that was itself selected, or every member under Extract All, is
+  extracted as an ordinary file and fails like any other file that cannot
+  be read.
+- A canceled pass, an archive that changed on disk or any failure keeps
+  nothing, and the extraction stops before it writes anything.
+
+This is a decision made without the owner and can be revised: under Apply
+and Leave Out the read before the extraction is a separate pass, so the
+first extraction of a solid archive with `._` members decodes the solid
+stream up to the last member twice. Measured on macOS 27.2 with a release
+build, for a 256 MiB text file followed by one `._` member: a solid 7z
+(LZMA2, level 5) took 5.3 to 5.7 s to extract with Leave Out against 2.7 to
+2.9 s with Keep, which reads nothing first, and the read alone took 2.6 s;
+a solid RAR 5 took 0.6 to 1.5 s against 0.3 to 0.6 s, the read alone 0.3 s.
+The cost is one decode of the stream up to the last member, and nothing
+when the members come first, as `._` names sort before most others.
+
+Deciding while the extraction streams instead (members are at most 32 MiB
+and could be held in memory) was evaluated and not adopted, as it is not
+sound under the extraction's contracts:
+
+- The plan the review shows and the extraction checks before it writes
+  anything depends on which members hold metadata. A member that does not
+  is an ordinary file: its path, conflict choice, free space and output
+  count are checked up front, and an error means nothing was written. To
+  decide later, every member would have to be planned as a possible
+  output, so a `._` file already in the destination would block or ask
+  about a member that is then never written.
+- Apply sets metadata on the item after the item is written. Members
+  usually come before their items, so each would have to be held until its
+  item is written: one member is bounded, but their number is not, so
+  memory use would no longer be.
+- The review must say what happens to each member before the extraction
+  starts, so it reads them anyway; the desktop always reviews an archive
+  with members, and the extraction after it reuses what the review read.
+  Deciding while streaming would save the second decode only for a CLI
+  extraction run without `--dry-run` first.
+
+A TAR has no second pass, as its listing read the members.
+
+## Extraction choice
+
+What extraction does with associated members is one setting for every
+format, **File > macOS Metadata in Archives…** in the desktop (Windows:
+"macOS metadata in archives…") and `extract --apple-double apply|keep|skip`
+in the CLI. It was **macOS Metadata in TAR…** while it covered only TAR;
+the choice saved then carries over unchanged.
+
+| Choice | CLI | Systems | Default | What happens to each member |
+| --- | --- | --- | --- | --- |
+| Apply to Files | `apply` | macOS | macOS | set as the metadata of the file or folder it describes; no `._` file is written |
+| Keep as ._ Files | `keep` | every system | none | written as an ordinary file with its exact bytes |
+| Leave Out | `skip` | every system | Windows and Linux | neither applied nor written |
+
+Windows and Linux store no macOS metadata, so they do not offer Apply to
+Files: the desktop alert has two choices there, and the CLI refuses
+`--apple-double apply` with a usage error (exit status 2). A choice saved on
+a Mac that the system does not offer falls back to the system's default.
+The desktop alert states the current choice and makes it the default
+button; Cancel keeps it. The choice is saved with the other settings, and
+Reset Settings returns it to the system's default.
+
+With **Apply to Files** or **Leave Out**, a member is not an output: it
+takes no part in the placement, the name collision checks or the list of
+existing items. A `__MACOSX` folder that held only members, and so has
+nothing to write, is not created and is reported as skipped
+(`mac_metadata_folder`). With **Keep as ._ Files**, each member is an output
+like any other file: it goes through the same path policy, collision
+checks, placement, conflict choices and **Keep both** names, and its bytes
+are written unchanged, `__MACOSX` folders included.
+
+### Partial selection
+
+| Selected | Apply to Files | Keep as ._ Files | Leave Out |
+| --- | --- | --- | --- |
+| Everything | every associated member applied | every member written | every associated member left out |
+| A file | its member applied too, wherever it is | the file alone | the file alone |
+| A folder | the members of the folder and of everything in it applied, a folder's own `._Folder` or `__MACOSX/._Folder` outside the folder included | the folder's contents as selected, members inside it written | members inside it left out |
+| A member alone | nothing written; the member is `not_extracted` | the member written as a file | nothing written |
+
+Selecting a member never extracts its item. Only everything brings the
+member of the extraction's folder (`._.` at the top).
+
+### Review and report
+
+What happens to each member is listed in the review and in the report:
+
+- With Apply to Files, the extended attributes, the Finder info
+  (`com.apple.FinderInfo`) and the resource fork (`com.apple.ResourceFork`,
+  files only) are set on the file or folder the extraction writes, after
+  placement and the conflict choices: a **Keep both** copy gets them under
+  its new name. They are set through the open file before its mode is
+  restored and before a replacement takes the old name. A member stored
+  after its item is applied to the item written earlier, reopened without
+  following links and checked to be the same file or folder. The
+  quarantine attribute is never applied: the download mark comes only from
+  the archive file. ACLs (`com.apple.acl.text`) and attributes the system
+  manages (`com.apple.provenance`, `com.apple.rootless`, `com.apple.macl`)
+  are listed as not applied.
+- An item the extraction does not write keeps its own metadata: a skipped
+  file, a folder merged with one that exists, and the folder chosen for
+  **Directly in** (`existed`, `not_written`). A member whose item is not
+  extracted, or a folder's member in a flat extraction, is `not_extracted`.
+  Records macOS keeps no attribute for, such as a comment or file dates, are
+  listed as not applied. A member that would make the members waiting for
+  their items exceed 64 MiB is left out as `too_large`.
+- With Keep as ._ Files, each member is `kept` with the path it was written
+  to, a **Keep both** name included. A member whose file is not written is
+  `file_not_written`; `._.` is `trailing_dot`.
+- With Leave Out, every associated member is `left_out`.
+
+`extract --dry-run` prints `macOS metadata PATH: apply to ITEM`,
+`keep as file OUTPUT` or `leave out (REASON)` for each member, and the
+report prints what was applied to which item, which file was kept and what
+was left out. With `--json`, the preview and the report carry
+`apple_double`: each member's `path`, the output it `describes` (empty for
+the destination folder), and `action` or `result`, as for a
+[TAR](tar.md#macos-metadata-appledouble). In the desktop, the metadata
+review and the finished extraction sheet say how many members were
+applied, kept or left out and why, and the review of an archive with
+members names the choice that applies and the menu item that changes it.
+
+## Entry properties
+
+Entry properties carry the association for the desktop and
+`arcforge-cli info --json` alike:
+
+- `apple_double`, for an entry named like an AppleDouble file: its `path`,
+  its `layout` (`beside` or `sequestered`), the path it `describes`, its
+  `target` (`entry` with an `entry_id`, `root`, `implicit_folder`,
+  `missing`, or `ambiguous` with the `items` and `members`), and its
+  `content`: `not_read`, `locked`, `too_large`, `metadata` with a `summary`
+  (`finder_info`, `resource_fork_bytes`, each attribute's `name` and
+  `bytes`, and `other_records`), `not_apple_double`, `not_metadata` or
+  `unreadable` with a `reason`.
+- `apple_double_members`, for an entry that members describe: their IDs,
+  more than one when the association is ambiguous.
+
+Without `--entry`, `info` reads nothing, so a ZIP, 7z or RAR member's
+content is `not_read` until something reads it. The text output of
+`info --entry ID` adds a line for each selected member or described entry.
+
+## The inspector
+
+The inspector shows what a member holds, decoded, in two places
+([decision](decisions/apple-double-viewer.md)):
+
+- On a file or folder that a member describes, a **macOS Metadata** section
+  under the property card names the member, with **Show AppleDouble File**,
+  and lists its metadata. An item with two members lists both and says
+  that extraction applies neither.
+- On the member, the Kind is **macOS metadata (AppleDouble)** once its bytes
+  are verified and **AppleDouble file** before; a member whose bytes are not
+  AppleDouble keeps the kind of its extension and its preview. Its File tab
+  shows **Metadata for “name”** with **Show “name”**, or **No matching
+  item**, or the members that compete with it, then the metadata. The Hex
+  tab and the detached preview show its raw bytes, and Open and Open With
+  give another app a temporary copy of its exact bytes, whatever the
+  extraction choice.
+
+The metadata is listed in groups: Finder info, field by field with each
+field's bytes; each extended attribute with its exact name, its form (text,
+property list, binary) and size, and, for names macOS gives a meaning, that
+meaning in words (Finder tags with their colors, where a download came
+from, the quarantine record, the last-opened date); the resource fork; other
+records; and what could not be read. A value opens as text, as a tree of
+its property list (at most 2,000 values shown, all of them copied, and the
+first 32 bytes of a data value in its row), or as hex rows, 64 KiB of text
+or 4 KiB of hex to a page with Previous and Next.
+An attribute that extraction never sets says why. A damaged member shows
+everything it holds up to the damage and why it is an ordinary file.
+
+Each value's context menu has **Copy Name**, **Copy Value** (the text, the
+tree as indented text with every data value whole, or hex rows, made on a
+thread of its own) and **Export Value…**, which writes the
+value's exact bytes to the file the platform's save panel confirms, staged
+beside it and renamed into place, with the free-space reserve extraction
+keeps on its volume. The
+section is the same under every extraction choice and never says or implies
+that the metadata is set on a file on disk.
+
+An encrypted member says **Encrypted.** and offers **Enter Password…**. A
+member larger than 32 MiB is not metadata and is not read here: macOS
+metadata takes less, as a resource fork holds at most 16 MiB, so the
+inspector says so and calls it an ordinary file. A record table longer
+than 4,096 records shows the first 4,096 and says how many it has. A read runs
+on its own thread and is canceled when the selection changes or a file
+operation starts; a canceled read keeps nothing and can be started again.
+
+## Limits
+
+- A folder that has no entry of its own in the archive gets no metadata
+  from its member; the member is an ordinary file.
+- What the inspector holds for a member stays proportional to its size:
+  text and data are shown from the member's bytes, not copied; bytes that
+  two attribute entries share, which no tool writes, are shown once, with
+  the first; and decoding a member's property lists and meanings produces
+  at most 16 MiB, counting a shared object each time it is shown. A value
+  past that is shown as bytes with the reason, and Copy Value and Export
+  Value… still give it whole. At most 100 problems are listed, then
+  counted.
+- Until its members are read, the desktop counts a ZIP, 7z or RAR member as
+  an item when it decides whether **Automatic** placement needs a new folder.
+  Once they are read, a `__MACOSX` folder that holds only metadata is not an
+  item, as it writes nothing, unless Keep as ._ Files is chosen.
+- Creating an archive writes no AppleDouble files, and extraction never
+  changes the archive. Removing the files from a ZIP is
+  [portable cleanup](zip-browser.md#portable-cleanup), a separate edit.
+
+## Fixtures
+
+The tests build ZIP, 7z, RAR (solid, not solid and encrypted) and TAR
+archives from the same folder of items and members at run time. Two ZIPs
+that `ditto` wrote on macOS 27.2.1 (build 26B131) are committed as hex:
+`tests/fixtures/ditto-macos-appledouble-beside.zip.hex` from
+`ditto -c -k root ditto-beside.zip` and
+`tests/fixtures/ditto-macos-appledouble-sequestered.zip.hex` from
+`ditto -c -k --sequesterRsrc root ditto-sequestered.zip`. The folder
+`root` held `Notes/a.txt` with Finder info `TEXTttxt` and
+`com.example.note`, `Notes/b.txt` with an 8-byte resource fork,
+`Notes/Sub/d.txt` with `_kMDItemUserTags` and `kMDItemWhereFroms` binary
+property lists, `Notes/Sub` with `com.example.sub` and `Notes` with
+`com.example.folder` and Finder info whose last byte is `0x0c`; macOS
+added `com.apple.provenance`.
