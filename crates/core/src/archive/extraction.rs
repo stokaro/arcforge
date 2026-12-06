@@ -21,6 +21,7 @@ use same_file::Handle;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
+use super::apple_double_index::{read_members, unread_members};
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
@@ -35,7 +36,7 @@ use super::{
     AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot,
     CancellationToken, DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink, EntryStream,
     MetadataOperation, MetadataPolicy, ModifiedTime, NameState, SEQUESTERED_FOLDER, StreamLimits,
-    StreamProgress, StreamedEntry, WorkProgressSink, begin_stream, check_apple_double,
+    StreamProgress, StreamedEntry, begin_stream,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -148,6 +149,12 @@ struct OutputNode {
 #[serde(rename_all = "snake_case")]
 pub enum ExtractionPhase {
     Checking,
+    /// Reading the AppleDouble members the extraction involves, to learn
+    /// which hold macOS metadata, before anything is planned or written.
+    /// `completed_entries` and `total_entries` count the members, and
+    /// `bytes_written` counts the bytes decoded to read them, with no
+    /// total, since a solid archive decodes the files before them too.
+    ReadingMetadata,
     Extracting,
     Finalizing,
 }
@@ -437,7 +444,15 @@ pub(crate) fn plan_with_apple_double(
         apple_double,
         ..Layout::default()
     };
-    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let selection = apple_double_selection(
+        snapshot,
+        selection,
+        layout,
+        limits,
+        cancel,
+        started,
+        &mut |_| {},
+    )?;
     let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     let mut stream_limits = limits.stream.clone();
     stream_limits.operation_timeout = stream_limits
@@ -1166,6 +1181,9 @@ fn drop_metadata_folders(
 /// item is added, even when its row was not selected, such as a folder's
 /// member beside the folder or under `__MACOSX`. Selecting a member alone
 /// never adds the item it describes. Keep and Leave Out keep the selection.
+///
+/// The members are read in one pass, reported to `progress` as
+/// [`ExtractionPhase::ReadingMetadata`].
 fn apple_double_selection(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -1173,6 +1191,7 @@ fn apple_double_selection(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
+    progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<ExtractionSelection, ArchiveError> {
     if !snapshot.has_apple_double() {
         return Ok(selection.clone());
@@ -1194,13 +1213,27 @@ fn apple_double_selection(
     stream_limits.operation_timeout = stream_limits
         .operation_timeout
         .saturating_sub(started.elapsed());
-    check_apple_double(
-        snapshot,
-        members.iter().copied(),
-        &stream_limits,
-        cancel,
-        &WorkProgressSink::default(),
-    )?;
+    let unread = unread_members(snapshot, members.iter().copied());
+    if !unread.is_empty() {
+        read_members(snapshot, &unread, &stream_limits, cancel, &mut |read| {
+            progress(ExtractionProgress {
+                phase: ExtractionPhase::ReadingMetadata,
+                completed_entries: read.done,
+                total_entries: read.total,
+                bytes_written: read.bytes,
+                total_bytes: 0,
+                current_entry: read.current,
+            });
+        })?;
+        progress(ExtractionProgress {
+            phase: ExtractionPhase::Checking,
+            completed_entries: 0,
+            total_entries: 0,
+            bytes_written: 0,
+            total_bytes: 0,
+            current_entry: None,
+        });
+    }
     if !apply || *selection == ExtractionSelection::All {
         return Ok(selection.clone());
     }
@@ -1514,10 +1547,34 @@ pub fn preview_extraction(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ExtractionPreview, ArchiveError> {
+    preview_extraction_with_progress(
+        snapshot,
+        selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        &mut |_| {},
+    )
+}
+
+/// [`preview_extraction`], reporting the work that takes time, reading the
+/// AppleDouble members it involves, to `progress`.
+pub fn preview_extraction_with_progress(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionPreview, ArchiveError> {
     let started = Instant::now();
     check_options(options)?;
     let layout = Layout::from(options);
-    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let selection = apple_double_selection(
+        snapshot, selection, layout, limits, cancel, started, progress,
+    )?;
     let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     let mut stream_limits = limits.stream.clone();
@@ -2159,7 +2216,15 @@ fn extract_impl(
     });
     check_options(options)?;
     let layout = Layout::from(options);
-    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let selection = apple_double_selection(
+        snapshot,
+        selection,
+        layout,
+        limits,
+        cancel,
+        started,
+        &mut *progress,
+    )?;
     let mut plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     // A link whose file is left out is read where that file is.

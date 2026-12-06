@@ -5187,6 +5187,12 @@ impl ArchiveWorkspace {
                     ExtractionPhase::Checking => {
                         "Checking extraction names and destination…".into()
                     }
+                    ExtractionPhase::ReadingMetadata => format!(
+                        "Reading macOS metadata… {} of {} ._ files · {}",
+                        sample.completed_entries,
+                        sample.total_entries,
+                        format_bytes(sample.bytes_written)
+                    ),
                     ExtractionPhase::Extracting => format!(
                         "Extracting entries… {}",
                         bytes_progress(sample.bytes_written, sample.total_bytes)
@@ -9994,6 +10000,7 @@ impl ArchiveWorkspace {
                     if let Some(progress) = progress {
                         ui.label(match progress.phase {
                             ExtractionPhase::Checking => "Checking filenames and destination",
+                            ExtractionPhase::ReadingMetadata => "Reading macOS metadata",
                             ExtractionPhase::Extracting => "Writing and checking files",
                             ExtractionPhase::Finalizing => "Finalizing output",
                         });

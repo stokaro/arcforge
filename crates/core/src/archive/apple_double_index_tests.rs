@@ -1210,3 +1210,72 @@ fn staged_names_decide_which_members_are_metadata() {
     assert!(fresh.apple_double_member(member).is_some());
     assert_eq!(fresh.apple_double_describing(a), [member]);
 }
+
+/// Reading the members before a review or an extraction is a named phase
+/// with the members counted and the bytes decoded, and Cancel stops it
+/// with nothing written and nothing remembered.
+#[test]
+fn reading_metadata_reports_progress_and_can_be_canceled() {
+    use crate::archive::{ExtractionPhase, ExtractionProgress, preview_extraction_with_progress};
+    let folder = Folder::new();
+    let sources = write_items(&folder, false);
+    for kind in [Kind::Zip, Kind::Rar { solid: true }] {
+        let (path, snapshot) = create(&folder, kind, &sources, None);
+        let reading = |samples: &[ExtractionProgress]| -> Vec<ExtractionProgress> {
+            samples
+                .iter()
+                .filter(|sample| sample.phase == ExtractionPhase::ReadingMetadata)
+                .cloned()
+                .collect()
+        };
+        // The review reads them.
+        let mut samples = Vec::new();
+        preview_extraction_with_progress(
+            &snapshot,
+            &ExtractionSelection::All,
+            &folder.path(&format!("review-{kind:?}")),
+            &choosing(AppleDoubleChoice::Skip),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |sample| samples.push(sample),
+        )
+        .unwrap();
+        let read = reading(&samples);
+        let last = read.last().expect("reading metadata is reported");
+        assert_eq!(last.total_entries, 4, "{kind:?}");
+        assert_eq!(last.completed_entries, 4, "{kind:?}");
+        assert!(last.bytes_written > 0, "{kind:?}");
+        assert!(read.iter().any(|sample| sample.current_entry.is_some()));
+
+        // An extraction that has not been reviewed reads them; Cancel
+        // stops it before anything is written or remembered.
+        let fresh = open(&path);
+        let cancel = CancellationToken::new();
+        let output = folder.path(&format!("canceled-{kind:?}"));
+        let result = extract_archive_with(
+            &fresh,
+            &ExtractionSelection::All,
+            &output,
+            &choosing(AppleDoubleChoice::Skip),
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |sample| {
+                if sample.phase == ExtractionPhase::ReadingMetadata {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::Cancelled)),
+            "{kind:?}: {result:?}"
+        );
+        assert!(!output.exists(), "{kind:?}");
+        assert!(
+            fresh
+                .apple_double_members()
+                .iter()
+                .all(|member| member.content == AppleDoubleContent::NotRead),
+            "{kind:?}"
+        );
+    }
+}

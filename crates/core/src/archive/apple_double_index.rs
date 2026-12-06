@@ -32,7 +32,8 @@ use serde::Serialize;
 use super::apple_double::{self as format, AppleDoubleOf, AppleDoubleSummary};
 use super::{
     ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, NameState,
-    PasswordStatus, StreamLimits, StreamProgress, WorkProgress, WorkProgressSink, begin_stream,
+    PasswordStatus, StreamLimits, StreamProgress, WorkPhase, WorkProgress, WorkProgressSink,
+    begin_stream,
 };
 
 /// The folder Finder's Compress puts AppleDouble files in, mirroring the
@@ -459,6 +460,37 @@ impl io::Write for Limited {
     }
 }
 
+/// The members among `ids` whose bytes have not been read, sorted.
+pub(crate) fn unread_members(
+    snapshot: &ArchiveSnapshot,
+    ids: impl IntoIterator<Item = EntryId>,
+) -> Vec<EntryId> {
+    let mut wanted: Vec<EntryId> = ids
+        .into_iter()
+        .filter(|&id| {
+            snapshot
+                .apple_double_member(id)
+                .is_some_and(|member| member.content == AppleDoubleContent::NotRead)
+        })
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    wanted
+}
+
+/// How far a pass over AppleDouble members has come.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct MembersRead {
+    /// Members read.
+    pub done: u64,
+    pub total: u64,
+    /// Bytes decoded in the pass: the members' own, and those decoded to
+    /// reach them, such as the files before them in a solid archive.
+    pub bytes: u64,
+    /// The member being read.
+    pub current: Option<EntryId>,
+}
+
 /// Read the members among `ids` whose bytes have not been read, in one pass
 /// over the archive, and keep what each holds for the document. An
 /// encrypted member waits for the password; a damaged one is recorded as
@@ -475,29 +507,55 @@ pub fn check_apple_double(
     progress: &WorkProgressSink,
 ) -> Result<(), ArchiveError> {
     cancel.check()?;
-    let mut wanted: Vec<EntryId> = ids
-        .into_iter()
-        .filter(|&id| {
-            snapshot
-                .apple_double_member(id)
-                .is_some_and(|member| member.content == AppleDoubleContent::NotRead)
-        })
-        .collect();
-    wanted.sort_unstable();
-    wanted.dedup();
+    let wanted = unread_members(snapshot, ids);
     if wanted.is_empty() {
         return Ok(());
     }
     progress.report(WorkProgress::verifying());
+    read_members(snapshot, &wanted, limits, cancel, &mut |read| {
+        progress.step(WorkPhase::Entries, read.done, read.total, read.bytes);
+    })
+}
+
+/// Read `wanted`, members whose bytes have not been read, in one pass, as
+/// [`check_apple_double`] does, reporting each step to `report`.
+pub(crate) fn read_members(
+    snapshot: &ArchiveSnapshot,
+    wanted: &[EntryId],
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    report: &mut dyn FnMut(MembersRead),
+) -> Result<(), ArchiveError> {
+    cancel.check()?;
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let total = wanted.len() as u64;
     let mut stream = begin_stream(snapshot, limits, cancel)?;
     stream.preflight_entries(&mut wanted.iter().copied())?;
     let checks_data = snapshot.session.preview_checks_data();
     let mut found = Vec::with_capacity(wanted.len());
+    let mut decoded = 0;
     for (index, &id) in wanted.iter().enumerate() {
         cancel.check()?;
-        progress.entry(index, wanted.len());
+        let done = index as u64;
+        report(MembersRead {
+            done,
+            total,
+            bytes: decoded,
+            current: Some(id),
+        });
         let mut sink = Limited(Vec::new());
-        let content = match stream.copy_entry(id, &mut sink, &mut |_| {}) {
+        let read = stream.copy_entry(id, &mut sink, &mut |at| {
+            decoded = decoded.max(at.bytes_discarded + at.total_bytes_written);
+            report(MembersRead {
+                done,
+                total,
+                bytes: decoded,
+                current: Some(id),
+            });
+        });
+        let content = match read {
             Ok(read) if checks_data && !read.crc32_verified => AppleDoubleContent::Unreadable {
                 reason: "its checksum could not be verified".into(),
             },
@@ -515,6 +573,12 @@ pub fn check_apple_double(
         found.push((id, content));
     }
     stream.finish()?;
+    report(MembersRead {
+        done: total,
+        total,
+        bytes: decoded,
+        current: None,
+    });
     for (id, content) in found {
         snapshot.remember_apple_double(id, content);
     }

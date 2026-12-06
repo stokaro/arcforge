@@ -80,6 +80,12 @@ impl Drop for WorkLine {
     }
 }
 
+/// The line shown for `sample` of the work `action` names.
+#[cfg(test)]
+pub(crate) fn status_line(action: &str, unit: &str, sample: &WorkProgress) -> String {
+    status(action, unit, sample)
+}
+
 fn status(action: &str, unit: &str, sample: &WorkProgress) -> String {
     let (done, total) = (sample.done, sample.total);
     match sample.phase {

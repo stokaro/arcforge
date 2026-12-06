@@ -767,3 +767,80 @@ fn a_sequestered_metadata_tree_is_not_an_item_for_placement() {
         TopLevel::Several
     );
 }
+
+/// The review reads the `._` files it involves as a named phase with the
+/// bytes it has decoded, and the sheet's status says so.
+#[test]
+fn the_review_reports_reading_macos_metadata() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, unhex(SEQUESTERED)).unwrap();
+    let ticket = jobs::Ticket {
+        generation: 1,
+        request: 1,
+    };
+    let request = jobs::Request {
+        ticket,
+        order: Default::default(),
+        cancel: CancellationToken::new(),
+        zip_write_profile: Default::default(),
+        task: jobs::Task::PreviewExtraction {
+            document: fixture.document(),
+            selection: ExtractionSelection::All,
+            folders: BTreeSet::new(),
+            destination: fixture.directory.join("review"),
+            options: ExtractionOptions {
+                apple_double: AppleDoubleChoice::Skip,
+                ..ExtractionOptions::default()
+            },
+        },
+    };
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let report: jobs::ReportProgress = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |progress| {
+            if let jobs::JobProgress::Extraction(sample) = progress {
+                seen.lock().unwrap().push(sample);
+            }
+        })
+    };
+    assert!(jobs::execute(&request, &report).is_ok());
+    let reading: Vec<ExtractionProgress> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|sample| sample.phase == ExtractionPhase::ReadingMetadata)
+        .cloned()
+        .collect();
+    let last = reading.last().expect("the review reports reading metadata");
+    assert!(last.total_entries > 0 && last.completed_entries == last.total_entries);
+    assert!(last.bytes_written > 0);
+
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        current: Some(ticket),
+        extraction: ExtractionDialog {
+            open: true,
+            state: ExtractionState::Running {
+                progress: None,
+                cancel_requested: false,
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    workspace.apply_progress(ProgressReply {
+        ticket,
+        progress: jobs::JobProgress::Extraction(ExtractionProgress {
+            bytes_written: 2048,
+            ..reading[0].clone()
+        }),
+    });
+    assert!(
+        workspace.status.starts_with(&format!(
+            "Reading macOS metadata… 0 of {} ._ files",
+            last.total_entries
+        )),
+        "{}",
+        workspace.status
+    );
+}

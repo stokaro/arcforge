@@ -71,7 +71,10 @@ something needs them:
   of its selection first, in one pass through the archive's normal stream:
   the same password, integrity checks, read and time limits, Cancel and
   source identity check as the extraction. A solid 7z block or solid RAR is
-  decoded once for that pass, up to the last member it needs.
+  decoded once for that pass, up to the last member it needs. The review
+  and the extraction show the pass as **Reading macOS metadata**, with the
+  `._` files read and the bytes decoded, in the desktop's sheet and on the
+  CLI's progress line, and Cancel stops it before anything is written.
 - The inspector reads the member it shows, and the member of the item it
   shows: a member of at most 1 MiB that an automatic preview could read
   within its budget at once, a larger one when Read Metadata is chosen,

@@ -31,7 +31,8 @@ use arcforge_core::archive::{
     builtin_registry, check_apple_double, container_listing, diagnose_open, entry_properties,
     escape_display, export_entry, export_listing_with_progress, extract_archive_with, plan_copy,
     plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction, scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -2609,6 +2610,32 @@ fn preview_output(
     }
 }
 
+/// The step an extraction or its review shows on a progress line: only
+/// reading the AppleDouble members first, which writes nothing and can take
+/// long in a solid archive.
+fn metadata_step(
+    sample: &arcforge_core::archive::ExtractionProgress,
+) -> Option<arcforge_core::archive::WorkProgress> {
+    (sample.phase == arcforge_core::archive::ExtractionPhase::ReadingMetadata).then(|| {
+        arcforge_core::archive::WorkProgress::step(
+            arcforge_core::archive::WorkPhase::Entries,
+            sample.completed_entries,
+            sample.total_entries,
+            sample.bytes_written,
+        )
+    })
+}
+
+/// Show [`metadata_step`] on `line`, and clear it when another phase starts.
+fn show_metadata_step(
+    line: &work_progress::WorkLine,
+) -> impl FnMut(arcforge_core::archive::ExtractionProgress) + '_ {
+    move |sample| match metadata_step(&sample) {
+        Some(step) => line.sink().report(step),
+        None => line.clear(),
+    }
+}
+
 fn extraction_output(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -2617,15 +2644,18 @@ fn extraction_output(
     cancel: &CancellationToken,
     json: bool,
 ) -> Output {
-    match extract_archive_with(
+    let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
+    let extracted = extract_archive_with(
         snapshot,
         selection,
         destination,
         options,
         limits,
         cancel,
-        &mut |_| {},
-    ) {
+        &mut show_metadata_step(&line),
+    );
+    drop(line);
+    match extracted {
         Ok(report) => {
             extraction_report_output(&snapshot.id, &snapshot.metadata_revision, report, json)
         }
@@ -2641,11 +2671,21 @@ fn extraction_preview_output(
     cancel: &CancellationToken,
     json: bool,
 ) -> Output {
-    let preview =
-        match preview_extraction(snapshot, selection, destination, options, limits, cancel) {
-            Ok(preview) => preview,
-            Err(error) => return filename_commands::operation_error(snapshot, error, json),
-        };
+    let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
+    let previewed = preview_extraction_with_progress(
+        snapshot,
+        selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        &mut show_metadata_step(&line),
+    );
+    drop(line);
+    let preview = match previewed {
+        Ok(preview) => preview,
+        Err(error) => return filename_commands::operation_error(snapshot, error, json),
+    };
     if json {
         return json_output(&serde_json::json!({"kind":"extract_preview","data":preview}));
     }
@@ -4014,6 +4054,37 @@ mod tests {
     use super::*;
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::IncompleteExtractionEntry;
+
+    /// Reading the `._` files before an extraction or its review is shown
+    /// with the files read and the bytes decoded; the other phases are not.
+    #[test]
+    fn reading_macos_metadata_is_the_step_an_extraction_shows() {
+        use arcforge_core::archive::{ExtractionPhase, ExtractionProgress, WorkPhase};
+        let sample = |phase| ExtractionProgress {
+            phase,
+            completed_entries: 2,
+            total_entries: 5,
+            bytes_written: 3 * 1024 * 1024,
+            total_bytes: 0,
+            current_entry: Some(7),
+        };
+        let step = metadata_step(&sample(ExtractionPhase::ReadingMetadata)).unwrap();
+        assert_eq!(
+            (step.phase, step.done, step.total, step.bytes),
+            (WorkPhase::Entries, 2, 5, 3 * 1024 * 1024)
+        );
+        assert_eq!(
+            work_progress::status_line("Reading macOS metadata", "._ files", &step),
+            "Reading macOS metadata… 2 of 5 ._ files, 3.0 MiB"
+        );
+        for phase in [
+            ExtractionPhase::Checking,
+            ExtractionPhase::Extracting,
+            ExtractionPhase::Finalizing,
+        ] {
+            assert_eq!(metadata_step(&sample(phase)), None);
+        }
+    }
 
     /// `--sidecar NAME=PATH` keeps both as the platform has them: on Unix a
     /// name that is not UTF-8 is given as its bytes.
