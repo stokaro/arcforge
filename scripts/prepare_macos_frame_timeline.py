@@ -125,6 +125,21 @@ def main(root, hal_source):
     ])
     instrument(root, "vendor/eframe/src/native/wgpu_integration.rs", [
         (
+            "        integration.report_frame_time(frame_timer.total_time_sec() - vsync_secs);",
+            '''        #[cfg(target_os = "macos")]
+        if is_visible
+            && viewport_id == ViewportId::ROOT
+            && frame_timeline::direct_redraw_enabled()
+            && viewport_output.get(&ViewportId::ROOT).is_some_and(|root| root.repaint_delay.is_zero())
+            && let Some(window) = window
+        {
+            frame_timeline::mark("direct_redraw_requested", None);
+            window.request_redraw();
+        }
+
+        integration.report_frame_time(frame_timer.total_time_sec() - vsync_secs);''',
+        ),
+        (
             '                log::trace!("request_repaint_callback: {info:?}");\n',
             mark('                log::trace!("request_repaint_callback: {info:?}");\n',
                  "repaint_callback", "info.viewport_id == ViewportId::ROOT"),

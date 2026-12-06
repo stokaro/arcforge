@@ -296,7 +296,7 @@ def transition_sample(step, frames, ticks, events, drawables=(), composed=()):
 
 
 def main(root, require_event_loop=False, require_metal_hal=False, require_drawables=False,
-         require_composed_ids=False):
+         require_composed_ids=False, require_direct_redraw=False):
     results = {}
     for folder in sorted(root.glob("trial-*")):
         report_path = folder / "motion.json"
@@ -332,6 +332,7 @@ def main(root, require_event_loop=False, require_metal_hal=False, require_drawab
                 "composed_frame_ids": composed_counts,
                 "composed_id_coverage": (sum("first_paired_composed_change" in hold for hold in holds)
                                          if composed_counts else None),
+                "direct_redraw_requests": sum(event["phase"] == "direct_redraw_requested" for event in events),
             }
         except (OSError, ValueError, KeyError, StopIteration) as error:
             results[folder.name] = {"error": str(error)}
@@ -353,8 +354,15 @@ def main(root, require_event_loop=False, require_metal_hal=False, require_drawab
         for result in results.values()
     ):
         raise ValueError("No traced replay pairs the composed image with its layout after all four clicks")
+    if require_direct_redraw:
+        for variant, uses_direct_redraw in (("direct", True), ("proxy", False)):
+            if not any(name.endswith(f"-{variant}-traced") and result.get("composed_id_coverage") == 4
+                       and bool(result["direct_redraw_requests"]) == uses_direct_redraw
+                       for name, result in results.items()):
+                raise ValueError(f"No complete {variant} redraw replay with the expected request route")
 
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]), "--require-event-loop" in sys.argv[2:], "--require-metal-hal" in sys.argv[2:],
-         "--require-drawables" in sys.argv[2:], "--require-composed-ids" in sys.argv[2:])
+         "--require-drawables" in sys.argv[2:], "--require-composed-ids" in sys.argv[2:],
+         "--require-direct-redraw" in sys.argv[2:])

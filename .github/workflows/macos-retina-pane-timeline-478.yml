@@ -1,8 +1,8 @@
-name: Match composed macOS pane frames to application layouts
+name: Compare proxy and direct root redraw on Retina
 
 on:
   push:
-    branches: [probe/macos-composed-frame-timeline-478]
+    branches: [probe/macos-direct-pane-redraw-478]
 
 permissions:
   actions: read
@@ -116,9 +116,9 @@ jobs:
           "$control" false
           test "$("$control" read)" = false
           printf 'effective=false\n' >> "$out/preferences.txt"
-          for trial in 01-traced 02-control 03-control 04-traced \
-                       05-control 06-traced 07-traced 08-control \
-                       09-traced 10-control 11-control 12-traced; do
+          for trial in 01-control 02-proxy-traced 03-direct-traced 04-direct-traced 05-proxy-traced \
+                       06-direct-traced 07-proxy-traced 08-proxy-traced 09-direct-traced \
+                       10-proxy-traced 11-direct-traced 12-direct-traced 13-proxy-traced 14-control; do
             folder="$out/trial-$trial"
             mkdir "$folder"
             probe="$ARCFORGE_PROBE_CONTROL"
@@ -127,6 +127,11 @@ jobs:
               export ARCFORGE_PROBE_FRAME_DIRECTORY="$folder"
             else
               unset ARCFORGE_PROBE_FRAME_DIRECTORY
+            fi
+            if [[ "$trial" == *-direct-traced ]]; then
+              export ARCFORGE_PROBE_DIRECT_REDRAW=1
+            else
+              unset ARCFORGE_PROBE_DIRECT_REDRAW
             fi
             python3 -B scripts/record_macos_heartbeat.py "$folder/heartbeat.json" &
             heartbeat=$!
@@ -141,7 +146,7 @@ jobs:
             fi
           done
           python3 -B scripts/summarize_macos_frame_timeline.py "$out" \
-            --require-event-loop --require-metal-hal --require-composed-ids
+            --require-event-loop --require-metal-hal --require-composed-ids --require-direct-redraw
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

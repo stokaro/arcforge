@@ -150,6 +150,11 @@ pub(super) fn host_timestamp() -> Option<u64> {
     TRACE.with_borrow(|trace| trace.as_ref().map(|_| timestamp()))
 }
 
+pub(super) fn direct_redraw_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("ARCFORGE_PROBE_DIRECT_REDRAW").is_some())
+}
+
 pub(super) fn flush(component: &str) {
     TRACE.with_borrow_mut(|trace| {
         let Some(trace) = trace.take() else {
