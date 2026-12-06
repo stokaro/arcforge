@@ -5566,6 +5566,43 @@ fn inspector_property_card_keeps_labels_and_values_visible_at_high_zoom() {
 }
 
 #[test]
+fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
+    let rows = [
+        ("Size", detailed_size(1_629)),
+        ("Compressed", detailed_size(576)),
+    ];
+    let context = egui::Context::default();
+    configure_style(&context);
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(316.0, 403.0),
+            )),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(scale);
+        let mut output = context.run_ui(input, |ui| {
+            const ROW_HEIGHT: f32 = 22.0;
+            assert_eq!(ui.ctx().pixels_per_point(), scale);
+            let card = InspectorCardLayout::measure(ui, &rows);
+            assert!(card.stacked_rows.is_none(), "scale {scale}");
+            let card = card.show(ui, &rows, ROW_HEIGHT);
+            assert_eq!(
+                card.height(),
+                ROW_HEIGHT * rows.len() as f32,
+                "scale {scale}"
+            );
+        });
+        output.textures_delta.clear();
+    }
+}
+
+#[test]
 fn inspector_property_card_keeps_exact_byte_counts_visible() {
     let rows = [
         (

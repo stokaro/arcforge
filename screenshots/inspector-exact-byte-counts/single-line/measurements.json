@@ -1,0 +1,87 @@
+{
+  "source_commit": "115521ea5af0ac3357ee1f6f80d7de1ca4507c4d",
+  "workflow_run": 47682925602,
+  "scene": "70-rar-entry-details",
+  "platforms": [
+    {
+      "target": "aarch64-apple-darwin",
+      "frame": "macos-arm64.png",
+      "client_area_points": [
+        1280.0,
+        800.0
+      ],
+      "pixels_per_point": 1.0,
+      "appearance": "light",
+      "inspector_layout": {
+        "available_height": 624,
+        "disclosure_in_view": true,
+        "preview_floor": 104,
+        "preview_height": 249,
+        "property_row_height": 28,
+        "property_rows": 11
+      },
+      "preview_crc32_verified": true,
+      "document_dirty": false
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "frame": "windows-x64.png",
+      "client_area_points": [
+        960.0,
+        640.0
+      ],
+      "pixels_per_point": 1.0,
+      "appearance": "light",
+      "inspector_layout": {
+        "available_height": 403,
+        "disclosure_in_view": true,
+        "preview_floor": 111,
+        "preview_height": 111,
+        "property_row_height": 22,
+        "property_rows": 11
+      },
+      "preview_crc32_verified": true,
+      "document_dirty": false
+    },
+    {
+      "target": "aarch64-pc-windows-msvc",
+      "frame": "windows-arm64.png",
+      "client_area_points": [
+        960.0,
+        640.0
+      ],
+      "pixels_per_point": 1.0,
+      "appearance": "light",
+      "inspector_layout": {
+        "available_height": 403,
+        "disclosure_in_view": true,
+        "preview_floor": 111,
+        "preview_height": 111,
+        "property_row_height": 22,
+        "property_rows": 11
+      },
+      "preview_crc32_verified": true,
+      "document_dirty": false
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "frame": "linux-x64.png",
+      "client_area_points": [
+        1280.0,
+        800.0
+      ],
+      "pixels_per_point": 1.0,
+      "appearance": "light",
+      "inspector_layout": {
+        "available_height": 561,
+        "disclosure_in_view": true,
+        "preview_floor": 124,
+        "preview_height": 186,
+        "property_row_height": 28,
+        "property_rows": 11
+      },
+      "preview_crc32_verified": true,
+      "document_dirty": false
+    }
+  ]
+}
