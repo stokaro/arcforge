@@ -50,21 +50,30 @@ archive with a 4224 MiB dictionary it lists, tests and extracts the same
 names, sizes and SHA-256 as UnRAR 7.23 with `-md4224m`, in the same test
 time (2.3 s) and 0.8 s more for extraction (5.0 s), with the whole dictionary
 in memory, as UnRAR holds it (4,252 MiB against 4,237 MiB). RAR and UnRAR
-refuse such an archive unless `-md` or `-mdx` allows it, and the provider
-keeps the same 4 GiB default: it refuses each such entry before decoding,
-names the size and the limit, and leaves no partial output. ArcForge may
-read larger dictionaries only under all of these conditions:
+refuse such an archive unless `-md` or `-mdx` allows it. Until #583 the
+provider kept the same 4 GiB default and refused each such entry before
+decoding. #583 met the conditions #405 set for reading larger dictionaries:
 
-- The user allows it for the archive, as RAR's `-md` does, after ArcForge
-  shows the dictionary size and the memory it needs. The default stays 4 GiB.
-- The memory is there: reading needs the dictionary and about 30 MiB more,
-  so ArcForge checks available memory first and refuses clearly when it
-  does not fit, rather than swapping or being killed.
+- The user allows it, as RAR's `-md` does: a read whose window needs more
+  than 4 GiB waits for the desktop's memory alert or `--max-memory-bytes`,
+  even when the memory is there, and names the amount.
+- The memory is there: the need is checked against available memory by the
+  [decoder memory rule](decoder-memory.md) before rars decodes anything.
+  The need is what the window can hold, the smaller of the dictionary and
+  the data it reaches, since rars grows the window with the output; a small
+  file with a huge declared dictionary takes little memory.
 - The work runs off the UI thread with progress and cancellation, as it
   does now.
-- The evidence covers one size, 4224 MiB, on Linux x86-64. Larger
-  dictionaries, up to RAR's 64 GiB, are untested and need their own run
-  before ArcForge allows them.
+- Evidence beyond 4224 MiB: RAR 7.23's archive with a 4224 MiB dictionary
+  for files of 10 and 64 MiB, the same archive with its headers patched to
+  64 GiB, and patched test archives for the 64 GiB maximum, solid streams
+  and windows over 4 GiB (see the
+  [evaluation](../verification/rars-evaluation.md#rar-7-dictionaries-over-4-gib)).
+  A real archive whose data reaches more than 4224 MiB back is not tested:
+  writing one needs RAR's 2.5 times the dictionary in memory.
+
+A dictionary over RAR 7's 64 GiB is refused for its entry as unsupported,
+as UnRAR reads such a file as an unknown version.
 
 ### Writing: adopt, with RAR's levels by default
 
@@ -290,6 +299,8 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
 - #405: evidence for RAR 7 dictionaries over 4 GiB and for recovery volumes
   (`.rev`), recorded in the evaluation. It found the conditions above for
   reading larger dictionaries, and the rars issues listed below.
+- #583, done: read RAR 7 dictionaries over 4 GiB by the decoder memory
+  rule, asking past 4 GiB as RAR's `-md` does.
 - #406: read less of the archive to list it.
 - #448, done: a save copies the packed data of the files a non-solid archive
   keeps, so a delete or rename does not pack every file again.

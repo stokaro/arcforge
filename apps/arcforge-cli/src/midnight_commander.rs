@@ -53,9 +53,9 @@ pub(super) fn memory_hint(error: &ArchiveError) -> Option<String> {
     };
     let amount = match limit {
         MemoryLimit::Available { .. } => format!("{needed}"),
-        MemoryLimit::Allowed { .. } | MemoryLimit::Background { .. } => {
-            format!("{needed} or more")
-        }
+        MemoryLimit::Allowed { .. }
+        | MemoryLimit::Background { .. }
+        | MemoryLimit::Unasked { .. } => format!("{needed} or more"),
     };
     Some(format!(
         "To decode it anyway, extract it with arcforge-cli extract and {MAX_MEMORY_BYTES} {amount}."

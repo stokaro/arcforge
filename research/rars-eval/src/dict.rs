@@ -355,7 +355,7 @@ pub fn run(tools: &Tools, args: &[String]) -> Result<()> {
         let measure = bench::measure(&os(&[&"dict-test", &archive, &"none"]))?;
         let ok = measure.error.is_none();
         record(step(id, "test", "rars", &measure, ok), &mut steps);
-        // ArcForge's provider reads with this limit (DICTIONARY_LIMIT).
+        // ArcForge's provider read with this limit (DICTIONARY_LIMIT) until #583.
         let measure = bench::measure(&os(&[&"dict-test", &archive, &limit]))?;
         let ok = measure.error.is_none() != large;
         record(

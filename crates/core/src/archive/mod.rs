@@ -1085,6 +1085,11 @@ impl fmt::Display for ArchiveError {
                         "decoding needs {needed} of memory, more than the {} allowed",
                         free_space::size_label(*bytes)
                     ),
+                    MemoryLimit::Unasked { bytes } => write!(
+                        f,
+                        "decoding needs {needed} of memory, more than the {} taken without asking, as RAR reads a larger dictionary only when allowed",
+                        free_space::size_label(*bytes)
+                    ),
                 }
             }
             Self::SpoolSpace {

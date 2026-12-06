@@ -594,7 +594,7 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | rar20 | partial | unsupported |  | RAR 2.0 compression, with audio and multimedia filters; no current RAR writes it. |
 | rar29 | partial | partial |  | RAR 2.9 to 4 compression: LZ with RarVM filters, and PPMd. New RAR 4 archives use it. |
 | rar5 | partial | partial | #403 | RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes and times: on the benchmark set levels 3 to 5 take within 1.2 times RAR's time, but at level 3 source code and executables pack about 8% larger than RAR, executables in 1.3 to 1.6 times its time, and on source code levels 4 and 5 take 2.5 to 3 times its CPU time (#403). |
-| rar7 | partial | unsupported |  | RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to 4 GiB are read, as RAR and UnRAR read without -md; a larger one is refused for its entry, although rars reads a 4224 MiB one as UnRAR does. Not written: for that dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405). |
+| rar7 | partial | unsupported |  | RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to RAR 7's 64 GiB are read; a file takes the memory its window can hold, at most its dictionary, and a window over 4 GiB is read only once the user allows it, as RAR and UnRAR read one only with -md (#583). A larger dictionary is refused for its entry. Not written: for a 4224 MiB dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405). |
 
 ## Pending formats
 

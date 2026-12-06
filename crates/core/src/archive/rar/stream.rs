@@ -37,7 +37,7 @@ use super::super::{
     ArchiveError, ArchivePassword, CancellationToken, DownloadMark, EntryId, StreamLimits,
     StreamProgress, StreamTotals, StreamedEntry,
 };
-use super::{DICTIONARY_LIMIT, MemberKind, RarSession, has_data, map_error, member_kind, volumes};
+use super::{DICTIONARY_MAX, MemberKind, RarSession, has_data, map_error, member_kind, volumes};
 
 /// Bytes a member's writer collects before it sends them on.
 const CHUNK_BYTES: usize = 256 * 1024;
@@ -195,7 +195,9 @@ impl Producer {
                     // Skipping a solid member means decoding it; the user
                     // started this work, sees its progress and can cancel it.
                     .with_solid_skip_budget(u64::MAX)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
+                    // The stream checked the window each wanted member
+                    // needs, and in a solid archive the members before it.
+                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX)
                     .with_member_error_handler(&on_error);
                 options.password = password.as_ref().map(ArchivePassword::expose);
                 if let Some(volume_set) = volume_set {
@@ -431,12 +433,19 @@ impl<'a> RarEntries<'a> {
             let mut wanted: BTreeSet<usize> = if self.pending.contains(&index) {
                 self.pending.range(index..).copied().collect()
             } else {
-                // A later file that cannot be read, such as one that needs a
-                // larger dictionary, would stop the producer for the others.
+                // A later file that cannot be read, such as one whose
+                // dictionary is past RAR 7's or whose window needs more
+                // memory than the stream may take, would stop the producer
+                // for the others. In a solid archive every file after such
+                // a window needs at least as much, so none is decoded.
                 (index..self.session.members.len())
                     .filter(|&later| {
                         has_data(&self.session.members[later])
                             && self.session.check_readable(later as EntryId).is_ok()
+                            && self
+                                .session
+                                .check_memory(later, self.limits.decoder_memory)
+                                .is_ok()
                     })
                     .collect()
             };
@@ -488,6 +497,10 @@ impl<'a> RarEntries<'a> {
         }
         // A hard link or copy reads the file it names.
         let index = self.session.data_index(entry)?;
+        // A window past what the work may take stops it, with the amount,
+        // before anything of the entry is decoded.
+        self.session
+            .check_memory(index, self.limits.decoder_memory)?;
         self.ensure_producer(index)?;
         #[cfg(test)]
         test_hooks::let_the_producer_count_ahead(&self.discarded);
@@ -720,6 +733,10 @@ impl EntryStream for RarEntries<'_> {
                 // extraction also writes that file, it links or copies the
                 // written file, so the data is decoded once.
                 let index = self.session.data_index(entry)?;
+                // The window it needs, checked before the caller creates
+                // anything: in a solid archive, with the files before it.
+                self.session
+                    .check_memory(index, self.limits.decoder_memory)?;
                 self.pending.insert(index);
             }
             self.session.check_unchanged()?;

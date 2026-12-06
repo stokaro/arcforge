@@ -1279,7 +1279,7 @@ Opening an archive the user chose has no entry, size, read or time limit: in the
 | Complete preview output | — | 25 MiB on desktop. CLI defaults to 256 KiB and accepts 1 byte–1 MiB. |
 | Compressed input for one preview | — | 26 MiB on desktop. 16 MiB on CLI. |
 | ZIP64 extensible sector | 64 KiB | 64 KiB |
-| Decoder memory: an XZ, LZMA, lzip or Zstandard window, a 7z dictionary, a decoded 7z header | What the data needs, while it fits in the memory available; past it the desktop asks once with the amount, and `arcforge-cli` names it with `--max-memory-bytes N` ([decision](decisions/decoder-memory.md)) | 256 MiB, 2 MiB for a 7z header |
+| Decoder memory: an XZ, LZMA, lzip or Zstandard window, a 7z dictionary, a decoded 7z header, a RAR 5 or 7 window | What the data needs, while it fits in the memory available; past it the desktop asks once with the amount, and `arcforge-cli` names it with `--max-memory-bytes N` ([decision](decisions/decoder-memory.md)). A RAR window over 4 GiB is asked about even when the memory is there, as RAR's `-md` does; a RAR dictionary over 64 GiB is not read | 256 MiB, 2 MiB for a 7z header |
 | Desktop folder view | None; every folder is shown | — |
 
 ### Work over an opened archive

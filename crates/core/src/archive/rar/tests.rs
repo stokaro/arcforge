@@ -11,12 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
+use super::super::memory::test_memory;
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    ChecksumAlgorithm, EntryAccess, EntryKind, EntryLink, EntryVerdict, ExtractionLimits,
-    ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode, NameState, OpenFailure,
-    StreamLimits, archive_properties, begin_stream, diagnose_open, entry_properties,
-    extract_archive, open_archive, preview_entry, test_archive,
+    ChecksumAlgorithm, DecoderMemory, EntryAccess, EntryKind, EntryLink, EntryVerdict,
+    ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode,
+    MemoryLimit, NameState, OpenFailure, StreamLimits, archive_properties, begin_stream,
+    diagnose_open, entry_properties, extract_archive, open_archive, preview_entry, test_archive,
 };
 use super::super::{CreateFormat, CreateOptions, CreatePhase, create_archive};
 use super::{RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions, SOLID_RAR4_WARNING};
@@ -843,11 +844,36 @@ fn write_vint(mut value: u64, out: &mut Vec<u8>) {
     }
 }
 
-/// A copy of a RAR 5 archive whose first file header declares
-/// `compression_info`, with the header's size and CRC32 rewritten to match.
-fn with_compression_info(archive: &[u8], compression_info: u64) -> Vec<u8> {
+/// RAR 7.23 for Linux wrote `tests/fixtures/rar-v70-dictionary.hex`: two
+/// files packed with RAR 7 compression and a 4480 MiB dictionary, and one
+/// stored, in a non-solid archive (see THIRD_PARTY_NOTICES.md). `a.txt`
+/// holds 3000 lines of `alpha line` (33,000 bytes), `b.txt` 3000 lines of
+/// `beta line` (30,000 bytes).
+pub(super) fn rar7_archive(scratch: &Scratch) -> PathBuf {
+    let hex: String = include_str!("../../../../../tests/fixtures/rar-v70-dictionary.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let path = scratch.0.join("rar7.rar");
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// A copy of a RAR 5 archive with each file header changed by `patch`,
+/// which gets the file's position among the files, its unpacked size and
+/// its compression information; each header's size and CRC32 are
+/// rewritten to match. The archive must have no quick-open record.
+pub(super) fn with_file_headers(
+    archive: &[u8],
+    patch: impl Fn(usize, &mut u64, &mut u64),
+) -> Vec<u8> {
+    let mut out = archive[..8].to_vec();
     let mut at = 8;
-    loop {
+    let mut file = 0;
+    while at < archive.len() {
         let start = at;
         let mut cursor = start + 4;
         let size = read_vint(archive, &mut cursor);
@@ -863,12 +889,22 @@ fn with_compression_info(archive: &[u8], compression_info: u64) -> Vec<u8> {
         } else {
             0
         };
+        let next = end + usize::try_from(data).unwrap();
         if header_type != 2 {
-            at = end + usize::try_from(data).unwrap();
+            // The end of the archive header ends what is patched.
+            let next = if header_type == 5 {
+                archive.len()
+            } else {
+                next
+            };
+            out.extend_from_slice(&archive[start..next]);
+            at = next;
             continue;
         }
         let file_flags = read_vint(archive, &mut cursor);
-        read_vint(archive, &mut cursor); // unpacked size
+        let size_at = cursor;
+        let mut unpacked = read_vint(archive, &mut cursor);
+        let size_end = cursor;
         read_vint(archive, &mut cursor); // attributes
         if file_flags & 2 != 0 {
             cursor += 4;
@@ -877,77 +913,340 @@ fn with_compression_info(archive: &[u8], compression_info: u64) -> Vec<u8> {
             cursor += 4;
         }
         let info_at = cursor;
-        read_vint(archive, &mut cursor);
-        let mut header = archive[body..info_at].to_vec();
-        write_vint(compression_info, &mut header);
+        let mut info = read_vint(archive, &mut cursor);
+        patch(file, &mut unpacked, &mut info);
+        file += 1;
+        let mut header = archive[body..size_at].to_vec();
+        write_vint(unpacked, &mut header);
+        header.extend_from_slice(&archive[size_end..info_at]);
+        write_vint(info, &mut header);
         header.extend_from_slice(&archive[cursor..end]);
         let mut sized = Vec::new();
         write_vint(header.len() as u64, &mut sized);
         sized.extend_from_slice(&header);
-        let mut out = archive[..start].to_vec();
         out.extend_from_slice(&crc32fast::hash(&sized).to_le_bytes());
         out.extend_from_slice(&sized);
-        out.extend_from_slice(&archive[end..]);
-        return out;
+        out.extend_from_slice(&archive[end..next]);
+        at = next;
+    }
+    out
+}
+
+/// RAR 7 compression information with the dictionary `(32 + fraction) <<
+/// (power + 12)` bytes in place of the one it declares.
+pub(super) fn with_dictionary(info: u64, power: u64, fraction: u64) -> u64 {
+    info & !(0x3ff << 10) | power << 10 | fraction << 15
+}
+
+const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * MIB;
+
+fn alpha() -> Vec<u8> {
+    "alpha line\n".repeat(3000).into_bytes()
+}
+
+fn beta() -> Vec<u8> {
+    "beta line\n".repeat(3000).into_bytes()
+}
+
+fn memory(decoder_memory: DecoderMemory) -> StreamLimits {
+    StreamLimits {
+        decoder_memory,
+        ..StreamLimits::user_started()
     }
 }
 
+/// The window an entry needs, from a stream with `limits` that announces
+/// `entries`: `Ok` when it may take it, else the refusal.
+fn preflight(
+    snapshot: &ArchiveSnapshot,
+    limits: &StreamLimits,
+    entries: &[u64],
+) -> Result<(), ArchiveError> {
+    let mut stream = begin_stream(snapshot, limits, &CancellationToken::new())?;
+    stream.preflight_entries(&mut entries.iter().copied())
+}
+
+/// RAR 7.23 declared a 4480 MiB dictionary for two text files of about
+/// 30 KB. Each read takes the file's size, not the dictionary: a background
+/// preview reads it, and a bound of the larger file's size extracts all
+/// three files. A byte less is refused before anything is written, with
+/// the amount (#583). RAR itself refuses this archive unless `-md` allows
+/// 4480 MiB, because UnRAR allocates the declared dictionary.
 #[test]
-fn a_dictionary_over_4_gib_is_refused_like_rar_does_before_any_allocation() {
-    let original = fs::read(fixture("rar50/m3_default.rar")).unwrap();
+fn a_rar_7_dictionary_over_4_gib_takes_only_what_its_files_need() {
     let scratch = Scratch::new();
-    // RAR 7 (algorithm 1), method 3, power 16 with no fraction: 128 KiB
-    // shifted by 16, 8 GiB.
-    let large = scratch.0.join("large.rar");
-    fs::write(
-        &large,
-        with_compression_info(&original, 1 | (3 << 7) | (16 << 10)),
+    let snapshot = open(&rar7_archive(&scratch)).unwrap();
+    let cancel = CancellationToken::new();
+    let preview = preview_entry(&snapshot, 0, &ArchiveLimits::default(), &cancel).unwrap();
+    assert_eq!(*preview.bytes, alpha());
+
+    let destination = scratch.0.join("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits {
+            stream: memory(DecoderMemory::Allowed(33_000)),
+            ..ExtractionLimits::default()
+        },
+        &cancel,
+        &mut |_| {},
     )
     .unwrap();
-    let snapshot = open(&large).unwrap();
-    let error = preview_entry(
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(destination.join("a.txt")).unwrap(), alpha());
+    assert_eq!(fs::read(destination.join("b.txt")).unwrap(), beta());
+    assert_eq!(fs::read(destination.join("c.txt")).unwrap(), b"gamma\n");
+
+    let refused = Err(ArchiveError::MemoryNeeded {
+        needed: 33_000,
+        limit: MemoryLimit::Allowed { bytes: 32_999 },
+    });
+    let tight = memory(DecoderMemory::Allowed(32_999));
+    assert_eq!(preflight(&snapshot, &tight, &[1, 0]), refused);
+    assert_eq!(preflight(&snapshot, &tight, &[1, 2]), Ok(()));
+    let destination = scratch.0.join("refused");
+    let report = extract_archive(
         &snapshot,
-        0,
-        &ArchiveLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap_err();
-    assert_eq!(
-        error,
-        ArchiveError::Unsupported(
-            "the entry needs a 8 GiB dictionary; ArcForge reads up to 4 GiB, as RAR does by default (#405)"
-                .into()
-        )
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits {
+            stream: tight.clone(),
+            ..ExtractionLimits::default()
+        },
+        &cancel,
+        &mut |_| {},
     );
-    // Exactly 4 GiB, RAR 5's own maximum (algorithm 0, power 15), passes
-    // the check; the payload, made for a 128 KiB window, still decodes.
-    let limit = scratch.0.join("limit.rar");
-    fs::write(
-        &limit,
-        with_compression_info(&original, (3 << 7) | (15 << 10)),
+    // Nothing is written: the stream refuses the selection as a whole.
+    let error = match report {
+        Err(error) => error,
+        Ok(report) => {
+            assert_eq!(report.files_written, 0, "{report:?}");
+            report.error.expect("the extraction stopped")
+        }
+    };
+    assert_eq!(Err(error), refused);
+    assert!(!destination.join("b.txt").exists());
+    // A test stops at the first file past the bound with the amount, so
+    // the user can allow it and test again.
+    assert_eq!(
+        test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &tight,
+            &cancel,
+            &mut |_| {},
+        )
+        .map(|_| ()),
+        refused
+    );
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &cancel,
+        &mut |_| {},
     )
     .unwrap();
-    let snapshot = open(&limit).unwrap();
-    let preview = preview_entry(
+    assert!(
+        report.entries.iter().all(|entry| entry.verdict.verified()),
+        "{:?}",
+        report.entries
+    );
+}
+
+/// RAR 7 allows dictionaries up to 64 GiB, and UnRAR reads a file with a
+/// larger one as an unknown version: such an entry is refused as
+/// unsupported before decoding, and the other files still read. A file
+/// with exactly 64 GiB reads.
+#[test]
+fn a_dictionary_past_the_64_gib_of_rar_7_is_refused_for_its_entry() {
+    let scratch = Scratch::new();
+    let original = fs::read(rar7_archive(&scratch)).unwrap();
+    let cancel = CancellationToken::new();
+    let patched = |power: u64, fraction: u64, name: &str| {
+        let path = scratch.0.join(name);
+        fs::write(
+            &path,
+            with_file_headers(&original, |file, _, info| {
+                if file == 0 {
+                    *info = with_dictionary(*info, power, fraction);
+                }
+            }),
+        )
+        .unwrap();
+        open(&path).unwrap()
+    };
+    // 33 << 31: 66 GiB.
+    let past = patched(19, 1, "past.rar");
+    let refusal = ArchiveError::Unsupported(
+        "the entry declares a 66 GiB dictionary, more than the 64 GiB RAR 7 allows".into(),
+    );
+    assert_eq!(
+        preview_entry(&past, 0, &ArchiveLimits::default(), &cancel).map(|_| ()),
+        Err(refusal.clone())
+    );
+    assert_eq!(
+        preflight(&past, &StreamLimits::user_started(), &[0]),
+        Err(refusal)
+    );
+    assert_eq!(
+        *preview_entry(&past, 1, &ArchiveLimits::default(), &cancel)
+            .unwrap()
+            .bytes,
+        beta()
+    );
+    // 32 << 31: 64 GiB.
+    let most = patched(19, 0, "most.rar");
+    assert_eq!(
+        *preview_entry(&most, 0, &ArchiveLimits::default(), &cancel)
+            .unwrap()
+            .bytes,
+        alpha()
+    );
+}
+
+/// In a solid stream the window reaches every file before the one read,
+/// so a read of the second file of a RAR 7 solid archive whose files
+/// declare an 8 GiB dictionary needs both files' sizes. rars writes the
+/// archive with a 192 KiB dictionary; the larger one declared decodes the
+/// same bytes.
+#[test]
+fn a_solid_window_needs_the_files_before_the_one_read() {
+    let scratch = Scratch::new();
+    let written = scratch.0.join("written.rar");
+    let texts =
+        ["first", "second"].map(|word| format!("the {word} file of a solid stream\n").repeat(6000));
+    let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar70)
+        .solid(true)
+        .dictionary_size(Some(192 << 10));
+    for (name, text) in ["a.txt", "b.txt"].iter().zip(&texts) {
+        builder
+            .add_bytes(
+                name.as_bytes().to_vec(),
+                text.clone().into_bytes(),
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    builder.write_to_path(&written, None).unwrap();
+    let path = scratch.0.join("solid.rar");
+    let (first, both) = (
+        texts[0].len() as u64,
+        (texts[0].len() + texts[1].len()) as u64,
+    );
+    fs::write(
+        &path,
+        with_file_headers(&fs::read(&written).unwrap(), |_, _, info| {
+            // 32 << 28: 8 GiB.
+            *info = with_dictionary(*info, 16, 0);
+        }),
+    )
+    .unwrap();
+    let snapshot = open(&path).unwrap();
+    assert_eq!(
+        preflight(&snapshot, &memory(DecoderMemory::Allowed(first)), &[0]),
+        Ok(())
+    );
+    assert_eq!(
+        preflight(&snapshot, &memory(DecoderMemory::Allowed(both - 1)), &[1]),
+        Err(ArchiveError::MemoryNeeded {
+            needed: both,
+            limit: MemoryLimit::Allowed { bytes: both - 1 },
+        })
+    );
+    let mut stream = begin_stream(
         &snapshot,
-        0,
-        &ArchiveLimits::default(),
+        &memory(DecoderMemory::Allowed(both)),
         &CancellationToken::new(),
     )
     .unwrap();
+    stream.preflight_entries(&mut [1, 0].into_iter()).unwrap();
+    for (id, text) in texts.iter().enumerate() {
+        let mut bytes = Vec::new();
+        let copied = stream
+            .copy_entry(id as u64, &mut bytes, &mut |_| {})
+            .unwrap();
+        assert!(copied.crc32_verified);
+        assert_eq!(bytes, text.as_bytes());
+    }
+    stream.finish().unwrap();
+}
+
+/// A window over 4 GiB waits for the user even when the memory is there,
+/// as RAR reads a dictionary over 4 GiB only when `-md` allows it. The
+/// user's own bound allows it, and background work keeps its bound. The
+/// first file's header is patched to declare 5 GiB of data and an 8 GiB
+/// dictionary; the check comes before anything is decoded.
+#[test]
+fn a_window_over_4_gib_waits_for_the_user_however_much_memory_is_available() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("large.rar");
+    fs::write(
+        &path,
+        with_file_headers(
+            &fs::read(rar7_archive(&scratch)).unwrap(),
+            |file, size, info| {
+                if file == 0 {
+                    *size = 5 * GIB;
+                    *info = with_dictionary(*info, 16, 0);
+                }
+            },
+        ),
+    )
+    .unwrap();
+    let snapshot = open(&path).unwrap();
+    let _available = test_memory::set(64 * GIB);
+    let asked = Err(ArchiveError::MemoryNeeded {
+        needed: 5 * GIB,
+        limit: MemoryLimit::Unasked { bytes: 4 * GIB },
+    });
     assert_eq!(
-        sha256(&preview.bytes),
-        sha256(&{
-            let snapshot = open(&fixture("rar50/m3_default.rar")).unwrap();
-            preview_entry(
-                &snapshot,
-                0,
-                &ArchiveLimits::default(),
-                &CancellationToken::new(),
-            )
-            .unwrap()
-            .bytes
+        preflight(&snapshot, &StreamLimits::user_started(), &[0]),
+        asked
+    );
+    assert_eq!(
+        test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .map(|_| ()),
+        asked
+    );
+    assert_eq!(
+        preflight(&snapshot, &memory(DecoderMemory::Allowed(5 * GIB)), &[0]),
+        Ok(())
+    );
+    assert_eq!(
+        preflight(
+            &snapshot,
+            &memory(DecoderMemory::Allowed(5 * GIB - 1)),
+            &[0]
+        ),
+        Err(ArchiveError::MemoryNeeded {
+            needed: 5 * GIB,
+            limit: MemoryLimit::Allowed { bytes: 5 * GIB - 1 },
         })
+    );
+    assert_eq!(
+        preflight(&snapshot, &StreamLimits::default(), &[0]),
+        Err(ArchiveError::MemoryNeeded {
+            needed: 5 * GIB,
+            limit: MemoryLimit::Background { bytes: 256 * MIB },
+        })
+    );
+    // The other files take their own size.
+    assert_eq!(
+        preflight(&snapshot, &StreamLimits::user_started(), &[1, 2]),
+        Ok(())
     );
 }
 

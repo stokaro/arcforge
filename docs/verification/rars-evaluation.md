@@ -113,7 +113,7 @@ quick open, a recovery record and high-precision times.
 | --- | --- | --- |
 | Read RAR 1.3, 1.5, 2.0, 2.9/3.x/4.x archives | verified | 11, 5, 5 and 15 archives from real RAR versions, and 32 RAR 4 libarchive fixtures; all agree with UnRAR except one that only UnRAR cannot read |
 | Read RAR 5 archives | verified | 64 of 69 agree; the 5 exceptions are below |
-| Read RAR 7 archives with dictionaries over 4 GiB (`v70`) | verified, 4224 MiB | rars lists, tests and extracts RAR 7.23's archive as UnRAR does with `-md4224m`; a 4 GiB limit refuses it before decoding. See [RAR 7 dictionaries over 4 GiB](#rar-7-dictionaries-over-4-gib) |
+| Read RAR 7 archives with dictionaries over 4 GiB (`v70`) | verified, 4224 MiB; patched headers to 64 GiB | rars lists, tests and extracts RAR 7.23's archive as UnRAR does with `-md4224m`. ArcForge read it only up to 4 GiB until #583; it now reads by the window's need and asks past 4 GiB. See [RAR 7 dictionaries over 4 GiB](#rar-7-dictionaries-over-4-gib) |
 | Solid, PPMd, all RAR 3 and RAR 5 filters | verified | 12 solid, 3 PPMd and 9 filter archives agree |
 | Passwords and encrypted headers, RAR 3 and RAR 5 | verified | All 20 encrypted archives agree; wrong and missing passwords fail cleanly |
 | Volumes, including solid volumes | verified | 11 volume sets agree; a missing or out-of-order volume is an error. rars 0.13.2's `extract_volumes_with_links` reported a RAR 5 gap only as a decoding error; upstream now checks the set first in its generic entry points, and ArcForge's copy in the typed ones too (#441, [Recovery volumes](#recovery-volumes)) |
@@ -373,8 +373,8 @@ with `with_rar50_dictionary_size_limit(4 GiB)` refuses before it allocates:
 limit of 4294967296 bytes" (`ResourceLimit`). On `rar-4g`, exactly 4 GiB
 passes that limit (0.82 s, 4,125 MiB).
 
-The provider reads up to `DICTIONARY_LIMIT`, 4 GiB, as RAR does by default.
-`arcforge-cli` on `rar-4224m`:
+Until #583 the provider read up to `DICTIONARY_LIMIT`, 4 GiB, as RAR does
+by default. `arcforge-cli` on `rar-4224m` then:
 
 | Command | Result |
 | --- | --- |
@@ -386,6 +386,38 @@ The refusal names the size, the limit and the reason, comes before any
 decoding, and leaves no partial output. `notes.txt` is refused too, since
 its header declares the same dictionary. On `rar-4g` the CLI verifies both
 entries (4,429,250,560 bytes) in 0.84 s and 4,135 MiB.
+
+Since #583 the provider gives rars RAR 7's 64 GiB maximum and checks each
+read's window itself, by the [decoder memory rule](../decisions/decoder-memory.md):
+the smaller of the dictionary and the data the window reaches, asked about
+past 4 GiB. On `rar-4224m` that need is 4224 MiB for `long-repeat.bin` and
+64 KiB for `notes.txt`. `rar-4224m` was not run again for #583. A smaller
+archive was, on 2026-12-06: RAR 7.23 for Linux x86-64 packed a sparse
+4100 MiB file of zeros with two text files of 10 MiB and 64 MiB words
+(`rar a -m1 -md4224m`), which kept v70 and 4224 MiB, and `rar d` then
+removed the large file (10,993,074 bytes; SHA-256 `dfe1189e…172ba`). Its
+file headers were also patched to 4 GiB and to 64 GiB, with the CRC32 of
+each rewritten; RAR's quick-open record still holds the original headers,
+and `arcforge-cli info` shows the patched 64 GiB, since rars reads the
+file headers. Each operation in its own process, peak resident memory, in a
+Linux arm64 container (Debian 12, Rust 1.100) on Apple silicon:
+
+| Archive | Before #583 (`test`) | After #583 (`test`) |
+| --- | --- | --- |
+| v70, 4 GiB (patched) | Verified, 0.05 to 0.06 s, 94 to 95 MiB | Verified, 0.05 to 0.06 s, 93 to 97 MiB |
+| v70, 4224 MiB (RAR's) | Refused: "the entry needs a 4224 MiB dictionary; ArcForge reads up to 4 GiB" | Verified, 0.05 to 0.06 s, 93 to 96 MiB |
+| v70, 64 GiB (patched) | Refused the same way | Verified, 0.05 to 0.06 s, 94 to 96 MiB |
+
+Five runs each, interleaved. Extracting the 64 GiB copy's files one at a
+time peaks at 32 MiB for the 10 MiB file, which rars decodes in one buffer,
+and 93 MiB for the 64 MiB one, which it streams; both match the sources'
+SHA-256. `--max-memory-bytes 67108863` refuses the 64 MiB file with
+"decoding needs 64 MiB of memory" and exit 4, and `67108864` verifies it.
+UnRAR 7.23 refuses the archive without a switch ("Use -md5g or -mdx5g
+switches"), and with `-md4224m` tests it in 0.19 s with 75 MiB resident,
+on the same host as RAR (Linux x86-64): it reserves the declared 4224 MiB
+but touches only the pages the data reaches. RAR 7.23 used
+9.2 GiB to write it.
 
 rars writing, with `Builder::new(ArchiveVersion::Rar70)`,
 `dictionary_size(4224 MiB)`, level 3 and the RAR-like tuning:

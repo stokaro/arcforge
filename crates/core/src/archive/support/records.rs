@@ -1724,7 +1724,7 @@ const RAR_CODECS: &[CodecRecord] = &[
         encode: S::Unsupported,
         evidence: None,
         pending: &[],
-        note: "RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to 4 GiB are read, as RAR and UnRAR read without -md; a larger one is refused for its entry, although rars reads a 4224 MiB one as UnRAR does. Not written: for that dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405).",
+        note: "RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to RAR 7's 64 GiB are read; a file takes the memory its window can hold, at most its dictionary, and a window over 4 GiB is read only once the user allows it, as RAR and UnRAR read one only with -md (#583). A larger dictionary is refused for its entry. Not written: for a 4224 MiB dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405).",
     },
 ];
 

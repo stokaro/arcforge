@@ -157,13 +157,15 @@ impl OpenFailed {
         actions
     }
 
-    /// The memory the open needs, when it is more than is available now:
-    /// Open Anyway lets decoders take it.
+    /// The memory the open needs, when it is more than is available now
+    /// or than RAR reads without asking: Open Anyway lets decoders take it.
     fn memory_needed(&self) -> Option<u64> {
         match self.diagnosis.failure {
             OpenFailure::MemoryNeeded {
                 needed,
-                limit: arcforge_core::archive::MemoryLimit::Available { .. },
+                limit:
+                    arcforge_core::archive::MemoryLimit::Available { .. }
+                    | arcforge_core::archive::MemoryLimit::Unasked { .. },
             } => Some(needed),
             _ => None,
         }

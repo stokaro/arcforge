@@ -3246,7 +3246,7 @@ impl ArchiveWorkspace {
         // Work the user started that stopped before decoding for memory
         // asks whether it may take it, after the window shows why it
         // stopped.
-        let memory = memory_prompt::needed(&result).and_then(|(needed, available)| {
+        let memory = memory_prompt::needed(&result).and_then(|(needed, limit)| {
             let resume = if extracting {
                 password_prompt::Resume::Extract
             } else if let Some(entry) = hash_entry {
@@ -3268,10 +3268,10 @@ impl ArchiveWorkspace {
                     .filter(|(ticket, _)| *ticket == reply.ticket)?;
                 password_prompt::Resume::LoadPreview(entry)
             };
-            Some((needed, available, resume))
+            Some((needed, limit, resume))
         });
-        if let Some((needed, available, resume)) = memory {
-            self.ask_memory(needed, available, resume);
+        if let Some((needed, limit, resume)) = memory {
+            self.ask_memory(needed, limit, resume);
         }
         match result {
             Ok(Completed::CreationPlanned(inputs, summary)) => {

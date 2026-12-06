@@ -300,6 +300,10 @@ impl OpenFailure {
                         "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} that work in the background takes. Open it to read it.",
                         memory_label(*bytes)
                     ),
+                    MemoryLimit::Unasked { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary. Like RAR, ArcForge takes more than {} for a dictionary only when you allow it.",
+                        memory_label(*bytes)
+                    ),
                 }
             }
             Self::Other { reason } => format!("{reason}."),

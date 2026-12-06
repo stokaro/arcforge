@@ -90,12 +90,12 @@ use super::source::SidecarAccess;
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
-    ArchiveStream, CancellationToken, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind,
-    EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatCapabilities, FormatDetail,
-    ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
-    OpenProgressSink, PasswordEvidence, PasswordStatus, ProviderDescriptor,
-    ProviderMetadataProperties, Publication, RecoveryData, ReviewRewrite, RewriteMetadataPreview,
-    StreamLimits, UnsupportedLayout,
+    ArchiveStream, CancellationToken, DecoderMemory, EntryAccess, EntryChecksum, EntryFacts,
+    EntryId, EntryKind, EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy,
+    FormatCapabilities, FormatDetail, ModifiedTime, NameProvenance, NameResolution, NameState,
+    OpenPhase, OpenProgress, OpenProgressSink, PasswordEvidence, PasswordStatus,
+    ProviderDescriptor, ProviderMetadataProperties, Publication, RecoveryData, ReviewRewrite,
+    RewriteMetadataPreview, StreamLimits, UnsupportedLayout,
 };
 
 /// The provider ID in descriptors and support records.
@@ -677,7 +677,7 @@ impl RarProvider {
                 comment_read = CommentRead::Unreadable;
                 warnings.push(match error.root_cause() {
                     rars::Error::Rar50DictionaryLimitExceeded { limit, required } => format!(
-                        "The archive comment needs a {} dictionary, more than the {} RAR reads, and is not shown.",
+                        "The archive comment declares a {} dictionary, more than the {} RAR 7 allows, and is not shown.",
                         size_text(*required),
                         size_text(*limit)
                     ),
@@ -698,6 +698,7 @@ impl RarProvider {
         let facts = ArchiveFacts::of(&archive, &members, comment_read);
         let (sources, data) = resolve_references(&members);
         let solid_before = largest_before(&members, archive.is_solid());
+        let window_needs = window_needs(&members, archive.is_solid());
         let entries = build_entries(&members, &sources, policy, detected, cancel, progress)?;
         let compressed_size = members.iter().map(|member| member.meta.packed_size).sum();
         let uncompressed_size = members
@@ -761,6 +762,7 @@ impl RarProvider {
             sources,
             data,
             solid_before,
+            window_needs,
             detected,
             comment,
             facts,
@@ -802,7 +804,8 @@ impl RarProvider {
 
 /// The archive comment, at most `max_bytes` of it, without the NUL that
 /// RAR's own comment editor ends the text with: it is not part of what the
-/// user wrote.
+/// user wrote. Its window never holds more than `max_bytes`, which is at
+/// most [`COMMENT_MEMORY`], so only a dictionary past RAR 7's is refused.
 pub(super) fn read_comment(
     archive: &Archive,
     password: Option<&[u8]>,
@@ -812,7 +815,7 @@ pub(super) fn read_comment(
     let mut options = ArchiveReadOptions::new()
         .with_cancellation(token)
         .with_max_member_output_bytes(max_bytes)
-        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
     options.password = password;
     Ok(archive.comment_with_options(options)?.map(|mut comment| {
         while comment.last() == Some(&0) {
@@ -1082,6 +1085,52 @@ fn dictionary_bytes(member: &ArchiveMember) -> Option<u64> {
         0
     };
     size.checked_add(size / 32 * fraction)
+}
+
+/// The solid bit of a RAR 5 file's compression information: the file
+/// continues the window of the file before it.
+const COMPRESSION_SOLID: u64 = 0x40;
+
+/// What reading each member takes for its RAR 5 or 7 window: the smaller
+/// of its dictionary and the data the window can reach, which is the file
+/// itself, or in a solid stream every compressed file from the stream's
+/// first up to and including it. rars grows the window as decoded bytes
+/// arrive, up to the dictionary (`StreamingOutput::make_room` and
+/// `ReaderState::remember_history` in its `codec/rar50.rs`), so a 10 MiB
+/// file with a 64 GiB dictionary takes about 10 MiB. Stored files do not
+/// pass through the window. A read of a solid archive decodes it from its
+/// start, and rars keeps a window's allocation for the next stream, so
+/// there a member needs the most of any member up to it. RAR 1.5 to 4
+/// dictionaries, at most 4 MiB, are not counted.
+fn window_needs(members: &[ArchiveMember], solid: bool) -> Vec<u64> {
+    let mut reach = 0_u64;
+    let mut most = 0_u64;
+    members
+        .iter()
+        .map(|member| {
+            let need = match (&member.detail, dictionary_bytes(member)) {
+                (
+                    ArchiveMemberDetail::Rar50Plus {
+                        compression_info, ..
+                    },
+                    Some(dictionary),
+                ) if member.meta.has_payload() => {
+                    if compression_info & COMPRESSION_SOLID == 0 {
+                        reach = 0;
+                    }
+                    reach = reach.saturating_add(member.meta.unpacked_size);
+                    dictionary.min(reach)
+                }
+                _ => 0,
+            };
+            if solid {
+                most = most.max(need);
+                most
+            } else {
+                need
+            }
+        })
+        .collect()
 }
 
 /// How a member is represented as an entry.
@@ -1616,6 +1665,11 @@ fn volume_set_revision(members: &str, set: &volumes::VolumeSet) -> String {
     hex(&revision.finalize())
 }
 
+/// Whether a decoder may take `needed` bytes for a RAR 5 or 7 window.
+pub(super) fn check_window(needed: u64, memory: DecoderMemory) -> Result<(), ArchiveError> {
+    memory.check_asking_past(needed, UNASKED_WINDOW)
+}
+
 fn is_password_error(error: &rars::Error) -> bool {
     matches!(
         error.kind(),
@@ -1623,10 +1677,20 @@ fn is_password_error(error: &rars::Error) -> bool {
     )
 }
 
-/// The largest RAR 5 and 7 dictionary a read allocates, as official RAR
-/// allows by default ("RAR refuses to unpack archives with dictionary
-/// exceeding 4 GB", rar.txt, `-md`). A larger one is refused per entry.
-pub(super) const DICTIONARY_LIMIT: u64 = 4 << 30;
+/// The largest dictionary RAR 7 writes and reads: 64 GiB, `UNPACK_MAX_DICT`
+/// in UnRAR 7's `rardefs.hpp`, which reads a file with a larger one as an
+/// unknown version. rars has no bound of its own and is given this one;
+/// a larger dictionary is refused for its entry before decoding.
+pub(super) const DICTIONARY_MAX: u64 = 64 << 30;
+
+/// The most a RAR 5 or 7 window takes before the user agrees. RAR 7
+/// "refuses to unpack archives with dictionary exceeding 4 GB" unless `-md`
+/// or `-mdx` allows it (rar.txt; `WinSizeLimit` in UnRAR's `options.cpp`),
+/// to prevent an unexpected large allocation. UnRAR allocates the declared
+/// dictionary; rars allocates what the data needs ([`window_needs`]), so
+/// ArcForge asks by that need: the desktop asks once, and the command line
+/// takes `--max-memory-bytes`.
+pub(super) const UNASKED_WINDOW: u64 = 4 << 30;
 
 /// The most of an archive comment, and of all file comments together, held
 /// in memory. rars decodes a comment into one buffer and its writer takes it
@@ -1637,15 +1701,20 @@ pub(super) const DICTIONARY_LIMIT: u64 = 4 << 30;
 /// format limit: RAR itself writes at most 256 KB, other writers more.
 pub(super) const COMMENT_MEMORY: u64 = 128 << 20;
 
+/// Why an entry whose dictionary is larger than RAR 7's is not read.
+fn dictionary_past_max(dictionary: u64) -> ArchiveError {
+    ArchiveError::Unsupported(format!(
+        "the entry declares a {} dictionary, more than the {} RAR 7 allows",
+        size_text(dictionary),
+        size_text(DICTIONARY_MAX)
+    ))
+}
+
 /// The ArcForge error for a rars error, for `entry` when it belongs to one.
 pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveError {
     let message = error.to_string();
-    if let rars::Error::Rar50DictionaryLimitExceeded { limit, required } = error.root_cause() {
-        return ArchiveError::Unsupported(format!(
-            "the entry needs a {} dictionary; ArcForge reads up to {}, as RAR does by default (#405)",
-            size_text(*required),
-            size_text(*limit)
-        ));
+    if let rars::Error::Rar50DictionaryLimitExceeded { required, .. } = error.root_cause() {
+        return dictionary_past_max(*required);
     }
     match error.kind() {
         ErrorKind::PasswordRequired => ArchiveError::PasswordRequired { entry_id: entry },
@@ -1723,6 +1792,9 @@ pub(super) struct RarSession {
     /// first: in a solid archive, rars decodes every file before the one
     /// it reads, each under the preview's size limit.
     solid_before: Vec<u64>,
+    /// For each member, the memory a read of it takes for the RAR 5 or 7
+    /// window, as [`window_needs`] counts it.
+    window_needs: Vec<u64>,
     detected: Option<FilenameEncoding>,
     comment: Option<Vec<u8>>,
     facts: ArchiveFacts,
@@ -2064,7 +2136,7 @@ impl RarSession {
 
     /// Whether this provider reads the data of `member`, for entry `id`:
     /// encrypted only when the session has a password, not split across
-    /// volumes and within the dictionary limit.
+    /// volumes and with a dictionary RAR 7 allows.
     fn check_data(&self, member: &ArchiveMember, id: EntryId) -> Result<(), ArchiveError> {
         if member.meta.is_encrypted && self.password().is_none() {
             return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
@@ -2075,14 +2147,28 @@ impl RarSession {
                     .into(),
             ));
         }
-        if let Some(required) = dictionary_bytes(member).filter(|&size| size > DICTIONARY_LIMIT) {
-            return Err(ArchiveError::Unsupported(format!(
-                "the entry needs a {} dictionary; ArcForge reads up to {}, as RAR does by default (#405)",
-                size_text(required),
-                size_text(DICTIONARY_LIMIT)
-            )));
+        if let Some(dictionary) = dictionary_bytes(member).filter(|&size| size > DICTIONARY_MAX) {
+            return Err(dictionary_past_max(dictionary));
         }
         Ok(())
+    }
+
+    /// The memory a read of the member at `index` takes for its window,
+    /// the members a solid archive decodes before it included.
+    pub(super) fn window_need(&self, index: usize) -> u64 {
+        self.window_needs.get(index).copied().unwrap_or(0)
+    }
+
+    /// Whether a read of the member at `index` may take the memory its
+    /// window needs: what `memory` allows, and past [`UNASKED_WINDOW`] only
+    /// once the user has agreed, as RAR reads a dictionary over 4 GiB only
+    /// when allowed. Checked before rars decodes anything for it.
+    pub(super) fn check_memory(
+        &self,
+        index: usize,
+        memory: DecoderMemory,
+    ) -> Result<(), ArchiveError> {
+        check_window(self.window_need(index), memory)
     }
 
     /// Another handle to the session's password, for one read.
@@ -2589,6 +2675,7 @@ impl ArchiveSession for RarSession {
                 member.meta.unpacked_size, limits.max_preview_bytes
             )));
         }
+        self.check_memory(index, limits.decoder_memory)?;
         self.check_unchanged()?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let password = self.password();
@@ -2597,7 +2684,7 @@ impl ArchiveSession for RarSession {
         let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
             .with_max_member_output_bytes(limits.max_preview_bytes)
-            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT)
+            .with_rar50_dictionary_size_limit(DICTIONARY_MAX)
             .with_solid_skip_budget(
                 limits
                     .max_preview_compressed_bytes

@@ -98,6 +98,176 @@ fn an_official_rar_archive_lists_tests_hashes_and_extracts_every_file() {
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
+/// RAR 7.23 for Linux wrote this archive with a 4480 MiB dictionary for
+/// two text files of about 30 KB (see THIRD_PARTY_NOTICES.md).
+const RAR7_DICTIONARY: &str = include_str!("../../../../tests/fixtures/rar-v70-dictionary.hex");
+
+fn read_vint(bytes: &[u8], at: &mut usize) -> u64 {
+    let mut value = 0u64;
+    let mut shift = 0;
+    loop {
+        let byte = bytes[*at];
+        *at += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return value;
+        }
+        shift += 7;
+    }
+}
+
+fn write_vint(mut value: u64, out: &mut Vec<u8>) {
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+/// The RAR 7 sample with its first file's header declaring `size` bytes of
+/// data and RAR 7's dictionary field `power`, with the header's size and
+/// CRC32 rewritten to match.
+fn rar7_declaring(size: u64, power: u64) -> Vec<u8> {
+    let archive = fixture_bytes(RAR7_DICTIONARY);
+    let mut at = 8;
+    loop {
+        let start = at;
+        let mut cursor = start + 4;
+        let header_size = read_vint(&archive, &mut cursor);
+        let body = cursor;
+        let end = body + usize::try_from(header_size).unwrap();
+        let header_type = read_vint(&archive, &mut cursor);
+        let flags = read_vint(&archive, &mut cursor);
+        if flags & 1 != 0 {
+            read_vint(&archive, &mut cursor);
+        }
+        let data = if flags & 2 != 0 {
+            read_vint(&archive, &mut cursor)
+        } else {
+            0
+        };
+        if header_type != 2 {
+            at = end + usize::try_from(data).unwrap();
+            continue;
+        }
+        let file_flags = read_vint(&archive, &mut cursor);
+        let size_at = cursor;
+        read_vint(&archive, &mut cursor);
+        let size_end = cursor;
+        read_vint(&archive, &mut cursor); // attributes
+        if file_flags & 2 != 0 {
+            cursor += 4;
+        }
+        if file_flags & 4 != 0 {
+            cursor += 4;
+        }
+        let info_at = cursor;
+        let info = read_vint(&archive, &mut cursor);
+        let mut header = archive[body..size_at].to_vec();
+        write_vint(size, &mut header);
+        header.extend_from_slice(&archive[size_end..info_at]);
+        write_vint(info & !(0x3ff << 10) | power << 10, &mut header);
+        header.extend_from_slice(&archive[cursor..end]);
+        let mut sized = Vec::new();
+        write_vint(header.len() as u64, &mut sized);
+        sized.extend_from_slice(&header);
+        let mut out = archive[..start].to_vec();
+        out.extend_from_slice(&crc32(&sized).to_le_bytes());
+        out.extend_from_slice(&sized);
+        out.extend_from_slice(&archive[end..]);
+        return out;
+    }
+}
+
+/// RAR refuses the RAR 7 sample unless `-md` allows 4480 MiB, because
+/// UnRAR allocates the declared dictionary. ArcForge reads each file with
+/// the memory its data needs, about 30 KB, and names the amount when
+/// --max-memory-bytes is smaller (#583).
+#[test]
+fn a_rar_7_dictionary_over_4_gib_reads_with_the_memory_its_files_need() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("v70.rar");
+    fs::write(&path, fixture_bytes(RAR7_DICTIONARY)).unwrap();
+
+    let tested = cli("test", &path, &[]);
+    assert!(
+        tested.status.success(),
+        "{}",
+        String::from_utf8_lossy(&tested.stderr)
+    );
+    let destination = fixture.0.join("out");
+    let extracted = extract(&path, &destination, &["--max-memory-bytes", "33000"]);
+    assert!(
+        extracted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&extracted.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(destination.join("a.txt")).unwrap(),
+        "alpha line\n".repeat(3000)
+    );
+    assert_eq!(
+        fs::read_to_string(destination.join("b.txt")).unwrap(),
+        "beta line\n".repeat(3000)
+    );
+
+    let refused = cli("test", &path, &["--max-memory-bytes", "16384"]);
+    assert_eq!(refused.status.code(), Some(4));
+    let text = String::from_utf8(refused.stderr).unwrap();
+    assert!(
+        text.contains("decoding needs 32.2 KiB of memory, more than the 16 KiB allowed"),
+        "{text}"
+    );
+    assert!(
+        text.contains("To decode it, give --max-memory-bytes 33000 or more."),
+        "{text}"
+    );
+}
+
+/// A RAR window over 4 GiB is read only with --max-memory-bytes, however
+/// much memory is available, as RAR reads such a dictionary only with
+/// `-md`. The sample's first file is patched to declare 5 GiB of data and
+/// an 8 GiB dictionary; the check comes before anything is decoded.
+#[test]
+fn a_rar_window_over_4_gib_needs_the_memory_option() {
+    const NEEDED: u64 = 5 << 30;
+    let fixture = Fixture::new();
+    let path = fixture.0.join("large.rar");
+    // RAR 7's dictionary field 16 with no fraction: 32 << 28, 8 GiB.
+    fs::write(&path, rar7_declaring(NEEDED, 16)).unwrap();
+
+    let refused = cli("test", &path, &[]);
+    assert_eq!(refused.status.code(), Some(4));
+    let text = String::from_utf8(refused.stderr).unwrap();
+    assert!(
+        text.contains("decoding needs 5 GiB of memory, more than the 4 GiB taken without asking"),
+        "{text}"
+    );
+    assert!(
+        text.contains("To decode it, give --max-memory-bytes 5368709120 or more."),
+        "{text}"
+    );
+    let refused = cli("test", &path, &["--json"]);
+    assert_eq!(refused.status.code(), Some(4));
+    let value: Value = serde_json::from_slice(&refused.stderr).unwrap();
+    assert_eq!(value["data"]["error"]["kind"], "memory_needed");
+    assert_eq!(
+        value["data"]["error"]["detail"],
+        json!({"needed": NEEDED, "limit": {"kind": "unasked", "bytes": 4_u64 << 30}})
+    );
+
+    // With the option the check passes, and the file, which holds 33,000
+    // bytes and not the 5 GiB its header declares, fails as damaged.
+    let allowed = cli("test", &path, &["--max-memory-bytes", &NEEDED.to_string()]);
+    let text = String::from_utf8_lossy(&allowed.stderr);
+    assert!(!allowed.status.success());
+    assert!(!text.contains("decoding needs"), "{text}");
+}
+
 #[test]
 fn a_later_file_of_a_solid_archive_extracts_alone() {
     let fixture = Fixture::new();

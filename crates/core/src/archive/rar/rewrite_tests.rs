@@ -9,16 +9,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use super::super::memory::test_memory;
 use super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, NO_STAGED_FILES,
-    Publication, RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits, Utf8Conversions,
-    WorkPhase, WorkProgressSink, archive_properties, create_archive, plan_rename,
+    CancellationToken, ChecksumAlgorithm, EntryKind, EntryLink, IntegrityMode, MemoryLimit,
+    NO_STAGED_FILES, Publication, RenameTarget, Renames, SaveTarget, SavedArchive, StreamLimits,
+    Utf8Conversions, WorkPhase, WorkProgressSink, archive_properties, create_archive, plan_rename,
     preview_archive_rewrite, preview_entry, save_archive, save_archive_with_progress,
     save_archive_with_review_id, test_archive, validate_archive_comment,
 };
 use super::tests::{
-    Scratch, extract_all, fixture, names, open, plan, rar_options, sample_folder, sha256,
+    Scratch, extract_all, fixture, names, open, plan, rar_options, rar7_archive, sample_folder,
+    sha256, with_dictionary, with_file_headers,
 };
 use super::{RarVersion, rewrite};
 
@@ -2038,22 +2040,6 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// RAR 7.23 for Linux wrote `tests/fixtures/rar-v70-dictionary.hex`: two
-/// files packed with RAR 7 compression and a 4480 MiB dictionary, and one
-/// stored, in a non-solid archive (see THIRD_PARTY_NOTICES.md).
-fn rar7_archive(scratch: &Scratch) -> PathBuf {
-    let hex: String = include_str!("../../../../../tests/fixtures/rar-v70-dictionary.hex")
-        .split_whitespace()
-        .collect();
-    let bytes: Vec<u8> = (0..hex.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
-        .collect();
-    let path = scratch.0.join("rar7.rar");
-    fs::write(&path, bytes).unwrap();
-    path
-}
-
 /// Whether official UnRAR 7 or later, when `ARCFORGE_UNRAR` names it, tests
 /// `path` with a dictionary of up to 5 GiB allowed. UnRAR 6 cannot decode
 /// RAR 7 compression, so it gives `None`.
@@ -2128,6 +2114,55 @@ fn files_packed_with_rar_7_compression_are_copied_by_a_save() {
     assert_eq!(names(&reopened), ["a.txt", "renamed.txt"]);
     assert_eq!(comment(&reopened).as_deref(), Some("RAR 7 files"));
     assert_ne!(unrar7_accepts(&output), Some(false));
+}
+
+/// A save decodes the files it keeps, to check them or to pack them
+/// again, so it checks their windows before it writes anything: a kept
+/// file whose window is over 4 GiB stops the save until the user agrees,
+/// as RAR reads such a dictionary only when allowed (#583). The first
+/// file's header is patched to declare 5 GiB of data and an 8 GiB
+/// dictionary; with it deleted, the save needs only the other files.
+#[test]
+fn a_save_checks_the_windows_of_the_files_it_keeps_before_writing() {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let scratch = Scratch::new();
+    let path = scratch.0.join("large.rar");
+    fs::write(
+        &path,
+        with_file_headers(
+            &fs::read(rar7_archive(&scratch)).unwrap(),
+            |file, size, info| {
+                if file == 0 {
+                    *size = 5 * GIB;
+                    *info = with_dictionary(*info, 16, 0);
+                }
+            },
+        ),
+    )
+    .unwrap();
+    let _available = test_memory::set(64 * GIB);
+    let source = open(&path).unwrap();
+    let output = scratch.0.join("edited.rar");
+    let save = |removed: &str| {
+        let removed = BTreeSet::from([id(&source, removed)]);
+        save_archive(
+            &source,
+            edits(&removed, &Renames::new(), None),
+            SaveTarget::NewFile(&output),
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+        )
+    };
+    assert_eq!(
+        save("b.txt").map(|_| ()),
+        Err(ArchiveError::MemoryNeeded {
+            needed: 5 * GIB,
+            limit: MemoryLimit::Unasked { bytes: 4 * GIB },
+        })
+    );
+    assert!(!output.exists());
+    save("a.txt").unwrap();
+    assert_eq!(names(&open(&output).unwrap()), ["b.txt", "c.txt"]);
 }
 
 /// A RAR 7 file the writer would pack again keeps editing off: in a solid

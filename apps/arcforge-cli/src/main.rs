@@ -155,9 +155,10 @@ Options:
   --max-read-bytes N         Maximum physical archive read bytes of the whole command
   --time-limit-seconds N     Cooperative deadline of the whole command
   --max-memory-bytes N       Most memory one decoder may take (an XZ, LZMA, lzip or
-                             Zstandard window, a 7z dictionary or a 7z header),
-                             whatever is available; without it a decoder takes what
-                             the data needs while that much memory is available
+                             Zstandard window, a 7z or RAR dictionary or a 7z
+                             header), whatever is available; without it a decoder
+                             takes what the data needs while that much memory is
+                             available, and a RAR dictionary up to 4 GiB
                              Without these options a command has no entry, size, read
                              or time limit, every create and save included; test and
                              hash read at most four times the archive plus 8 GiB.
@@ -3886,7 +3887,9 @@ pub(crate) fn memory_hint(error: &ArchiveError) -> Option<String> {
         MemoryLimit::Available { .. } => format!(
             "To decode it anyway, give {MAX_MEMORY_BYTES} {needed}; the system may then page memory to disk."
         ),
-        MemoryLimit::Allowed { .. } | MemoryLimit::Background { .. } => {
+        MemoryLimit::Allowed { .. }
+        | MemoryLimit::Background { .. }
+        | MemoryLimit::Unasked { .. } => {
             format!("To decode it, give {MAX_MEMORY_BYTES} {needed} or more.")
         }
     })
