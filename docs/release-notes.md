@@ -37,6 +37,7 @@ No version has been released yet. Development bundles contain the following.
 - Extract selected items or the whole archive into a new or an existing folder, with a list of existing items and a choice for each.
 - Extraction rejects unsafe paths, links, special files and encrypted content, and carries the download mark to extracted files.
 - File > macOS Metadata in Archives… chooses what happens to the `._` files that macOS stores beside each item or under `__MACOSX`, in a ZIP, 7z, RAR or TAR alike: Apply to Files sets them as the item's macOS metadata (macOS only, the default there), Keep as ._ Files writes them as ordinary files, and Leave Out skips them (the default on Windows and Linux). With Apply to Files, extracting a file or folder brings its metadata even when its `._` file is not selected. A `._` file that holds more than metadata, has no item or is ambiguous stays an ordinary file. The extraction review names the choice and each member's result. `arcforge-cli extract --apple-double apply|keep|skip` does the same, and `info --entry ID` says what a `._` file describes and holds. The choice saved as macOS Metadata in TAR… carries over.
+- Extracting a solid 7z or RAR with Apply to Files or Leave Out decodes the archive once, even when its `._` files come after a large file: the files decoded while those are read wait in a hidden folder on the destination's volume until the review is answered, so the extraction takes about as long as with Keep as ._ Files.
 
 ### Testing and checksums
 

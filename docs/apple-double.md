@@ -70,11 +70,12 @@ something needs them:
 - An extraction that applies or leaves out macOS metadata reads the members
   of its selection first, in one pass through the archive's normal stream:
   the same password, integrity checks, read and time limits, Cancel and
-  source identity check as the extraction. A solid 7z block or solid RAR is
-  decoded once for that pass, up to the last member it needs. The review
-  and the extraction show the pass as **Reading macOS metadata**, with the
-  `._` files read and the bytes decoded, in the desktop's sheet and on the
-  CLI's progress line, and Cancel stops it before anything is written.
+  source identity check as the extraction. In a solid 7z block or a solid
+  RAR that pass is the start of the extraction, and the stream is decoded
+  once; see [Solid archives](#solid-archives). The review and the
+  extraction show the pass as **Reading macOS metadata**, with the `._`
+  files read and the bytes decoded, in the desktop's sheet and on the CLI's
+  progress line, and Cancel stops it before anything is written.
 - Keep as ._ Files reads no member first: it writes each one with its exact
   bytes whatever they hold, so a member of an item is listed as kept by its
   name. Only `._.` is read, as no file may have that name: metadata there
@@ -110,37 +111,102 @@ is kept:
 - A canceled pass, an archive that changed on disk or any failure keeps
   nothing, and the extraction stops before it writes anything.
 
-This is a decision made without the owner and can be revised: under Apply
-and Leave Out the read before the extraction is a separate pass, so the
-first extraction of a solid archive with `._` members decodes the solid
-stream up to the last member twice. Measured on macOS 27.2 with a release
-build, for a 256 MiB text file followed by one `._` member: a solid 7z
-(LZMA2, level 5) took 5.3 to 5.7 s to extract with Leave Out against 2.7 to
-2.9 s with Keep, which reads nothing first, and the read alone took 2.6 s;
-a solid RAR 5 took 0.6 to 1.5 s against 0.3 to 0.6 s, the read alone 0.3 s.
-The cost is one decode of the stream up to the last member, and nothing
-when the members come first, as `._` names sort before most others.
+### Solid archives
 
-Deciding while the extraction streams instead (members are at most 32 MiB
-and could be held in memory) was evaluated and not adopted, as it is not
-sound under the extraction's contracts:
+In a solid 7z block or a solid RAR, a member stored after a large file is
+reached only by decoding that file, and an extraction that read its
+members in a pass of its own decoded the stream up to the last member
+twice. The owner decided on 2026-12-06 (#578) that the read keeps its
+decoder open instead:
 
-- The plan the review shows and the extraction checks before it writes
-  anything depends on which members hold metadata. A member that does not
-  is an ordinary file: its path, conflict choice, free space and output
-  count are checked up front, and an error means nothing was written. To
-  decide later, every member would have to be planned as a possible
-  output, so a `._` file already in the destination would block or ask
-  about a member that is then never written.
-- Apply sets metadata on the item after the item is written. Members
-  usually come before their items, so each would have to be held until its
-  item is written: one member is bounded, but their number is not, so
-  memory use would no longer be.
-- The review must say what happens to each member before the extraction
-  starts, so it reads them anyway; the desktop always reviews an archive
-  with members, and the extraction after it reuses what the review read.
-  Deciding while streaming would save the second decode only for a CLI
-  extraction run without `--dry-run` first.
+- The read goes through the extraction's own stream and stops after the
+  last member it needs. Each selected file decoded on the way is written
+  to a stage, `.arcforge-spool-…`, on the destination's volume. On macOS
+  and Linux the stage is in a protected folder on that volume, as the
+  extraction's other stages are, and never in the destination itself. On
+  Windows it is a hidden folder in the folder a new destination is made
+  in, or in the existing folder the extraction writes into, and its files
+  are open for exclusive writing and renaming, as a replacement's copy is;
+  no other program can rename or delete the folder while it is in use.
+  The 256 MiB free-space reserve counts the staged bytes, and the read has
+  the extraction's password, checks, progress, Cancel and decoder memory
+  bound, with no size or time limit.
+- The plan is made after the read, from what the members hold, and checked
+  before anything visible is written, as before. The review, the report
+  and the files written, with their metadata, are the same as with a pass
+  of its own.
+- When the extraction goes on, the source is checked again, and each
+  staged file is moved into place by rename with the plan's conflict
+  choice: Replace, Keep Both or Skip. A staged file that is skipped is
+  deleted. A renamed file keeps the permissions it got in the stage, so
+  it is renamed only where that gives it what a file created in its
+  folder gets: on Linux the same group and default ACL, on macOS the same
+  group (the folder's inherited ACL is applied before the rename), and on
+  Windows the same access entries and integrity label passed to files.
+  Elsewhere the staged file is copied and checked against what was
+  decoded, as for a folder in `/tmp` on macOS, whose group (wheel) a
+  stage cannot take, or on Windows a folder with access entries of its
+  own. On Windows a staged file gets the download mark through its path
+  in the stage before it is renamed. The extraction then continues from
+  the same point of the stream.
+- Cancel at the review, a failure, or an archive that changed on disk
+  removes the stage and leaves the destination as it was. So does a
+  decoder that needs more memory than the extraction may give it, which
+  ends the read before the plan is made; the desktop then asks for the
+  memory, as for any extraction, and starts the extraction again. A stage
+  that a run left when it ended is removed with its files by the next run
+  that stages in the same folder: on Unix when its lock is free, on
+  Windows when no program holds it or its files open.
+- The desktop asks the review in the job that holds the decoder. The list
+  of items that already exist and the metadata review answer that job,
+  and Extract goes on from the held stream; Back, Cancel and Escape end it
+  with nothing written. The workspace starts nothing else while the job
+  waits. Options that change the destination, the placement or the macOS
+  metadata choice let the held read go, and the extraction starts over.
+  The CLI does not wait for a review, so `extract` without `--dry-run`
+  decodes once too; `--dry-run` reads the members in a pass of its own.
+- When no stage can be made (on Unix it needs a protected folder on the
+  destination's volume, and a volume that keeps no owners and permissions,
+  such as exFAT, has none), when the staged files would not fit, or when
+  the read meets an error that the extraction reports for one entry, such
+  as a damaged file, the members are read in a pass of their own as
+  before, and the extraction reports that entry as it always did.
+
+The costs are the decoder's dictionary, held in memory while the review is
+open, and the staged files' space on the destination's volume until they
+are moved into place. The memory a decoder takes is checked before it
+starts, during the read, so a review never holds a decoder past the bound;
+the desktop's memory question comes only after a job has ended, and no
+job waits on a review then.
+
+Measured on macOS 27.2.1 (Apple M3 Pro) with release builds of
+`arcforge-cli extract` into a new folder, for a 256 MiB text file followed
+by one `._` member: a solid 7z made by 7-Zip (LZMA2, level 5) and a solid
+RAR 5 made by ArcForge. Each case ran 10 times, interleaved with the
+others and with a build of the commit before this change. Other builds
+kept the machine's load average between 28 and 46, so single runs were
+up to several times slower; the table gives the median and, in
+parentheses, the range in seconds.
+
+| Archive, build | Leave Out | Apply to Files | Keep as ._ Files |
+| --- | --- | --- | --- |
+| solid 7z, before | 5.45 (5.16 to 6.83) | 5.76 (5.18 to 17.34) | 2.92 (2.64 to 6.54) |
+| solid 7z, now | 2.95 (2.68 to 12.96) | 2.83 (2.72 to 6.26) | 2.86 (2.67 to 3.72) |
+| solid RAR 5, before | 0.64 (0.57 to 2.44) | 0.65 (0.59 to 2.16) | 0.34 (0.30 to 1.70) |
+| solid RAR 5, now | 0.38 (0.33 to 0.63) | 0.35 (0.32 to 0.65) | 0.33 (0.30 to 0.53) |
+
+The destination folder had the user's group, so the staged file was moved
+into place. In a folder under `/tmp`, where it is copied (5 runs), the
+solid 7z took 3.32 (3.12 to 4.10) with Leave Out and 3.18 (3.08 to 4.28)
+with Apply, against 2.92 (2.80 to 3.04) with Keep, and the solid RAR 5
+took 0.75 (0.66 to 0.88) and 0.73 (0.65 to 0.90) against 0.41 (0.32 to
+0.43). RAR decodes this file about as fast as it is copied, so there the
+copy costs a little more than the second decode did: a copy is slower
+than decoding twice when the archive decodes faster than the volume
+copies the staged bytes, as with this RAR. Choosing between the two would
+need the decoding rate before the read has measured it, so the copy is
+kept. Windows renames the staged files as macOS and Linux do and copies
+only into a folder with access entries of its own; it was not measured.
 
 A TAR has no second pass, as its listing read the members.
 
