@@ -177,27 +177,35 @@ the open had already returned when the cancel came, so it completed.
 
 ### Local opens after #563
 
-The same scenarios at the #563 change, release builds, macOS only, once
-each; the load average was 5 to 10 from other work. The Linux run did not
-finish in time and is still to do. The "before" column repeats the
-longest gap above (macOS / Linux). The silent stretches are gone on
-macOS: no stretch without a report is longer than the sink's 100 ms pace
-plus a few milliseconds, in any scenario.
+The same scenarios after #563, release builds, macOS / Linux, once each:
+macOS at 165f4403 with a load average of 5 to 10 from other work, Linux
+at 3d4272f7 (165f4403 merged with feat/rar-wave8 at 35cb8341) in the
+container described above, with no other job running in it. The
+"before" column repeats the longest gap of the table above. The silent
+stretches are gone: no stretch without a report is longer than 112 ms in
+any scenario on either platform, the sink's 100 ms pace and the time to
+the next report.
 
 | Scenario | Phases | Reports | First report | Longest gap | Longest gap before | Total | Cancel at 50% | Cancel at 95% |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ZIP64, 200,000 entries, 300-byte comments | Reading, Checking, Verifying, Listing | 20 | 28 ms | 105 ms | 274 / 216 ms | 1851 ms | 9.6 ms | 25 ms |
-| Split ZIP, 65,000 entries in 8 parts | Reading, Checking, Verifying, Listing | 7 | 20 ms | 69 ms | 111 / 53 ms | 329 ms | 2.5 ms | done |
-| ZIP64 of 200,000 entries cut into 4 numbered pieces (78 MiB) | Copying, then as ZIP64 | 21 | 35 ms | 100 ms | 229 / 151 ms | 1927 ms | 13 ms | 38 ms |
-| TAR, 200,000 small members | Reading, Listing | 10 | 0.2 ms | 103 ms | 351 / 265 ms | 729 ms | 9.7 ms | 30 ms |
-| tar.gz, 200,000 small members | Reading, Listing | 9 | 0.2 ms | 103 ms | 381 / 267 ms | 606 ms | 13 ms | 26 ms |
-| tar.gz, one 512 MiB member | Reading, Listing | 16 | 3.8 ms | 102 ms | 103 / 102 ms | 1252 ms | 0.1 ms | 0.1 ms |
-| tar.gz of 256 MiB in a stored ZIP, opened as an archive | Copying, Reading, Listing | 12 | 26 ms | 102 ms | 117 / 100 ms | 833 ms | 8.7 ms | done |
-| 7z LZMA2, 20,000 files | Reading, Listing | 3 | 0.1 ms | 18 ms | 20 / 11 ms | 31 ms | 1.0 ms | done |
-| RAR 5 solid, 20,000 files | Reading, Listing | 3 | 0.1 ms | 12 ms | 21 / 8.7 ms | 32 ms | 1.6 ms | done |
-| RAR 5 volume set, 80 volumes of 1 MiB, 20,000 stored files | Reading, Listing | 3 | 0.1 ms | 19 ms | 26 / 12 ms | 38 ms | 1.3 ms | done |
-| gzip stream of 512 MiB | none | 0 | none | the whole open | the whole open | 0.4 ms | done | done |
-| RAR 5 with a password, key derivation of 2^22 iterations | Reading, Listing, Password | 7 | 0.4 ms | 100 ms | 100 ms (macOS, #566) | 278 ms | 0.1 ms | done |
+| ZIP64, 200,000 entries, 300-byte comments | Reading, Checking, Verifying, Listing | 20 / 16 | 28 / 4.6 ms | 105 / 112 ms | 274 / 216 ms | 1851 / 1371 ms | 9.6 / 25 ms | 25 / 97 ms |
+| Split ZIP, 65,000 entries in 8 parts | Reading, Checking, Verifying, Listing | 7 / 7 | 20 / 16 ms | 69 / 45 ms | 111 / 53 ms | 329 / 221 ms | 2.5 / 1.7 ms | done |
+| ZIP64 of 200,000 entries cut into 4 numbered pieces (78 MiB) | Copying, then as ZIP64 | 21 / 18 | 35 / 2.8 ms | 100 / 112 ms | 229 / 151 ms | 1927 / 1387 ms | 13 / 30 ms | 38 ms / done |
+| TAR, 200,000 small members | Reading, Listing | 10 / 8 | 0.2 / 0.1 ms | 103 / 102 ms | 351 / 265 ms | 729 / 626 ms | 9.7 / 34 ms | 30 / 50 ms |
+| tar.gz, 200,000 small members | Reading, Listing | 9 / 8 | 0.2 / 0.2 ms | 103 / 101 ms | 381 / 267 ms | 606 / 607 ms | 13 / 41 ms | 26 ms / done 16 ms after |
+| tar.gz, one 512 MiB member | Reading, Listing | 16 / 14 | 3.8 / 2.9 ms | 102 / 102 ms | 103 / 102 ms | 1252 / 1074 ms | 0.1 / 0.0 ms | 0.1 / 0.1 ms |
+| tar.gz of 256 MiB in a stored ZIP, opened as an archive | Copying, Reading, Listing | 12 / 10 | 26 / 1.9 ms | 102 / 102 ms | 117 / 100 ms | 833 / 588 ms | 8.7 / 4.1 ms | done / 4.1 ms |
+| 7z LZMA2, 20,000 files | Reading, Listing | 3 / 3 | 0.1 / 0.0 ms | 18 / 11 ms | 20 / 11 ms | 31 / 20 ms | 1.0 / 1.3 ms | done |
+| RAR 5 solid, 20,000 files | Reading, Listing | 3 / 3 | 0.1 / 0.0 ms | 12 / 9.4 ms | 21 / 8.7 ms | 32 / 24 ms | 1.6 / 7.5 ms | done |
+| RAR 5 volume set, 80 volumes of 1 MiB, 20,000 stored files | Reading, Listing | 3 / 3 | 0.1 / 0.0 ms | 19 / 12 ms | 26 / 12 ms | 38 / 27 ms | 1.3 / 2.0 ms | done |
+| gzip stream of 512 MiB | none | 0 / 0 | none | the whole open | the whole open | 0.4 / 0.2 ms | done | done |
+| RAR 5 with a password, key derivation of 2^22 iterations | Reading, Listing, Password | 7 / 7 | 0.4 / 0.0 ms | 100 / 100 ms | 100 ms (macOS, #566) | 278 / 205 ms | 0.1 / 0.2 ms | done / 0.2 ms |
+
+The 112 ms gaps on Linux end the first Listing report of a ZIP: Verifying
+reports every entry it checks, and the stretch after its last report and
+before Listing is the sink's pace plus the work between the two phases.
+"Done 16 ms after" means the open passed its last check before the
+cancel came and completed.
 
 The RAR volume set's three reports name no volume because its 80 volumes
 are read in under 40 ms, inside the sink's pace; the regression tests
@@ -215,18 +223,23 @@ document; nothing moves on screen during it.
 
 | Measure | macOS | Linux | macOS, after #563 | Linux, after #563 |
 | --- | --- | --- | --- | --- |
-| Status lines during the open | 24 | 17 | 23 | not measured |
-| First progress status | 23 ms | 14 ms | 28 ms | not measured |
-| Longest time without a new status | 241 ms, before "Verifying entry headers… 0 of 200000" | 219 ms, the same place | 112 ms, during "Reading archive metadata…" | not measured |
-| Preparing the list, after the archive is read | 122 ms | 156 ms | 104 ms | not measured |
-| Whole open | 2406 ms | 1505 ms | 2054 ms | not measured |
-| Stop while reading: Stop shown / next open done | 0 ms / 8 ms | 0 ms / 9 ms | 0 ms / 9 ms | not measured |
-| Stop while checking: Stop shown / next open done | 0 ms / 14 ms | 0 ms / 33 ms | 0 ms / 15 ms | not measured |
-| Stop while preparing the list: Stop shown / next open done | 0 ms / 48 ms | 0 ms / 96 ms | 0 ms / 53 ms | not measured |
+| Status lines during the open | 24 | 17 | 23 | 18 |
+| First progress status | 23 ms | 14 ms | 28 ms | 37 ms |
+| Longest time without a new status | 241 ms, before "Verifying entry headers… 0 of 200000" | 219 ms, the same place | 112 ms, during "Reading archive metadata…" | 207 ms, preparing the list (#565) |
+| Preparing the list, after the archive is read | 122 ms | 156 ms | 104 ms | 210 ms |
+| Whole open | 2406 ms | 1505 ms | 2054 ms | 1676 ms |
+| Stop while reading: Stop shown / next open done | 0 ms / 8 ms | 0 ms / 9 ms | 0 ms / 9 ms | 0 ms / 9 ms |
+| Stop while checking: Stop shown / next open done | 0 ms / 14 ms | 0 ms / 33 ms | 0 ms / 15 ms | 0 ms / 34 ms |
+| Stop while preparing the list: Stop shown / next open done | 0 ms / 48 ms | 0 ms / 96 ms | 0 ms / 53 ms | 0 ms / 84 ms |
 
 "Stop shown" is immediate because Stop only clears the ticket; "next open
 done" includes the wait for the canceled job on the one worker, then a
 whole open of a one-entry archive.
+
+After #563 the archive's own stages show a new status at least every
+112 ms on both platforms. The longest wait left on Linux is preparing
+the list once the archive is read, which shows one status and no counter
+(#565).
 
 ### What the numbers say
 
@@ -242,7 +255,13 @@ whole open of a one-entry archive.
   pre-pass). The TAR tail is the metadata revision, a SHA-256 over every
   member's offset and header CRC read back from the member index: 229 to
   243 ms of it when timed in a scratch build. A slow source stretches each
-  of these in proportion to the bytes it reads.
+  of these in proportion to the bytes it reads. After #563 every one of
+  them reports ([Local opens after #563](#local-opens-after-563)): the
+  longest stretch is 112 ms. The ZIP64 open takes 28 to 34% less time and
+  the TAR opens 35 to 65% less: the hash of the directory copy and the
+  revision pass are gone, and the TAR index no longer copies its first
+  64 MiB to its file. The macOS runs before #563 had a higher load, so
+  part of the macOS difference is the machine.
 - A single-file stream's open reads only its facts (under 1 ms for 512
   MiB), so it needs no open progress. RAR (solid, and 80 volumes of about
   250 headers each) and 7z with 20,000 entries open in under 55 ms
