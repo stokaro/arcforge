@@ -2485,7 +2485,9 @@ pub(super) fn execute(
             options,
         } => {
             let selection = exact_selection(document, selection, folders, &request.cancel)?;
-            let result = extract_reviewed(
+            // An extraction that ran after the review reports what it
+            // wrote, however a cancel raced its end.
+            match extract_reviewed(
                 document,
                 &selection,
                 destination,
@@ -2493,13 +2495,10 @@ pub(super) fn execute(
                 ReviewPoint::Always,
                 request,
                 progress,
-            );
-            // An extraction that ran after the review reports what it
-            // wrote, however a cancel raced its end.
-            if let Ok(Completed::Extraction(_)) = &result {
-                return result;
+            ) {
+                Ok(Completed::Extraction(report)) => return Ok(Completed::Extraction(report)),
+                result => result,
             }
-            result
         }
     }?;
     check_cancel(&request.cancel)?;

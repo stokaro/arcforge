@@ -75,9 +75,16 @@ fn wait(
 impl ArchiveWorkspace {
     /// Show the review a job waits on, as the review of a finished check.
     pub(super) fn receive_extraction_review(&mut self, ticket: Ticket, request: Request) {
-        // Anything else drops the request, and the job ends.
+        // Anything else drops the request, and the job ends: a Cancel
+        // requested before the review came is answered as a cancel.
         if self.current != Some(ticket)
-            || !self.extraction_active()
+            || !matches!(
+                self.extraction.state,
+                ExtractionState::Running {
+                    cancel_requested: false,
+                    ..
+                }
+            )
             || self.extraction.request.is_none()
             || self.extraction.held.is_some()
         {
