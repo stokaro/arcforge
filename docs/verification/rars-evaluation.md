@@ -32,6 +32,8 @@ drops a refused password's key (#566) and which changes no writer or codec
 path, the same check on 6 December 2026 reproduced the same 625 results.
 At rars `74f75a1e`, which adds level 5's side-by-side search (#403) and
 writes the same bytes, it reproduced them again the same day.
+At rars `56a1b6c3`, which decodes RAR5-compat files as RAR 5 (#590) and
+changes no writer, it reproduced them again the same day.
 
 ## How to reproduce
 

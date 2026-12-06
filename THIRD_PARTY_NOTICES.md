@@ -146,7 +146,17 @@ scratch container, from data this project wrote: a sparse 4400 MiB
 `rar a -m1 -mt2 -md5g v70.rar big.bin a.txt b.txt c.txt`, after which
 `rar d v70.rar big.bin` removed the large file. Of the members left, RAR
 packed `a.txt` and `b.txt` with RAR 7 compression and stored `c.txt`, all
-with the 4480 MiB dictionary it chose for the large file. The RAR 4 volume
+with the 4480 MiB dictionary it chose for the large file. The RAR sample
+`tests/fixtures/rar-v50-compat.hex` was made by the official RAR 7.23 for
+Linux from words a xorshift generator picked (seeds 101, 202 and 303):
+`first.txt` (20,000 bytes) and `second.txt` (30,000 bytes) with
+`rar a -s -m1 -md128k -ds -qo- -y compat.rar first.txt second.txt`, then
+`third.txt` (25,000 bytes) and a sparse 4100 MiB `zz.bin` appended with
+`rar a -s -m1 -md4224m -ds -qo- -y compat.rar third.txt zz.bin`. RAR kept
+the first two files' RAR 5 coded data and gave them RAR 7 headers with the
+RAR5-compat flag and the 4224 MiB dictionary; the `zz.bin` file block was
+then cut out, leaving every other byte as RAR wrote it. The same archive is
+a fixture of the pinned rars. The RAR 4 volume
 set `tests/fixtures/rar4-stdin-volumes.hex` (three volumes, each as its name
 and then its bytes in hexadecimal) was made by the official RAR 6.24 for
 macOS from standard input: 5000 bytes from Python's `random.Random(84)`

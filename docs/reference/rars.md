@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`74f75a1eb539b1d4597d1c3fa9b76534d894f294`](https://github.com/stokaro/rars/commit/74f75a1eb539b1d4597d1c3fa9b76534d894f294), the head of the `arcforge` branch of stokaro/rars since 6 December 2026; the crate builds as `0.13.2+arcforge` |
+| Pinned commit | [`56a1b6c3316f95e281ed16d08af7e88a7fa92092`](https://github.com/stokaro/rars/commit/56a1b6c3316f95e281ed16d08af7e88a7fa92092), the head of the `arcforge` branch of stokaro/rars since 6 December 2026; the crate builds as `0.13.2+arcforge` |
 | Upstream base | [`b709d091b5df83caf2952abfb6ae527c7a20defe`](https://github.com/bitplane/rars/commit/b709d091b5df83caf2952abfb6ae527c7a20defe), 5 December 2026 (the merge of bitplane/rars#1099), upstream `master` |
-| Before | `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -1059,6 +1059,45 @@ with its keys.
 - Issue: #566.
 - Fork commit: [`491abfcc`](https://github.com/stokaro/rars/commit/491abfccbac042c85f008b6367b9c17454d91009), "key_cache: Report, stop and share RAR 5 key derivations".
 - Upstream: not offered yet.
+
+### Decode RAR5-compat files with RAR 5's tables
+
+RAR 7 marks some files as coded the RAR 5 way: algorithm version 1 with the
+RAR5-compat flag (`0x100000` in the compression information). RAR 7.23
+writes such headers when it appends to a solid archive of RAR 5 coded files
+with a dictionary over 4 GiB: it gives the files already there the new
+dictionary, which only a RAR 7 header can declare, and keeps their packed
+data. UnRAR decodes them as RAR 5 (`FCI_RAR5_COMPAT` in `arcread.cpp`),
+whose tables have 64 distance codes rather than RAR 7's 80. rars decoded
+them as RAR 7 and reported them, and every solid file after them, as
+damaged; a streamed read wrote wrong bytes first (#590).
+
+The decoders now take `CompressionInfo::coding_version`, RAR 5 for
+algorithm 1 with the flag, which is checked once a member. unrars labels
+such a file `RAR 5.0(v50)` and a RAR 7 coded one `RAR 5.0(v70)`, as UnRAR
+7.23 does. RAR writes the flag only with a dictionary over 4 GiB, so
+ArcForge met these files once it read such dictionaries (#583); its test
+`files_rar_7_marks_as_rar_5_coded_decode_as_rar_5` in
+`crates/core/src/archive/rar/tests.rs` extracts and tests the same archive
+(`tests/fixtures/rar-v50-compat.hex`).
+
+- Files: `crates/rars/src/rar50.rs` (`CompressionInfo::coding_version`),
+  `crates/rars/src/rar50/extract.rs`, `scratch.rs`, `volumes.rs`,
+  `solid_ahead.rs`, `crates/rars-cli/src/unrars.rs`.
+- Tests: in the branch, `rar50_reads_rar5_coded_files_under_rar7_compat_headers`
+  in `crates/rars/tests/rar50_fixtures.rs`, on a solid archive RAR 7.23
+  wrote (`tests/fixtures/rar50/rar723_rar5_compat_solid.rar`, whose README
+  records how), with default options, no workers, no buffering and a
+  scratch file.
+- Evaluation: decoding 128 MiB of RAR 5 at m1, m3, m5 and solid m3 and m5,
+  and 74 MiB of RAR 7 at m1, took the same time as before: the median
+  per-round ratios over 11 rounds taken in turn were 0.984 to 1.014 in wall
+  time and 0.982 to 1.005 in CPU time, on Linux aarch64. Under cachegrind
+  on x86_64, testing 16 MiB archives retired 124 to 210 more instructions
+  of 275 to 601 million.
+- Issue: #590.
+- Fork commit: [`d55be24a`](https://github.com/stokaro/rars/commit/d55be24a87819c56ad8ac040e5a31e25c0cf2b26), "rar50: Decode RAR5-compat files with RAR 5's tables".
+- Upstream: not offered; upstream has the same decode sites.
 
 ## Retired modifications
 

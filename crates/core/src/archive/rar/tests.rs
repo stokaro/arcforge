@@ -862,6 +862,69 @@ pub(super) fn rar7_archive(scratch: &Scratch) -> PathBuf {
     path
 }
 
+/// RAR 7.23 for Linux wrote `tests/fixtures/rar-v50-compat.hex` when it
+/// appended to a solid archive with a 4224 MiB dictionary: `first.txt` and
+/// `second.txt` keep their RAR 5 coded data under RAR 7 headers with the
+/// RAR5-compat flag, and `third.txt` is RAR 7 coded after them in the same
+/// solid stream (see THIRD_PARTY_NOTICES.md).
+fn rar5_compat_archive(scratch: &Scratch) -> PathBuf {
+    let hex: String = include_str!("../../../../../tests/fixtures/rar-v50-compat.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let path = scratch.0.join("compat.rar");
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// RAR 7 marks files it keeps RAR 5 coded with the RAR5-compat flag, and
+/// UnRAR decodes them with RAR 5's tables. Decoded as RAR 7 they, and the
+/// solid file after them, failed as damaged (#590). Each file now
+/// extracts with its recorded size and CRC32, and so does a test.
+#[test]
+fn files_rar_7_marks_as_rar_5_coded_decode_as_rar_5() {
+    let scratch = Scratch::new();
+    let snapshot = open(&rar5_compat_archive(&scratch)).unwrap();
+    let cancel = CancellationToken::new();
+    let destination = scratch.0.join("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    for (name, size, crc) in [
+        ("first.txt", 20_000, 0xbd2a_a6c3_u32),
+        ("second.txt", 30_000, 0x3f36_cb99),
+        ("third.txt", 25_000, 0xd536_f5a7),
+    ] {
+        let bytes = fs::read(destination.join(name)).unwrap();
+        assert_eq!(bytes.len(), size, "{name}");
+        assert_eq!(crc32fast::hash(&bytes), crc, "{name}");
+    }
+    let tested = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(tested.entries.len(), 3, "{tested:?}");
+    assert!(
+        tested.entries.iter().all(|entry| entry.verdict.verified()),
+        "{tested:?}"
+    );
+}
+
 /// A copy of a RAR 5 archive with each file header changed by `patch`,
 /// which gets the file's position among the files, its unpacked size and
 /// its compression information; each header's size and CRC32 are
