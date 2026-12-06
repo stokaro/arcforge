@@ -234,19 +234,47 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 }
 
-func windowOwned(_ id: CGWindowID, by pid: Int32, expected frame: CGRect) -> Bool {
-    NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && screenWindows().contains {
+func visibleFrame(_ id: CGWindowID, ownedBy pid: Int32) -> CGRect? {
+    screenWindows().first {
         ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id &&
-        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid && windowBounds($0) == frame
+        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+    }.flatMap(windowBounds)
+}
+
+func windowOwned(_ id: CGWindowID, by pid: Int32, expected frame: CGRect) -> Bool {
+    NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && visibleFrame(id, ownedBy: pid) == frame
+}
+
+@MainActor
+func waitForStableFrame(_ id: CGWindowID, pid: Int32, display: CGRect, size: CGSize) async throws -> CGRect {
+    var previous: CGRect?
+    var consecutive = 0
+    var lastActivation = -Double.infinity
+    for _ in 0..<40 {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+            if uptime() - lastActivation > 0.5 {
+                _ = NSRunningApplication(processIdentifier: pid)?.activate()
+                lastActivation = uptime()
+            }
+            consecutive = 0
+        } else if let frame = visibleFrame(id, ownedBy: pid), matches(frame.size, size), display.contains(frame) {
+            consecutive = frame == previous ? consecutive + 1 : 0
+            previous = frame
+            if consecutive >= 4 { return frame }
+        } else {
+            consecutive = 0
+        }
+        try await Task.sleep(for: .milliseconds(100))
     }
+    throw ProbeError(description: "The packaged window did not settle on Retina; last frame \(String(describing: previous))")
 }
 
 func capture(_ url: URL, frame: CGRect, window: CGWindowID, pid: Int32) throws {
-    try require(windowOwned(window, by: pid, expected: frame), "Capture lost the active ArcForge window")
-    let region = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }
+    try require(windowOwned(window, by: pid, expected: frame),
+                "Capture lost the active ArcForge window. Expected \(frame), observed \(String(describing: visibleFrame(window, ownedBy: pid))); foreground \(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0), expected \(pid)")
     let snapshot = Process()
     snapshot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    snapshot.arguments = ["-x", "-R", region.joined(separator: ","), url.path]
+    snapshot.arguments = ["-x", "-o", "-l", String(window), url.path]
     try snapshot.run()
     snapshot.waitUntilExit()
     guard snapshot.terminationStatus == 0,
@@ -378,8 +406,9 @@ struct EmptyMotionReplay {
         app.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
         try app.run()
         defer { if app.isRunning { app.terminate() }; app.waitUntilExit() }
-        let (frame, windowID, _) = try windowFrame(for: app, size: size, display: display)
+        let (_, windowID, _) = try windowFrame(for: app, size: size, display: display)
         let pid = app.processIdentifier
+        let frame = try await waitForStableFrame(windowID, pid: pid, display: display, size: size)
         let ax = AXUIElementCreateApplication(pid)
         guard let value = axValue(ax, "AXMainWindow"), CFGetTypeID(value) == AXUIElementGetTypeID() else {
             throw ProbeError(description: "ArcForge's empty window is unavailable")
@@ -403,7 +432,8 @@ struct EmptyMotionReplay {
         let stream = SCStream(filter: filter, configuration: config, delegate: nil)
         try stream.addStreamOutput(observer, type: .screen, sampleHandlerQueue: DispatchQueue(label: "ArcForge pane samples"))
         try await stream.startCapture()
-        _ = NSRunningApplication(processIdentifier: pid)?.activate()
+        let readyFrame = try await waitForStableFrame(windowID, pid: pid, display: display, size: size)
+        try require(readyFrame == frame, "The window changed geometry during ScreenCaptureKit startup")
         var transitions = [Transition]()
         var issues = [String]()
         defer {
