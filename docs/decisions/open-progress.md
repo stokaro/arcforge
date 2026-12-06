@@ -300,7 +300,7 @@ next one-entry archive opened after the worker returned.
 ### Stages
 
 An open moves through these stages in order; a stage that has no work is
-skipped. The phase names are those of `OpenPhase`, with two to add.
+skipped. Where present, the phase names are those of `OpenPhase`.
 
 | Stage | Phase | Work | Counters | Totals |
 | --- | --- | --- | --- | --- |
