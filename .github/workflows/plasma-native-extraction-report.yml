@@ -27,7 +27,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates git jq procps kwin-wayland plasma-desktop plasma-workspace \
             plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
-            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick wl-clipboard \
+            dbus-x11 libglib2.0-bin wayland-utils xvfb xdotool x11-utils imagemagick wl-clipboard \
             python3-gi python3-pyatspi at-spi2-core fonts-dejavu-core libegl-mesa0 libgl1-mesa-dri \
             libadwaita-1-0 libgtk-4-1 libxkbcommon0 libcap2-bin
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
