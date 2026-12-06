@@ -2,9 +2,10 @@
 Type=Application
 Name=ArcForge
 Comment=Browse, preview, and edit archives
-Exec=arcforge
+Exec=arcforge -- %f
 TryExec=arcforge
 Icon=org.stokaro.arcforge
 Terminal=false
 Categories=Utility;Archiving;
+MimeType=application/zip;
 StartupWMClass=org.stokaro.arcforge
