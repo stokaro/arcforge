@@ -963,6 +963,14 @@ impl ArchiveWorkspace {
         }
         self.cancel_add_review();
         self.cancel_cleanup_review();
+        // A job that holds its decoder and staged files for the review ends
+        // as Cancel there ends it, and the window waits for it, as for a
+        // running extraction, so that it removes its stage.
+        if self.extraction.held.is_some() {
+            self.close_extraction_sheet();
+            self.release_held_extraction();
+            return true;
+        }
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();

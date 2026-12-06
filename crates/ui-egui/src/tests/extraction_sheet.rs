@@ -1279,6 +1279,33 @@ fn closing_a_held_conflict_list_ends_its_job_with_nothing_written() {
     }
 }
 
+/// Quitting while a job holds its decoder for the conflict list ends the job
+/// as Cancel at the list does. The window stays open until the job has
+/// ended and removed its stage, as for a running extraction, and then
+/// closes.
+#[test]
+fn quitting_at_a_held_conflict_list_waits_for_the_job_to_end() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (_, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    review_into(&mut workspace, &out, &context);
+    assert!(workspace.extraction.held.is_some());
+    assert!(
+        workspace.hold_window_close(),
+        "the job still holds its stage"
+    );
+    assert!(workspace.current.is_some());
+    assert!(workspace.hold_window_close(), "the job is still ending");
+    finish_job(&mut workspace);
+    assert!(workspace.extraction.held.is_none());
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.hold_window_close(), "the window closes now");
+    // Nothing was written. On Windows the stage was a hidden folder here.
+    assert_eq!(names(&out), ["Notes"]);
+    assert_eq!(names(&out.join("Notes")), ["a.txt"]);
+}
+
 #[test]
 fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
     let mut fixture = Fixture::new(b"unused.txt");
