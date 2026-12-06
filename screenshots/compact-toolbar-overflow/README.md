@@ -9,8 +9,8 @@ and selected image stay visible. Test verified the fixture. Add opened the
 system picker, and canceling it restored the selection and archive keyboard
 focus. Both appearances preserved the source ZIP.
 
-- [Light Archive group](macos-retina/01-light-archive-menu.png)
-- [Dark Files group](macos-retina/02-dark-files-menu.png)
+- [Light Archive group](../desktop-workspace/macos-retina-main/toolbar-overflow/light/03-test-submenu.png)
+- [Dark Files group](../desktop-workspace/macos-retina-main/toolbar-overflow/dark/06-add-submenu.png)
 - [Original frames and replay](https://github.com/stokaro/arcforge/actions/runs/47621959749)
 
 ## Windows 11 ARM64
