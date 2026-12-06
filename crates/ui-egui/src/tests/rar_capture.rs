@@ -186,7 +186,12 @@ const SFX_STUB_BYTES: usize = 4_096;
 /// the first bytes of a Windows program, then zeros. It is not a RAR
 /// self-extractor module and holds no RAR signature.
 fn sfx_stub() -> Vec<u8> {
-    let mut stub = vec![0; SFX_STUB_BYTES];
+    program_stub(SFX_STUB_BYTES)
+}
+
+/// The same with zeros to `length` bytes, as xtask writes scene 105's.
+fn program_stub(length: usize) -> Vec<u8> {
+    let mut stub = vec![0; length];
     stub[..2].copy_from_slice(b"MZ");
     stub[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
     stub[0x80..0x84].copy_from_slice(b"PE\0\0");
@@ -373,8 +378,12 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     // Scene 80's self-extracting RAR is there from the start, as the
     // harness writes it, so scene 79 shows that Files does not list it.
     let sfx = directory.join("Field Notes SFX.exe");
-    let sfx_bytes = [sfx_stub(), field_notes].concat();
+    let sfx_bytes = [sfx_stub(), field_notes.clone()].concat();
     fs::write(&sfx, &sfx_bytes).unwrap();
+    // Scene 105's: the same archive after a 3 MiB program.
+    let setup = directory.join("Field Notes Setup.exe");
+    let setup_bytes = [program_stub(3 << 20), field_notes].concat();
+    fs::write(&setup, &setup_bytes).unwrap();
     // So is scene 87's TAR, which scene 79 lists.
     let tar = directory.join("Field Notes.tar.gz");
     write_tar_fixture(&tar);
@@ -838,6 +847,26 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!((files.files_error, files.error), (None, None));
     assert_eq!(fs::read(&source).unwrap(), source_bytes);
     assert_eq!(fs::read(&review_target).unwrap(), target_bytes);
+
+    // Scene 105: the open of the long self-extractor, held while it looks
+    // for the archive, with that search's report on the status line.
+    let ReadyScene::OpenStatus(search) = ready(&mut workspace, Scene::ArchiveSearchStatus) else {
+        panic!("scene 105 must report the running open");
+    };
+    assert_eq!(search.archive_name, "Field Notes Setup.exe");
+    assert!(search.opening && search.error.is_none());
+    let total = search.scan_total.unwrap();
+    assert_eq!(total, setup_bytes.len() as u64);
+    assert!((1..total).contains(&search.scanned), "{search:?}");
+    assert_eq!(
+        search.status,
+        format!(
+            "Looking for the archive… {}",
+            crate::bytes_progress(search.scanned, total)
+        )
+    );
+    assert!(workspace.document.is_none());
+    assert_eq!(fs::read(&setup).unwrap(), setup_bytes);
 
     let ReadyScene::Rar(sfx_info) = ready(&mut workspace, Scene::SfxArchiveInfo) else {
         panic!("scene 80 must report the RAR record");

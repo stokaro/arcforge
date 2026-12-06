@@ -31,6 +31,7 @@ mod local_name_evidence;
 mod move_entries;
 mod new_folders;
 mod no_hard_links;
+mod open_stages;
 mod portable_cleanup;
 mod recovery;
 mod replacement;

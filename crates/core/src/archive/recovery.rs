@@ -143,7 +143,7 @@ pub fn scan_entries_with_progress(
             None => "no entries were found".into(),
         }));
     }
-    let entries = entries(&scan.records, policy, cancel, scan.deadline)?;
+    let entries = entries(&scan.records, policy, (cancel, progress), scan.deadline)?;
     let Scan {
         compressed_size,
         uncompressed_size,
@@ -263,6 +263,9 @@ fn scan(
         budget,
         deadline,
         cancel,
+        progress,
+        reached: start,
+        found: 0,
     };
     let mut revision = Sha256::new();
     revision.update(length.to_le_bytes());
@@ -270,10 +273,9 @@ fn scan(
     let mut kept = Kept::default();
     let mut offset = start;
     let stopped = loop {
-        progress.report(OpenProgress {
-            entries: records.len() as u64,
-            ..OpenProgress::bytes(OpenPhase::Reading, offset.min(length), Some(length))
-        });
+        reader.found = records.len() as u64;
+        reader.reached = reader.reached.max(offset.min(length));
+        reader.report();
         if records.len() as u64 >= limits.max_entries {
             break Some(format!(
                 "the limit of {} entries was reached",
@@ -299,6 +301,8 @@ fn scan(
             Err(reason) => break reason,
         }
     };
+    reader.found = records.len() as u64;
+    progress.finish(reader.reading());
     Ok(Scan {
         records,
         stopped,
@@ -351,9 +355,18 @@ struct ScanReader<'a> {
     budget: u64,
     deadline: Option<Instant>,
     cancel: &'a CancellationToken,
+    progress: &'a OpenProgressSink,
+    /// The furthest the scan has read into the file, for its reports: the
+    /// search for a data descriptor reads a long entry in steps, and reads
+    /// its data again to check a candidate.
+    reached: u64,
+    /// The entries found before the one being read.
+    found: u64,
 }
 
 impl ScanReader<'_> {
+    /// Every read checks Cancel and reports, so the search inside one
+    /// streamed entry does both at each step.
     fn read(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         if self
@@ -362,7 +375,23 @@ impl ScanReader<'_> {
         {
             return Err(ArchiveError::LimitExceeded("time".into()));
         }
-        read_at(self.file, offset, buffer, &mut self.budget)
+        read_at(self.file, offset, buffer, &mut self.budget)?;
+        self.reached = self
+            .reached
+            .max(offset.saturating_add(buffer.len() as u64).min(self.length));
+        self.report();
+        Ok(())
+    }
+
+    fn reading(&self) -> OpenProgress {
+        OpenProgress {
+            entries: self.found,
+            ..OpenProgress::bytes(OpenPhase::Reading, self.reached, Some(self.length))
+        }
+    }
+
+    fn report(&self) {
+        self.progress.report(self.reading());
     }
 }
 
@@ -719,14 +748,20 @@ fn hex(bytes: &[u8]) -> String {
 fn entries(
     records: &[Recovered],
     policy: &FilenamePolicy,
-    cancel: &CancellationToken,
+    (cancel, progress): (&CancellationToken, &OpenProgressSink),
     deadline: Option<Instant>,
 ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
-    records
+    let total = Some(records.len() as u64);
+    let entries = records
         .iter()
         .enumerate()
         .map(|(index, record)| {
             cancel.check()?;
+            progress.report(OpenProgress::entries(
+                OpenPhase::Listing,
+                index as u64,
+                total,
+            ));
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return Err(ArchiveError::LimitExceeded(
                     "filename interpretation time budget".into(),
@@ -795,7 +830,13 @@ fn entries(
                 link: None,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, ArchiveError>>()?;
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        records.len() as u64,
+        total,
+    ));
+    Ok(entries)
 }
 
 fn dos_parts(date: u16, time: u16) -> (u16, u8, u8, u8, u8, u8) {

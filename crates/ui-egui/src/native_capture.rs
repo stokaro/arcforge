@@ -17,6 +17,7 @@ mod storage;
 mod temporary;
 
 pub use passwords::ReadyPassword;
+pub use rar::ReadyOpenStatus;
 pub use recovery::ReadyRecovery;
 pub use storage::{MetadataLayout, ReadyAppleDoubleReport, ReadyMetadataView, ReadySplitZip};
 pub use temporary::{CopyEdit, ReadyTemporaryAlert};
@@ -200,6 +201,11 @@ pub enum Scene {
     /// and the XZ stream are listed with the ZIP archives, and plain files
     /// are not.
     FilesSidebarArchives,
+    /// Opening a self-extracting RAR whose program is 3 MiB long: the
+    /// status line says how much of the file the search for the archive
+    /// has read, while it reads (#563). The capture holds the open after
+    /// that report and lets it finish before scene 80.
+    ArchiveSearchStatus,
     /// A self-extracting RAR, the Field Notes archive after a program, in
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
@@ -356,6 +362,7 @@ impl Scene {
         Self::RarSaveCanceled,
         Self::RarSavedCopy,
         Self::FilesSidebarArchives,
+        Self::ArchiveSearchStatus,
         Self::SfxArchiveInfo,
         Self::ChangedCopyQuestion,
         Self::RecoveryAlert,
@@ -475,6 +482,7 @@ impl Scene {
             Self::RarSaveCanceled => "77-rar-save-canceled",
             Self::RarSavedCopy => "78-rar-saved-copy",
             Self::FilesSidebarArchives => "79-files-sidebar-archives",
+            Self::ArchiveSearchStatus => "105-archive-search-status",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -641,6 +649,8 @@ pub enum ReadyScene {
     Recovery(ReadyRecovery),
     RarEdit(ReadyRarEdit),
     FilesSidebar(ReadyFilesSidebar),
+    /// Scene 105: an open still running, with its status.
+    OpenStatus(ReadyOpenStatus),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -1651,6 +1661,7 @@ impl ArchiveWorkspace {
     /// waits; an error says what the alert left or what could not be
     /// undone.
     pub fn finish_native_capture(&mut self) -> Result<bool, String> {
+        self.release_search_hold();
         self.capture_temporary_closed(None)
     }
 
@@ -1674,7 +1685,13 @@ impl ArchiveWorkspace {
         {
             return Ok(None);
         }
+        if scene != Scene::ArchiveSearchStatus {
+            self.release_search_hold();
+        }
         match scene {
+            Scene::ArchiveSearchStatus => {
+                return self.prepare_search_status_capture(context, saved_copy);
+            }
             Scene::FilenameGroupPreview
             | Scene::FilenameCancelled
             | Scene::FilenameRemembered

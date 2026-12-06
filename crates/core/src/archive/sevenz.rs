@@ -289,14 +289,96 @@ struct HeaderReader<'a> {
     /// Header bytes read so far, for the open's progress.
     consumed: u64,
     progress: &'a OpenProgressSink,
+    /// The header's reads in all, as far as they are known: the start
+    /// header and the next header, then the packed header an encoded one
+    /// names, once its descriptor is read.
+    total: Option<u64>,
+    /// The first bytes of the next header, kept as they are read until an
+    /// encoded header's packed size can be known from them.
+    descriptor: Descriptor,
+}
+
+/// Where the next header is and what of it has been read.
+struct Descriptor {
+    start: u64,
+    size: u64,
+    bytes: Vec<u8>,
+    resolved: bool,
+}
+
+impl Descriptor {
+    /// The most of the next header that is kept to find a packed size.
+    const KEPT: u64 = 64;
+
+    fn new(start: u64, size: u64) -> Self {
+        Self {
+            start,
+            size,
+            bytes: Vec::new(),
+            resolved: size == 0,
+        }
+    }
+
+    /// Keep what of `read`, read at `position`, belongs to the next
+    /// header's first bytes. Once they are all kept, the bytes an encoded
+    /// header adds to the reads: `Some(0)` for a plain header, `None` when
+    /// they cannot be told.
+    fn add(&mut self, position: u64, read: &[u8]) -> Option<Option<u64>> {
+        if self.resolved {
+            return None;
+        }
+        let wanted = self.size.min(Self::KEPT);
+        let from = self.start + self.bytes.len() as u64;
+        let end = position + read.len() as u64;
+        if position <= from && from < end {
+            let take = (end - from).min(wanted - self.bytes.len() as u64);
+            let at = (from - position) as usize;
+            self.bytes.extend_from_slice(&read[at..at + take as usize]);
+        }
+        if (self.bytes.len() as u64) < wanted {
+            return None;
+        }
+        self.resolved = true;
+        Some(encoded_packed_size(&self.bytes))
+    }
+}
+
+/// The packed bytes an encoded header's descriptor names, from its first
+/// bytes: 0 when the header is not encoded, `None` when its pack streams
+/// do not fit in what is kept.
+fn encoded_packed_size(descriptor: &[u8]) -> Option<u64> {
+    let Some(rest) = descriptor.strip_prefix(&[0x17]) else {
+        return Some(0);
+    };
+    // PackInfo: the streams' offset, their count, then each one's size.
+    let rest = rest.strip_prefix(&[0x06])?;
+    let (_, rest) = header_uint(rest)?;
+    let (count, rest) = header_uint(rest)?;
+    let mut rest = rest.strip_prefix(&[0x09])?;
+    let mut packed = 0_u64;
+    for _ in 0..count {
+        let (size, tail) = header_uint(rest)?;
+        packed = packed.checked_add(size)?;
+        rest = tail;
+    }
+    Some(packed)
 }
 
 impl Read for HeaderReader<'_> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         let n = self.input.read(output)?;
         self.consumed += n as u64;
-        self.progress
-            .report(OpenProgress::bytes(OpenPhase::Reading, self.consumed, None));
+        if let Some(packed) = self.descriptor.add(self.position, &output[..n]) {
+            self.total = self
+                .total
+                .zip(packed)
+                .and_then(|(total, packed)| total.checked_add(packed));
+        }
+        self.progress.report(OpenProgress::bytes(
+            OpenPhase::Reading,
+            self.consumed,
+            self.total,
+        ));
         let end = self.position + n as u64;
         for (start, expected) in self.checked {
             let from = self.position.max(start);
@@ -408,6 +490,8 @@ fn read_header_with_progress(
         checked,
         consumed: 0,
         progress,
+        total: HEADER_BYTES.checked_add(header_size),
+        descriptor: Descriptor::new(data_end, header_size),
     };
     hashed.digest.update(source_len.to_le_bytes());
     hashed.digest.update(signature);

@@ -95,15 +95,33 @@ fn status(sample: &OpenProgress) -> String {
         _ => mib(sample.bytes),
     };
     match sample.phase {
+        OpenPhase::Detecting => format!("Looking for the archive… {bytes}"),
+        OpenPhase::Reading if sample.volume != 0 => match sample.total_volumes {
+            Some(total) => format!(
+                "Reading archive metadata… volume {} of {total} · {bytes}",
+                sample.volume
+            ),
+            None => format!(
+                "Reading archive metadata… volume {} · {bytes}",
+                sample.volume
+            ),
+        },
         OpenPhase::Reading => match (sample.total_entries, sample.entries) {
             (Some(_), _) => format!("Reading archive metadata… {entries}"),
             (None, 0) => format!("Reading archive metadata… {bytes}"),
             (None, _) => format!("Reading archive metadata… {entries} · {bytes}"),
         },
         OpenPhase::Checking => format!("Checking entry headers… {entries}"),
+        OpenPhase::Verifying if sample.total_entries.is_none() => {
+            format!("Verifying archive metadata… {bytes}")
+        }
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
         OpenPhase::Copying => format!("Copying the archive to a private file… {bytes}"),
+        OpenPhase::Password => match sample.steps_percent() {
+            Some(percent) => format!("Checking the password… {percent}%"),
+            None => "Checking the password…".into(),
+        },
     }
 }
 
@@ -168,5 +186,63 @@ mod tests {
         let (next, _) = rewrite(width, "Reading names… 1");
         assert!(!line.contains('\x1b') && !next.contains('\x1b'));
         assert_eq!(next.chars().count(), 1 + width);
+        // A key derivation counts steps; its percentage stays below 100
+        // until the next phase.
+        assert_eq!(
+            status(&OpenProgress::steps(
+                OpenPhase::Password,
+                1 << 17,
+                Some(1 << 18)
+            )),
+            "Checking the password… 50%"
+        );
+        assert_eq!(
+            status(&OpenProgress::steps(
+                OpenPhase::Password,
+                1 << 18,
+                Some(1 << 18)
+            )),
+            "Checking the password… 99%"
+        );
+    }
+
+    #[test]
+    fn status_names_the_search_the_volume_and_the_second_hash() {
+        assert_eq!(
+            status(&OpenProgress::bytes(
+                OpenPhase::Detecting,
+                2 * 1024 * 1024,
+                Some(8 * 1024 * 1024)
+            )),
+            "Looking for the archive… 2.0 MiB of 8.0 MiB"
+        );
+        let volume = OpenProgress {
+            volume: 3,
+            total_volumes: Some(80),
+            ..OpenProgress::bytes(OpenPhase::Reading, 512 * 1024, Some(1024 * 1024))
+        };
+        assert_eq!(
+            status(&volume),
+            "Reading archive metadata… volume 3 of 80 · 0.5 MiB of 1.0 MiB"
+        );
+        assert_eq!(
+            status(&OpenProgress {
+                total_volumes: None,
+                ..volume
+            }),
+            "Reading archive metadata… volume 3 · 0.5 MiB of 1.0 MiB"
+        );
+        assert_eq!(
+            status(&OpenProgress::bytes(
+                OpenPhase::Verifying,
+                1024 * 1024,
+                Some(4 * 1024 * 1024)
+            )),
+            "Verifying archive metadata… 1.0 MiB of 4.0 MiB"
+        );
+        assert_eq!(
+            status(&OpenProgress::entries(OpenPhase::Verifying, 5, Some(10))),
+            "Verifying entry headers… 5 of 10 entries"
+        );
     }
 }

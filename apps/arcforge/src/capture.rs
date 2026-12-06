@@ -1644,6 +1644,18 @@ fn scene_metadata(
             value["workspace_status"] = json!(files.status);
             value["workspace_error"] = json!(files.error);
         }
+        ReadyScene::OpenStatus(open) => {
+            // The open is still running: no document is shown.
+            value["archive_open"] = json!(false);
+            value["opening_archive"] = json!(open.archive_name);
+            value["open_running"] = json!(open.opening);
+            value["workspace_status"] = json!(open.status);
+            value["workspace_error"] = json!(open.error);
+            value["archive_search"] = json!({
+                "scanned_bytes": open.scanned,
+                "scan_total_bytes": open.scan_total,
+            });
+        }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("workspace-demo.zip");

@@ -50,6 +50,7 @@ No version has been released yet. Development bundles contain the following.
 - ArcForge reopens as it was left: Favorites and the Inspector shown or hidden, Outline or List, and the window's size (and place on macOS).
 - The macOS toolbar can be customized with the standard sheet and shown as icons, icons and text, or text only. View > Hide Toolbar hides it.
 - The Help menu opens the documentation, these notes and the license notices, prepares an issue report, copies diagnostics and shows the settings file.
+- While an archive opens, the status line says what it is doing at least every tenth of a second, and Stop ends it: looking for an archive after a program, reading each volume of a RAR set (“volume 3 of 6”), checking a RAR 5 password, hashing a ZIP's directory again, and reading the entries of a damaged ZIP with Scan for Entries.
 
 ### Command line
 

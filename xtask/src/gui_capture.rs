@@ -120,6 +120,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("77-rar-save-canceled", None),
     ("78-rar-saved-copy", None),
     ("79-files-sidebar-archives", None),
+    // Scene 105 opens a self-extracting RAR with a long program and is
+    // captured while the search for the archive runs; scene 80 opens the
+    // short one in its place.
+    ("105-archive-search-status", None),
     ("80-sfx-archive-info", None),
     ("83-changed-copy-question", None),
     ("84-recovery-alert", None),
@@ -335,6 +339,13 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 const SFX_STUB_BYTES: usize = 4_096;
 /// The Info row for that start, with the digits grouped as Info shows them.
 const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
+/// Scene 105's self-extracting RAR: the same archive after a program of
+/// `SEARCH_STUB_BYTES`, so the search for the archive reads more than the
+/// 1 MiB from which it reports what it has read (#563).
+const SEARCH_FIXTURE: &str = "Field Notes Setup.exe";
+const SEARCH_STUB_BYTES: usize = 3 * 1024 * 1024;
+/// The status line while that search runs, before the bytes it has read.
+const SEARCH_STATUS: &str = "Looking for the archive… ";
 /// The folder of the capture folder that holds the volume sets of scenes
 /// 85 and 86, so that Files in scene 79 shows one row for them.
 const VOLUME_FOLDER: &str = "Volume sets";
@@ -701,6 +712,20 @@ fn capture(
         "inputs": "scripts/generate_rar_fixture_inputs.py",
         "sha256": RAR_FIXTURE_SHA256,
         "original_content": true,
+    });
+    let search_fixture = directory.join(SEARCH_FIXTURE);
+    fs::write(
+        &search_fixture,
+        [program_stub(SEARCH_STUB_BYTES), fs::read(&rar_fixture)?].concat(),
+    )?;
+    let search_hash = file_sha256(&search_fixture)?;
+    evidence["search_status_fixture"] = json!({
+        "file": SEARCH_FIXTURE,
+        "program": "synthetic: the first bytes of a Windows program, then zeros; not a RAR self-extractor module",
+        "program_bytes": SEARCH_STUB_BYTES,
+        "archive": RAR_FIXTURE,
+        "archive_sha256": RAR_FIXTURE_SHA256,
+        "sha256": search_hash,
     });
     let sfx_fixture = directory.join(SFX_FIXTURE);
     fs::write(&sfx_fixture, [sfx_stub(), fs::read(&rar_fixture)?].concat())?;
@@ -1444,6 +1469,12 @@ fn capture(
                 verify_volume_fixtures(directory, &volume_hashes, None)?;
                 recorded["volume_fixtures_unchanged_and_staging_removed"] = json!(true);
             }
+            if *scene == "105-archive-search-status" {
+                // The open is held while it searches; it has written
+                // nothing.
+                verify_program_fixture(directory, SEARCH_FIXTURE, &search_hash)?;
+                recorded["search_fixture_unchanged_and_staging_removed"] = json!(true);
+            }
             if *scene == "80-sfx-archive-info" {
                 // The self-extracting RAR replaced scene 79's saved copy.
                 // Opening and reading it change no file and leave no stage.
@@ -1451,7 +1482,8 @@ fn capture(
                 if observed["snapshot_id"] == files["snapshot_id"] {
                     return Err("scene 80 still shows scene 79's saved copy".into());
                 }
-                verify_sfx_fixture(directory, &sfx_hash)?;
+                verify_program_fixture(directory, SFX_FIXTURE, &sfx_hash)?;
+                verify_program_fixture(directory, SEARCH_FIXTURE, &search_hash)?;
                 recorded["sfx_fixture_unchanged_and_staging_removed"] = json!(true);
                 verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
                 recorded["rar_source_and_review_target_unchanged"] = json!(true);
@@ -1582,8 +1614,10 @@ fn capture(
     evidence["rar_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["encrypted_rar_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["rar_save_review_target"]["unchanged_after_capture"] = json!(true);
-    verify_sfx_fixture(directory, &sfx_hash)?;
+    verify_program_fixture(directory, SFX_FIXTURE, &sfx_hash)?;
     evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
+    verify_program_fixture(directory, SEARCH_FIXTURE, &search_hash)?;
+    evidence["search_status_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
@@ -2333,6 +2367,8 @@ fn validate_scene(
         validate_files_sidebar_state(value)?;
     } else if scene == "80-sfx-archive-info" {
         validate_sfx_info_state(value)?;
+    } else if scene == "105-archive-search-status" {
+        validate_search_status_state(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if scene == "95-split-zip-info" {
@@ -3758,6 +3794,36 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
     }
 }
 
+/// Scene 105: the open of `SEARCH_FIXTURE` is still running, held after a
+/// report of its search for the archive, and the status line shows that
+/// report: some bytes read of all it will read, which is more than 1 MiB.
+fn validate_search_status_state(value: &Value) -> Result<()> {
+    let search = &value["archive_search"];
+    let scanned = search["scanned_bytes"].as_u64().unwrap_or(0);
+    let total = search["scan_total_bytes"].as_u64().unwrap_or(0);
+    let valid = value["archive_open"] == false
+        && value["snapshot_id"].is_null()
+        && value["opening_archive"] == SEARCH_FIXTURE
+        && value["open_running"] == true
+        && value["workspace_error"].is_null()
+        && total > 1 << 20
+        && total >= SEARCH_STUB_BYTES as u64
+        && (1..total).contains(&scanned)
+        && value["workspace_status"].as_str().is_some_and(|status| {
+            status
+                .strip_prefix(SEARCH_STATUS)
+                .is_some_and(|bytes| bytes.contains(" of ") && bytes.ends_with("MiB"))
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "105-archive-search-status lacks a running search for the archive in the status line: {value}"
+        )
+        .into())
+    }
+}
+
 /// Scenes 87 and 88: the TAR `tar_fixture` wrote, opened in one step
 /// through the gzip around it. Scene 87 selects readings.csv and shows its
 /// TAR rows and the text preview, which no checksum covers; scene 88 clears
@@ -4525,18 +4591,24 @@ fn verify_rar_inputs(
 /// the archive is found after it; it runs nothing and holds no RAR
 /// signature.
 fn sfx_stub() -> Vec<u8> {
-    let mut stub = vec![0; SFX_STUB_BYTES];
+    program_stub(SFX_STUB_BYTES)
+}
+
+/// The same start of a program, then zeros to `length` bytes: scene 105's
+/// program is long enough to make the search for the archive report.
+fn program_stub(length: usize) -> Vec<u8> {
+    let mut stub = vec![0; length];
     stub[..2].copy_from_slice(b"MZ");
     stub[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
     stub[0x80..0x84].copy_from_slice(b"PE\0\0");
     stub
 }
 
-/// Scene 80's self-extracting RAR keeps the bytes recorded before the run,
-/// and no save left its private stage beside it.
-fn verify_sfx_fixture(directory: &Path, sfx_hash: &str) -> Result<()> {
-    if file_sha256(&directory.join(SFX_FIXTURE))? != sfx_hash {
-        return Err(format!("the capture changed {SFX_FIXTURE}").into());
+/// The self-extracting RAR `name` of scene 80 or 101 keeps the bytes
+/// recorded before the run, and no save left its private stage beside it.
+fn verify_program_fixture(directory: &Path, name: &str, hash: &str) -> Result<()> {
+    if file_sha256(&directory.join(name))? != hash {
+        return Err(format!("the capture changed {name}").into());
     }
     reject_save_staging(directory)
 }
@@ -8121,6 +8193,88 @@ mod tests {
         assert_eq!(&sfx[SFX_STUB_BYTES..], archive.as_slice());
     }
 
+    fn search_status_scene() -> Value {
+        let mut status = scene();
+        status["scene"] = json!("105-archive-search-status");
+        status["archive_open"] = json!(false);
+        status["snapshot_id"] = json!(null);
+        status["opening_archive"] = json!(SEARCH_FIXTURE);
+        status["open_running"] = json!(true);
+        status["workspace_error"] = json!(null);
+        status["workspace_status"] = json!("Looking for the archive… 64.0 KiB of 3.0 MiB");
+        status["archive_search"] = json!({
+            "scanned_bytes": 65_536,
+            "scan_total_bytes": 3_160_000,
+        });
+        status
+    }
+
+    #[test]
+    fn the_search_status_scene_shows_a_running_search_before_scene_80() {
+        let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+        let files = names
+            .iter()
+            .position(|name| *name == "79-files-sidebar-archives")
+            .unwrap();
+        assert_eq!(
+            names[files + 1..files + 3],
+            ["105-archive-search-status", "80-sfx-archive-info"]
+        );
+        assert!(!alert_scene("105-archive-search-status"));
+        assert_eq!(expected_theme("105-archive-search-status"), "light");
+        let status = search_status_scene();
+        assert!(validate_scene(&status, "105-archive-search-status", None, [1280, 800]).is_ok());
+        assert!(validate_scene(&status, "80-sfx-archive-info", None, [1280, 800]).is_err());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/snapshot_id", json!("opened")),
+            ("/opening_archive", json!(SFX_FIXTURE)),
+            ("/open_running", json!(false)),
+            ("/workspace_error", json!("Could not open the file")),
+            (
+                "/workspace_status",
+                json!("Reading archive metadata… 64.0 KiB of 3.0 MiB"),
+            ),
+            (
+                "/workspace_status",
+                json!("Looking for the archive… 64.0 KiB"),
+            ),
+            ("/archive_search/scanned_bytes", json!(0)),
+            ("/archive_search/scanned_bytes", json!(3_160_000)),
+            ("/archive_search/scan_total_bytes", json!(1 << 20)),
+            ("/archive_search/scan_total_bytes", json!(null)),
+        ] {
+            let mut invalid = status.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value.clone();
+            assert!(
+                validate_scene(&invalid, "105-archive-search-status", None, [1280, 800]).is_err(),
+                "{pointer}: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_search_fixture_has_a_long_program_before_the_field_notes_rar() {
+        let stub = program_stub(SEARCH_STUB_BYTES);
+        assert_eq!(stub.len(), SEARCH_STUB_BYTES);
+        assert_eq!(stub[..SFX_STUB_BYTES], sfx_stub()[..]);
+        // Longer than the 1 MiB from which the search reports.
+        const { assert!(SEARCH_STUB_BYTES > 1 << 20) };
+        assert!(
+            !stub
+                .windows(4)
+                .any(|window| window == b"Rar!" || window == b"RE~^"),
+            "the stub must hold no RAR signature"
+        );
+        let archive = decode_hex(include_str!("../../tests/fixtures/rar-field-notes.hex")).unwrap();
+        let file = [stub, archive].concat();
+        assert_eq!(
+            file.windows(7)
+                .position(|window| window == b"Rar!\x1a\x07\x01"),
+            Some(SEARCH_STUB_BYTES)
+        );
+    }
+
     #[test]
     fn the_sfx_fixture_must_keep_its_bytes_and_leave_no_stage() {
         let directory =
@@ -8131,23 +8285,23 @@ mod tests {
         let mut bytes = [sfx_stub(), b"Rar!\x1a\x07\x01\x00".to_vec()].concat();
         fs::write(&path, &bytes).unwrap();
         let hash = file_sha256(&path).unwrap();
-        verify_sfx_fixture(&directory, &hash).unwrap();
+        verify_program_fixture(&directory, SFX_FIXTURE, &hash).unwrap();
 
         // A changed byte.
         bytes[SFX_STUB_BYTES] ^= 0xff;
         fs::write(&path, &bytes).unwrap();
-        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        assert!(verify_program_fixture(&directory, SFX_FIXTURE, &hash).is_err());
         bytes[SFX_STUB_BYTES] ^= 0xff;
         fs::write(&path, &bytes).unwrap();
-        verify_sfx_fixture(&directory, &hash).unwrap();
+        verify_program_fixture(&directory, SFX_FIXTURE, &hash).unwrap();
         // A stage left beside it.
         let stage = directory.join(".arcforge-save-left");
         fs::create_dir(&stage).unwrap();
-        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        assert!(verify_program_fixture(&directory, SFX_FIXTURE, &hash).is_err());
         fs::remove_dir(&stage).unwrap();
         // The file is gone.
         fs::remove_file(&path).unwrap();
-        assert!(verify_sfx_fixture(&directory, &hash).is_err());
+        assert!(verify_program_fixture(&directory, SFX_FIXTURE, &hash).is_err());
         fs::remove_dir_all(&directory).unwrap();
     }
 

@@ -103,6 +103,43 @@ impl Probe {
     }
 }
 
+impl Probe {
+    /// Every stretch of at least 100 ms without a report, with the reports
+    /// on each side, for an open that ended now.
+    pub(crate) fn gaps(&self, scenario: &str) -> String {
+        let end = Instant::now();
+        let samples = self.samples.lock().unwrap_or_else(PoisonError::into_inner);
+        let describe = |sample: Option<&OpenProgress>| match sample {
+            None => "the start".to_owned(),
+            Some(sample) => format!(
+                "{:?} {}e {}B {}s",
+                sample.phase, sample.entries, sample.bytes, sample.steps
+            ),
+        };
+        let mut found = Vec::new();
+        let mut at = (self.start, None);
+        for (time, sample) in samples.iter() {
+            if *time - at.0 >= Duration::from_millis(100) {
+                found.push(format!(
+                    "{} from {} to {}",
+                    millis(*time - at.0),
+                    describe(at.1),
+                    describe(Some(sample))
+                ));
+            }
+            at = (*time, Some(sample));
+        }
+        if end - at.0 >= Duration::from_millis(100) {
+            found.push(format!(
+                "{} from {} to the end",
+                millis(end - at.0),
+                describe(at.1)
+            ));
+        }
+        format!("GAPS | {scenario} | {} |", found.join("; "))
+    }
+}
+
 pub(crate) fn millis(duration: Duration) -> String {
     let ms = duration.as_secs_f64() * 1000.0;
     if ms < 10.0 {
@@ -141,6 +178,7 @@ fn measure(scenario: &str, open: &Open<'_>) {
         "{}",
         probe.row(scenario, &outcome(&result, |s| s.entries.len()))
     );
+    println!("{}", probe.gaps(scenario));
     drop(result);
     for percent in [50, 95] {
         let at = total * percent / 100;
@@ -208,6 +246,23 @@ fn open_path(
             &ArchiveLimits::user_started(),
             cancel,
             None,
+            progress,
+        )
+    }
+}
+
+/// As [`open_path`], with the password of the RAR key derivation fixture.
+fn open_path_with_password(
+    path: &Path,
+) -> impl Fn(&CancellationToken, &OpenProgressSink) -> Result<ArchiveSnapshot, ArchiveError> + Sync + '_
+{
+    move |cancel, progress| {
+        open_archive_with_progress(
+            path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            cancel,
+            Some(&super::rar::key_derivation_tests::password()),
             progress,
         )
     }
@@ -336,6 +391,21 @@ fn rar(level: u8, solid: bool, volume_size: Option<u64>) -> CreateFormat {
         recovery_record: None,
         recovery_volumes: None,
     })
+}
+
+#[test]
+#[ignore = "measurement: writes large fixtures; see the module documentation"]
+fn measure_rar_key_derivation() {
+    use super::rar::key_derivation_tests::{encrypted_files, with_kdf_count};
+    let scratch = Scratch::new();
+    // 2^22 iterations; RAR allows 2^24, WinRAR writes 2^15.
+    let count = 22;
+    let path = scratch.path("slow-password.rar");
+    fs::write(&path, with_kdf_count(&encrypted_files(), count)).unwrap();
+    measure(
+        &format!("RAR 5 with a password, key derivation of 2^{count} iterations"),
+        &open_path_with_password(&path),
+    );
 }
 
 #[test]

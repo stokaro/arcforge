@@ -117,17 +117,57 @@ fn a_member_index_reads_back_the_same_from_memory_and_from_a_file() {
     let collect = |index: &MemberIndex| {
         let mut found = Vec::new();
         index
-            .for_each(|_, member| {
+            .for_each(|at, member| {
+                assert_eq!(at, found.len(), "members come in order");
                 found.push((member.name.clone(), member.header_offset, member.header_crc));
                 Ok(())
             })
             .unwrap();
         found
     };
-    assert_eq!(collect(&memory.members), collect(&spilled.members));
+    let members = collect(&memory.members);
+    assert_eq!(collect(&spilled.members), members);
+    // The members held when the index reached its threshold stay in
+    // memory and the later ones are read from the file (#563): each reads
+    // back by its place, on either side.
+    for (at, (name, offset, crc)) in members.iter().enumerate() {
+        let member = spilled.members.get(at).unwrap();
+        assert_eq!(
+            (&member.name, member.header_offset, member.header_crc),
+            (name, *offset, *crc),
+            "member {at}"
+        );
+    }
     let last = spilled.members.get(40).unwrap();
     assert_eq!(last.name, b"folder/file-00039.txt");
     assert!(spilled.members.get(41).is_err());
+}
+
+/// The metadata revision and the global keys are taken in the listing's
+/// pass (#563); a spilled index gives the same as one in memory, raw and
+/// compressed.
+#[test]
+fn a_spilled_listing_has_the_revision_of_one_in_memory() {
+    let bytes = many_files(300);
+    let folder = Folder::new();
+    for (name, data) in [("many.tar", bytes.clone()), ("many.tar.gz", gzip(&bytes))] {
+        let path = folder.write(name, &data);
+        let in_memory = open(&path).unwrap();
+        let spilled = {
+            let _guard = Spilling::at(4096);
+            let spilled = open(&path).unwrap();
+            assert!(last_spill_folder_for_tests().is_some(), "{name} spilled");
+            spilled
+        };
+        assert_eq!(
+            spilled.metadata_revision, in_memory.metadata_revision,
+            "{name}"
+        );
+        assert_eq!(spilled.entries.len(), in_memory.entries.len(), "{name}");
+        for (left, right) in spilled.entries.iter().zip(&in_memory.entries) {
+            assert_eq!(left.name.display, right.name.display, "{name}");
+        }
+    }
 }
 
 #[test]

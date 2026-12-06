@@ -29,7 +29,7 @@ fn scan(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
 /// The files of the sets in `tests/fixtures/split-zip-sets.hex`, written
 /// into `folder`: each is its name, then its bytes as raw DEFLATE in
 /// hexadecimal (`scripts/generate_split_zip_fixture.py`).
-fn fixture_sets(folder: &Path) {
+pub(super) fn fixture_sets(folder: &Path) {
     let text = include_str!("../../../../../tests/fixtures/split-zip-sets.hex");
     let mut files: Vec<(String, String)> = Vec::new();
     for line in text.lines() {
