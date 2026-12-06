@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -173,6 +173,10 @@ if ($ChildDesktop) {
             'ArchiveOpenScroll' {
                 $reportFile = 'replay.json'
                 & "$PSScriptRoot/check_windows_archive_open_scroll.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'HeldDivider' {
+                $reportFile = 'divider.json'
+                & "$PSScriptRoot/check_windows_divider_reversal.ps1" -Application $application -Output $Output *> $commandLog
             }
         }
         if ($LASTEXITCODE -eq 0 -and $reportFile) {
