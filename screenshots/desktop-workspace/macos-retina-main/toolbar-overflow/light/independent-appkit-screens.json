@@ -1,0 +1,12 @@
+[
+  {
+    "backing_scale" : 1,
+    "display_id" : 1,
+    "frame" : "{{0, 0}, {1920, 1080}}"
+  },
+  {
+    "backing_scale" : 2,
+    "display_id" : 2,
+    "frame" : "{{-1480, 120}, {1480, 960}}"
+  }
+]
