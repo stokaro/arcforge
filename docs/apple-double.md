@@ -75,6 +75,11 @@ something needs them:
   and the extraction show the pass as **Reading macOS metadata**, with the
   `._` files read and the bytes decoded, in the desktop's sheet and on the
   CLI's progress line, and Cancel stops it before anything is written.
+- Keep as ._ Files reads no member first: it writes each one with its exact
+  bytes whatever they hold, so a member of an item is listed as kept by its
+  name. Only `._.` is read, as no file may have that name: metadata there
+  is left out (`trailing_dot`), and anything else is refused by the path
+  policy like any other name that ends in a dot.
 - The inspector reads the member it shows, and the member of the item it
   shows: a member of at most 1 MiB that an automatic preview could read
   within its budget at once, a larger one when Read Metadata is chosen,
@@ -93,13 +98,39 @@ would repeat is kept:
 - A canceled pass, an archive that changed on disk or any failure keeps
   nothing, and the extraction stops before it writes anything.
 
-This is a decision made without the owner and can be revised: the read
-before the extraction is a separate pass, so the first extraction of a
-solid archive with `._` members decodes the solid stream up to the last
-member twice. The alternative, deciding while the extraction streams, would
-have had to hold every output of a member that turns out not to be metadata
-until its bytes were read, or write it and take it back. A TAR has no second
-pass, as its listing read the members.
+This is a decision made without the owner and can be revised: under Apply
+and Leave Out the read before the extraction is a separate pass, so the
+first extraction of a solid archive with `._` members decodes the solid
+stream up to the last member twice. Measured on macOS 27.2 with a release
+build, for a 256 MiB text file followed by one `._` member: a solid 7z
+(LZMA2, level 5) took 5.3 to 5.7 s to extract with Leave Out against 2.7 to
+2.9 s with Keep, which reads nothing first, and the read alone took 2.6 s;
+a solid RAR 5 took 0.6 to 1.5 s against 0.3 to 0.6 s, the read alone 0.3 s.
+The cost is one decode of the stream up to the last member, and nothing
+when the members come first, as `._` names sort before most others.
+
+Deciding while the extraction streams instead (members are at most 32 MiB
+and could be held in memory) was evaluated and not adopted, as it is not
+sound under the extraction's contracts:
+
+- The plan the review shows and the extraction checks before it writes
+  anything depends on which members hold metadata. A member that does not
+  is an ordinary file: its path, conflict choice, free space and output
+  count are checked up front, and an error means nothing was written. To
+  decide later, every member would have to be planned as a possible
+  output, so a `._` file already in the destination would block or ask
+  about a member that is then never written.
+- Apply sets metadata on the item after the item is written. Members
+  usually come before their items, so each would have to be held until its
+  item is written: one member is bounded, but their number is not, so
+  memory use would no longer be.
+- The review must say what happens to each member before the extraction
+  starts, so it reads them anyway; the desktop always reviews an archive
+  with members, and the extraction after it reuses what the review read.
+  Deciding while streaming would save the second decode only for a CLI
+  extraction run without `--dry-run` first.
+
+A TAR has no second pass, as its listing read the members.
 
 ## Extraction choice
 

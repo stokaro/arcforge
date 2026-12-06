@@ -1279,3 +1279,73 @@ fn reading_metadata_reports_progress_and_can_be_canceled() {
         );
     }
 }
+
+/// Keep writes every member with its exact bytes whatever they hold, so
+/// neither its review nor its extraction reads them first, and each member
+/// of an item is still listed as kept.
+#[test]
+fn keep_does_not_read_members_first() {
+    use crate::archive::{ExtractionPhase, preview_extraction_with_progress};
+    let folder = Folder::new();
+    let sources = write_items(&folder, false);
+    for kind in [Kind::Zip, Kind::Rar { solid: true }] {
+        let (path, snapshot) = create(&folder, kind, &sources, None);
+        let unread = |snapshot: &ArchiveSnapshot| {
+            snapshot
+                .apple_double_members()
+                .iter()
+                .all(|member| member.content == AppleDoubleContent::NotRead)
+        };
+        let mut phases = Vec::new();
+        let preview = preview_extraction_with_progress(
+            &snapshot,
+            &ExtractionSelection::All,
+            &folder.path(&format!("keep-review-{kind:?}")),
+            &choosing(AppleDoubleChoice::Keep),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |sample| phases.push(sample.phase),
+        )
+        .unwrap();
+        assert!(
+            !phases.contains(&ExtractionPhase::ReadingMetadata),
+            "{kind:?}"
+        );
+        assert!(unread(&snapshot), "{kind:?}");
+        let mut kept: Vec<&str> = preview
+            .apple_double
+            .iter()
+            .map(|item| item.path.as_str())
+            .collect();
+        kept.sort_unstable();
+        assert_eq!(
+            kept,
+            ["._Notes", "Notes/._a.txt", "Notes/._plain"],
+            "{kind:?}"
+        );
+
+        let fresh = open(&path);
+        let output = folder.path(&format!("keep-{kind:?}"));
+        let report = extract(
+            &fresh,
+            ExtractionSelection::All,
+            &output,
+            &choosing(AppleDoubleChoice::Keep),
+        )
+        .unwrap();
+        assert!(report.error.is_none(), "{kind:?}: {:?}", report.error);
+        assert!(unread(&fresh), "{kind:?}");
+        assert_eq!(
+            fs::read(output.join("Notes/._a.txt")).unwrap(),
+            file_member()
+        );
+        assert_eq!(
+            fs::read(output.join("Notes/._lonely")).unwrap(),
+            orphan_member()
+        );
+        assert!(matches!(
+            outcome(&report, "Notes/._a.txt"),
+            AppleDoubleResult::Kept { .. }
+        ));
+    }
+}

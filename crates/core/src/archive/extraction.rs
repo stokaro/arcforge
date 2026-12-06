@@ -32,11 +32,11 @@ use super::placement::{
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
-    AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
-    AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot,
-    CancellationToken, DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink, EntryStream,
-    MetadataOperation, MetadataPolicy, ModifiedTime, NameState, SEQUESTERED_FOLDER, StreamLimits,
-    StreamProgress, StreamedEntry, begin_stream,
+    AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
+    AppleDoubleOutcome, AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError,
+    ArchiveSnapshot, CancellationToken, DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink,
+    EntryStream, MetadataOperation, MetadataPolicy, ModifiedTime, NameState, SEQUESTERED_FOLDER,
+    StreamLimits, StreamProgress, StreamedEntry, begin_stream,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -885,8 +885,17 @@ fn prepare_plan(
         // `._` file, which goes on below like any other file. Its name
         // passes the path policy like any other, except for the trailing
         // dot of `._.`, the name for a folder's own metadata, which is
-        // never written.
-        if let Some(of) = snapshot.apple_double(id) {
+        // never written. Keep writes a member whatever its bytes hold, so
+        // a member it has not read is kept by its name.
+        if let Some(of) = snapshot.apple_double(id).or_else(|| {
+            (layout.apple_double == AppleDoubleChoice::Keep)
+                .then(|| snapshot.apple_double_member(id))
+                .flatten()
+                .filter(|member| {
+                    member.content == AppleDoubleContent::NotRead && !folder_metadata(&member.path)
+                })
+                .and_then(|member| member.named_association())
+        }) {
             apple_double.push((id, of));
             if layout.apple_double != AppleDoubleChoice::Keep
                 || folder_metadata(&entry.name.display)
@@ -1182,6 +1191,10 @@ fn drop_metadata_folders(
 /// member beside the folder or under `__MACOSX`. Selecting a member alone
 /// never adds the item it describes. Keep and Leave Out keep the selection.
 ///
+/// Keep writes each member with its exact bytes whatever they hold, so it
+/// reads only `._.`, a name no file may have: metadata there is left out,
+/// and anything else is refused by the path policy, as it always was.
+///
 /// The members are read in one pass, reported to `progress` as
 /// [`ExtractionPhase::ReadingMetadata`].
 fn apple_double_selection(
@@ -1199,10 +1212,14 @@ fn apple_double_selection(
     check_job(started, limits, cancel)?;
     let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
     let apply = layout.apple_double == AppleDoubleChoice::Apply;
+    let keep = layout.apple_double == AppleDoubleChoice::Keep;
     let mut members = BTreeSet::new();
     for &id in &ids {
         check_job(started, limits, cancel)?;
-        if snapshot.apple_double_member(id).is_some() {
+        if snapshot
+            .apple_double_member(id)
+            .is_some_and(|member| !keep || folder_metadata(&member.path))
+        {
             members.insert(id);
         }
         if apply {

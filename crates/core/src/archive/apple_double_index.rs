@@ -138,6 +138,12 @@ impl AppleDoubleMember {
         if !matches!(self.content, AppleDoubleContent::Metadata { .. }) {
             return None;
         }
+        self.named_association()
+    }
+
+    /// What the member's name alone associates it with, whatever its bytes
+    /// hold: the one item it describes, if there is one.
+    pub(crate) fn named_association(&self) -> Option<AppleDoubleOf> {
         match self.target {
             AppleDoubleTarget::Entry { entry_id } => Some(AppleDoubleOf::Entry(entry_id)),
             AppleDoubleTarget::Root => Some(AppleDoubleOf::Root),
