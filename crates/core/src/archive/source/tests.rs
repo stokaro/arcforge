@@ -1273,8 +1273,11 @@ fn a_failed_attempt_leaves_an_unlimited_traversal_for_the_retry() {
     request.password = Some(&password);
     let snapshot = builtin_registry().open_request(&path, &request).unwrap();
     assert!(!snapshot.entries.is_empty());
-    // The failed attempt counted one pass of the file.
-    assert!(budget.remaining_read() > u64::MAX / 2);
+    // Both attempts are counted, and the traversal stays without a limit.
+    let length = fs::metadata(&path).unwrap().len();
+    let read = budget.usage().read_bytes;
+    assert!(read >= length, "{read} of {length} bytes");
+    assert_eq!(budget.remaining_read(), u64::MAX);
 }
 
 #[test]
