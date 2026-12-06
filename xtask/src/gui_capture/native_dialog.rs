@@ -41,19 +41,22 @@ fn capture_checked(
     let wait_for_expiry = scene == "50-save-review";
     let open_agenda = scene == "52-add-picker";
     let stage_changes = scene == "53-add-picked-review";
+    // Scene 56's save panel is captured and canceled; the review it returns
+    // to opens Options…, Compression… in the application before scene 57.
+    // Scenes 73 and 93 are canceled, so nothing is written.
     let creation_action = match scene {
-        "55-new-archive-review" => Some(("CompressionOptions", "Compression Options…")),
-        "56-new-archive-compression" => Some(("Store", "Store")),
-        "57-new-archive-compatibility" => Some(("Automatic", "Automatic")),
-        "58-new-archive-destination" | "59-new-archive-error" => {
+        "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
             Some(("ChooseDestination", "Choose Destination…"))
         }
-        "66-new-stream-format" => Some(("StreamXz", "XZ")),
+        "57-new-archive-method" => Some(("Store", "Store")),
+        "66-new-stream-default-level" => Some(("StreamOtherLevels", "Other Levels…")),
         "67-new-stream-level" => Some(("StreamLevel0", "Level 0")),
         "68-new-stream-review" => Some(("ChooseStreamDestination", "Choose Destination…")),
         "72-new-rar-solid" => Some(("RarSolid", "Solid")),
         _ => None,
-    };
+    }
+    .map(|(action, label)| (action, super::os_case(std::env::consts::OS, label)));
+    let extract_metadata = scene == "98-appledouble-review";
     let buttons = alert_buttons(observed);
     let role = if password {
         "password-prompt"
@@ -131,7 +134,7 @@ fn capture_checked(
         } else {
             "--stage-changes"
         });
-    } else if let Some((action, _)) = creation_action {
+    } else if let Some((action, _)) = &creation_action {
         command
             .arg(if cfg!(windows) {
                 "-CreationAction"
@@ -139,6 +142,18 @@ fn capture_checked(
                 "--creation-action"
             })
             .arg(action);
+    } else if extract_metadata {
+        command.arg(if cfg!(windows) {
+            "-ExtractWithMetadata"
+        } else {
+            "--extract-with-metadata"
+        });
+    } else if cfg!(windows) && scene == "64-write-limits" {
+        // The Windows helper checks the sentence-case buttons (#502).
+        command.arg("-WriteLimits");
+    } else if cfg!(windows) && scene == "100-tar-metadata-choice" {
+        // And the two choices Windows offers, in sentence case (#494).
+        command.arg("-TarMetadata");
     }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
@@ -178,12 +193,22 @@ fn capture_checked(
     {
         return Err("the observer did not invoke the expected native Add control".into());
     }
-    if let Some((_, label)) = creation_action {
+    if let Some((_, label)) = &creation_action {
         let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
         if report["cancellation"]["method"] != format!("{platform} {label}") {
             return Err(
                 "the observer did not invoke the expected native New Archive control".into(),
             );
+        }
+    }
+    if extract_metadata {
+        let expected = if cfg!(windows) {
+            "TaskDialog Extract with Metadata"
+        } else {
+            "GTK Extract with Metadata"
+        };
+        if report["cancellation"]["method"] != expected {
+            return Err("the observer did not confirm the extraction metadata review".into());
         }
     }
     report["png"] = json!(format!("{stem}.png"));
@@ -219,7 +244,10 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     if !(alert
         || matches!(
             scene,
-            "14-listing-save-panel" | "26-filename-conversion-save-panel" | "52-add-picker"
+            "14-listing-save-panel"
+                | "26-filename-conversion-save-panel"
+                | "52-add-picker"
+                | "56-new-archive-format"
         ))
         || value["theme"] != super::expected_theme(scene)
         || !matches!(std::env::consts::OS, "windows" | "linux")
@@ -249,6 +277,8 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
         super::validate_add_state(value, scene)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
+    } else if scene == "56-new-archive-format" {
+        super::validate_new_archive_panel(value)?;
     } else {
         validate_listing_state(value, false)?;
     }
@@ -279,10 +309,16 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["zip_write_limits"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
+    if let Some(actions) = observed["tar_metadata"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["save_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
     if let Some(actions) = observed["new_archive_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
+    if let Some(actions) = observed["appledouble_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
     if let Some(actions) = observed["add_review"]["actions"].as_array() {
@@ -324,7 +360,9 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["add_review"]["question"] == title
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
+                || value["tar_metadata"]["question"] == title
                 || value["new_archive_review"]["question"] == title
+                || value["appledouble_review"]["question"] == title
                 || value["temporary_alert"]["question"] == title
                 || value["recovery_alert"]["question"] == title))
 }
@@ -580,6 +618,20 @@ mod tests {
             cfg!(target_os = "linux")
         );
 
+        // Windows reports its sentence-case buttons, which the helper
+        // checks with -WriteLimits (#502).
+        let observed = json!({
+            "zip_write_limits": {
+                "question": "ZIP write limits",
+                "actions": ["Use standard", "Use large archives"],
+            }
+        });
+        let buttons = alert_buttons(&observed);
+        assert_eq!(buttons, ["Use standard", "Use large archives", "Cancel"]);
+        assert!(
+            include_str!("../../../scripts/capture_windows_dialog.ps1")
+                .contains("$Buttons -cne 'Use standard|Use large archives|Cancel'")
+        );
         let mut alert = report("windows");
         alert["title"] = json!("ArcForge");
         alert["window_role"] = json!("alert");
@@ -610,6 +662,40 @@ mod tests {
                 &buttons,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn tar_metadata_alert_lists_its_choices_then_cancel() {
+        let observed = json!({
+            "tar_metadata": {
+                "question": "macOS Metadata in TAR",
+                "actions": ["Leave Out", "Keep as ._ Files"],
+            }
+        });
+        assert_eq!(
+            alert_buttons(&observed),
+            ["Leave Out", "Keep as ._ Files", "Cancel"]
+        );
+        assert_eq!(
+            alert_title(&observed, "macOS Metadata in TAR"),
+            cfg!(target_os = "linux")
+        );
+        // Windows reports two sentence-case choices, which the helper
+        // checks with -TarMetadata (#494).
+        let observed = json!({
+            "tar_metadata": {
+                "question": "macOS metadata in TAR",
+                "actions": ["Leave out", "Keep as ._ files"],
+            }
+        });
+        assert_eq!(
+            alert_buttons(&observed).join("|"),
+            "Leave out|Keep as ._ files|Cancel"
+        );
+        assert!(
+            include_str!("../../../scripts/capture_windows_dialog.ps1")
+                .contains("$Buttons -cne 'Leave out|Keep as ._ files|Cancel'")
         );
     }
 
@@ -697,7 +783,7 @@ mod tests {
         }
         assert!(
             include_str!("../../../scripts/capture_windows_dialog.ps1")
-                .contains("'RarSolid' { 'Not Solid|Solid|Cancel', 'Solid' }")
+                .contains("'RarSolid' { 'Not solid|Solid|Cancel', 'Solid' }")
         );
         assert!(
             include_str!("../../../scripts/capture_linux_dialog.py").contains(

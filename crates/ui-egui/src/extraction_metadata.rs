@@ -22,6 +22,9 @@ use super::{Appearance, ArchiveWorkspace, ExtractionState, PickerRepaint, counte
 pub(super) struct Review {
     stage: Stage,
     policy: Option<MetadataPolicy>,
+    /// For a TAR with AppleDouble members: the macOS metadata choice that
+    /// applies and the command that changes it.
+    tar_metadata: Option<String>,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
@@ -36,22 +39,26 @@ struct Preview {
     permission_count: u64,
     /// What the extraction cannot do as asked, from the core's review.
     warnings: Vec<String>,
+    /// What happens to the AppleDouble members, when there are any.
+    apple_double: Option<String>,
     page: usize,
 }
 
 impl Review {
-    pub(super) fn choose(policy: Option<MetadataPolicy>) -> Self {
+    pub(super) fn choose(policy: Option<MetadataPolicy>, tar_metadata: Option<String>) -> Self {
         Self {
             stage: Stage::Choose,
             policy,
+            tar_metadata,
             alert: None,
         }
     }
 
-    fn preview(plan: ExtractionPreview) -> Self {
+    fn preview(plan: ExtractionPreview, tar_metadata: Option<String>) -> Self {
         Self {
             policy: plan.metadata_policy,
             stage: Stage::Preview(Preview::new(plan)),
+            tar_metadata,
             alert: None,
         }
     }
@@ -69,6 +76,9 @@ impl Review {
                 if let Some(policy) = self.policy {
                     let _ = write!(detail, "\n\n{}", policy.summary);
                 }
+                if let Some(line) = &self.tar_metadata {
+                    let _ = write!(detail, "\n\n{line}");
+                }
                 (
                     "Extract archive entries".into(),
                     detail,
@@ -85,7 +95,9 @@ impl Review {
                     ],
                 )
             }
-            Stage::Preview(preview) => preview.content(&target, scroll, self.policy),
+            Stage::Preview(preview) => {
+                preview.content(&target, scroll, self.policy, self.tar_metadata.as_deref())
+            }
         };
         NativeAlert {
             question,
@@ -105,6 +117,7 @@ impl Review {
 
 impl Preview {
     fn new(plan: ExtractionPreview) -> Self {
+        let apple_double = super::extract_into::preview_apple_double(&plan);
         let renamed: BTreeMap<_, _> = plan
             .items
             .iter()
@@ -144,6 +157,7 @@ impl Preview {
             time_count,
             permission_count,
             warnings: plan.warnings,
+            apple_double,
             page: 0,
         }
     }
@@ -161,6 +175,7 @@ impl Preview {
         target: &str,
         scroll: bool,
         policy: Option<MetadataPolicy>,
+        tar_metadata: Option<&str>,
     ) -> (String, String, Option<String>, Vec<AlertAction>) {
         let mut detail = format!(
             "Destination\n{target}\n\nRestore {} and apply {}. ArcForge checks the destination again before writing.",
@@ -178,6 +193,12 @@ impl Preview {
         // listed below.
         for warning in &self.warnings {
             let _ = write!(detail, "\n\n{}", escape_display(warning));
+        }
+        if let Some(line) = &self.apple_double {
+            let _ = write!(detail, "\n\n{line}");
+            if let Some(choice) = tar_metadata {
+                let _ = write!(detail, "\n{choice}");
+            }
         }
         let mut actions = vec![AlertAction {
             label: "Extract with Metadata".into(),
@@ -295,7 +316,9 @@ impl ArchiveWorkspace {
         if preview.blocked == 0 && preview.metadata.is_some() {
             self.status = "Review the metadata ArcForge will apply.".into();
             self.extraction.state = ExtractionState::Editing;
-            self.extraction.metadata_review = Some(Review::preview(preview));
+            let tar_metadata = (!preview.apple_double.is_empty())
+                .then(|| super::preferences::tar_metadata_line(self.tar_apple_double));
+            self.extraction.metadata_review = Some(Review::preview(preview, tar_metadata));
         } else {
             let conflicts = super::extract_into::Conflicts::new(preview);
             self.status = match conflicts.rows.len() {
@@ -305,6 +328,18 @@ impl ArchiveWorkspace {
             };
             self.extraction.state = ExtractionState::Conflicts(Box::new(conflicts));
         }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_extraction_metadata_alert(&self) -> Option<NativeAlert> {
+        let review = self.extraction.metadata_review.as_ref()?;
+        review.alert.as_ref()?;
+        let request = self.extraction.request.as_ref()?;
+        Some(review.native_alert(
+            &request.destination,
+            self.appearance,
+            self.native_input_review.is_some(),
+        ))
     }
 
     pub(super) fn service_extraction_metadata<W: HasWindowHandle + HasDisplayHandle + ?Sized>(

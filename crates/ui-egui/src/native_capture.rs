@@ -13,10 +13,12 @@ mod passwords;
 mod rar;
 mod rar_edit;
 mod recovery;
+mod storage;
 mod temporary;
 
 pub use passwords::ReadyPassword;
 pub use recovery::ReadyRecovery;
+pub use storage::{ReadyAppleDoubleReport, ReadySplitZip};
 pub use temporary::{CopyEdit, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
@@ -119,6 +121,8 @@ pub enum Scene {
     /// not beside it asks the native alert that names the missing volume
     /// and offers Choose File… (#84).
     MissingVolumeAlert,
+    SplitZipMissing,
+    SplitZipDamaged,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -139,17 +143,25 @@ pub enum Scene {
     AddPickedReview,
     AddStaged,
     NewArchiveReview,
-    NewArchiveCompression,
-    NewArchiveCompatibility,
+    /// The save panel of New Archive with its Format control (#502).
+    NewArchiveFormat,
+    /// Store or Deflate, after Options…, Compression… in the review.
+    NewArchiveMethod,
     NewArchiveDestination,
     NewArchiveError,
     NewArchiveCreated,
-    /// The same one-file plan as a single-file stream: the format, its
-    /// level and the review, then the verified `.xz` with its Info.
-    NewStreamFormat,
+    /// The same one-file plan as a single-file stream: the save panel's XZ
+    /// file type, the level pages that follow it and the review, then the
+    /// verified `.xz` with its Info.
+    NewStreamDefaultLevel,
     NewStreamLevel,
     NewStreamReview,
     NewStreamCreated,
+    /// Separate Outputs of Agenda.txt and the Station Log folder as gzip
+    /// files, chosen with the review's Options…, Format… (#379): the review
+    /// names Agenda.txt.gz, lists the folder as skipped and says why. The
+    /// observer cancels it, so nothing is written.
+    SeparateStreamsReview,
     /// An archive the official RAR made, with one file selected and its
     /// RAR facts and CRC-checked preview in the inspector's File tab.
     RarEntry,
@@ -159,6 +171,10 @@ pub enum Scene {
     /// New Archive's Solid Compression question for RAR 4, with the
     /// libarchive warning; the observer chooses Solid.
     NewRarSolid,
+    /// The settings behind the Options… of that solid RAR 4 archive's
+    /// review (#502): Compression…, Password… and More Options…; the
+    /// observer cancels them, which returns to the review.
+    NewRarOptions,
     /// The review of that solid RAR 4 archive, with the same warning; the
     /// observer cancels it.
     NewRarReview,
@@ -204,6 +220,11 @@ pub enum Scene {
     /// The same TAR with nothing selected: its format and compression in
     /// the Info tab.
     TarInfo,
+    /// File > macOS Metadata in TAR… in front of that TAR (#494): the
+    /// system's default choice is active and the default button, with one
+    /// button for each other choice the system offers. The observer
+    /// cancels it, so the choice stays.
+    TarMetadata,
     /// New Archive for the Station Log folder as a RAR 5 set of 100 MB
     /// volumes: Recovery… in its review asks for a recovery record (#83).
     /// The observer cancels, which goes back to the review.
@@ -221,6 +242,9 @@ pub enum Scene {
     /// result alert says what was repaired and offers Open Repaired
     /// Archive and the file manager's Show action. The observer chooses OK.
     RepairResult,
+    SplitZipInfo,
+    AppleDoubleReview,
+    AppleDoubleReport,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -277,6 +301,8 @@ impl Scene {
         Self::Empty,
         Self::OpenAsAlert,
         Self::MissingVolumeAlert,
+        Self::SplitZipMissing,
+        Self::SplitZipDamaged,
         Self::OpenFailure,
         Self::ScannedInfo,
         Self::TestFailure,
@@ -293,18 +319,20 @@ impl Scene {
         #[cfg(any(windows, target_os = "linux"))]
         Self::AddStaged,
         Self::NewArchiveReview,
-        Self::NewArchiveCompression,
-        Self::NewArchiveCompatibility,
+        Self::NewArchiveFormat,
+        Self::NewArchiveMethod,
         Self::NewArchiveDestination,
         Self::NewArchiveError,
         Self::NewArchiveCreated,
-        Self::NewStreamFormat,
+        Self::NewStreamDefaultLevel,
         Self::NewStreamLevel,
         Self::NewStreamReview,
         Self::NewStreamCreated,
+        Self::SeparateStreamsReview,
         Self::RarEntry,
         Self::RarInfo,
         Self::NewRarSolid,
+        Self::NewRarOptions,
         Self::NewRarReview,
         Self::EncryptedOpenPassword,
         // Scene 81 comes next so that scene 75 checks that its Cancel left
@@ -321,10 +349,14 @@ impl Scene {
         Self::VolumeSetInfo,
         Self::TarEntry,
         Self::TarInfo,
+        Self::TarMetadata,
         Self::NewRarRecoveryRecord,
         Self::NewRarRecoveryVolumes,
         Self::RebuildVolumesCheck,
         Self::RepairResult,
+        Self::SplitZipInfo,
+        Self::AppleDoubleReview,
+        Self::AppleDoubleReport,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -382,6 +414,11 @@ impl Scene {
             Self::Empty => "03-empty-window",
             Self::OpenAsAlert => "82-open-as-alert",
             Self::MissingVolumeAlert => "86-missing-volume-alert",
+            Self::SplitZipInfo => "95-split-zip-info",
+            Self::SplitZipMissing => "96-split-zip-missing",
+            Self::SplitZipDamaged => "97-split-zip-damaged",
+            Self::AppleDoubleReview => "98-appledouble-review",
+            Self::AppleDoubleReport => "99-appledouble-report",
             Self::OpenFailure => "45-open-failure-alert",
             Self::ScannedInfo => "65-scanned-archive-info",
             Self::TestFailure => "46-test-damaged-alert",
@@ -395,18 +432,20 @@ impl Scene {
             Self::AddPickedReview => "53-add-picked-review",
             Self::AddStaged => "54-add-staged",
             Self::NewArchiveReview => "55-new-archive-review",
-            Self::NewArchiveCompression => "56-new-archive-compression",
-            Self::NewArchiveCompatibility => "57-new-archive-compatibility",
+            Self::NewArchiveFormat => "56-new-archive-format",
+            Self::NewArchiveMethod => "57-new-archive-method",
             Self::NewArchiveDestination => "58-new-archive-destination",
             Self::NewArchiveError => "59-new-archive-error",
             Self::NewArchiveCreated => "60-new-archive-created",
-            Self::NewStreamFormat => "66-new-stream-format",
+            Self::NewStreamDefaultLevel => "66-new-stream-default-level",
             Self::NewStreamLevel => "67-new-stream-level",
             Self::NewStreamReview => "68-new-stream-review",
             Self::NewStreamCreated => "69-new-stream-created",
+            Self::SeparateStreamsReview => "94-separate-streams-review",
             Self::RarEntry => "70-rar-entry-details",
             Self::RarInfo => "71-rar-archive-info",
             Self::NewRarSolid => "72-new-rar-solid",
+            Self::NewRarOptions => "93-new-rar-options",
             Self::NewRarReview => "73-new-rar-review",
             Self::EncryptedOpenPassword => "74-encrypted-open-alert",
             Self::WrongPasswordRetry => "81-wrong-password-retry",
@@ -421,6 +460,7 @@ impl Scene {
             Self::VolumeSetInfo => "85-volume-set-info",
             Self::TarEntry => "87-compressed-tar-entry",
             Self::TarInfo => "88-compressed-tar-info",
+            Self::TarMetadata => "100-tar-metadata-choice",
             Self::NewRarRecoveryRecord => "89-new-rar-recovery-record",
             Self::NewRarRecoveryVolumes => "90-new-rar-recovery-volumes",
             Self::RebuildVolumesCheck => "91-rebuild-volumes-check",
@@ -461,21 +501,26 @@ impl Scene {
                 | Self::DarkDiscardPrompt
                 | Self::OpenAsAlert
                 | Self::MissingVolumeAlert
+                | Self::SplitZipMissing
+                | Self::SplitZipDamaged
+                | Self::AppleDoubleReview
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
+                | Self::TarMetadata
                 | Self::AddReview
                 | Self::AddPickedReview
                 | Self::SaveReview
                 | Self::NewArchiveReview
-                | Self::NewArchiveCompression
-                | Self::NewArchiveCompatibility
+                | Self::NewArchiveMethod
                 | Self::NewArchiveDestination
                 | Self::NewArchiveError
-                | Self::NewStreamFormat
+                | Self::NewStreamDefaultLevel
                 | Self::NewStreamLevel
                 | Self::NewStreamReview
+                | Self::SeparateStreamsReview
                 | Self::NewRarSolid
+                | Self::NewRarOptions
                 | Self::NewRarReview
                 | Self::EncryptedOpenPassword
                 | Self::WrongPasswordRetry
@@ -506,6 +551,8 @@ impl Scene {
     pub fn is_panel(self) -> bool {
         match self {
             Self::ListingSavePanel | Self::FilenameConversionSavePanel => true,
+            // New Archive's save panel with its Format control (#502).
+            Self::NewArchiveFormat => true,
             Self::AddPicker => true,
             #[cfg(target_os = "macos")]
             Self::OpenPanel | Self::SavePanel => true,
@@ -544,11 +591,19 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
+    SplitZip(ReadySplitZip),
+    AppleDoubleReview(ReadyInputAlert),
+    AppleDoubleReport(ReadyAppleDoubleReport),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
+    /// Scene 100: the macOS Metadata in TAR alert.
+    TarMetadata {
+        snapshot_id: String,
+        alert: ReadyInputAlert,
+    },
     Add(ReadyAdd),
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
@@ -595,6 +650,22 @@ pub struct ReadyNewArchive {
     pub status: String,
     /// The opened single-file stream and the Info tab that shows it.
     pub stream: Option<ReadyStream>,
+    /// The save panel the review's Choose Destination opened (#502).
+    pub panel: Option<ReadyCreationPanel>,
+    /// The settings behind the review's Options…, as the platform writes
+    /// them; none when the alert is not the review (#502).
+    pub options: Vec<String>,
+}
+
+/// The save panel New Archive asked the platform for: its title, the
+/// suggested name and the types its Format control offers, as name and
+/// suffix, with the reviewed one selected.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyCreationPanel {
+    pub title: String,
+    pub name: String,
+    pub formats: Vec<(String, String)>,
+    pub selected: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1138,11 +1209,13 @@ impl ArchiveWorkspace {
     pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
         self.transition_alert()
             .or_else(|| self.open_failure_alert())
+            .or_else(|| self.capture_extraction_metadata_alert())
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_add_alert())
             .or_else(|| self.capture_save_review_alert())
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
+            .or_else(|| self.capture_tar_metadata_alert())
             .or_else(|| self.capture_reset_settings_alert())
             .or_else(|| self.recovery_alert())
             .or_else(|| {
@@ -1664,6 +1737,24 @@ impl ArchiveWorkspace {
                         .join(MISSING_VOLUME_FIXTURE),
                 );
             }
+            Scene::SplitZipMissing | Scene::SplitZipDamaged => {
+                let folder = if scene == Scene::SplitZipMissing {
+                    storage::SPLIT_MISSING
+                } else {
+                    storage::SPLIT_DAMAGED
+                };
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy
+                        .with_file_name(storage::STORAGE_FOLDER)
+                        .join(folder)
+                        .join(storage::SPLIT_FIRST),
+                );
+            }
+            Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
+            Scene::AppleDoubleReview | Scene::AppleDoubleReport => {
+                return self.prepare_apple_double_capture(scene, context, saved_copy);
+            }
             Scene::ScannedInfo => {
                 return self.prepare_scanned_info_capture(
                     context,
@@ -1677,6 +1768,9 @@ impl ArchiveWorkspace {
             Scene::WriteLimits => {
                 return self.prepare_write_limits_capture(context, saved_copy);
             }
+            Scene::TarMetadata => {
+                return self.prepare_tar_metadata_capture(context, saved_copy);
+            }
             Scene::BeforeAddReview | Scene::AddReview | Scene::AddCancelled => {
                 return self.prepare_add_capture(scene, context, saved_copy);
             }
@@ -1687,18 +1781,21 @@ impl ArchiveWorkspace {
                 return self.prepare_add_picker_capture(scene, context, saved_copy);
             }
             Scene::NewArchiveReview
-            | Scene::NewArchiveCompression
-            | Scene::NewArchiveCompatibility
+            | Scene::NewArchiveFormat
+            | Scene::NewArchiveMethod
             | Scene::NewArchiveDestination
             | Scene::NewArchiveError
             | Scene::NewArchiveCreated => {
                 return self.prepare_new_archive_capture(scene, context, saved_copy);
             }
-            Scene::NewStreamFormat
+            Scene::NewStreamDefaultLevel
             | Scene::NewStreamLevel
             | Scene::NewStreamReview
             | Scene::NewStreamCreated => {
                 return self.prepare_new_stream_capture(scene, context, saved_copy);
+            }
+            Scene::SeparateStreamsReview => {
+                return self.prepare_separate_streams_capture(context, saved_copy);
             }
             Scene::RarEntry
             | Scene::RarInfo
@@ -1715,7 +1812,7 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(rar::LOCKED_FIXTURE),
                 );
             }
-            Scene::NewRarSolid | Scene::NewRarReview => {
+            Scene::NewRarSolid | Scene::NewRarOptions | Scene::NewRarReview => {
                 return self.prepare_new_rar_capture(scene, context, saved_copy);
             }
             Scene::RarStagedEdit
@@ -2096,13 +2193,83 @@ impl ArchiveWorkspace {
             .iter()
             .map(|action| action.label.as_ref())
             .collect();
-        if alert.question != "ZIP Write Limits"
+        let expected = [
+            crate::new_archive::platform_case("Use Standard"),
+            crate::new_archive::platform_case("Use Large Archives"),
+        ];
+        if alert.question != crate::new_archive::platform_case("ZIP Write Limits")
             || !alert.detail.contains("Active · No Limits")
-            || labels != ["Use Standard", "Use Large Archives"]
+            || labels != expected
         {
             return Err("ZIP Write Limits capture has the wrong active profile or action".into());
         }
         Ok(Some(ReadyScene::WriteLimits(alert.into())))
+    }
+
+    /// Scene 100: macOS Metadata in TAR… over scene 88's TAR, which stays
+    /// open and unchanged behind the alert.
+    fn prepare_tar_metadata_capture(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        use crate::preferences::tar_metadata_name;
+        use arcforge_core::archive::AppleDoubleChoice;
+
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("macOS Metadata in TAR capture failed: {error}"));
+        }
+        let fixture = saved_copy.with_file_name(rar::TAR_FIXTURE);
+        let Some(document) = self
+            .document
+            .as_ref()
+            .filter(|document| document.snapshot.path() == fixture && !document.edits.is_dirty())
+        else {
+            return Err("macOS Metadata in TAR must open over scene 88's unchanged TAR".into());
+        };
+        if context.global_style().visuals.dark_mode {
+            return Ok(None);
+        }
+        if self.tar_metadata_dialog.is_none() {
+            self.dispatch_command(WorkspaceCommand::TarMetadata, context);
+            return Ok(None);
+        }
+        let Some(alert) = self.capture_tar_metadata_alert() else {
+            return Ok(None);
+        };
+        let current = AppleDoubleChoice::default();
+        let expected: Vec<String> = std::iter::once(current)
+            .chain(
+                AppleDoubleChoice::AVAILABLE
+                    .iter()
+                    .copied()
+                    .filter(|choice| *choice != current),
+            )
+            .map(tar_metadata_name)
+            .collect();
+        let labels: Vec<String> = alert
+            .actions
+            .iter()
+            .map(|action| action.label.to_string())
+            .collect();
+        if self.tar_apple_double != current
+            || alert.question != crate::new_archive::platform_case("macOS Metadata in TAR")
+            || !alert
+                .detail
+                .contains(&format!("Active · {} · ", tar_metadata_name(current)))
+            || labels != expected
+        {
+            return Err(
+                "macOS Metadata in TAR capture has the wrong active choice or actions".into(),
+            );
+        }
+        Ok(Some(ReadyScene::TarMetadata {
+            snapshot_id: document.snapshot.id.clone(),
+            alert: alert.into(),
+        }))
     }
 
     fn prepare_add_capture(
@@ -3505,17 +3672,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        // Wait until the sheet has faded in; a frame during the fade shows
-        // the table through it.
-        let sheet = egui::Id::unique("extraction_sheet");
-        let visible_since =
-            egui::AreaState::load(context, sheet).and_then(|area| area.last_became_visible_at);
-        let now = context.input(|input| input.time);
-        if !context.memory(|memory| memory.area_rect(sheet).is_some())
-            || visible_since
-                .is_none_or(|time| now - time < f64::from(context.global_style().animation_time))
-        {
-            context.request_repaint();
+        if !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
         let (state, conflicts, chosen) = match &self.extraction.state {
@@ -3556,6 +3713,20 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             error: self.error.clone(),
         })))
+    }
+
+    fn extraction_sheet_settled(&self, context: &egui::Context) -> bool {
+        let sheet = egui::Id::unique("extraction_sheet");
+        let visible_since =
+            egui::AreaState::load(context, sheet).and_then(|area| area.last_became_visible_at);
+        let now = context.input(|input| input.time);
+        let settled = context.memory(|memory| memory.area_rect(sheet).is_some())
+            && visible_since
+                .is_some_and(|time| now - time >= f64::from(context.global_style().animation_time));
+        if !settled {
+            context.request_repaint();
+        }
+        settled
     }
 
     /// Select `name` in the Outline rows. `false` means its folders were

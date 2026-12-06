@@ -20,11 +20,9 @@ from pathlib import Path
 
 
 CREATION_ACTIONS = {
-    "CompressionOptions": ("Review New ZIP Archive", "action-1:default:Compression _Options…", "o", "Compression Options…"),
-    "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
-    "Automatic": ("ZIP Compatibility", "action-0:suggested:_Automatic", "a", "Automatic"),
     "ChooseDestination": ("Review New ZIP Archive", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
-    "StreamXz": ("Single-File Format", "action-1:default:_XZ", "x", "XZ"),
+    "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
+    "StreamOtherLevels": ("XZ Level", "action-1:default:_Other Levels…", "o", "Other Levels…"),
     "StreamLevel0": ("XZ Level", "action-0:suggested:Level _0", "0", "Level 0"),
     "ChooseStreamDestination": ("Review New Compressed File", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
     "RarSolid": ("Solid Compression", "action-1:default:_Solid", "s", "Solid"),
@@ -482,7 +480,8 @@ def capture(arguments):
         raise CaptureError("native capture output parent must already exist")
     if sys.platform != "linux" or not os.environ.get("DISPLAY"):
         raise CaptureError("native capture requires Linux X11")
-    if ((arguments.open_agenda or arguments.stage_changes or arguments.creation_action)
+    if ((arguments.open_agenda or arguments.stage_changes or arguments.creation_action
+         or arguments.extract_with_metadata)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
         raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
     if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
@@ -512,6 +511,10 @@ def capture(arguments):
             cancellation = session.open_agenda(window, observed, agenda)
         elif arguments.stage_changes:
             cancellation = session.stage_changes(window, observed)
+        elif arguments.extract_with_metadata:
+            cancellation = session.activate_alert_action(
+                window, observed, "Review Extraction Metadata",
+                "action-0:suggested:_Extract with Metadata", "e", "GTK Extract with Metadata")
         elif arguments.creation_action:
             heading, response, key, label = CREATION_ACTIONS[arguments.creation_action]
             cancellation = session.activate_alert_action(window, observed, heading, response, key, f"GTK {label}")
@@ -554,17 +557,20 @@ def main():
     completion.add_argument("--wait-for-expiry", action="store_true")
     completion.add_argument("--open-agenda", action="store_true")
     completion.add_argument("--stage-changes", action="store_true")
+    completion.add_argument("--extract-with-metadata", action="store_true")
     completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
     # Observe ArcForge's password prompt and cancel it; nothing is typed.
     completion.add_argument("--password-prompt", action="store_true")
     arguments = parser.parse_args()
-    if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action) and arguments.kind != "message-box":
+    if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action
+            or arguments.extract_with_metadata) and arguments.kind != "message-box":
         parser.error("expiry observation and native review actions require a native alert")
     if arguments.open_agenda != (arguments.kind == "open-panel"):
         parser.error("the Open action is reserved for the native Add Files picker")
     if arguments.open_agenda and arguments.title != "Add Files":
         parser.error("the Add Files picker title must match exactly")
-    if (arguments.stage_changes or arguments.creation_action) and arguments.title != "ArcForge":
+    if (arguments.stage_changes or arguments.creation_action
+            or arguments.extract_with_metadata) and arguments.title != "ArcForge":
         parser.error("native mnemonics require the shipped ArcForge alert")
     if arguments.password_prompt and (arguments.kind != "message-box" or arguments.title != "ArcForge"):
         parser.error("the password prompt is the shipped ArcForge alert")

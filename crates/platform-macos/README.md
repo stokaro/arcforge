@@ -109,10 +109,20 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   answer `Cancel`, and the typed text is never logged; `PasswordReply`'s
   `Debug` output redacts it. The caller moves the text into a zeroized buffer.
   [NSSecureTextField](https://developer.apple.com/documentation/appkit/nssecuretextfield)
+- New Archive's save sheet (#502) is an `NSSavePanel` with an accessory view
+  holding a Format label and an `NSPopUpButton` of the archive types. Its
+  target is an `NSObject` subclass with no custom `Drop`, which holds the panel
+  weakly and the suffixes as owned strings; when the selection changes it
+  replaces the suffix in the name field. The only unsafe calls are the
+  target's `init` and the pop-up's `setTarget:` and `setAction:`; a control
+  does not retain its target, so the sheet's completion handler holds it until
+  the panel ends. `allowedContentTypes` is not set, because compound suffixes
+  such as `.tar.gz` have no system type and AppKit would append a second one.
 - Capture-only sheet cancellation checks that the attached window is an
-  `NSOpenPanel`, that its sheet parent is this exact retained NSWindow, and that
-  the requested window number still matches. It sends the documented `cancel:`
-  action to that panel only. It never searches for or cancels unrelated dialogs.
+  `NSSavePanel` or `NSOpenPanel`, that its sheet parent is this exact retained
+  NSWindow, and that the requested window number still matches. It sends the
+  documented `cancel:` action to that panel only. It never searches for or
+  cancels unrelated dialogs.
 - Capture-only Undo/Redo selects the retained, installed native Edit-menu item
   through `performActionForItemAtIndex:`. The native target-action and editor
   responder chain retain ownership; the helper verifies the expected workspace

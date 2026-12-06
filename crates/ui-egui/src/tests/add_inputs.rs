@@ -15,7 +15,7 @@ fn choose_inputs(
     workspace.native_picker = Some(PendingNativePicker {
         generation: workspace.generation,
         purpose,
-        future: Box::pin(std::future::ready(Ok(paths))),
+        future: Box::pin(std::future::ready(Ok(paths.map(crate::Picked::paths)))),
         waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
     });
     workspace.poll_native_picker(context);
@@ -62,7 +62,10 @@ fn desktop_large_replacement_can_be_saved_after_a_standard_limit_failure() {
         .unwrap()
         .native_alert(Appearance::Light, true);
     assert!(alert.detail.contains("1 skipped"));
-    assert!(alert.detail.contains("open ZIP Write Limits"));
+    assert!(alert.detail.contains(&format!(
+        "open {} and review",
+        crate::new_archive::platform_case("ZIP Write Limits…")
+    )));
     assert!(alert.actions.is_empty());
     workspace.answer_add_alert(NativeAlertAnswer::Cancel, &context);
 
@@ -86,7 +89,13 @@ fn desktop_large_replacement_can_be_saved_after_a_standard_limit_failure() {
     assert!(workspace.has_staged_edits());
     assert_eq!(fs::read(&fixture.path).unwrap(), before);
     let error = workspace.error.as_deref().unwrap_or_default();
-    assert!(error.contains("Review ZIP Write Limits"), "{error}");
+    assert!(
+        error.contains(&format!(
+            "Review {} or",
+            crate::new_archive::platform_case("ZIP Write Limits…")
+        )),
+        "{error}"
+    );
 
     workspace.set_zip_write_profile(ZipWriteProfile::LargeArchives, &context);
     workspace.dispatch_command(WorkspaceCommand::Save, &context);

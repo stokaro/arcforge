@@ -346,8 +346,9 @@ pub(super) fn menu(
     folders_first: bool,
     can_sort: bool,
 ) -> Vec<MenuEntry> {
+    // Windows writes the menu in sentence case (#502).
     let item = |title: &str, enabled, checked, command| MenuEntry::Item {
-        title: title.into(),
+        title: super::new_archive::platform_case(title),
         enabled,
         checked: Some(checked),
         radio: false,

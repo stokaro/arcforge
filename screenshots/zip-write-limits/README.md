@@ -189,3 +189,12 @@ Limits dialog is Use Standard, so Return adds limits; Cancel keeps No Limits.
 The entry count is grouped, 100,000, like the other numbers ArcForge shows.
 Known gaps: the AppKit sheets show no icon. Windows covers Windows Server 2025
 at 96 DPI only, and Linux covers Openbox on X11 only.
+
+## Pending recapture for #502
+
+On Windows the dialog's title and buttons are now in sentence case, as New
+Archive's dialogs and the rest of the Windows File menu: ZIP write limits,
+Use standard, Use large archives and Remove limits, and the File menu item
+ZIP write limits…. The Windows 08 No Limits image above still shows the
+title case, until the next Windows CI capture of scene 64 replaces it. macOS
+and Linux keep title case and are unchanged.

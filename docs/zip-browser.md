@@ -129,7 +129,7 @@ Right-click a row in the archive contents, or Control-click on macOS, to open it
 
 Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the **Menu** key opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
 
-The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
+The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Windows writes every menu item and submenu title in sentence case, as Explorer and its own menus do, in the menu bar, the row, folder, column header and Files menus alike: **Open in default app**, **Extract selected…**, **Update from disk**, **Total size**, **Pin folder to sidebar**. Names keep their case: a file's or an application's, File Explorer, the Recycle Bin, ZIP, CRC-32. macOS and Linux keep the names this guide uses. An item without a standard access key gets the first free letter that starts a word, and a free letter inside a word only when no initial is free. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
 ArcForge extracts just the clicked entry into a new folder of its private session folder (see [Temporary copies and recovery](#temporary-copies-and-recovery)), preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, free space and CRC32 before sending the file to the desktop. This uses the extraction defaults, which have no size limit, so files larger than the built-in preview limit open too. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
 
@@ -177,7 +177,8 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
 | An archive that does not start the file, such as a ZIP appended to an image, or more than one way to read it | “Cover.png” has an archive inside it. | Open as ZIP, Open as RAR (one button per interpretation), then Open in Default App for an image or other known content, or Show in Finder |
 | A file the archive needs beside it, such as its next volume, is missing or was refused | “set.part1.rar” needs its volume 2, which is missing. | Choose File… (Choose file… on Windows), Show in Finder |
-| A layout of several files that ArcForge recognizes and does not read: a file of a split ZIP (name.z01, name.z02, … name.zip, #491), a RAR recovery volume (.rev, #83), or one volume of a RAR set inside another file | “Notes.z01” is part of a split ZIP archive, which ArcForge cannot open yet. | Show in Finder |
+| A layout of several files that ArcForge recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set (inside another archive, or named otherwise than its set names it, #491), a RAR recovery volume (.rev, #83), or one volume of a RAR set inside another file | “Notes.bin” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder. | Show in Finder |
+| A split ZIP whose files are out of order, a copy of one another or cut short | “Notes.z01” is damaged. | Show in Finder |
 
 Choose File… opens the platform's open panel in the archive's folder, titled with the name the archive needs. The chosen file is allowed for that name only, and the archive opens again on a background thread with every file chosen so far for it. The chosen file is used for the name before any file beside the archive, so the right file chosen from elsewhere wins over a wrong one with the name. A chosen file that is not the part the archive needs, such as another volume or a part of the wrong length, is refused as a choice: the alert says so and offers Choose File… again, and the choice is forgotten. An open that fails for another reason than a missing or refused part, a password or a choice of reading forgets the chosen files too, so a wrong choice can be made again. Once the archive is open, a part read again is opened where it was found, the chosen file or the one beside the archive, and must still be that file unchanged; a file put under its name since does not take its place. Cancelling the panel leaves the window empty. A file that the resolver refused because choosing it would answer the question, such as a link, offers the same action; a name with a folder, an absolute path or a cycle does not. An archive whose headers are encrypted asks for its password again after a file is chosen. The CLI names a file the same way with `--sidecar NAME=PATH`, which may be repeated. The name is kept as the file system has it, from the error to the chosen file: on Linux a name that is not UTF-8 shows with a replacement character, and the file chosen for it, or given with `--sidecar` with the name's own bytes, is used for the name itself.
 
@@ -198,7 +199,7 @@ when a script sets one, and can be canceled. An archive further into the file is
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
 
-A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). Opening an entry of an open archive as an archive belongs to the nested document workflow (#54); the CLI's `--inner` reaches one now.
+A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). Opening an entry of an open archive as an archive belongs to the nested document workflow (#54); the CLI's `--inner` reaches one now, and the [nested archive decision](decisions/nested-archives.md) (#331) proposes the desktop's gestures and its first read-only slice.
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
@@ -599,7 +600,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 4 | Archive failure or digest mismatch |
 | 5 | The file is empty |
 | 6 | The file is not an archive |
-| 7 | A known archive format that this build does not read, or a layout it recognizes and does not read: a file of a split ZIP, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
+| 7 | A known archive format that this build does not read, or a layout it recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
@@ -669,16 +670,93 @@ Portable cleanup still requires its separate `--expect-plan` content proof.
 
 Choose **File > New Archive** on macOS, or press **Ctrl+N** on Windows or
 Linux. You can select files and folders in separate passes and review the
-relative names and any skipped inputs. Choose **One ZIP per Input** in the
-review to preview a separate ZIP for each selected file or folder. Next choose
-an existing folder for those ZIPs. Review without selecting inputs to create an
-empty archive. The review offers Store or Deflate,
-Deflate levels 1 through 9, and automatic ZIP64 or classic ZIP. ArcForge checks
+relative names and any skipped inputs. Choose **Options…** and then **One ZIP
+per Input** in the review to preview a separate ZIP for each selected file or
+folder. Next choose an existing folder for those ZIPs. Review without selecting
+inputs to create an empty archive. Compression… in the review's Options…
+offers Store or Deflate, Deflate levels 1 through 9, and automatic ZIP64 or
+classic ZIP. ArcForge checks
 the selected settings before opening the native Save panel. Choose an unused
 filename. A rejected destination returns to the same review. The existing
 document stays open until ArcForge publishes a combined ZIP, which opens with
 a clean edit history. Per-input creation leaves the current document open and
 reports all ZIPs it saved.
+
+The archive type is chosen in the Save panel (#502): the Format pop-up on
+macOS, the file type list on Windows and the file filters on Linux. It offers
+ZIP, 7z, RAR, TAR, and TAR with gzip, XZ, Zstandard, bzip2, lzip, Brotli or
+zlib, and, when the plan is exactly one file, the same seven formats as a
+single-file stream. Changing the type changes the suffix in the name field.
+Saving with the reviewed type writes the archive. Saving with another type
+asks for that type's method and level first, each in a short native alert
+with the default first and at most three buttons besides Cancel (Other
+Levels… opens the next page), and then shows that type's review; Choose
+Destination opens the panel again with the name and type filled in. Cancel
+in those alerts keeps the previous type. On Windows the New Archive
+titles and buttons use sentence case, such as Choose destination…; macOS and
+GNOME use title case.
+
+When the type changes in the panel, the name follows one rule on every
+platform (#549). The longest
+known suffix that ends the name is replaced by the chosen type's: each
+offered suffix is known, and the last part of a two-part one, such as `.gz`
+of `.tar.gz`. A name without a known suffix gets the chosen one added. A
+single-file type never keeps a compressed TAR's suffix, so
+`notes.txt.tar.gz` becomes `notes.txt.gz` as a gzip file, with one
+exception: the input's own name, so a gzip file of `Notes.tar` is
+`Notes.tar.gz`. When the type changes in the panel, a name made of the
+input's name and a known suffix keeps the input's name before the new
+suffix, so the same file as a TAR with gzip is `Notes.tar.tar.gz`; a name
+typed with the chosen suffix is kept when the panel answers. Windows may
+change the suffix itself before it reports the new type; the name comes out
+the same either way.
+
+A suffix typed for another type chooses that type (#502). `Notes.rar`
+saved with ZIP selected is a RAR archive: New Archive asks for the RAR
+method and level, shows the RAR review and keeps the chosen folder and
+name, as when the type is changed in the panel's list. Nothing is written
+before that review. A two-part suffix counts as a whole, so `Notes.tar.xz`
+is a TAR with XZ. The longest typed suffix decides also with a single-file
+type selected, so `Report.tar.gz` saved as a gzip file is a TAR with gzip
+under that name, never `Report.gz`. Only the one input's name with the
+selected stream's suffix stays that stream: `Notes.tar.gz` saved as a gzip
+file of `Notes.tar` is that gzip file. A name without an offered suffix, or
+with an unknown one, keeps the selected type and gets its suffix:
+`Report.txt` becomes `Report.txt.zip`.
+So does the name the panel opened with, left as it was, since a chooser
+that does not rename when its filter changes answers with the old suffix.
+On Windows the dialog may add the selected type's suffix to a typed suffix
+it does not know, as in `Notes.rar.zip`; ArcForge reads the name as typed.
+On Linux, a portal that does not report the chosen filter, or reports one
+ArcForge did not offer, leaves the type to the typed name. So does rfd's
+chooser, which Linux uses without ArcForge's GTK helper and which never
+reports the filter. With no type reported, the one input's name with a
+stream's suffix, the name the panel gives that stream, is that stream;
+otherwise the longest offered suffix decides, and the type selected when the
+chooser opened applies only to a name without an offered suffix.
+
+No New Archive alert has more than three buttons besides Cancel (#502). The
+first alert offers Add Files…, Add Folders… and Review Contents…. The review
+asks one question and offers Choose Destination… (the default), Add More
+Inputs… and Options…. Where the platform does not scroll the review's rows
+(Windows and Linux), a review of more than five rows offers Next Page in
+place of Add More Inputs…, which moves into Options…. Options… opens the
+reviewed type's settings in an alert of its own, three to a page, with More
+Options… for the next page. Every type has Compression… for its method and
+level. A ZIP adds One ZIP per Input… (or Combine in One ZIP…) and ZIP Write
+Limits…; a RAR archive adds Password…, Volumes… and Recovery…. A 7z, TAR or
+stream has only its method and level, so Options… asks for them at once.
+One ZIP per Input… adds Format… first, which makes each output a ZIP or a
+single-file stream (#379); the folder panel has no type list, so the type
+is chosen there, two types to a page with Other Formats….
+Each setting returns to the review, which states every setting that will be
+written; Cancel in Options… returns to the review unchanged.
+
+The first plan is made within the ZIP write limits, because no type is chosen
+yet. If the limits refuse an input, the first alert offers ZIP Write Limits…
+in place of Review Contents… and plans again with the limits chosen; ZIP
+Write Limits… in the ZIP review's Options… does the same. A 7z, RAR, TAR or
+stream chosen later is planned again without them.
 
 ```sh
 arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
@@ -690,7 +768,10 @@ arcforge-cli create --output empty.zip
 `create --format gzip|zlib|bzip2|xz|zstd|brotli|lzip --output FILE -- FILE`
 compresses one file as a single-file stream instead of a ZIP; see
 [single-file streams](streams.md#writing). New Archive offers the same formats
-under Compression Options when exactly one file is selected.
+in the Save panel when exactly one file is selected. With `--separate-into
+DIR` instead of `--output`, each selected file becomes a stream of its own,
+and a selected folder is skipped; see
+[Separate Outputs](streams.md#separate-outputs).
 
 #### RAR archives
 
@@ -700,8 +781,9 @@ under Compression Options when exactly one file is selected.
 (the default), Good and Best. `--solid` compresses the files as one stream,
 as `rar -s` does: similar files take less space, and opening or extracting
 one file decodes the files before it. New Archive offers the same choices
-under **Compression Options > RAR Archive…**, one dialog each for the format,
-the level and solid compression. One ZIP per Input writes ZIPs only.
+after **RAR archive** is chosen in the Save panel, one dialog each for the
+format, the level and solid compression. One ZIP per Input writes ZIPs, or
+with Format… single-file streams, not RAR, 7z or TAR archives.
 
 ```sh
 arcforge-cli create --output project.rar --format rar --solid -- notes.txt project
@@ -775,7 +857,7 @@ them, is not an archive (exit code 6). At most 32 volumes are held open at once;
 others are opened again when they are read, and each must still be the file
 that was checked.
 
-**Volumes…** in the New Archive review of a RAR archive, or
+**Volumes…** in the Options… of the New Archive review of a RAR archive, or
 `create --volume-size SIZE`, writes a volume set: RAR 5 names it
 `name.part01.rar` on, RAR 4 `name.rar`, `name.r00` on. Every volume is
 written into a private stage beside the destination, the set is opened from
@@ -806,9 +888,9 @@ set, `name.part01.rev` and on (RAR 3 and 4: `name01.rev`, or
 damaged volume. ArcForge writes both, repairs from a record and rebuilds
 from recovery volumes, as RAR's `-rr`, `-rv`, `r` and `rc` do.
 
-**Recovery…** in the New Archive review of a RAR archive, or
+**Recovery…** in the Options… of the New Archive review of a RAR archive, or
 `create --recovery-record PERCENT`, adds a recovery record of 1% to 100% of
-the archive (the review offers 3%, RAR's default, 5% and 10%). Each volume of
+the archive (Recovery… offers 3%, RAR's default, 5% and 10%). Each volume of
 a RAR 5 set gets its own record; a RAR 4 set gets none, as rars writes no
 record into one, and the review and the CLI say so. For a RAR 5 volume set
 the review then asks for recovery volumes, and `--recovery-volumes COUNT`
@@ -917,22 +999,66 @@ already rules one out. With `--json` the report lists the files `written` and
 `read`, and `create --volume-size --json` the set's `volumes`, each as
 `display_path` and `native_path` (`encoding` and `hex`), as the inventory's
 `source` is, so a script can pass back a name that is not UTF-8.
-Joining is not repair. A split ZIP (`name.z01` …
-`name.zip`, #491) stays unavailable: each of its files, and its files joined,
-is refused as a split ZIP (exit code 7, `unsupported_layout`), whether the
-first file's spanning signature without an end record, the end record or
-the ZIP64 locator naming another disk, or a `.zNN` name shows it. A name
-counts only with another file of the set beside it: another `.zNN` of the
-same name, or a `.zip` whose end record names another disk. A lone
-`game.z64` or `snapshot.z80`, or one beside a ZIP of one disk, is not an
-archive (exit code 6). A disk
-number names another disk when it is neither 0 nor the ZIP64 placeholder
-0xFFFF, and a ZIP64 locator when it counts more than one disk; a count of 0,
-which some writers store, is one file. A ZIP64 archive is read as one file.
-Two ZIPs end to end, damaged disk fields, entry counts on the disk that
-differ from the total, and a ZIP of one file that keeps the spanning
-signature before its first entry are refused as damaged (exit code 9), with
-Scan for Entries offered; none of them is taken for a split ZIP.
+Joining is not repair.
+
+<a id="split-zip"></a>
+A split ZIP (`name.z01`, `name.z02`, … `name.zip`, #491), as Info-ZIP's
+`zip -s` and zip4j write it, is one archive whose files are its disks. It
+opens from any of its files. The others are found by name in the opened
+file's folder, in other capitals too, or chosen with Choose File… in the
+alert or `--sidecar NAME=PATH`: a missing file is asked for as volume N or
+as the last volume (exit code 17), and a file chosen for it that does not
+fit the set is refused as the choice (exit code 18). The files are read
+where they are and never copied: ArcForge reads them as the one disk that
+would hold the same archive, every disk's bytes in order up to the central
+directory, with each (disk, offset) the set records turned into one
+checked offset, and then the directory rewritten with those offsets. A
+rewritten directory larger than a few MiB is written to a private file of
+the process session, removed with the document, so a directory of any
+size opens, as the directory of a ZIP of one file does. ZIP64 sets and a
+directory that runs from one file into the next open the same way. Before an entry is listed, the last file's end records
+must say how many files the set has and where the directory starts, the
+directory must end where they say, every local header must be where the
+directory places it, and every entry must end before the next one starts.
+A file out of order, a copy of another, of another set or cut short is
+named with the problem, and the set is reported as damaged (exit code 9,
+`broken_archive`) without Scan for Entries, which does not read one file of
+a set. Each file is read through the handle opened for it, and checked to
+be the file that was opened, unchanged, when a closed handle is opened
+again and wherever a ZIP of one file is checked: before and after the
+open, each preview, test and extraction, and around each entry extracted.
+A file replaced or changed by then fails the operation as a changed file.
+One rewritten in place between two checks is read as it is then, and, as
+for a ZIP of one file, the entry's CRC-32 or the check that ends the
+operation fails it. Two
+files of one length that hold only the middle of one entry's data are not
+told apart when swapped: the entry's CRC-32 finds them when it is tested
+or extracted. Entries preview, test and extract; Info lists the files,
+their total size and the one the set was opened from. Each file's size has
+the form of the total, such as `64 KiB (65,536 bytes)`, or `910 bytes`
+below one KiB. The desktop Info card shows each file on a line of its own;
+`info` joins them with `; ` on one line, and its JSON also gives them one to
+an item in the row's `items`. A split ZIP is read only: editing and Save As
+are turned off with that reason, and ArcForge does not write one. Info gives
+the reason once, with the other operations that are unavailable.
+
+A file of a split ZIP is recognized by the first file's spanning signature
+without an end record, the end record or the ZIP64 locator naming another
+disk, or a `.zNN` name. A name counts only with another file of the set
+beside it: another `.zNN` of the same name, or a `.zip` whose end record
+names another disk. A lone `game.z64` or `snapshot.z80`, or one beside a
+ZIP of one disk, is not an archive (exit code 6). A split ZIP's file inside
+another archive, or one named otherwise than its set names it, so that its
+other files cannot be found, is refused as a split ZIP (exit code 7,
+`unsupported_layout`), and a set's files joined end to end ask for the
+set's files by the joined file's name. A disk number names another disk
+when it is neither 0 nor the ZIP64 placeholder 0xFFFF, and a ZIP64 locator
+when it counts more than one disk; a count of 0, which some writers store,
+is one file. A ZIP64 archive is read as one file. Two ZIPs end to end,
+damaged disk fields, entry counts on the disk that differ from the total,
+and a ZIP of one file that keeps the spanning signature before its first
+entry are refused as damaged (exit code 9), with Scan for Entries offered;
+none of them is taken for a split ZIP.
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as
@@ -959,15 +1085,17 @@ Choose a fresh output filename without a trailing separator or dot path
 component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
 and at least one selected input can be added.
 
-Per-input creation uses each input's basename plus `.zip`. Duplicate or
+Per-input creation uses each input's basename plus `.zip`, or with a stream
+`--format` the format's suffix, such as `.gz`. Duplicate or
 case-equivalent output names get numbered suffixes, such as `notes.txt (2).zip`.
 The plan displays names after any shortening needed for a portable filename.
 All target names are checked before writing. Each ZIP is verified and published
 without replacement. If cancellation or an error interrupts the batch, its
 verified ZIPs remain and the result lists the paths used when they were saved.
 The result indicates whether the destination folder could still be verified
-when the operation ended. Per-input creation shares the file count, input
-bytes, verification reads, and write deadline across the batch.
+when the operation ended. Per-input ZIP creation shares the file count, input
+bytes, verification reads, and write deadline across the batch; streams have
+none of these limits.
 
 The `--separate-into DIR --dry-run --json` result is a `create-batch-plan`
 with a per-input plan and any preflight blocker. A completed batch returns
@@ -1479,11 +1607,15 @@ agree with its verdict on the source.
 #### ZIP write limits
 
 Open **ZIP Write Limits…** from the macOS File menu or the desktop archive
-menu on Windows and Linux. In **New Archive**, the same option appears as you
-choose files and folders. The system dialog shows the three profiles, marks
+menu on Windows and Linux. In **New Archive**, the same option is in the ZIP
+review's Options…, and in the first alert after the limits refused an input.
+The system dialog shows the three profiles, marks
 the active one and offers the other two as its buttons (**Remove Limits**,
 **Use Standard**, **Use Large Archives**). Cancel keeps your choice. ArcForge
-remembers an explicit change for subsequent ZIP writes.
+remembers an explicit change for subsequent ZIP writes. Windows writes the
+command, the dialog title and its buttons in sentence case, as the rest of its
+File menu and New Archive's dialogs: **ZIP write limits…**, **Remove limits**,
+**Use standard** and **Use large archives** (#502).
 
 | Profile | Each entry | Total input | Cumulative reads | Time | Entries |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1653,6 +1785,8 @@ Before creating output, validate the complete selected set. Require resolved fil
 
 Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, backslashes, empty or dot/dot-dot components, controls, alternate-stream syntax, reserved Windows characters/device names, trailing dots/spaces, and the names of ArcForge's extraction stages (`.arcforge-extract-`, `.arcforge-folder-` or `.arcforge-link-` and 32 lowercase hexadecimal digits, with `.part` for a Windows replacement), because a later run removes such a folder as one a crash left. Limit depth and lengths. Build collision keys using canonical decomposition and Unicode default case folding, then reject duplicates, case/canonical-normalization aliases, differing parent spellings, and file/directory-prefix conflicts. This deliberately conservative policy is the same on all OSes, including case-sensitive filesystems. It never silently renames or discards entries and does not normalize the spelling written to disk.
 
+One product decision (#494) concerns TARs made by macOS tar. Their AppleDouble members, `._name` beside `name` and `._.` for the folder the archive was made from, hold the macOS metadata of the item they describe. What happens to them is a setting, **File > macOS Metadata in TAR…** in the desktop and `extract --apple-double apply|keep|skip` in the CLI ([TAR macOS metadata](tar.md#macos-metadata-appledouble)). **Apply to Files** (`apply`, macOS only and the default there) sets them as the extended attributes, Finder info and resource fork of the file or folder the extraction writes; **Leave Out** (`skip`, the default on Windows and Linux) neither applies nor writes them. With either, they are not outputs, and the trailing dot of `._.` is therefore not refused; its folder part still passes this policy. **Keep as ._ Files** (`keep`, every system) makes each member an ordinary output written with its exact bytes, under this policy, the conflict choices and the placement like any other file; `._.` is then refused by this policy like any name that ends in a dot, and is reported as not written (`trailing_dot`) instead of stopping the extraction. Each choice keeps the rule above, because the review and the report name every member and what happened to it: applied, kept as a file or left out, with the reason. Any other name this policy refuses is still refused, and nothing is written under a changed name without the user's choice. A member counts as metadata only when it passes the test [portable cleanup](#portable-cleanup) uses, with no data fork, unknown record, overlap or unclaimed bytes; anything else named `._…` is an ordinary file whatever the setting, so a `._.` that holds more than metadata is refused like any name that ends in a dot.
+
 ### Existing folders and conflicts
 
 `extract --into DIR` writes into an existing folder (`Placement::ExistingDirectory` in the core). The folder must exist; a link to it is accepted because the user chose it, but nothing below it is followed. `--output` keeps the new-directory contract above.
@@ -1691,7 +1825,7 @@ In the desktop extraction options, **Continue…** opens a system dialog with **
 
 The CLI's `--preserve-metadata` option restores file modification times with an explicit UTC value (whole seconds from an extended or NTFS timestamp). macOS, Windows, and Linux also restore such times for explicit directories. With only an MS-DOS date, the original time zone is unknown, so the filesystem's time is kept. On Unix the option restores safe file permissions from ZIP entries authored by Unix or Darwin, and on macOS and Linux those permissions also apply to explicit directories. It strips set-user-ID, set-group-ID, sticky and group/other write bits. Files stay readable by their owner and folders stay accessible and writable by their owner. Windows keeps inherited permissions and directory creation times. ZIP extraction leaves ownership, ACLs, resource forks, extended attributes, archive comments and other timestamps in the archive. Special files still cause preflight to fail. A link or hard link is made before the time of the folder that holds it is set, so the folder keeps its restored time. A folder whose hard link or copy waits for a file that is written later, in path order, keeps an open handle until then; past 32 such folders the hard link is written from the archive as a copy, with a warning.
 
-Use `--dry-run --preserve-metadata` to see the time and permission actions for each output it plans to write, including modes that would change and unavailable values. A merged folder keeps its metadata apart from normal filesystem changes as children are added. The destination wrapper and implicit folders have no archive entry to restore. Files receive attributes through their open output handles after CRC verification. On macOS and Linux, ArcForge opens a metadata-bearing directory in a private stage and publishes it with an exclusive rename, which requires filesystem support. On Windows, exclusive directory creation returns the handle with permission to set its modification time. Extraction uses the held directory handle for the descendants and verifies the directory's identity again before applying metadata. In this mode the extraction writes each folder's contents together, right after the folder, and holds a bounded stack of directory handles. Within a folder, entries keep archive order, so a solid RAR archive is read in one pass where its layout allows. On interruption an unfinished subtree may keep its creation metadata. The final report counts applied times and modes and warns when a destination cannot store them. The source's download mark is handled independently.
+Use `--dry-run --preserve-metadata` to see the time and permission actions for each output it plans to write, including modes that would change and unavailable values. A merged folder keeps its metadata apart from normal filesystem changes as children are added. The destination wrapper and implicit folders have no archive entry to restore. Files receive attributes through their open output handles after CRC verification. TAR restores those attributes after a complete member read with rechecked headers. TAR has no member CRC to report. On macOS and Linux, ArcForge opens a metadata-bearing directory in a private stage and publishes it with an exclusive rename, which requires filesystem support. On Windows, exclusive directory creation returns the handle with permission to set its modification time. Extraction uses the held directory handle for the descendants and verifies the directory's identity again before applying metadata. In this mode the extraction writes each folder's contents together, right after the folder, and holds a bounded stack of directory handles. Within a folder, entries keep archive order, so a solid RAR archive is read in one pass where its layout allows. On interruption an unfinished subtree may keep its creation metadata. The final report counts applied times and modes and warns when a destination cannot store them. The source's download mark is handled independently.
 
 On macOS the private stage stays inaccessible while ArcForge verifies the output. It applies the destination's inherited ACL to a replacement file before publication. If Darwin's ACL denies renaming the staged file, the previous file stays in place. A staged directory is published empty with an exclusive rename, then receives its inherited ACL through its open handle before extraction adds descendants. That sequence allows an inherited rule that denies deleting the directory. If applying the ACL fails, extraction stops and reports the newly created empty directory. It neither writes descendants nor restores the directory mode. This inheritance comes from the destination filesystem, independently of the archive metadata policy.
 

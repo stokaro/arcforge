@@ -19,6 +19,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::DestinationParent;
+use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
@@ -657,8 +658,34 @@ pub fn create_stream(
 ) -> Result<CreatedArchive, ArchiveError> {
     let input = single_input(inputs, options, skip_problems, cancel)?;
     let target = new_stream_destination(destination)?;
-    let staging = StagingZip::new(&target)?;
-    let file = staging.create_file()?;
+    write_stream(inputs, input, &target, options, cancel, progress)
+}
+
+/// [`create_stream`] at a destination the caller checked with the others
+/// of Separate Outputs (#379): the same input checks, stage, decoding
+/// verification and exclusive publication, one output at a time.
+pub(in crate::archive) fn create_stream_at(
+    inputs: &NewArchiveInputs,
+    target: &DestinationParent,
+    options: &StreamWriteOptions,
+    skip_problems: bool,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let input = single_input(inputs, options, skip_problems, cancel)?;
+    write_stream(inputs, input, target, options, cancel, progress)
+}
+
+fn write_stream(
+    inputs: &NewArchiveInputs,
+    input: &StagedInput,
+    target: &DestinationParent,
+    options: &StreamWriteOptions,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let staging = StagingZip::new(target)?;
+    let file = staging.create_file()?.into_std();
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -667,18 +694,21 @@ pub fn create_stream(
         bytes_total: input.size,
     };
     progress(sample);
-    let (writer, read) =
-        encode_input(input, options, BufWriter::new(file), cancel, &mut |bytes| {
-            sample.bytes_done = bytes;
-            progress(sample);
-        })?;
+    // With no size limit, the stage keeps the free-space reserve of its
+    // volume, as a ZIP, TAR or 7z stage does.
+    let sink = BufWriter::new(SpaceChecked::new(file));
+    let (writer, read) = encode_input(input, options, sink, cancel, &mut |bytes| {
+        sample.bytes_done = bytes;
+        progress(sample);
+    })?;
     let file = writer
         .into_inner()
-        .map_err(|error| ArchiveError::from(error.into_error()))?;
+        .map_err(|error| ArchiveError::from(error.into_error()))?
+        .finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
-    let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
+    let written_identity = Handle::from_file(file.try_clone()?)?;
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);

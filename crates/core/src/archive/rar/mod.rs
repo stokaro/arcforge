@@ -2008,7 +2008,7 @@ impl RarSession {
     fn format_details(&self) -> Vec<FormatDetail> {
         let facts = &self.facts;
         let mut details = Vec::new();
-        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
         push("Version", facts.version.to_owned());
         let start = self.archive_start();
         if start != 0 {
@@ -2076,7 +2076,7 @@ impl RarSession {
             return Vec::new();
         };
         let mut details = Vec::new();
-        let mut push = |label, value: String| details.push(FormatDetail { label, value });
+        let mut push = |label, value: String| details.push(FormatDetail::new(label, value));
         if let Some(set) = &self.volumes
             && let Some((label, value)) = usize::try_from(id)
                 .ok()
@@ -2167,7 +2167,7 @@ fn grouped(count: u64) -> String {
 }
 
 /// A size as Info shows it: whole KiB, MiB or GiB where it divides evenly.
-fn size_text(bytes: u64) -> String {
+pub(in crate::archive) fn size_text(bytes: u64) -> String {
     const KIB: u64 = 1024;
     const MIB: u64 = KIB * 1024;
     const GIB: u64 = MIB * 1024;

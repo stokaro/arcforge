@@ -18,20 +18,20 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
-    ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
-    IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits, ListingRequest,
-    ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
-    MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
-    PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
-    SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits, TraversalBudget,
-    TraversalLimits, UpdateMode, archive_properties, builtin_registry, container_listing,
-    diagnose_open, entry_properties, escape_display, export_entry, export_listing_with_progress,
-    extract_archive_with, parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder,
-    plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
+    ArchiveSnapshot, CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits,
+    ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan,
+    InputRequest, IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits,
+    ListingRequest, ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction,
+    MetadataPolicy, MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest,
+    OutputAction, PasswordStatus, Placement, PlanSummary, Publication, RenameTarget,
+    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
+    TraversalBudget, TraversalLimits, UpdateMode, archive_properties, builtin_registry,
+    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
+    export_listing_with_progress, extract_archive_with, parse_checksum_list, plan_copy,
+    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction, scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -65,6 +65,8 @@ Usage: arcforge-cli <command> [arguments]
   create FILE --output FILE --format FORMAT [--level N]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
+  create FILE... --separate-into DIR --format FORMAT [--level N]
+                             Compress each selected file into a stream of its own
   create [PATH...] --output 7Z --format 7z [--level N]
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
@@ -199,6 +201,12 @@ Options:
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
   --preserve-metadata        Restore supported UTC times and safe permissions (extract)
+  --apple-double CHOICE      AppleDouble members of a TAR from macOS tar (._name, the
+                             macOS metadata of name): apply sets it on the extracted
+                             item and writes no ._ file (macOS only; the default
+                             there), keep writes each as an ordinary file with its
+                             bytes, skip writes and applies nothing (the default on
+                             Windows and Linux) (extract)
   --overwrite                With --output, replace that archive atomically if it exists,
                              or create it, for ordinary edit commands
   --expect-rewrite ID        Require the rewrite review ID from the targeted dry run
@@ -859,6 +867,7 @@ fn archive_options(
                     | "--if-exists"
                     | "--folders"
                     | "--choice"
+                    | "--apple-double"
                     | "--mode"
                     | "--open-as"
                     | "--inner"
@@ -1003,6 +1012,7 @@ fn archive_options(
                         );
                     }
                 }
+                "--apple-double" => extraction.apple_double = apple_double_choice(value)?,
                 "--folders" => {
                     extraction.folders = conflict_choice(value)?;
                     if !extraction.folders.applies_to_folders() {
@@ -1391,6 +1401,7 @@ fn archive_options(
         "--flat",
         "--skip-empty-folders",
         "--preserve-metadata",
+        "--apple-double",
     ];
     if operation != ArchiveOperation::Extract
         && let Some(option) = extraction_options
@@ -1764,6 +1775,17 @@ fn summary_text(summary: &PlanSummary) -> String {
     }
     text.push('.');
     text
+}
+
+/// `--apple-double`: apply, which only macOS can, keep or skip.
+fn apple_double_choice(value: &str) -> Result<AppleDoubleChoice, String> {
+    match AppleDoubleChoice::from_key(value) {
+        Some(choice) if choice.is_available() => Ok(choice),
+        Some(_) => Err(
+            "--apple-double apply needs macOS, which stores this metadata; use keep or skip".into(),
+        ),
+        None => Err("--apple-double must be apply (macOS only), keep or skip".into()),
+    }
 }
 
 fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
@@ -2617,6 +2639,21 @@ fn preview_text(preview: &ExtractionPreview) -> String {
             if item.directory { "/" } else { "" },
         );
     }
+    for item in &preview.apple_double {
+        use arcforge_core::archive::AppleDoubleAction;
+        let action = match &item.action {
+            AppleDoubleAction::Apply => format!("apply to {}", described(&item.describes)),
+            AppleDoubleAction::Keep { written } => {
+                format!("keep as file {}", escape_display(written))
+            }
+            AppleDoubleAction::Skip { reason } => format!("leave out ({})", reason.label()),
+        };
+        let _ = writeln!(
+            text,
+            "macOS metadata {}: {action}",
+            escape_display(&item.path)
+        );
+    }
     if let Some(entries) = &preview.metadata {
         for entry in entries {
             let time = match entry.metadata.modification_time {
@@ -2839,6 +2876,7 @@ fn placement_lines(report: &ExtractionReport) -> String {
             skip_reason(skipped.reason)
         );
     }
+    text.push_str(&apple_double_lines(&report.apple_double));
     if let Some(metadata) = &report.metadata {
         let _ = writeln!(
             text,
@@ -2853,6 +2891,67 @@ fn placement_lines(report: &ExtractionReport) -> String {
     }
     if let Some(policy) = report.metadata_policy {
         let _ = writeln!(text, "{}", policy.summary);
+    }
+    text
+}
+
+/// The item an AppleDouble member describes, for a report line.
+fn described(path: &str) -> String {
+    if path.is_empty() {
+        "the destination folder".to_owned()
+    } else {
+        escape_display(path)
+    }
+}
+
+/// One line for each AppleDouble member: what was applied to which item,
+/// the file it was kept as, or why it was left out.
+fn apple_double_lines(outcomes: &[arcforge_core::archive::AppleDoubleOutcome]) -> String {
+    use arcforge_core::archive::AppleDoubleResult;
+    use std::fmt::Write;
+    let mut text = String::new();
+    for outcome in outcomes {
+        let path = escape_display(&outcome.path);
+        match &outcome.result {
+            AppleDoubleResult::Applied {
+                applied,
+                not_applied,
+            } => {
+                let applied = if applied.is_empty() {
+                    "nothing".to_owned()
+                } else {
+                    applied
+                        .iter()
+                        .map(|name| escape_display(name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let _ = write!(
+                    text,
+                    "macOS metadata {path}: applied {applied} to {}",
+                    described(&outcome.describes)
+                );
+                if !not_applied.is_empty() {
+                    let rest = not_applied
+                        .iter()
+                        .map(|item| format!("{} ({})", escape_display(&item.name), item.reason))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let _ = write!(text, "; not applied: {rest}");
+                }
+                text.push('\n');
+            }
+            AppleDoubleResult::Kept { written } => {
+                let _ = writeln!(
+                    text,
+                    "macOS metadata {path}: kept as file {}",
+                    escape_display(written)
+                );
+            }
+            AppleDoubleResult::Skipped { reason } => {
+                let _ = writeln!(text, "macOS metadata {path}: left out ({})", reason.label());
+            }
+        }
     }
     text
 }
@@ -3913,6 +4012,7 @@ mod tests {
                 metadata: None,
                 metadata_policy: None,
                 warnings: vec!["the destination cannot store the mark".into()],
+                apple_double: Vec::new(),
             };
             let expected = serde_json::to_value(&report).unwrap();
             let output = extraction_report_output("snapshot", "revision", report, true);
@@ -3964,6 +4064,7 @@ mod tests {
             metadata: None,
             metadata_policy: None,
             warnings: Vec::new(),
+            apple_double: Vec::new(),
         };
         let output = extraction_report_output("snapshot", "revision", report, false);
         assert_eq!(output.code, 4);
@@ -4001,6 +4102,7 @@ mod tests {
             metadata: None,
             metadata_policy: None,
             warnings: vec!["the destination cannot store the mark".into()],
+            apple_double: Vec::new(),
         };
         for status in [ExtractionStatus::Completed, ExtractionStatus::Failed] {
             let output = extraction_report_output("snapshot", "revision", report(status), false);

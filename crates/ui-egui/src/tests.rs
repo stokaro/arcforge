@@ -1131,7 +1131,9 @@ fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_ch
     workspace.native_picker = Some(PendingNativePicker {
         generation: workspace.generation,
         purpose,
-        future: Box::pin(std::future::ready(Ok(Some(vec![chosen.clone()])))),
+        future: Box::pin(std::future::ready(Ok(Some(crate::Picked::paths(vec![
+            chosen.clone(),
+        ]))))),
         waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
     });
     fs::write(&chosen, b"another application's file").unwrap();
@@ -2634,7 +2636,9 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
         let item = menu
             .entries
             .iter()
-            .position(|entry| matches!(entry, MenuEntry::Item { title, .. } if title == action))
+            .position(
+                |entry| matches!(entry, MenuEntry::Item { title, .. } if *title == crate::new_archive::platform_case(action)),
+            )
             .expect("action for the clicked row");
         assert_eq!(workspace.selection_count(), 1);
         if label == "Sample Archive" {
@@ -2729,7 +2733,9 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
                     shortcut: Some(shortcut),
                     command: MenuCommand::Workspace(command),
                     ..
-                } if label == title => Some((enabled, shortcut, command)),
+                } if label == crate::new_archive::platform_case(title) => {
+                    Some((enabled, shortcut, command))
+                }
                 _ => None,
             })
             .unwrap_or_else(|| panic!("missing Go menu item: {title}"))
@@ -3207,7 +3213,7 @@ fn controlled_picker(
 ) {
     let (send, receive) = std::sync::mpsc::sync_channel::<Option<PathBuf>>(1);
     let future = std::future::poll_fn(move |_| match receive.try_recv() {
-        Ok(path) => Poll::Ready(Ok(path.map(|path| vec![path]))),
+        Ok(path) => Poll::Ready(Ok(path.map(|path| crate::Picked::paths(vec![path])))),
         Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
         Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(Ok(None)),
     });
@@ -4347,6 +4353,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         metadata: None,
         metadata_policy: None,
         warnings: Vec::new(),
+        apple_double: Vec::new(),
     }
 }
 
@@ -5132,7 +5139,13 @@ fn right_click_selects_the_clicked_file_and_opens_it_from_its_menu() {
         egui::PointerButton::Secondary,
         1,
     );
-    assert!(painted_text_rect(&output, "Open in Default App").is_some());
+    assert!(
+        painted_text_rect(
+            &output,
+            &crate::new_archive::platform_case("Open in Default App")
+        )
+        .is_some()
+    );
     assert!(
         incoming.try_recv().is_err(),
         "showing the menu starts no worker job"
@@ -5163,7 +5176,11 @@ fn right_click_selects_the_clicked_file_and_opens_it_from_its_menu() {
         egui::PointerButton::Secondary,
         5,
     );
-    let (open, _) = painted_text_rect(&output, "Open in Default App").expect("reopened file menu");
+    let (open, _) = painted_text_rect(
+        &output,
+        &crate::new_archive::platform_case("Open in Default App"),
+    )
+    .expect("reopened file menu");
     click_workspace(
         &context,
         &mut workspace,
@@ -5247,8 +5264,14 @@ fn right_click_on_a_selected_folder_keeps_the_group_for_delete() {
         1,
     );
     assert_eq!(workspace.selection_count(), 2);
-    assert!(painted_text_rect(&output, "Open Folder").is_none());
-    let (delete, _) = painted_text_rect(&output, "Delete Selected").expect("group context menu");
+    assert!(
+        painted_text_rect(&output, &crate::new_archive::platform_case("Open Folder")).is_none()
+    );
+    let (delete, _) = painted_text_rect(
+        &output,
+        &crate::new_archive::platform_case("Delete Selected"),
+    )
+    .expect("group context menu");
     click_workspace(
         &context,
         &mut workspace,
@@ -7525,22 +7548,17 @@ fn pane_commands_in_view_follow_pane_availability() {
             .collect()
     }
 
+    let titles = ["Focus Previous Pane", "Focus Next Pane"].map(crate::new_archive::platform_case);
     let mut workspace = ArchiveWorkspace::default();
     assert_eq!(
         focus_commands(&workspace),
-        [
-            ("Focus Previous Pane".into(), true),
-            ("Focus Next Pane".into(), true)
-        ]
+        titles.clone().map(|title| (title, true))
     );
     workspace.show_inspector = false;
     workspace.show_sidebar = false;
     assert_eq!(
         focus_commands(&workspace),
-        [
-            ("Focus Previous Pane".into(), false),
-            ("Focus Next Pane".into(), false)
-        ]
+        titles.map(|title| (title, false))
     );
 }
 
@@ -9511,7 +9529,16 @@ fn workspace_with_native_alerts(
 
 #[test]
 fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
+    use super::new_archive::platform_case;
     use arcforge_core::settings::{Settings, ZipWriteProfile};
+
+    // Windows writes the title and buttons in sentence case (#502).
+    let cased = |labels: &[&str]| {
+        labels
+            .iter()
+            .map(|label| platform_case(label))
+            .collect::<Vec<_>>()
+    };
 
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("settings.json");
@@ -9545,7 +9572,7 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
         .iter()
         .map(|action| &*action.label)
         .collect();
-    assert_eq!(labels, ["Use Standard", "Use Large Archives"]);
+    assert_eq!(labels, cased(&["Use Standard", "Use Large Archives"]));
     drop(alerts);
     drop(workspace);
     assert_eq!(
@@ -9569,7 +9596,7 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
         .iter()
         .map(|action| &*action.label)
         .collect();
-    assert_eq!(labels, ["Remove Limits", "Use Large Archives"]);
+    assert_eq!(labels, cased(&["Remove Limits", "Use Large Archives"]));
     drop(alerts);
     drop(workspace);
     assert_eq!(
@@ -9607,13 +9634,130 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
         .iter()
         .map(|action| action.label.to_string())
         .collect();
-    assert_eq!(labels, ["Remove Limits", "Use Standard"]);
+    assert_eq!(labels, cased(&["Remove Limits", "Use Standard"]));
     assert_eq!(workspace.status, "ZIP write limits · No Limits");
     drop(workspace);
     assert_eq!(
         Settings::load(&path).unwrap().zip_write_profile(),
         ZipWriteProfile::NoLimits
     );
+}
+
+/// File > macOS Metadata in TAR… (#494) asks with a native alert that has
+/// a button for each choice this system offers besides Cancel: three on
+/// macOS, two on Windows and Linux, which cannot apply the metadata. The
+/// current choice is stated and is the default button, and a choice is
+/// saved like the ZIP write limits.
+#[test]
+fn the_tar_metadata_choice_is_asked_natively_and_persists() {
+    use super::new_archive::platform_case;
+    use super::preferences::{tar_metadata_command, tar_metadata_name};
+    use arcforge_core::settings::Settings;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let available = AppleDoubleChoice::AVAILABLE;
+    let default = AppleDoubleChoice::default();
+    let names = |alert: &NativeAlert| -> Vec<String> {
+        alert
+            .actions
+            .iter()
+            .map(|action| action.label.to_string())
+            .collect()
+    };
+
+    // The second button chooses the first other choice.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(1));
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.tar_apple_double, default);
+    assert!(workspace.toolbar_state().can_choose_tar_metadata);
+    workspace.dispatch_command(WorkspaceCommand::TarMetadata, &context);
+    assert!(workspace.hold_window_close());
+    assert!(!workspace.toolbar_state().can_choose_tar_metadata);
+    workspace.service_tar_metadata(&NoNativeParent, &context);
+    let chosen = *available.iter().find(|choice| **choice != default).unwrap();
+    assert_eq!(workspace.tar_apple_double, chosen);
+    assert_eq!(
+        workspace.status,
+        format!("macOS metadata in TAR · {}", tar_metadata_name(chosen))
+    );
+    let alerts = asked.lock().unwrap();
+    let alert = &alerts[0];
+    assert_eq!(alert.question, platform_case("macOS Metadata in TAR"));
+    assert_eq!(alert.actions.len(), available.len());
+    assert_eq!(
+        alert.actions.len(),
+        if cfg!(target_os = "macos") { 3 } else { 2 }
+    );
+    assert_eq!(alert.dismiss, Dismiss::Cancel);
+    assert!(!alert.loses_data);
+    assert_eq!(alert.default_label(), tar_metadata_name(default));
+    let mut expected: Vec<String> = vec![tar_metadata_name(default)];
+    expected.extend(
+        available
+            .iter()
+            .filter(|choice| **choice != default)
+            .map(|choice| tar_metadata_name(*choice)),
+    );
+    assert_eq!(names(alert), expected);
+    assert!(
+        alert
+            .detail
+            .contains(&format!("Active · {} · ", tar_metadata_name(default))),
+        "{}",
+        alert.detail
+    );
+    // Apply to Files exists only where the metadata can be stored.
+    assert_eq!(
+        names(alert).contains(&platform_case("Apply to Files")),
+        cfg!(target_os = "macos")
+    );
+    drop(alerts);
+    drop(workspace);
+    assert_eq!(Settings::load(&path).unwrap().tar_apple_double(), chosen);
+
+    // After a restart the saved choice is current, stated first and the
+    // default button; Cancel keeps it.
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Cancel);
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.tar_apple_double, chosen);
+    workspace.dispatch_command(WorkspaceCommand::TarMetadata, &context);
+    workspace.service_tar_metadata(&NoNativeParent, &context);
+    assert!(workspace.tar_metadata_dialog.is_none());
+    assert_eq!(workspace.tar_apple_double, chosen);
+    let alert = asked.lock().unwrap()[0].clone();
+    assert_eq!(alert.default_label(), tar_metadata_name(chosen));
+    assert!(
+        alert
+            .detail
+            .contains(&format!("Active · {}", tar_metadata_name(chosen)))
+    );
+    drop(workspace);
+    assert_eq!(Settings::load(&path).unwrap().tar_apple_double(), chosen);
+
+    // The command is in the File menu, cased as the platform writes it.
+    let file = ArchiveWorkspace::default()
+        .desktop_menus()
+        .into_iter()
+        .find_map(|menu| match menu {
+            MenuEntry::Submenu { title, entries, .. } if title == "File" => {
+                entries.into_iter().find_map(|entry| match entry {
+                    MenuEntry::Item {
+                        title,
+                        command: MenuCommand::Workspace(WorkspaceCommand::TarMetadata),
+                        ..
+                    } => Some(title),
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .expect("File menu item");
+    assert_eq!(file, tar_metadata_command());
+    assert_eq!(file, platform_case("macOS Metadata in TAR…"));
 }
 
 #[test]
@@ -9741,11 +9885,13 @@ fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
 #[cfg(feature = "native-capture")]
 #[test]
 fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
+    use super::new_archive::platform_case;
+
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = moving_workspace(&fixture, &context);
     workspace.set_native_alerts(Box::new(|alert, parent| {
-        assert_eq!(alert.question, "ZIP Write Limits");
+        assert_eq!(alert.question, platform_case("ZIP Write Limits"));
         assert!(parent.window.is_none(), "the test has no native parent");
         Box::pin(std::future::pending())
     }));
@@ -9756,10 +9902,10 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
     let alert = workspace
         .capture_pending_alert()
         .expect("the capture observer must see the presented system alert");
-    assert_eq!(alert.question, "ZIP Write Limits");
+    assert_eq!(alert.question, platform_case("ZIP Write Limits"));
     assert!(alert.detail.contains("Active · No Limits"));
-    assert_eq!(alert.actions[0].label, "Use Standard");
-    assert_eq!(alert.actions[1].label, "Use Large Archives");
+    assert_eq!(alert.actions[0].label, platform_case("Use Standard"));
+    assert_eq!(alert.actions[1].label, platform_case("Use Large Archives"));
 }
 
 #[test]
@@ -10179,6 +10325,53 @@ fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
         label.right() <= clip.right(),
         "{label:?} is still clipped by {clip:?}"
     );
+}
+
+#[test]
+fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let checking = filesystem::PlaceStatus::Checking.detail().unwrap();
+    let missing = filesystem::PlaceStatus::Missing.detail().unwrap();
+    let folder = |label: &str, status: &str| FavoritesRow {
+        path: PathBuf::from(label),
+        label: label.to_owned(),
+        depth: 0,
+        kind: FavoritesRowKind::Directory {
+            expanded: false,
+            count: None,
+        },
+        status: Some(status.to_owned()),
+    };
+    let mut workspace = ArchiveWorkspace {
+        show_sidebar: true,
+        sidebar_width: 170.0,
+        favorites_rows: vec![
+            folder("Atlas", checking),
+            folder("Birch", missing),
+            FavoritesRow {
+                path: PathBuf::from("Long example archive.zip"),
+                label: "Long example archive inside many nested folders.zip".into(),
+                depth: 7,
+                kind: FavoritesRowKind::Archive,
+                status: None,
+            },
+        ],
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+    let size = egui::vec2(1280.0, 650.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let narrow = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(workspace.favorites_content_width > 170.0);
+    for (name, status) in [("Atlas", checking), ("Birch", missing)] {
+        let (label, _) = painted_text_rect(&narrow, name).expect("pinned folder name");
+        let (text, clip) = painted_text_rect(&narrow, status).expect("pinned folder status");
+        assert!(
+            text.width() > 0.0 && text.left() >= label.right() && text.right() <= clip.right(),
+            "{status}: {text:?} overlaps {label:?} or extends past {clip:?}"
+        );
+    }
 }
 
 fn archive_key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {

@@ -1,6 +1,6 @@
 {
-  "source_commit": "00cd12cec76b4c6a92cd3b0291028a50765ed47b",
-  "binary_sha256": "f95cb819f15d10846a0ba6808ffd1c9df66c319a6c82d8babc85a7c94b560826",
+  "source_commit": "3798bda8987aff1ca40306a8814a8b8462842e4d",
+  "binary_sha256": "016ecf09b6184374407f939d70ee90d59d987650475e63d43d3ef18c4030f7a4",
   "os": "Microsoft Windows NT 10.0.26200.0",
   "architecture": "Arm64",
   "requested_outer_window": [
@@ -11,7 +11,7 @@
   "scenes": {
     "light": {
       "status": "captured",
-      "stage": "activate Method and retain selection",
+      "stage": "relaunch with the saved width",
       "frame": [
         20,
         12,
@@ -42,8 +42,8 @@
         "window_class": "#32768",
         "menu_backend": "TrackPopupMenuEx",
         "menu_items": [
-          "Folders First",
-          "Auto Size Columns",
+          "Folders first",
+          "Auto size columns",
           "Name",
           "Modified",
           "Size",
@@ -56,7 +56,7 @@
           "Comment",
           "Index",
           "Status",
-          "Total Size",
+          "Total size",
           "Method"
         ],
         "menu_items_enabled": [
@@ -79,18 +79,18 @@
         ],
         "highlighted_item": null,
         "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
-        "window_id": 131892,
-        "process_id": 2356,
-        "app_process_id": 2356,
+        "window_id": 197372,
+        "process_id": 2860,
+        "app_process_id": 2860,
         "ownership_verified": true,
         "pixel_dimensions": [
-          237,
+          233,
           444
         ],
         "bounds": {
           "x": 162,
           "y": 264,
-          "width": 237,
+          "width": 233,
           "height": 444
         },
         "dpi_awareness": "per-monitor-v2",
@@ -109,8 +109,8 @@
         "window_class": "#32768",
         "menu_backend": "TrackPopupMenuEx",
         "menu_items": [
-          "Folders First",
-          "Auto Size Columns",
+          "Folders first",
+          "Auto size columns",
           "Name",
           "Modified",
           "Size",
@@ -123,7 +123,7 @@
           "Comment",
           "Index",
           "Status",
-          "Total Size",
+          "Total size",
           "Method"
         ],
         "menu_items_enabled": [
@@ -146,18 +146,18 @@
         ],
         "highlighted_item": null,
         "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
-        "window_id": 197428,
-        "process_id": 2356,
-        "app_process_id": 2356,
+        "window_id": 262908,
+        "process_id": 2860,
+        "app_process_id": 2860,
         "ownership_verified": true,
         "pixel_dimensions": [
-          237,
+          233,
           444
         ],
         "bounds": {
           "x": 162,
           "y": 264,
-          "width": 237,
+          "width": 233,
           "height": 444
         },
         "dpi_awareness": "per-monitor-v2",
@@ -176,8 +176,8 @@
         "window_class": "#32768",
         "menu_backend": "TrackPopupMenuEx",
         "menu_items": [
-          "Folders First",
-          "Auto Size Columns",
+          "Folders first",
+          "Auto size columns",
           "Name",
           "Modified",
           "Size",
@@ -190,7 +190,7 @@
           "Comment",
           "Index",
           "Status",
-          "Total Size",
+          "Total size",
           "Method"
         ],
         "menu_items_enabled": [
@@ -213,18 +213,18 @@
         ],
         "highlighted_item": "Method",
         "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
-        "window_id": 197428,
-        "process_id": 2356,
-        "app_process_id": 2356,
+        "window_id": 262908,
+        "process_id": 2860,
+        "app_process_id": 2860,
         "ownership_verified": true,
         "pixel_dimensions": [
-          237,
+          233,
           444
         ],
         "bounds": {
           "x": 162,
           "y": 264,
-          "width": 237,
+          "width": 233,
           "height": 444
         },
         "dpi_awareness": "per-monitor-v2",
@@ -234,11 +234,19 @@
       "persisted_columns": 8239,
       "method_enabled": true,
       "selection_retained": true,
+      "name_divider": [
+        449,
+        180
+      ],
+      "name_width_before": 180.0,
+      "saved_name_width_points": 196,
+      "name_width_after": 240.0,
+      "name_width_restored": 240.0,
       "archive_unchanged": true
     },
     "dark": {
       "status": "captured",
-      "stage": "activate Method and retain selection",
+      "stage": "relaunch with the saved width",
       "frame": [
         20,
         12,
@@ -269,8 +277,8 @@
         "window_class": "#32768",
         "menu_backend": "TrackPopupMenuEx",
         "menu_items": [
-          "Folders First",
-          "Auto Size Columns",
+          "Folders first",
+          "Auto size columns",
           "Name",
           "Modified",
           "Size",
@@ -283,7 +291,7 @@
           "Comment",
           "Index",
           "Status",
-          "Total Size",
+          "Total size",
           "Method"
         ],
         "menu_items_enabled": [
@@ -306,18 +314,18 @@
         ],
         "highlighted_item": null,
         "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
-        "window_id": 524958,
-        "process_id": 5460,
-        "app_process_id": 5460,
+        "window_id": 1376728,
+        "process_id": 3712,
+        "app_process_id": 3712,
         "ownership_verified": true,
         "pixel_dimensions": [
-          237,
+          233,
           444
         ],
         "bounds": {
           "x": 162,
           "y": 264,
-          "width": 237,
+          "width": 233,
           "height": 444
         },
         "dpi_awareness": "per-monitor-v2",
@@ -336,8 +344,8 @@
         "window_class": "#32768",
         "menu_backend": "TrackPopupMenuEx",
         "menu_items": [
-          "Folders First",
-          "Auto Size Columns",
+          "Folders first",
+          "Auto size columns",
           "Name",
           "Modified",
           "Size",
@@ -350,7 +358,7 @@
           "Comment",
           "Index",
           "Status",
-          "Total Size",
+          "Total size",
           "Method"
         ],
         "menu_items_enabled": [
@@ -373,18 +381,18 @@
         ],
         "highlighted_item": null,
         "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
-        "window_id": 590494,
-        "process_id": 5460,
-        "app_process_id": 5460,
+        "window_id": 1442264,
+        "process_id": 3712,
+        "app_process_id": 3712,
         "ownership_verified": true,
         "pixel_dimensions": [
-          237,
+          233,
           444
         ],
         "bounds": {
           "x": 162,
           "y": 264,
-          "width": 237,
+          "width": 233,
           "height": 444
         },
         "dpi_awareness": "per-monitor-v2",
@@ -403,8 +411,8 @@
         "window_class": "#32768",
         "menu_backend": "TrackPopupMenuEx",
         "menu_items": [
-          "Folders First",
-          "Auto Size Columns",
+          "Folders first",
+          "Auto size columns",
           "Name",
           "Modified",
           "Size",
@@ -417,7 +425,7 @@
           "Comment",
           "Index",
           "Status",
-          "Total Size",
+          "Total size",
           "Method"
         ],
         "menu_items_enabled": [
@@ -440,18 +448,18 @@
         ],
         "highlighted_item": "Method",
         "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
-        "window_id": 590494,
-        "process_id": 5460,
-        "app_process_id": 5460,
+        "window_id": 1442264,
+        "process_id": 3712,
+        "app_process_id": 3712,
         "ownership_verified": true,
         "pixel_dimensions": [
-          237,
+          233,
           444
         ],
         "bounds": {
           "x": 162,
           "y": 264,
-          "width": 237,
+          "width": 233,
           "height": 444
         },
         "dpi_awareness": "per-monitor-v2",
@@ -461,8 +469,15 @@
       "persisted_columns": 8239,
       "method_enabled": true,
       "selection_retained": true,
+      "name_divider": [
+        449,
+        180
+      ],
+      "name_width_before": 180.0,
+      "saved_name_width_points": 196,
+      "name_width_after": 240.0,
+      "name_width_restored": 240.0,
       "archive_unchanged": true
     }
-  },
-  "restored_dpi": 96
+  }
 }

@@ -19,3 +19,10 @@ The packaged ArcForge source is clean main `97d99b0b151c46abb32781ee804873717e34
 | Plasma and KWin 6.3.6 on Debian 13.8 ARM64 | Composed 1600 × 1000 desktop frames with the 1060 × 720 client at 1×. The KDE portal opens the Breeze directory chooser, and the installed Breeze companion owns the reviews. Its source is identical at the product and companion build revisions. [Row submenu](plasma-wayland/01-row-submenu.png) · [Update review](plasma-wayland/02-update-folder-review.png) · [Freshen review](plasma-wayland/03-freshen-folder-review.png) · [Plasma launcher and replay](https://github.com/stokaro/arcforge/blob/dbe37606be6233b2702e32e85742639c797fd1b5/scripts/probe_plasma_folder_variants.sh) |
 
 These are normal-width scenes on the listed desktops. The context submenu on Linux is ArcForge's shared popover for the egui archive table. The directory chooser and review use the active desktop's helpers. The [file and Synchronize modes](../README.md) have separate evidence.
+
+## Pending recapture for #502 menus
+
+On Windows the row menu's submenu is now in sentence case: Update from
+disk, Add files…, Update folder… and Freshen folder…. The Windows row submenu
+image above still shows the title case, until the next Windows capture
+replaces it. GNOME and Plasma are unchanged.

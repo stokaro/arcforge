@@ -414,7 +414,12 @@ impl EntryStream for ZipStream<'_> {
     }
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
-        Ok(DownloadMark::read(&self.reader.file, &self.source.path)?)
+        // A split ZIP's mark is its selected file's.
+        let file = self
+            .reader
+            .file()
+            .unwrap_or_else(|| self.source.identity.as_file());
+        Ok(DownloadMark::read(file, &self.source.path)?)
     }
 
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {

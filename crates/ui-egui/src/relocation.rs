@@ -65,12 +65,8 @@ pub const MOVE_TO_TRASH: &str = if cfg!(windows) {
     "Move to Trash"
 };
 
-/// Choose a folder from the Move menu, in the platform's capitalization.
-const OTHER_FOLDER: &str = if cfg!(windows) {
-    "Other folder…"
-} else {
-    "Other Folder…"
-};
+/// Choose a folder from the Move menu; Windows writes it in sentence case.
+const OTHER_FOLDER: &str = "Other Folder…";
 
 /// The archive menu's items for the file itself, beside Close.
 pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = if cfg!(windows) {
@@ -136,6 +132,7 @@ impl ArchiveWorkspace {
             command: MenuCommand::Workspace(WorkspaceCommand::MoveArchive(target)),
         };
         let mut entries = vec![
+            // The Recycle Bin and the folders are names.
             item(MOVE_TO_TRASH, self.can_trash_archive(), MoveTarget::Trash),
             MenuEntry::Separator,
         ];
@@ -146,7 +143,11 @@ impl ArchiveWorkspace {
                 .map(|place| item(place.title(), movable, MoveTarget::Place(place))),
         );
         entries.push(MenuEntry::Separator);
-        entries.push(item(OTHER_FOLDER, movable, MoveTarget::ChooseFolder));
+        entries.push(item(
+            &super::new_archive::platform_case(OTHER_FOLDER),
+            movable,
+            MoveTarget::ChooseFolder,
+        ));
         entries
     }
 

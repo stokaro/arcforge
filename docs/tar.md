@@ -47,7 +47,9 @@ finds no complete member, the file opens as the stream with a warning that
 says why. A TAR inside another archive, compressed or not, opens the same
 way with the CLI's `--inner`, from a private copy of that one entry. The
 desktop does not open an archive inside another one yet; that is planned in
-[#54](https://github.com/stokaro/arcforge/issues/54).
+[#54](https://github.com/stokaro/arcforge/issues/54), and the
+[nested archive decision](decisions/nested-archives.md) measures a TAR.gz
+opened this way.
 
 Opening is work the user started, so it has no entry, metadata, read or
 time limit (`ArchiveLimits::user_started()`). It reports through the shared
@@ -55,7 +57,9 @@ open progress, as ZIP and RAR do: while the headers are read, the members
 found and how far into the file the reading has come (compressed bytes for
 a compressed TAR); then the names, while the listing is built. Stop cancels
 it between members. A raw TAR is listed from its headers, seeking past each
-member's data. A compressed TAR is decoded once, start to end, keeping only
+member's data, apart from `._` members that start like AppleDouble, which
+are read to check that they hold only macOS metadata
+([AppleDouble](#macos-metadata-appledouble)). A compressed TAR is decoded once, start to end, keeping only
 the member index and nothing decoded on disk. Explicit limits, as the CLI's
 limit flags or a test set them, still apply.
 
@@ -141,15 +145,130 @@ opens as one compressed file, with a warning.
 | Access and change times | shown | not applied | not applied | not stored | copied |
 | Mode | shown | default output permissions | safe permission bits applied; setuid, setgid and sticky never | permission bits, at most 0777 | copied |
 | Owner and group, names and IDs | shown | not applied | never applied | written as 0 without names | copied |
-| Extended attributes, ACLs | shown | not applied | never applied | not stored | copied |
+| Extended attributes and ACLs in PAX records | shown | not applied | never applied | not stored | copied |
+| AppleDouble members (`._name`) | listed as members | as chosen: applied as the metadata of the item they describe (macOS only, the default there), kept as `._` files, or left out (the default on Windows and Linux) ([macOS metadata](#macos-metadata-appledouble)) | same | not written | copied |
 | Other PAX records | listed by key | not applied | not applied | not written | copied as they are |
 | Sparse maps | shown | holes written as zeros | same | not written | copied |
 | Symbolic and hard links | shown | through the shared link policy | same | skipped in the review | copied; a hard link follows its renamed file |
 | Devices and FIFOs | shown as not created | skipped and reported | skipped and reported | skipped in the review | copied |
 
 Nothing privileged is ever applied: owners, groups, ACLs, extended
-attributes, devices, FIFOs and setuid, setgid and sticky bits stay in the
-archive. Devices and FIFOs are never created.
+attributes from PAX records, devices, FIFOs and setuid, setgid and sticky
+bits stay in the archive. Devices and FIFOs are never created. The macOS
+metadata in AppleDouble members is the one kind of extended attribute
+ArcForge applies, on macOS only, when **Apply to Files** is chosen, and
+without the quarantine attribute, ACLs or attributes the system manages.
+
+## macOS metadata (AppleDouble)
+
+`tar` on macOS (bsdtar) stores the extended attributes, Finder info and
+resource fork of each file and folder as an AppleDouble member, `._name`,
+just before the member `name` it describes, and `._.` for the folder the
+archive was made from. A `tar -x` on macOS applies them, and Finder's
+Archive Utility shows no `._` files. `COPYFILE_DISABLE=1` makes macOS tar
+leave them out.
+
+A member is AppleDouble when it is a regular file whose name is `._` and
+the name of another member in the same folder, or `._.` (`folder/._.` for
+`folder`), and whose data, at most 32 MiB, is AppleDouble version 2 that
+holds only metadata. The listing reads each `._` member that starts with
+the AppleDouble header to check this, with the test that
+[portable cleanup](zip-browser.md#portable-cleanup) uses and one more: no
+data fork and no record of unknown kind, no records that overlap, nothing
+but zero padding between or after the records, and inside the Finder info
+record nothing that its attributes do not account for. Anything else named
+`._…` may be a user's file that starts like AppleDouble: it is an ordinary
+file on every system and is extracted with every byte, or, as `._.`, is
+refused by the path policy like any name that ends in a dot. A member is
+never applied in part and its other bytes dropped.
+
+What extraction does with these members is a setting, **File > macOS
+Metadata in TAR…** in the desktop (Windows: "macOS metadata in TAR…") and
+`extract --apple-double apply|keep|skip` in the CLI. It applies to every
+recognized member of the extraction; a `._` file that is not recognized is
+an ordinary file whatever the setting.
+
+| Choice | CLI | Systems | Default | What happens to each member |
+| --- | --- | --- | --- | --- |
+| Apply to Files | `apply` | macOS | macOS | set as the metadata of the file or folder it describes; no `._` file is written |
+| Keep as ._ Files | `keep` | every system | none | written as an ordinary file with its exact bytes |
+| Leave Out | `skip` | every system | Windows and Linux | neither applied nor written |
+
+Windows and Linux store no macOS metadata, so they do not offer Apply to
+Files: the desktop alert has two choices there, and the CLI refuses
+`--apple-double apply` with a usage error (exit status 2). A choice saved on
+a Mac that the system does not offer falls back to the system's default.
+The desktop alert states the current choice and makes it the default
+button; Cancel keeps it. The choice is saved with the other settings, like
+the ZIP write limits profile, and Reset Settings returns it to the
+system's default.
+
+With **Apply to Files** or **Leave Out**, a member is not written as a file,
+and it is not an output: it takes no part in the placement, the name
+collision checks or the list of existing items, and selecting only a member
+writes nothing. With **Keep as ._ Files**, each member is an output like
+any other file: it goes through the same path policy, name collision
+checks, placement (so `._name` beside the archive's one folder means the
+archive has more than one item at the top), conflict choices and **Keep
+both** names, and its bytes are written unchanged. `._.` cannot be written,
+because the path policy refuses a name that ends in a dot, so it is listed as
+left out (`trailing_dot`) and the rest of the extraction goes on.
+
+What happens to each member is listed in the review and in the report:
+
+- With Apply to Files, the extended attributes, the Finder info
+  (`com.apple.FinderInfo`) and the resource fork (`com.apple.ResourceFork`,
+  files only) are set on the file or folder the extraction writes, through
+  the open file before its mode is restored and before a replacement takes
+  the old name. A member stored after its item is applied to the item
+  written earlier, reopened without following links and checked to be the
+  same file or folder. The quarantine attribute is never applied: the
+  download mark comes only from the archive file. ACLs
+  (`com.apple.acl.text`) and attributes the system manages
+  (`com.apple.provenance`, `com.apple.rootless`, `com.apple.macl`) are
+  listed as not applied.
+- With Apply to Files, an item the extraction does not write keeps its own
+  metadata: a skipped file, a folder merged with one that exists, and the
+  folder chosen for **Directly in** (`existed`, `not_written`). A **Keep
+  both** copy gets the archive's metadata. A member whose item is not
+  selected, or a folder's member when the archive's folders are left out,
+  is `not_extracted`; a member of a link or special file is
+  `not_a_file_or_folder`. Records macOS keeps no attribute for, such as a
+  comment or file dates, are listed as not applied. A member that would
+  make the members waiting for their items exceed 64 MiB is left out as
+  `too_large`. A member that no longer reads as metadata when it is
+  extracted, because the archive changed after it was opened, is left out as
+  `malformed` with a warning, and the extraction goes on.
+- With Keep as ._ Files, each member is `kept` with the path it was written
+  to, a **Keep both** name included. A member whose file is not written,
+  because it was skipped for what exists, not selected or the extraction
+  stopped first, is `file_not_written`; `._.` is `trailing_dot`.
+- With Leave Out, every member is `left_out`, unread.
+
+`extract --dry-run` prints `macOS metadata PATH: apply to ITEM`,
+`keep as file OUTPUT` or `leave out (REASON)` for each member, and the
+report prints what was applied to which item, which file was kept and what
+was left out. With `--json`, the preview and the report carry
+`apple_double`: each member's `path`, the output it `describes` (empty for
+the destination folder), and `action` (`apply`, `keep` with the path it is
+`written` to, or `skip` with a `reason`) or `result` (`applied` with the
+names `applied` and `not_applied`, `kept` with the path `written`, or
+`skipped` with a `reason`). In the desktop, the metadata review and the
+finished extraction sheet say how many members were applied, kept or left
+out and why, and the review of a TAR with such members names the choice
+that applies and the menu item that changes it.
+
+This is a product decision (#494). Apply to Files matches Finder's Archive
+Utility and macOS tar; Keep as ._ Files matches GNU tar and other tools
+that do not know AppleDouble, for users who move the files on to another
+Mac or keep them for a later copy; Leave Out keeps a folder free of files
+that only macOS reads. Each keeps the rule that extraction never silently
+renames or discards entries, because the review and the report name every
+member and what happened to it. With Apply to Files and Leave Out, the
+trailing dot of `._.` is accepted only for such a member
+([path policy](zip-browser.md#preflight-and-destination)); any other name
+the path policy refuses still stops the extraction before anything is
+written, and nothing is written under a changed name.
 
 ## Links and collisions
 
@@ -271,10 +390,11 @@ archive reads, compressed bytes for a compressed TAR.
 The desktop opens, browses, previews, extracts and tests a TAR like a ZIP or
 RAR, and Save and Save As write edits. Save As suggests the source's own
 suffix (`.tar.gz`, `.tgz`) and filters the native save panel by its last
-part. New Archive offers TAR Archive in Compression Options, then TAR Format
-(PAX, GNU, USTAR), TAR Compression and the level, all through native
-alerts. The CLI's `list`, `info`, `test`, `hash`, `extract`, `delete`,
-`rename` and `create --format tar...` (with `--tar-format` and `--level`)
+part. New Archive lists TAR archive and TAR archive with each compression in
+the save panel's file types (#502), then asks for the TAR Format (PAX, GNU,
+USTAR) and, for a compressed TAR, the level in native alerts; **Options…**
+in the review asks for them again. The CLI's
+`list`, `info`, `test`, `hash`, `extract`, `delete`, `rename` and `create --format tar...` (with `--tar-format` and `--level`)
 use the same operations.
 
 ## Measurements

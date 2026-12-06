@@ -497,6 +497,9 @@ pub enum InputSkip {
     ArchiveDuplicate,
     /// Archive folders collide under portable name comparison.
     AmbiguousFolder,
+    /// A selected folder, where each selected file is compressed on its own
+    /// as a single-file stream, which holds one file (#379).
+    FolderInStream,
 }
 
 impl std::fmt::Display for KeepReason {
@@ -554,6 +557,9 @@ impl std::fmt::Display for InputSkip {
             Self::ArchiveDuplicate => f.write_str("the archive has several items with this name"),
             Self::AmbiguousFolder => {
                 f.write_str("the archive stores several spellings of this folder")
+            }
+            Self::FolderInStream => {
+                f.write_str("is a folder, and a compressed file holds one file")
             }
         }
     }
@@ -810,9 +816,12 @@ pub fn plan_new_archive_inputs(
 }
 
 /// Plan each selected root in its own archive namespace, with one shared
-/// scan budget. The native paths remain tied to the displayed plans.
+/// scan budget. The native paths remain tied to the displayed plans. With
+/// `files_only`, for one single-file stream per root, a selected folder is
+/// a skipped problem and is not read.
 pub(super) fn plan_archive_roots(
     sources: &[PathBuf],
+    files_only: bool,
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<Vec<NewArchiveInputs>, ArchiveError> {
@@ -830,6 +839,7 @@ pub(super) fn plan_archive_roots(
             &remaining,
             cancel,
         );
+        planner.files_only = files_only;
         planner.visit("", vec![(name, source)], None)?;
         let visited = planner.visited;
         // The batch carries one shared policy, independent of its output count.
@@ -1361,6 +1371,8 @@ struct Planner<'a> {
     found: BTreeSet<String>,
     /// Portable keys of the folders whose contents the scan read.
     read: BTreeSet<String>,
+    /// Skip a folder without reading it, for an output that holds one file.
+    files_only: bool,
 }
 
 impl<'a> Planner<'a> {
@@ -1382,6 +1394,7 @@ impl<'a> Planner<'a> {
             items: Vec::new(),
             found: BTreeSet::new(),
             read: BTreeSet::new(),
+            files_only: false,
         }
     }
 
@@ -1602,7 +1615,10 @@ impl<'a> Planner<'a> {
             self.skip_with(path, source, &metadata, InputSkip::NotPortable { reason });
             return Ok(());
         }
-        if file_type.is_dir() {
+        if file_type.is_dir() && self.files_only {
+            self.skip_with(path, source, &metadata, InputSkip::FolderInStream);
+            Ok(())
+        } else if file_type.is_dir() {
             self.visit_folder(path, source, location, &metadata)
         } else if file_type.is_file() {
             self.visit_file(path, source, location, &metadata);

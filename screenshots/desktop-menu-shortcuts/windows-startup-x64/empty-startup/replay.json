@@ -1,0 +1,12 @@
+{
+  "source": "b7488217a3e742cd8fcbc23a133320d7dabf1c09",
+  "workspace": "empty-startup",
+  "platform": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "input": "Win32 virtual-key down/up to the foreground window",
+  "status": "passed",
+  "dpi": 96,
+  "view": "native popup with Outline, Files pane, and Info and preview",
+  "file": "native popup with archive opening commands",
+  "focus_after_escape": "owned workspace"
+}

@@ -39,16 +39,17 @@ Method and kept Guide.txt selected in both themes. The archive was unchanged.
 At 2.4× the Inspector can break the Archive info heading inside the word.
 [Measured replay](gnome/replay.json) · [Native run](https://github.com/stokaro/arcforge/actions/runs/47482029503)
 
-**Windows 11.** ARM64 build 26200 used 125% system scaling (120 DPI) and
+**Windows 11.** Clean `main` source `3798bda8` on ARM64 build 26200 used
+125% system scaling (120 DPI) and
 2.4× app zoom on an isolated 1024 × 768 desktop. The 984 × 736 full-window
 PNG includes the integrated title bar and caption buttons. The menu PNGs
 show the owned Win32 popup captured directly from the desktop. UI Automation
 found Name after 27 Tab inputs and confirmed focus return after Escape and
 Enter. Win32 reported Method highlighted after Up, and selecting it changed
-only that column in both themes. The archive remained unchanged and system
-scale returned to 100%. The Inspector can also split the Archive info
-heading at this combination of scales.
-[Measured replay](windows/replay.json) · [Native run](https://github.com/stokaro/arcforge/actions/runs/47482632486)
+only that column in both themes. The popup labels use Windows sentence case,
+including **Folders first**, **Auto size columns**, and **Total size**. The
+archive remained unchanged and system scale returned to 100%. At this zoom
+the compact workspace shows Name and Modified before horizontal scrolling. [Measured replay](windows/replay.json) · [Native run](https://github.com/stokaro/arcforge/actions/runs/47577014663/job/145852552100)
 
 ## Reproduce
 

@@ -9,10 +9,10 @@ use std::sync::mpsc::{TrySendError, sync_channel};
 use std::time::Duration;
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions, ExtractionProgress,
-    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, Placement, extract_archive_with, open_archive,
+    AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
+    ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
+    FilenameEncoding, FilenamePolicy, Placement, extract_archive_with, open_archive,
 };
 use arcforge_core::{
     ArchiveOperation, COMMANDS, Command, CommandError, VERSION, diagnostics, execute,
@@ -101,6 +101,7 @@ impl Job {
             files: ConflictChoice::Stop,
             folders: ConflictChoice::Merge,
             choices: BTreeMap::new(),
+            apple_double: AppleDoubleChoice::default(),
         };
         let result = extract_archive_with(
             snapshot,

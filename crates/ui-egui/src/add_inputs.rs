@@ -288,8 +288,10 @@ impl AddReview {
                 )
             })
         {
-            detail.push_str(
-                "\nFor larger files, open ZIP Write Limits… and review the inputs again.",
+            let _ = write!(
+                detail,
+                "\nFor larger files, open {} and review the inputs again.",
+                super::preferences::zip_write_limits_command()
             );
         }
         if let Some(source) = &self.sync_source {

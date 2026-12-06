@@ -853,6 +853,7 @@ fn reviewed(
         metadata_policy: None,
         single_top_level: None,
         warnings: vec![warning.into()],
+        apple_double: Vec::new(),
     }
 }
 
@@ -893,4 +894,167 @@ fn the_review_shows_why_an_item_cannot_be_replaced() {
         .expect("a metadata review")
         .native_alert(&out, workspace.appearance, false);
     assert!(alert.detail.contains(warning), "{}", alert.detail);
+}
+
+/// The TAR that macOS tar made of a folder with metadata (#494).
+fn macos_tar_fixture() -> Fixture {
+    let mut fixture = Fixture::new(b"placeholder.txt");
+    fixture.path = fixture.directory.join("macos.tar.gz");
+    let hex: String = include_str!("../../../../tests/fixtures/bsdtar-3.5.3-macos-appledouble.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&fixture.path, bytes).unwrap();
+    fixture
+}
+
+/// A TAR from macOS tar (#494) holds `._name` AppleDouble members beside
+/// its items. With the system's default choice they are metadata, not
+/// outputs: the archive's one folder still goes directly in, and the review
+/// and the report say what happens to each member and which choice applies.
+#[test]
+fn apple_double_members_are_named_in_the_review_and_the_report() {
+    let fixture = macos_tar_fixture();
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    assert_eq!(
+        workspace.extraction.top_level,
+        TopLevel::One {
+            name: "Notes".into(),
+            folder: true
+        }
+    );
+    assert_eq!(workspace.extraction.placement, Placement::ExistingDirectory);
+
+    workspace.start_extraction(&context);
+    let choose = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("a metadata review")
+        .native_alert(&parent, workspace.appearance, false);
+    assert!(
+        choose.detail.contains("AppleDouble members"),
+        "{}",
+        choose.detail
+    );
+    // The choice that applies, and the command that changes it.
+    assert!(
+        choose.detail.contains(&format!(
+            "macOS metadata in ._ files: {}. Change it with {}",
+            crate::preferences::tar_metadata_name(AppleDoubleChoice::default()),
+            crate::preferences::tar_metadata_command()
+        )),
+        "{}",
+        choose.detail
+    );
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    finish_job(&mut workspace);
+    let alert = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("a metadata preview")
+        .native_alert(&parent, workspace.appearance, false);
+    // The folder chosen for "Directly in" existed, so it keeps its own.
+    let expected = if cfg!(target_os = "macos") {
+        "AppleDouble members (._ files): 4 applied as macOS metadata · 1 left out (the folder it describes existed before and keeps its own metadata)"
+    } else {
+        "AppleDouble members (._ files): 5 left out (Leave Out is chosen for macOS metadata)"
+    };
+    assert!(alert.detail.contains(expected), "{}", alert.detail);
+    assert!(
+        alert
+            .detail
+            .contains(&crate::preferences::tar_metadata_command()),
+        "{}",
+        alert.detail
+    );
+
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let finished = report(&workspace);
+    assert!(finished.error.is_none(), "{:?}", finished.error);
+    assert_eq!(finished.files_written, 3);
+    assert_eq!(finished.apple_double.len(), 5);
+    let text = frame(&mut workspace);
+    assert!(text.contains(expected), "{text}");
+    let mut names: Vec<String> = fs::read_dir(parent.join("Notes"))
+        .unwrap()
+        .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["a.txt", "b.txt", "c.txt"]);
+    let top: Vec<_> = fs::read_dir(&parent)
+        .unwrap()
+        .map(|item| item.unwrap().file_name())
+        .collect();
+    assert_eq!(top, ["Notes"]);
+}
+
+/// With Keep as ._ Files chosen in macOS Metadata in TAR…, the members
+/// are files like any other: `._Notes` beside the folder makes two items
+/// at the top, so the extraction proposes a new folder, and the review and
+/// the report say that they are kept, apart from `._.`, which no file may
+/// be named.
+#[test]
+fn apple_double_members_kept_as_files_are_written() {
+    let fixture = macos_tar_fixture();
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.tar_apple_double = AppleDoubleChoice::Keep;
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    assert_eq!(workspace.extraction.top_level, TopLevel::Several);
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+
+    workspace.start_extraction(&context);
+    let choose = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("a metadata review")
+        .native_alert(&parent, workspace.appearance, false);
+    assert!(
+        choose.detail.contains(&format!(
+            "macOS metadata in ._ files: {}. Change it with {}",
+            crate::preferences::tar_metadata_name(AppleDoubleChoice::Keep),
+            crate::preferences::tar_metadata_command()
+        )),
+        "{}",
+        choose.detail
+    );
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let finished = report(&workspace);
+    assert!(finished.error.is_none(), "{:?}", finished.error);
+    assert_eq!(finished.files_written, 7);
+    let text = frame(&mut workspace);
+    assert!(
+        text.contains(
+            "AppleDouble members (._ files): 4 kept as ._ files · 1 left out (a name that ends in a dot cannot be written)"
+        ),
+        "{text}"
+    );
+    let created: Vec<_> = fs::read_dir(&parent)
+        .unwrap()
+        .map(|item| item.unwrap().path())
+        .collect();
+    assert_eq!(created.len(), 1, "{created:?}");
+    let output = &created[0];
+    assert!(output.join("._Notes").is_file());
+    let mut names: Vec<String> = fs::read_dir(output.join("Notes"))
+        .unwrap()
+        .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["._a.txt", "._b.txt", "._c.txt", "a.txt", "b.txt", "c.txt"]
+    );
 }

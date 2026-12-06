@@ -28,7 +28,7 @@ struct Graph {
 
 fn layer(name: &str) -> Option<i8> {
     match name {
-        "arcforge-platform-fs" => Some(-1),
+        "arcforge-platform-fs" | "arcforge-save-name" => Some(-1),
         "arcforge-core" => Some(0),
         "arcforge-ui-egui"
         | "arcforge-platform-macos"

@@ -122,7 +122,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::SplitZip,
             } => {
-                format!("“{name}” is part of a split ZIP archive, which ArcForge cannot open yet.")
+                format!(
+                    "“{name}” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder."
+                )
             }
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::RarRecoveryVolume,
@@ -184,7 +186,7 @@ impl OpenFailure {
             },
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::SplitZip,
-            } => "A split ZIP keeps one archive in several files, name.z01, name.z02 and so on, with name.zip last. ArcForge does not read that layout yet (#491), and it does not open one of the files, or the files joined, as a ZIP: either would list the wrong entries. Another application may open it. The file was not changed.".into(),
+            } => "A split ZIP keeps one archive in several files, name.z01, name.z02 and so on, with name.zip last. ArcForge opens the set from any of its files when they keep those names in one folder, where it finds the others. It does not open one of the files alone, the files joined end to end, or a set inside another archive, as a ZIP: each would list the wrong entries. Put the files in one folder with their names as the set gives them, or extract them from the archive that holds them, and open any of them there. The file was not changed.".into(),
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::RarRecoveryVolume,
             } => "RAR uses a recovery volume to rebuild a missing or damaged volume of its set; it holds no files of its own. Open the set from one of its volumes, or rebuild its missing or damaged volumes from its recovery volumes. The file was not changed.".into(),
@@ -395,6 +397,15 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
             selectable: *selectable,
             native: (**native).clone(),
         },
+        // A split ZIP's files do not each start or end as a ZIP: the set
+        // they make is what is damaged, and Scan for Entries does not read
+        // one file of it.
+        ArchiveError::InvalidArchive(problem) if super::source::split_zip::recognized(path) => {
+            OpenFailure::BrokenArchive {
+                format: "split ZIP",
+                problem: problem.clone(),
+            }
+        }
         ArchiveError::PasswordRequired { .. } => OpenFailure::PasswordRequired {
             format: match sniff(path).map(|found| found.content) {
                 Ok(Content::Archive(format)) => Some(format),
