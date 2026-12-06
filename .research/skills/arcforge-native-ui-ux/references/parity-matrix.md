@@ -99,11 +99,15 @@ fractional scale remain open.
 
 ## Supplemental Windows pointer evidence
 
-Windows 11 ARM64 verified held reversal on both dividers in the light,
-empty workspace at 96 DPI. Both panes stayed closed after release and
-reopened to their original widths from the toolbar. This replay covers
-the composed window and real Win32 input.
-[Windows ARM64 divider replay](../../../../screenshots/sidebar-resize/README.md#windows-11-arm64)
+Windows 11 ARM64 verified held reversal on both dividers in the empty
+workspace at 96 DPI in light appearance and at 120 DPI (125 percent) in
+both appearances. Both panes stayed closed after release and reopened to
+their original widths from the toolbar. The composed frames use Win32
+pointer input. At 120 DPI, a separate loaded workspace replay also
+verified outside-window marquee release and live transition preferences.
+[96 DPI divider replay](../../../../screenshots/sidebar-resize/README.md#windows-11-arm64) ·
+[120 DPI divider replay](../../../../screenshots/sidebar-resize/README.md#windows-11-arm64-at-125-percent) ·
+[120 DPI selection and pane motion](../../../../screenshots/desktop-marquee/README.md#windows-11-arm64-at-125-percent)
 
 ## Supplemental Windows Preview evidence
 

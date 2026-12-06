@@ -167,6 +167,44 @@ the [measurements](windows-11-arm64-main/marquee.json), and the
 See [the empty workspace replay](../sidebar-resize/README.md#windows-11-arm64)
 for held divider reversal and initial-width restoration.
 
+### Windows 11 ARM64 at 125 percent
+
+The clean main package `1e46f9365e5c6dc2dfc2ca9669affb5ee3812f13` passed
+light and dark replays on Windows 11 ARM64 at a measured 120 DPI. Each native
+1127 × 676 pixel frame includes the Windows caption. The runner verified the
+bundle SHA-256, used a temporary input desktop, and restored the original
+session. Windows Display Settings returned to 96 DPI, the framebuffer returned
+to 1024 × 768, and both copies of the synthetic archive stayed byte-identical.
+[Package](windows-11-arm64-125/package.json) · [Display](windows-11-arm64-125/display.json) ·
+[Scale](windows-11-arm64-125/scale.json) · [Restored scale](windows-11-arm64-125/scale-restored.json)
+
+| Pointer replay | Light | Dark |
+| --- | --- | --- |
+| Rows visible before dragging | 16 | 15 |
+| Release below | 88 rows selected, first visible row 73 | 85 rows selected, first visible row 71 |
+| Release above | 40 rows selected, first visible row 46 | 41 rows selected, first visible row 43 |
+
+The first visible row and selection count were stable for 800 ms after each
+release. Both toolbar buttons were then exercised with the Windows client-area
+animation setting disabled, enabled, and disabled again. The 16 disabled
+transitions sampled only the two endpoints. The eight enabled transitions
+showed 4–7 intermediate widths. Both panes returned to their original widths
+of 203 and 371 pixels, and the runner restored the original animation setting.
+
+| Original frame | Light | Dark |
+| --- | --- | --- |
+| Held below the native window | [Light](windows-11-arm64-125/light/down-02-outside-window.png) | [Dark](windows-11-arm64-125/dark/down-02-outside-window.png) |
+| Released below | [Light](windows-11-arm64-125/light/down-03-released.png) | [Dark](windows-11-arm64-125/dark/down-03-released.png) |
+| Held above the native window | [Light](windows-11-arm64-125/light/up-02-outside-window.png) | [Dark](windows-11-arm64-125/dark/up-02-outside-window.png) |
+| Released above | [Light](windows-11-arm64-125/light/up-03-released.png) | [Dark](windows-11-arm64-125/dark/up-03-released.png) |
+| Inspector closing with animation | [Light](windows-11-arm64-125/light/enabled-inspector-close-intermediate.png) | [Dark](windows-11-arm64-125/dark/enabled-inspector-close-intermediate.png) |
+| Files closed with animations disabled | [Light](windows-11-arm64-125/light/disabled-files-close-settled.png) | [Dark](windows-11-arm64-125/dark/disabled-files-close-settled.png) |
+
+[Light measurements](windows-11-arm64-125/light/marquee.json) ·
+[Dark measurements](windows-11-arm64-125/dark/marquee.json) ·
+[Probe source](https://github.com/stokaro/arcforge/tree/3c1a1639b4e47e30f36572ed73d0db869ad86cd3) ·
+[Original artifact](https://github.com/stokaro/arcforge/actions/runs/47622639496/artifacts/15976381843)
+
 ## macOS 26 ARM64
 
 The [native run](https://github.com/stokaro/arcforge/actions/runs/46881715244) launched the shipping ARM64 development bundle with a fresh portable settings directory in light appearance. The AppKit window measures 944 × 628 points at 1× on macOS 26.7.2 (25G332). The bundle source `b81fa90bc651cede78e69fa760d271ec1bf52bfc` has the same tree as main `ebe4ae3106ba18976e2de0f4a99bc0b5cc1009c3`. The [Quartz harness](https://github.com/stokaro/arcforge/blob/866beb1e0dbc4248b19fc0405153f44fb807e075/scripts/check_macos_marquee.swift) ran from a separate revision. The run generated the 100-entry ZIP with `python3 scripts/generate_ui_fixture.py marquee-demo.zip --long-outline` and checked that its SHA-256 stayed `75e4b65a7d2c9844fc4df4702ce951a3b9731d57d2f2258881edccfb24331aaa`.

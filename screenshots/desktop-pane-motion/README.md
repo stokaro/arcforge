@@ -56,8 +56,12 @@ each showed seven intermediate widths and reached their endpoints in
 | [Inspector closing with animation enabled](windows-11-arm64/02-inspector-during-enabled-motion.png) | The Inspector is clipped at the moving divider. Files stays at its original width. |
 
 This replay covers toggling from the toolbar with a loaded document.
-The divider-drag gesture and nondefault scale on this target still need native
-evidence.
+The [125 percent replay in light and dark](../desktop-marquee/README.md#windows-11-arm64-at-125-percent)
+also verifies the 12 toolbar transitions per appearance, both outside releases,
+and restoration of the system animation and display settings. The
+[held divider replay at the same scale](../sidebar-resize/README.md#windows-11-arm64-at-125-percent)
+covers collapse, reversal in the same press, and original-width restoration
+in the empty workspace.
 
 ## Files row labels during closure on GNOME Wayland
 
@@ -92,3 +96,63 @@ The [control](gnome-wayland-files-labels/control.json) and
 positions in the 1600-pixel desktop. The macOS ARM64 workspace gate passed,
 including the anchored-layout test. Native Windows and macOS frames of
 this transition have yet to be captured from these builds.
+
+## macOS Retina from the empty workspace
+
+The [checksum-verified ARM64 development package](https://github.com/stokaro/arcforge/actions/runs/47620050121/artifacts/15976110593)
+from main `1e46f936` ran on hosted macOS 26.7.2 (25G332). An isolated
+virtual display reported 2× backing scale. The 1040 × 660 point ArcForge
+window started without an archive, with separate portable preferences and
+both panes open. The runner set Reduce Motion through Accessibility
+settings, checked the effective value in a fresh process, and restored the
+original setting after each job. [Display measurement](macos-retina-empty/display.json) ·
+[Preference record](macos-retina-empty/preferences.txt) · [Package manifest](macos-retina-empty/BUILD-INFO.json).
+
+The observer locates each native AppKit toolbar button by its accessibility
+bounds, delivers Quartz pointer input, and measures both divider positions
+from timestamps and complete frames in ScreenCaptureKit. The
+[probe source](https://github.com/stokaro/arcforge/tree/804aa7268d9302721dfac90cbbbcb2cf49483c0e)
+contains the display setup, setting controls, and measurement procedure.
+The detector tracks the visible hairline away from the outer four points
+of the window. A zero width in the trace means that it found no hairline
+in its scan. The capture records presentation timestamps and the later
+callback delivery time separately.
+
+| Observed state | Result | Original evidence |
+| --- | --- | --- |
+| Reduce Motion on | Files and Inspector reached both endpoints and restored 220 and 360 points. The observer saw zero intermediate positions. The opposite divider stayed fixed across all four transitions. | [Measurements](macos-retina-empty/01-reduced-motion.json) · [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/47624631082/artifacts/15976818984) |
+| Reduce Motion off, first replay | Files closed through two sampled intermediate positions, with 105 ms between changed frames. The harness stopped at its three-position check. | [Measurements](macos-retina-empty/02-animated-sidebar.json) |
+| Reduce Motion off, observer timing replay | Files closed with one and reopened with four observed intermediate positions. Inspector closed with two. The largest changed-position interval was 171 ms on Files close. The observer did not confirm the Inspector reopen after the click. | [Measurements](macos-retina-empty/03-animated-observer-timing.json) · [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/47625143165) |
+
+In the last replay, acquiring the screen buffer took 59.33 ms at p95
+and reached 555 ms. Pixel analysis took 0.16 ms of thread CPU at p95.
+These intervals record what the hosted observer received. Attribution
+of the visible pauses and verification on a physical Retina display
+remain open in [#478](https://github.com/stokaro/arcforge/issues/478).
+
+### Replay without still captures between clicks
+
+All eight transitions reached the expected widths in the
+[final comparison](https://github.com/stokaro/arcforge/actions/runs/47625402754/artifacts/15977885569).
+The opposite divider stayed at its initial position throughout. Excluding
+samples presented before mouse-up gives the following composition results.
+The images below are original 2080 × 1320 native-window captures taken
+outside the recording interval to keep the caption controls visible.
+
+| Toolbar action | Intermediate positions with Reduce Motion on | Positions with it off | Largest interval between changed frames with it off |
+| --- | ---: | ---: | ---: |
+| Close Files | 0 | 2 | 218 ms |
+| Open Files | 0 | 3 | 219 ms |
+| Close Inspector | 0 | 3 | 43 ms |
+| Open Inspector | 0 | 1 | 25 ms |
+
+The enabled-motion job remains failed. The Files close and Inspector open
+each fell below the observer's three-position check. During that case,
+buffer acquisition took 60.24 ms at p95 and analysis used 0.15 ms of thread
+CPU at p95. These readings measure the hosted capture path. The physical
+Retina motion requirement remains open.
+
+| Reduce Motion | Empty workspace before the test | After both panes reopen | Measured frames |
+| --- | --- | --- | --- |
+| On | [Initial](macos-retina-empty/reduce-motion-true/01-empty-window.png) | [Restored](macos-retina-empty/reduce-motion-true/02-restored-window.png) | [Trace](macos-retina-empty/reduce-motion-true/motion.json) |
+| Off | [Initial](macos-retina-empty/reduce-motion-false/01-empty-window.png) | [Restored](macos-retina-empty/reduce-motion-false/02-restored-window.png) | [Trace](macos-retina-empty/reduce-motion-false/motion.json) |
