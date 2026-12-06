@@ -379,8 +379,7 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
     let seen = seen.lock().unwrap();
     let reading = seen
         .iter()
-        .filter(|sample| sample.phase == OpenPhase::Reading)
-        .last()
+        .rfind(|sample| sample.phase == OpenPhase::Reading)
         .expect("the open reports reading the archive");
     // The whole TAR was decoded from far fewer bytes of the file, and the
     // stream records no decoded size, so there is no total.
