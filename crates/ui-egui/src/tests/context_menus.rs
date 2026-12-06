@@ -745,8 +745,12 @@ fn keyboard_context_menu_targets_the_focused_files_row() {
         })
         .map(|(id, node)| {
             if cfg!(target_os = "macos") {
-                assert_eq!(node.is_selected(), Some(true));
                 assert_eq!(node.toggled(), None, "a toggle masks the name in AppKit");
+                assert_eq!(
+                    node.is_selected(),
+                    None,
+                    "AppKit turns AX selection into a click"
+                );
             }
             id
         })

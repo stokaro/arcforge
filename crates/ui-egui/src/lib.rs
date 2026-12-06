@@ -7123,10 +7123,6 @@ impl ArchiveWorkspace {
                                     )
                                 }
                             });
-                            #[cfg(target_os = "macos")]
-                            ui.ctx().accesskit_node_builder(response.id, |node| {
-                                node.set_selected(selected)
-                            });
                             let tip = if let Some(status) = &row.status {
                                 format!(
                                     "{}\n{}",
