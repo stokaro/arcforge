@@ -67,9 +67,11 @@ pub(in crate::archive) enum Route {
     /// Open the bytes `offset..offset + length`.
     #[default]
     Window,
-    /// The provider finds the archive after the program itself, as it does
-    /// for a self-extracting RAR whose position needs its password.
-    AfterProgram,
+    /// The provider opens the archive after the program itself: from
+    /// `start`, where its search during detection found it, or by
+    /// searching again, as for a self-extracting RAR whose position needs
+    /// its password.
+    AfterProgram { start: Option<u64> },
 }
 
 /// One valid way to read a source.
@@ -456,7 +458,7 @@ fn programs(
         };
         budget.charge_read(found.bytes_read)?;
         let (format, label) = provider.format_of("", &[]);
-        let (id, offset, evidence) = match found.archive {
+        let (id, offset, evidence, start) = match found.archive {
             ProgramArchive::None => continue,
             ProgramArchive::At(start) => (
                 format!("{format}@{start}"),
@@ -466,6 +468,7 @@ fn programs(
                     label,
                     group_digits(start)
                 ),
+                Some(start),
             ),
             ProgramArchive::Encrypted => (
                 format!("{format}@program"),
@@ -473,6 +476,7 @@ fn programs(
                 format!(
                     "{label} archive after {kind}; its headers are encrypted, so where it starts shows once it is opened with its password."
                 ),
+                None,
             ),
         };
         interpretations.push(Interpretation {
@@ -484,7 +488,7 @@ fn programs(
             length: length.saturating_sub(offset),
             confidence: Confidence::Structure,
             evidence,
-            route: Route::AfterProgram,
+            route: Route::AfterProgram { start },
         });
     }
     Ok(())

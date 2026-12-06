@@ -17,7 +17,6 @@ use super::super::{
     OpenProgress, OpenProgressSink, open_archive_with_password, open_archive_with_progress,
     preview_entry,
 };
-use super::KEY_DERIVATIONS;
 use super::tests::Scratch;
 
 pub(in crate::archive) const PASSWORD: &str = "derivation";
@@ -30,8 +29,12 @@ pub(in crate::archive) fn password() -> ArchivePassword {
     ArchivePassword::new(PASSWORD.to_owned()).unwrap()
 }
 
+/// RAR 5 key derivations on this thread, through any cache: rars counts
+/// each one it starts, so a parse that derives through a fresh cache counts
+/// as well. The archives here have one salt each, which rars derives on the
+/// calling thread.
 fn derivations() -> usize {
-    KEY_DERIVATIONS.with(std::cell::Cell::get)
+    rars::crypto::rar50_key_derivations()
 }
 
 /// A RAR 5 archive with plain headers and two files encrypted under the
@@ -144,11 +147,20 @@ fn cancel_while_the_password_is_checked_returns_at_once() {
     let path = high_count_archive(&scratch);
     let cancel = CancellationToken::new();
     let (deriving, derivation) = mpsc::channel();
-    let sink = OpenProgressSink::new(move |sample: OpenProgress| {
-        if sample.phase == OpenPhase::Password && sample.steps > 0 {
-            let _ = deriving.send(());
-        }
-    });
+    // When each report of the derivation came: one every 4096 iterations.
+    let steps = Arc::new(Mutex::new(Vec::new()));
+    let sink = {
+        let steps = Arc::clone(&steps);
+        OpenProgressSink::every_report(move |sample: OpenProgress| {
+            if sample.phase == OpenPhase::Password && sample.steps > 0 {
+                let mut steps = steps.lock().unwrap();
+                steps.push(Instant::now());
+                if steps.len() == 3 {
+                    let _ = deriving.send(());
+                }
+            }
+        })
+    };
     let opening = {
         let cancel = cancel.clone();
         thread::spawn(move || {
@@ -171,7 +183,75 @@ fn cancel_while_the_password_is_checked_returns_at_once() {
     let (result, returned) = opening.join().unwrap();
     assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
     let latency = returned.saturating_duration_since(canceled);
-    assert!(latency < Duration::from_millis(100), "{latency:?}");
+    // The derivation sees Cancel at its next report, so the open returns
+    // within about one step of 4096 iterations, then unwinds. A loaded
+    // machine or an unoptimized build makes each step longer: the bound is
+    // twice the longest step seen before Cancel, plus 100 ms to unwind.
+    let longest = steps
+        .lock()
+        .unwrap()
+        .windows(2)
+        .take(2)
+        .map(|pair| pair[1].saturating_duration_since(pair[0]))
+        .max()
+        .unwrap();
+    let bound = longest * 2 + Duration::from_millis(100);
+    assert!(
+        latency < bound,
+        "{latency:?}; a step took up to {longest:?}"
+    );
+}
+
+#[test]
+fn checking_the_headers_again_derives_no_key() {
+    let scratch = Scratch::new();
+    let volumes = header_encrypted_set(&scratch);
+    let snapshot = open_with_password(&volumes[0]).unwrap();
+    // Listings, inventories and filename reviews check the headers again
+    // through the keys the open derived.
+    let before = derivations();
+    snapshot
+        .session
+        .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new())
+        .unwrap();
+    assert_eq!(derivations() - before, 0);
+}
+
+#[test]
+fn a_wrong_password_leaves_no_key_behind() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("files.rar");
+    fs::write(&path, encrypted_files()).unwrap();
+    let snapshot = open_archive_with_password(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+        None,
+    )
+    .unwrap();
+    let wrong = ArchivePassword::new("wrong".to_owned()).unwrap();
+    // The session keeps its keys for as long as the document is open: a
+    // wrong password's key is not among them, so each try derives it.
+    for _ in 0..2 {
+        let before = derivations();
+        let refused = snapshot.unlock(&wrong, None, &CancellationToken::new());
+        assert!(
+            matches!(refused, Err(ArchiveError::WrongPassword { .. })),
+            "{refused:?}"
+        );
+        assert_eq!(derivations() - before, 1);
+    }
+    snapshot
+        .unlock(&password(), None, &CancellationToken::new())
+        .unwrap();
+    // A password forgotten after a read refused it takes its keys along.
+    snapshot.forget_password();
+    let before = derivations();
+    snapshot
+        .unlock(&password(), None, &CancellationToken::new())
+        .unwrap();
+    assert_eq!(derivations() - before, 1);
 }
 
 /// A header-encrypted RAR 5 volume set rars writes into `scratch`: one
@@ -253,4 +333,38 @@ fn a_password_checked_at_open_is_not_derived_again_to_read() {
     .unwrap();
     assert_eq!(data.bytes, "first.txt".repeat(40).into_bytes());
     assert_eq!(derivations() - before, 0, "the read uses the open's key");
+}
+
+#[test]
+fn operations_watching_one_cache_at_once_keep_their_own_watch() {
+    let bytes = encrypted_files();
+    let archive = rars::rar50::Archive::parse(&bytes).unwrap();
+    let header = archive.files().next().unwrap().clone();
+    let watch = super::KeyWatch::default();
+    // Each check derives through a new cache that the same watch sees.
+    let check = || header.password_matches_with(PASSWORD.as_bytes(), &watch.cache());
+    let (sink, seen) = recording();
+    let outer_cancel = CancellationToken::new();
+    let _outer = watch.watch(&sink, &outer_cancel);
+    {
+        let inner_cancel = CancellationToken::new();
+        let _inner = watch.watch(&OpenProgressSink::default(), &inner_cancel);
+        // One operation's Cancel does not stop a derivation another one
+        // still watches.
+        inner_cancel.cancel();
+        assert_eq!(check().unwrap(), Some(true));
+    }
+    // The inner watch ended without ending the outer one.
+    seen.lock().unwrap().clear();
+    assert_eq!(check().unwrap(), Some(true));
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|sample| sample.phase == OpenPhase::Password),
+        "the outer watch still reports"
+    );
+    outer_cancel.cancel();
+    let stopped = check().unwrap_err();
+    assert_eq!(stopped.kind(), rars::ErrorKind::Cancelled);
 }

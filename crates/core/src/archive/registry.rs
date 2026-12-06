@@ -268,14 +268,15 @@ pub trait ArchiveProvider: Send + Sync {
     /// files beside it, such as the other volumes of a set (#84).
     /// `sidecars` resolves them under the open's policy and budget; it is
     /// `None` for a layer that has no files beside it, such as an entry of
-    /// another archive. `after_program` says the archive follows a program,
-    /// as [`Self::open_after_program`] reads it. A provider without
-    /// multi-file archives keeps the default, which ignores `sidecars`.
+    /// another archive. `placement` says whether the archive follows a
+    /// program, as [`Self::open_after_program`] reads it, and where when
+    /// detection found it. A provider without multi-file archives keeps the
+    /// default, which ignores `sidecars` and searches after a program again.
     #[allow(clippy::too_many_arguments)]
     fn open_with_sidecars(
         &self,
         source: ProviderSource,
-        after_program: bool,
+        placement: ArchivePlacement,
         _sidecars: Option<&super::source::SidecarAccess>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
@@ -283,13 +284,13 @@ pub trait ArchiveProvider: Send + Sync {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        if after_program {
-            self.open_after_program_with_progress(
+        match placement {
+            ArchivePlacement::AfterProgram { .. } => self.open_after_program_with_progress(
                 source, policy, limits, cancel, password, progress,
-            )
-        } else {
-            self.open_with_progress(source, policy, limits, cancel, password, progress)
-                .map(Some)
+            ),
+            ArchivePlacement::Whole => self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some),
         }
     }
 
@@ -340,6 +341,17 @@ pub struct ProgramSearch {
     /// Bytes the search read.
     pub bytes_read: u64,
     pub archive: ProgramArchive,
+}
+
+/// Where the archive a provider opens from a file starts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArchivePlacement {
+    /// The file is the archive, read from its start.
+    Whole,
+    /// The archive follows a program, as in a self-extracting archive.
+    /// `start` is where [`ArchiveProvider::locate_after_program`] found it
+    /// during detection; without it the provider searches again.
+    AfterProgram { start: Option<u64> },
 }
 
 /// Whether an archive follows a program, and where.

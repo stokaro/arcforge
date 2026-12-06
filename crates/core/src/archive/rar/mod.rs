@@ -83,8 +83,8 @@ use sha2::{Digest, Sha256};
 
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
-    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProgramArchive, ProgramSearch,
-    ProviderSource, WrittenArchive,
+    ArchiveContents, ArchivePlacement, ArchiveProvider, ArchiveSession, OpenedArchive,
+    ProgramArchive, ProgramSearch, ProviderSource, WrittenArchive,
 };
 use super::source::SidecarAccess;
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
@@ -278,7 +278,7 @@ impl ArchiveProvider for RarProvider {
     fn open_with_sidecars(
         &self,
         source: ProviderSource,
-        after_program: bool,
+        placement: ArchivePlacement,
         sidecars: Option<&SidecarAccess>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
@@ -286,19 +286,24 @@ impl ArchiveProvider for RarProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        // Where detection found the archive after a program, the open
+        // starts there and does not search the program again.
+        let start = match placement {
+            ArchivePlacement::AfterProgram { start } => start,
+            ArchivePlacement::Whole => None,
+        };
         let opened = self.open_found(
             source,
             policy,
             (limits, cancel),
-            None,
+            start,
             password,
             progress,
             sidecars,
         )?;
-        if after_program {
-            Ok(opened)
-        } else {
-            opened.map(Some).ok_or_else(no_archive_after_program)
+        match placement {
+            ArchivePlacement::AfterProgram { .. } => Ok(opened),
+            ArchivePlacement::Whole => opened.map(Some).ok_or_else(no_archive_after_program),
         }
     }
 
@@ -530,8 +535,8 @@ fn no_archive_after_program() -> ArchiveError {
 
 impl RarProvider {
     /// Open the archive in `source`. `start` says where it begins when the
-    /// caller knows, as a save does that wrote it after a program; without
-    /// it the archive is looked for.
+    /// caller knows, as a save does that wrote it after a program, or as
+    /// detection found it; without it the archive is looked for.
     pub(super) fn open_at(
         &self,
         source: ProviderSource,
@@ -612,13 +617,13 @@ impl RarProvider {
                     UnsupportedLayout::EnclosedRarVolume,
                 ));
             };
-            // The set parses every volume, the selected one included,
-            // through readers of its own.
-            drop(archive);
+            // The set keeps the selected volume as it was parsed here and
+            // parses every other volume through readers of its own.
             let set = volumes::open_set(volumes::SetRequest {
                 path: &path,
                 file: file.try_clone()?,
                 start,
+                selected: Some(archive),
                 access,
                 options,
                 limits,
@@ -1752,26 +1757,40 @@ pub(super) struct RarSession {
 }
 
 /// What sees the key derivations of one archive's key cache, which the
-/// archive keeps: while the open runs, its progress sink and its Cancel;
-/// while a later password check runs, that check's Cancel; otherwise
-/// nothing, so the cache never holds a finished open's sink.
+/// archive keeps: each operation that may derive a key watches it while it
+/// runs, with its progress sink and its Cancel. The open watches with its
+/// sink; a later password check or check of the headers with an inactive
+/// sink. When no operation watches, a derivation runs unseen, so the cache
+/// never holds a finished operation's sink.
+///
+/// Operations of one session may run at once, and one derivation can serve
+/// several of them: rars derives a key once for every caller that waits
+/// for it, and may derive on its own threads. So each watch reports every
+/// derivation, and a derivation stops only once every operation watching
+/// is canceled. An operation canceled while another still watches returns
+/// once the derivation it waits for ends, which is at most a few seconds
+/// for the largest count RAR allows.
 #[derive(Clone, Default)]
-struct KeyWatch(Arc<Mutex<Option<(OpenProgressSink, CancellationToken)>>>);
+struct KeyWatch(Arc<Mutex<Vec<KeyWatcher>>>);
+
+/// One operation watching a key cache.
+struct KeyWatcher {
+    id: u64,
+    sink: OpenProgressSink,
+    cancel: CancellationToken,
+}
 
 impl std::fmt::Debug for KeyWatch {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_tuple("KeyWatch")
-            .field(&self.is_watching())
+            .field(&self.watchers())
             .finish()
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    /// RAR 5 key derivations started on this thread, for tests.
-    pub(super) static KEY_DERIVATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+/// Numbers each watch, so a watch that ends removes only itself.
+static NEXT_WATCH: AtomicU64 = AtomicU64::new(0);
 
 impl KeyWatch {
     /// A key cache this watch sees.
@@ -1781,51 +1800,56 @@ impl KeyWatch {
     }
 
     fn observe(&self, progress: KeyDerivationProgress) -> ControlFlow<()> {
-        #[cfg(test)]
-        if progress.done == 0 {
-            KEY_DERIVATIONS.with(|count| count.set(count.get() + 1));
-        }
-        let watching = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((sink, cancel)) = &*watching else {
+        let watchers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if watchers.is_empty() {
             return ControlFlow::Continue(());
-        };
-        if cancel.is_cancelled() {
+        }
+        if watchers.iter().all(|watcher| watcher.cancel.is_cancelled()) {
             return ControlFlow::Break(());
         }
         let sample = OpenProgress::steps(OpenPhase::Password, progress.done, Some(progress.total));
-        if progress.done == progress.total {
-            sink.finish(sample);
-        } else {
-            sink.report(sample);
+        for watcher in watchers.iter() {
+            if progress.done == progress.total {
+                watcher.sink.finish(sample);
+            } else {
+                watcher.sink.report(sample);
+            }
         }
         ControlFlow::Continue(())
     }
 
-    fn is_watching(&self) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+    fn watchers(&self) -> usize {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 
     /// Report to `sink` and stop on `cancel` until the guard drops.
     fn watch(&self, sink: &OpenProgressSink, cancel: &CancellationToken) -> KeyWatching<'_> {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((sink.clone(), cancel.clone()));
-        KeyWatching(self)
+        let id = NEXT_WATCH.fetch_add(1, Ordering::Relaxed);
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(KeyWatcher {
+                id,
+                sink: sink.clone(),
+                cancel: cancel.clone(),
+            });
+        KeyWatching { watch: self, id }
     }
 }
 
-/// Watching a cache's derivations, until dropped.
-struct KeyWatching<'a>(&'a KeyWatch);
+/// One operation watching a cache's derivations, until dropped.
+struct KeyWatching<'a> {
+    watch: &'a KeyWatch,
+    id: u64,
+}
 
 impl Drop for KeyWatching<'_> {
     fn drop(&mut self) {
-        self.0
+        self.watch
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take();
+            .retain(|watcher| watcher.id != self.id);
     }
 }
 
@@ -2395,8 +2419,13 @@ impl ArchiveSession for RarSession {
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let file = self.reopen()?;
         let password = self.password();
+        // The headers are parsed again through the session's keys: a key
+        // the open derived is not derived again for each volume, and one
+        // that must be stops on this check's Cancel.
+        let _watching = self.key_watch.watch(&OpenProgressSink::default(), cancel);
         let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
+            .with_keys(&self.keys)
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.as_ref().map(ArchivePassword::expose);
@@ -2456,10 +2485,9 @@ impl ArchiveSession for RarSession {
         let candidate =
             wanted.or_else(|| (0..self.members.len()).find(|&index| self.has_check_value(index)));
         cancel.check()?;
-        // An open watches the derivation already; a later check watches it
-        // for its own Cancel.
-        let _watching = (!self.key_watch.is_watching())
-            .then(|| self.key_watch.watch(&OpenProgressSink::default(), cancel));
+        // The check watches the derivation for its own Cancel, beside an
+        // open that checks the password it was given.
+        let _watching = self.key_watch.watch(&OpenProgressSink::default(), cancel);
         let checked = match candidate.and_then(|index| self.rar5_header(index)) {
             Some(file) => match file
                 .password_matches_with(password.expose(), &self.keys)
@@ -2483,7 +2511,15 @@ impl ArchiveSession for RarSession {
 
     fn forget_password(&self) {
         if !self.facts.headers_encrypted {
-            *self.password.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            let forgotten = self
+                .password
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            // Nor do the keys derived from it stay.
+            if let Some(forgotten) = forgotten {
+                self.keys.forget(forgotten.password.expose());
+            }
         }
     }
 

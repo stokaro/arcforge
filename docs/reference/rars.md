@@ -10,7 +10,7 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`67566cea721c99f0b32871fc4ccbbbb369d0f633`](https://github.com/stokaro/rars/commit/67566cea721c99f0b32871fc4ccbbbb369d0f633), the head of the `arcforge` branch of stokaro/rars since 6 December 2026; the crate builds as `0.13.2+arcforge` |
+| Pinned commit | [`53fd0ca2dcf147b39fe45602f76ed843a4f58712`](https://github.com/stokaro/rars/commit/53fd0ca2dcf147b39fe45602f76ed843a4f58712), the head of the `arcforge` branch of stokaro/rars since 6 December 2026; the crate builds as `0.13.2+arcforge` |
 | Upstream base | [`b709d091b5df83caf2952abfb6ae527c7a20defe`](https://github.com/bitplane/rars/commit/b709d091b5df83caf2952abfb6ae527c7a20defe), 5 December 2026 (the merge of bitplane/rars#1099), upstream `master` |
 | Before | `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
@@ -988,27 +988,52 @@ check value was derived again to read the file.
 `KeyCache` is public. `KeyCache::with_observer` calls a function before a
 derivation starts, about every 4096 iterations and at its end; returning
 `ControlFlow::Break` stops it, the call that needed the key fails with
-`Error::Cancelled`, and the stopped derivation is not cached.
-`ArchiveReadOptions::keys` gives a parse the cache to use, which the archive
-keeps for its later reads, and `FileHeader::password_matches_with` checks a
-password through a given cache. `Rar50Keys::derive` and the keys it derives
-are unchanged. ArcForge gives every parse of one open one cache, reports its
-derivations as the open's Password phase and stops them on Cancel.
+`Error::Cancelled`, and the stopped derivation is not cached. A call that
+waited for another call's derivation, or found its slot before it was
+dropped, derives the key itself rather than fail with the other call's
+`Cancelled`. `ArchiveReadOptions::keys` gives a parse the cache to use,
+which the archive keeps for its later reads; the format parses
+(`rar50::Archive::parse_with_options` and the rest, and their RAR 1.5 to 4
+counterparts) use it as `ArchiveReader` does. `FileHeader::password_matches_with`
+checks a password through a given cache. `Rar50Keys::derive` and the keys it
+derives are unchanged.
+
+A cache that lives as long as the archive must not keep wrong passwords: a
+RAR 5 key whose check value refuses its password, or whose encrypted
+headers without a check value fail to decrypt, is dropped with the cache's
+copy of the password as soon as the check fails, and so is a RAR 1.5 to 4
+key that decrypts the first encrypted header to garbage.
+`KeyCache::forget` drops every key of a password. A wrong password is
+therefore derived again each time it is tried; upstream's test of a call
+password counts two derivations for two tries.
+
+ArcForge gives every parse of one open one cache, which the session keeps,
+reports its derivations as the open's Password phase and stops them on
+Cancel. A later password check and the checks of the headers that
+listings, inventories and filename reviews make derive through the same
+cache under their own Cancel, and a password a read refused is forgotten
+with its keys.
 
 - Files: `src/key_cache.rs`, `src/crypto/rar50.rs`,
   `src/crypto/rar50/implementation.rs`, `src/error.rs`, `src/lib.rs`
   (`ArchiveReadOptions::keys`), `src/member_reader.rs`, `src/rar50.rs`
-  (`password_matches_with`).
+  (`password_matches_with`, the format parses, the checks that drop a
+  refused key), `src/rar50/extract.rs`, `src/rar15_40.rs`.
 - Tests: in the branch, `src/lib.rs` (`key_cache_extraction_tests`): an
   observer sees a derivation from start to end; a stopped derivation is
-  derived again by the next call; three volumes parsed with one cache
-  derive their key once, and three times without it; a password checked
-  through the parse's cache is not derived again to read. In ArcForge,
-  `crates/core/src/archive/rar/key_derivation_tests.rs`.
-- Evaluation: the KDF's own vectors and the branch's library tests (2,432)
-  pass; the change touches no writer or codec path.
+  derived again by the next call; a stopped derivation does not fail a call
+  on another thread that was not stopped; three volumes parsed with one
+  cache derive their key once, and three times without it; the format
+  parses derive through the cache their options give; a password checked
+  through the parse's cache is not derived again to read; a refused
+  password, checked or tried by a parse, leaves no key in the cache. In
+  ArcForge, `crates/core/src/archive/rar/key_derivation_tests.rs`.
+- Evaluation: the KDF's own vectors and the branch's library tests (2,437)
+  pass; the change touches no writer or codec path. The
+  [evaluation](../verification/rars-evaluation.md) checks its recorded
+  results again at this commit.
 - Issue: #566.
-- Fork commit: [`c7a9570f`](https://github.com/stokaro/rars/commit/c7a9570fd5d043a1c15a3eea3417b9aa21b51115), "key_cache: Report, stop and share RAR 5 key derivations".
+- Fork commit: [`491abfcc`](https://github.com/stokaro/rars/commit/491abfccbac042c85f008b6367b9c17454d91009), "key_cache: Report, stop and share RAR 5 key derivations".
 - Upstream: not offered yet.
 
 ## Retired modifications

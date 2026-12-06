@@ -16,8 +16,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::super::registry::{
-    ArchiveContents, OpenedArchive, ProviderRegistry, ProviderSource, RegisteredProvider,
-    snapshot_id, unrecognized, validate_entry_ids,
+    ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
+    RegisteredProvider, snapshot_id, unrecognized, validate_entry_ids,
 };
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, EntryId,
@@ -612,7 +612,7 @@ fn open_interpretation(
     // The count of the handle a provider keeps open, when it is one.
     let mut held = None;
     let opened = match chosen.route {
-        Route::AfterProgram => {
+        Route::AfterProgram { start } => {
             let host = source.host_window().ok_or_else(unrecognized)??;
             held = host.slot;
             let sidecars = match &parent {
@@ -624,7 +624,7 @@ fn open_interpretation(
             let meter = source_file.meter.clone();
             let attempt = provider.adapter.open_with_sidecars(
                 source_file,
-                true,
+                ArchivePlacement::AfterProgram { start },
                 sidecars.as_ref(),
                 request.policy,
                 &granted,
@@ -936,7 +936,7 @@ fn open_whole(
         .adapter
         .open_with_sidecars(
             source,
-            false,
+            ArchivePlacement::Whole,
             sidecars,
             request.policy,
             &granted,

@@ -3913,7 +3913,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "rars"
 version = "0.13.2+arcforge"
-source = "git+https://github.com/stokaro/rars?rev=67566cea721c99f0b32871fc4ccbbbb369d0f633#67566cea721c99f0b32871fc4ccbbbb369d0f633"
+source = "git+https://github.com/stokaro/rars?rev=53fd0ca2dcf147b39fe45602f76ed843a4f58712#53fd0ca2dcf147b39fe45602f76ed843a4f58712"
 dependencies = [
  "aes",
  "aho-corasick",

@@ -179,8 +179,31 @@ fn a_rar_volume_set_reports_each_volume_with_its_number_and_count() {
             .filter(|&volume| volume != selected_number)
             .collect();
         assert_eq!(read, expected, "{}", selected.display());
+        // Read once, before the set knows its number: the set keeps that
+        // parse rather than read the same headers again.
+        let unnumbered: Vec<&OpenProgress> = seen
+            .iter()
+            .filter(|sample| sample.phase == OpenPhase::Reading && sample.volume == 0)
+            .collect();
+        assert!(!unnumbered.is_empty());
+        assert!(
+            unnumbered
+                .windows(2)
+                .all(|pair| pair[0].bytes <= pair[1].bytes),
+            "{unnumbered:?}"
+        );
     }
     cancel_at(&volumes[0], |sample| sample.volume == 3);
+    // The set's count comes from a listing of its folder, which only an
+    // open that reports has a use for.
+    let listings = || super::super::source::LISTINGS.with(std::cell::Cell::get);
+    let before = listings();
+    open_reporting(&volumes[0], &OpenProgressSink::default()).unwrap();
+    let quiet = listings() - before;
+    let (sink, _seen) = every_report();
+    let before = listings();
+    open_reporting(&volumes[0], &sink).unwrap();
+    assert_eq!(listings() - before, quiet + 1);
 }
 
 #[test]
@@ -259,12 +282,17 @@ fn the_search_for_a_rar_after_a_program_reports_detecting() {
             .iter()
             .all(|sample| sample.total_bytes == Some(scanned) && sample.bytes <= scanned)
     );
-    // Detection searches, then the open: each ends with all it scanned.
-    let ends = detecting
-        .iter()
-        .filter(|sample| sample.bytes == scanned)
-        .count();
-    assert!(ends >= 2, "{detecting:?}");
+    // Detection searches once, and the open starts where it found the
+    // archive: one run that only counts up and ends with all it scanned.
+    assert!(
+        detecting
+            .windows(2)
+            .all(|pair| pair[0].bytes <= pair[1].bytes),
+        "{detecting:?}"
+    );
+    let starts = detecting.iter().filter(|sample| sample.bytes == 0).count();
+    assert_eq!(starts, 1, "{detecting:?}");
+    assert_eq!(detecting.last().unwrap().bytes, scanned, "{detecting:?}");
     // Reading follows the search.
     let first_reading = seen
         .iter()
