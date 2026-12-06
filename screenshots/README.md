@@ -84,6 +84,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
+| [Compact archive views](archive-views/README.md) | List, Flat List, Columns, and Icons selection with detached Preview on GNOME Wayland in light and dark |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
