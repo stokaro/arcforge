@@ -386,8 +386,7 @@ pub(super) fn open(
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);
             if rest > 0 && listing.damage.is_none() {
-                listing.trailing_data |=
-                    !zeros_to_end(&mut input, after, rest, limits.max_read_bytes)?;
+                listing.trailing_data |= !zeros_to_end(&mut input, after, rest)?;
             }
             (listing, None, input.bytes_read(), 0)
         }
@@ -517,17 +516,10 @@ const TRAILING_PIECE: u64 = 1024 * 1024;
 /// from a tape or a disk image padded to its block. Anything else is
 /// reported, never read as members, and turns editing off, as a save would
 /// lose it. The tail is read in pieces to its end, or to its first byte
-/// that is not zero (#543); a background open whose read budget the tail
-/// would pass takes it for data without reading it.
-fn zeros_to_end(
-    input: &mut FileInput,
-    after: u64,
-    rest: u64,
-    max_read: u64,
-) -> Result<bool, ArchiveError> {
-    if input.bytes_read().saturating_add(rest) > max_read {
-        return Ok(false);
-    }
+/// that is not zero (#543), under the open's read budget: a script's read
+/// limit or a background budget the tail passes stops the open there, as
+/// any other read past it does, rather than calling zeros data.
+fn zeros_to_end(input: &mut FileInput, after: u64, rest: u64) -> Result<bool, ArchiveError> {
     let mut piece = vec![0; rest.min(TRAILING_PIECE) as usize];
     let mut offset = after;
     let end = after + rest;
