@@ -286,6 +286,10 @@ pub(super) struct SetRequest<'a, 'o> {
     pub file: File,
     /// Where the archive starts in the selected file.
     pub start: u64,
+    /// The selected file's archive, when the caller has parsed it already:
+    /// the set keeps it, with the reader it was parsed through, rather than
+    /// parse and report the same headers again.
+    pub selected: Option<Archive>,
     pub access: &'a SidecarAccess,
     pub options: ArchiveReadOptions<'o>,
     pub limits: &'a ArchiveLimits,
@@ -645,6 +649,7 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
         path,
         file,
         start,
+        selected: parsed,
         access,
         options,
         limits,
@@ -663,15 +668,18 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
     );
     let selected_file = parts.push_selected(path, file)?;
     let selected_name = path.file_name().map(display_name).unwrap_or_default();
-    // Only the selected file's headers say which volume it is, so this
+    // Only the selected file's headers say which volume it is, so its
     // parse reports no volume number.
-    let selected_archive = parse_volume(
-        &selected_file,
-        start,
-        options,
-        &HeaderProgress::new(progress, Some(selected_file.len().saturating_sub(start))),
-    )
-    .map_err(|error| volume_error(0, &selected_name, &error))?;
+    let selected_archive = match parsed {
+        Some(archive) => archive,
+        None => parse_volume(
+            &selected_file,
+            start,
+            options,
+            &HeaderProgress::new(progress, Some(selected_file.len().saturating_sub(start))),
+        )
+        .map_err(|error| volume_error(0, &selected_name, &error))?,
+    };
     let selected = selected_place(&selected_archive, path)?;
     let mut chain = vec![access.selected];
     // Opening a set is work the user started and can cancel; it has no
@@ -710,14 +718,18 @@ pub(super) fn open_set(request: SetRequest<'_, '_>) -> Result<VolumeSet, Archive
             .map(OsStr::to_owned)
             .unwrap_or_default()
     });
-    reports.found = Some(
-        named_volumes(
-            &first.archive,
-            &first_name,
-            &access.resolver.names(&access.budget)?,
-        )
-        .max(selected as u64 + 1),
-    );
+    // Counting them lists the folder, which only an open that reports
+    // has a use for.
+    if progress.is_active() {
+        reports.found = Some(
+            named_volumes(
+                &first.archive,
+                &first_name,
+                &access.resolver.names(&access.budget)?,
+            )
+            .max(selected as u64 + 1),
+        );
+    }
     let identity = SetIdentity::of(&first.archive);
     let mut order = VolumeOrder::after(&first.archive);
     let mut members = VolumeMembers::new();

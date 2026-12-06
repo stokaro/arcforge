@@ -30,6 +30,8 @@ pub(in crate::archive) mod layout;
 mod nested;
 mod parts;
 mod sidecar;
+#[cfg(test)]
+pub(in crate::archive) use sidecar::LISTINGS;
 pub(in crate::archive) mod split;
 pub(in crate::archive) mod split_zip;
 #[cfg(test)]

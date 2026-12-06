@@ -83,8 +83,8 @@ use sha2::{Digest, Sha256};
 
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
-    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProgramArchive, ProgramSearch,
-    ProviderSource, WrittenArchive,
+    ArchiveContents, ArchivePlacement, ArchiveProvider, ArchiveSession, OpenedArchive,
+    ProgramArchive, ProgramSearch, ProviderSource, WrittenArchive,
 };
 use super::source::SidecarAccess;
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED, EXTRACT_SHARED};
@@ -278,7 +278,7 @@ impl ArchiveProvider for RarProvider {
     fn open_with_sidecars(
         &self,
         source: ProviderSource,
-        after_program: bool,
+        placement: ArchivePlacement,
         sidecars: Option<&SidecarAccess>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
@@ -286,19 +286,24 @@ impl ArchiveProvider for RarProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        // Where detection found the archive after a program, the open
+        // starts there and does not search the program again.
+        let start = match placement {
+            ArchivePlacement::AfterProgram { start } => start,
+            ArchivePlacement::Whole => None,
+        };
         let opened = self.open_found(
             source,
             policy,
             (limits, cancel),
-            None,
+            start,
             password,
             progress,
             sidecars,
         )?;
-        if after_program {
-            Ok(opened)
-        } else {
-            opened.map(Some).ok_or_else(no_archive_after_program)
+        match placement {
+            ArchivePlacement::AfterProgram { .. } => Ok(opened),
+            ArchivePlacement::Whole => opened.map(Some).ok_or_else(no_archive_after_program),
         }
     }
 
@@ -530,8 +535,8 @@ fn no_archive_after_program() -> ArchiveError {
 
 impl RarProvider {
     /// Open the archive in `source`. `start` says where it begins when the
-    /// caller knows, as a save does that wrote it after a program; without
-    /// it the archive is looked for.
+    /// caller knows, as a save does that wrote it after a program, or as
+    /// detection found it; without it the archive is looked for.
     pub(super) fn open_at(
         &self,
         source: ProviderSource,
@@ -612,13 +617,13 @@ impl RarProvider {
                     UnsupportedLayout::EnclosedRarVolume,
                 ));
             };
-            // The set parses every volume, the selected one included,
-            // through readers of its own.
-            drop(archive);
+            // The set keeps the selected volume as it was parsed here and
+            // parses every other volume through readers of its own.
             let set = volumes::open_set(volumes::SetRequest {
                 path: &path,
                 file: file.try_clone()?,
                 start,
+                selected: Some(archive),
                 access,
                 options,
                 limits,
