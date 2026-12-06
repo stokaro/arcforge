@@ -196,7 +196,7 @@ do {
     }
     try key(125)
     _ = try awaitState("The large JPEG did not receive CRC32 verification") {
-        find(window, role: "AXStaticText", label: "848723 bytes · CRC32 verified")
+        find(window, role: "AXStaticText", label: "Previewed 848723 bytes · CRC32 verified")
     }
     stage = "render the large JPEG in Inspector"
     _ = try awaitState("The JPEG's gold endpoint is not visible in Inspector") {
