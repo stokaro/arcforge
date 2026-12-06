@@ -56,8 +56,10 @@ each showed seven intermediate widths and reached their endpoints in
 | [Inspector closing with animation enabled](windows-11-arm64/02-inspector-during-enabled-motion.png) | The Inspector is clipped at the moving divider. Files stays at its original width. |
 
 This replay covers toggling from the toolbar with a loaded document.
-The divider-drag gesture and nondefault scale on this target still need native
-evidence.
+The [125 percent replay in light and dark](../desktop-marquee/README.md#windows-11-arm64-at-125-percent)
+also verifies the 12 toolbar transitions per appearance, both outside releases,
+and restoration of the system animation and display settings. Divider-drag
+measurements at this Windows scale remain open.
 
 ## Files row labels during closure on GNOME Wayland
 
