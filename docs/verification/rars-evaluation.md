@@ -26,7 +26,10 @@ the pinned commit. The checks that need RAR 7.23 or UnRAR 7.23 were not run
 again then. At rars `fda3ff61`, whose level 3 writes new bytes, the same
 check with UnRAR 7.23 for macOS arm64 and RAR still off reproduced 625 of
 the 627 recorded results, UnRAR's verdict on every archive of the write
-plans among them; the two left are official RAR's repairs.
+plans among them; the two left are official RAR's repairs. At rars
+`53fd0ca2`, whose key cache reports and stops RAR 5 key derivations and
+drops a refused password's key (#566) and which changes no writer or codec
+path, the same check on 6 December 2026 reproduced the same 625 results.
 
 ## How to reproduce
 
