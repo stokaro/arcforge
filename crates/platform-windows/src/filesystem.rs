@@ -103,6 +103,26 @@ pub fn file_change_time(file: &fs::File) -> io::Result<i64> {
     Ok(info.ChangeTime)
 }
 
+/// The attributes of the open file or directory, such as
+/// `FILE_ATTRIBUTE_COMPRESSED`. The handle needs `FILE_READ_ATTRIBUTES`.
+pub fn file_attributes(file: &impl AsHandle) -> io::Result<u32> {
+    let mut info = FILE_BASIC_INFO::default();
+    // SAFETY: The open handle is borrowed and the buffer has exactly the
+    // size and alignment required for FileBasicInfo.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_handle().as_raw_handle(),
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.FileAttributes)
+}
+
 /// Open a disk input for attributes only, without following a final reparse
 /// point. The caller can use the same API for a file or a directory.
 pub fn open_input_metadata(path: &Path) -> io::Result<fs::File> {
@@ -183,12 +203,17 @@ fn nt_status(status: NTSTATUS) -> io::Result<()> {
 }
 
 /// Create a directory exclusively and return its handle with attribute access.
-/// The directory inherits its access control from the opened parent.
+/// The directory inherits its access control from the opened parent, and
+/// the handle reads it ([`file_inheritance`]).
 pub fn create_metadata_directory(parent: &impl AsHandle, name: &str) -> io::Result<fs::File> {
     create_directory(
         parent,
         name,
-        FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+        FILE_LIST_DIRECTORY
+            | FILE_TRAVERSE
+            | FILE_READ_ATTRIBUTES
+            | FILE_WRITE_ATTRIBUTES
+            | READ_CONTROL,
         FILE_ATTRIBUTE_NORMAL,
     )
 }
