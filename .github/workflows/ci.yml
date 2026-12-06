@@ -163,7 +163,7 @@ jobs:
           bsdtar --version
       - name: Install Linux native capture display
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
+        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin desktop-file-utils dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --target "$TARGET"
       - name: Select the AppKit toolbar SDK for macOS packages
@@ -230,10 +230,12 @@ jobs:
       - name: RAR tests against official UnRAR
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar
-      - name: Test Linux native alert ownership checks
+      - name: Test Linux native alert ownership and ZIP launch
         if: runner.os == 'Linux'
         # -B keeps the worktree clean: bundles and captures refuse a dirty source.
-        run: python3 -B -m unittest discover -s scripts -p test_capture_linux_dialog.py -v
+        run: |
+          python3 -B -m unittest discover -s scripts -p test_capture_linux_dialog.py -v
+          python3 -B scripts/test_linux_desktop_entry.py -v
       - name: Verify the shared automation contract
         run: |
           cargo build --locked --target "$TARGET" -p arcforge-cli

@@ -31,6 +31,12 @@ An installation can put the executable on `PATH` and install the contents of
 `share/` under an XDG data directory such as `~/.local/share`. The portable
 archive does not install these files on extraction.
 
+The installed Linux desktop entry lists ArcForge as an **Open With** choice
+for ZIP archives. It passes one local path to ArcForge after the option
+separator. Installing the entry registers the capability and leaves the
+user's default handler preference in place.
+[Freedesktop desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)
+
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
 as the source for the asset catalog and ICNS bundle icon displayed by Finder.
 The macOS bundle also includes [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
