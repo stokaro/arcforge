@@ -1173,6 +1173,9 @@ impl ArchiveWorkspace {
             return;
         }
         let first = !pending.shown;
+        if first && pending.return_focus.is_none() {
+            pending.return_focus = context.memory(|memory| memory.focused());
+        }
         pending.shown = true;
         let menu = pending.menu.clone();
         let rows = drawn_rows(&menu, pending.submenu);
@@ -1194,6 +1197,10 @@ impl ArchiveWorkspace {
                 input.consume_key(none, egui::Key::Escape),
             )
         });
+        if down || up || right || left {
+            // The menu owns arrows, including wrapping and submenu navigation.
+            context.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+        }
         if down || up {
             pending.focus = step_focus(pending.focus, &enabled, down);
         }
@@ -1302,6 +1309,7 @@ impl ArchiveWorkspace {
                                 );
                                 if reveal_focus && focused {
                                     response.scroll_to_me(None);
+                                    response.request_focus();
                                 }
                                 if over && row.selectable() {
                                     hovered = Some(index);

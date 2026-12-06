@@ -340,9 +340,41 @@ fn the_drawn_menu_follows_the_arrow_keys_and_runs_the_item_on_return() {
 fn a_tall_drawn_menu_reveals_its_last_command_to_the_keyboard_and_wheel() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
+    context.enable_accesskit();
     let mut workspace = moving_workspace(&fixture, &context);
     let size = egui::vec2(520.0, 280.0);
-    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let first = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let header = first
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::ColumnHeader && node.label() == Some("Name")
+        })
+        .expect("the Name heading")
+        .0;
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        0,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: header,
+                data: None,
+            },
+        )],
+    );
+    assert_eq!(
+        context
+            .memory(|memory| memory.focused())
+            .map(|id| id.accesskit_id()),
+        Some(header)
+    );
     let mut entries = (1..=16)
         .map(|index| MenuEntry::Item {
             title: format!("Test menu command {index}"),
@@ -401,6 +433,17 @@ fn a_tall_drawn_menu_reveals_its_last_command_to_the_keyboard_and_wheel() {
         visible_text(&focus, last).is_some(),
         "wrapping up reveals the focused command"
     );
+    let tree = focus.platform_output.accesskit_update.unwrap();
+    let command = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(last))
+        .unwrap()
+        .0;
+    assert_eq!(
+        tree.focus, command,
+        "keyboard highlight must expose the same focus to assistive technology"
+    );
     native_workspace_frame(
         &context,
         &mut workspace,
@@ -409,6 +452,12 @@ fn a_tall_drawn_menu_reveals_its_last_command_to_the_keyboard_and_wheel() {
         vec![key(egui::Key::Enter)],
     );
     assert!(workspace.drawn_menu.is_none());
+    assert_eq!(
+        context
+            .memory(|memory| memory.focused())
+            .map(|id| id.accesskit_id()),
+        Some(header)
+    );
     assert_eq!(workspace.selection_count(), workspace.rows.len());
 
     workspace.clear_selection();

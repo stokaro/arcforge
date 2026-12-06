@@ -994,9 +994,12 @@ keyboard input. **Shift+F10** remains the archive row menu shortcut.
 
 Linux context menus and command-strip popups fit inside the window at large
 app zoom. A long menu has a scrollbar and accepts wheel input. Arrow keys
-reveal the highlighted command when it moves offscreen. Each submenu opens
-at the top, and returning restores the parent menu's scroll position.
-[Compact View popup replay](../../screenshots/linux-compact-menu/README.md)
+reveal the highlighted command when it moves offscreen and expose its focus
+to assistive technology. The popup restores the previous focus when it
+dispatches a command or closes on Escape. Each submenu opens at the top, and
+returning restores the parent menu's scroll position.
+[Compact View popup replay](../../screenshots/linux-compact-menu/README.md) ·
+[Compact toolbar overflow replay](../../screenshots/compact-toolbar-overflow/README.md)
 
 The portable application menu also fits inside a short window. File
 opens at its first command after dismissal or after switching from a
