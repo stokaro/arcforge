@@ -1,0 +1,102 @@
+name: Replay icon name input on macOS and Windows
+
+on:
+  push:
+    branches: [probe/native-icon-name-input]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 379e2cab2f15601b96737b275ad661f69ad26749
+
+jobs:
+  native-input:
+    name: Icon names on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            cache: native-gui-macos-26
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            cache: x86_64-pc-windows-msvc
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product -> target
+          key: ${{ matrix.cache }}
+          save-if: false
+      - name: Build the verified product snapshot
+        working-directory: product
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --short)"
+          cargo build --locked -p arcforge --target "$TARGET"
+      - name: Set up the Windows OpenGL driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: product
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Write the synthetic fixture and build record
+        env:
+          OUTPUT: ${{ runner.temp }}/icon-name-input
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo
+
+          output = Path(os.environ['OUTPUT'])
+          output.mkdir()
+          with ZipFile(output / 'Icon Names.zip', 'x') as fixture:
+              fixture.writestr(ZipInfo('Travel/City.txt', (2026, 1, 15, 10, 30, 0)), b'Road and rail map.\n')
+          (output / 'build-info.json').write_text(json.dumps({
+              'source_commit': os.environ['SOURCE'], 'target': os.environ['TARGET'],
+              'source_dirty': False, 'profile': 'debug',
+              'compiler': subprocess.check_output(['rustc', '--version'], text=True).strip(),
+          }, indent=2) + '\n')
+          PY
+      - name: Replay name input using Quartz events
+        if: runner.os == 'macOS'
+        run: |
+          out="$RUNNER_TEMP/icon-name-input"
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
+          "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$out/display.json"
+          swiftc scripts/probe_macos_archive_icon_names.swift -o "$RUNNER_TEMP/arcforge-icon-input"
+          "$RUNNER_TEMP/arcforge-icon-input" "$PWD/product/target/$TARGET/debug/arcforge" "$out"
+      - name: Replay name input using Win32 events
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'icon-name-input'
+          $exe = Join-Path $PWD "product/target/$env:TARGET/debug/arcforge.exe"
+          ./scripts/probe_windows_archive_icon_names.ps1 -Application $exe -Output $out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: icon-name-input-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/icon-name-input/*.png
+            ${{ runner.temp }}/icon-name-input/*.json
+          retention-days: 7
