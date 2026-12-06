@@ -1233,7 +1233,7 @@ fn reading_metadata_reports_progress_and_can_be_canceled() {
         preview_extraction_with_progress(
             &snapshot,
             &ExtractionSelection::All,
-            &folder.path(&format!("review-{kind:?}")),
+            &folder.path(&format!("review-{}", kind.name())),
             &choosing(AppleDoubleChoice::Skip),
             &ExtractionLimits::default(),
             &CancellationToken::new(),
@@ -1251,7 +1251,7 @@ fn reading_metadata_reports_progress_and_can_be_canceled() {
         // stops it before anything is written or remembered.
         let fresh = open(&path);
         let cancel = CancellationToken::new();
-        let output = folder.path(&format!("canceled-{kind:?}"));
+        let output = folder.path(&format!("canceled-{}", kind.name()));
         let result = extract_archive_with(
             &fresh,
             &ExtractionSelection::All,
@@ -1300,7 +1300,7 @@ fn keep_does_not_read_members_first() {
         let preview = preview_extraction_with_progress(
             &snapshot,
             &ExtractionSelection::All,
-            &folder.path(&format!("keep-review-{kind:?}")),
+            &folder.path(&format!("keep-review-{}", kind.name())),
             &choosing(AppleDoubleChoice::Keep),
             &ExtractionLimits::default(),
             &CancellationToken::new(),
@@ -1325,7 +1325,7 @@ fn keep_does_not_read_members_first() {
         );
 
         let fresh = open(&path);
-        let output = folder.path(&format!("keep-{kind:?}"));
+        let output = folder.path(&format!("keep-{}", kind.name()));
         let report = extract(
             &fresh,
             ExtractionSelection::All,

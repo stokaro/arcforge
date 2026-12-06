@@ -112,33 +112,33 @@ fn a_high_iteration_count_reports_while_the_password_is_checked() {
     .unwrap();
     assert_eq!(snapshot.entries.len(), 2);
     let seen = seen.lock().unwrap();
-    let password: Vec<&OpenProgress> = seen
+    let checking: Vec<&OpenProgress> = seen
         .iter()
         .filter(|sample| sample.phase == OpenPhase::Password)
         .collect();
     let total = (1 << HIGH_COUNT) + 32;
-    assert!(password.len() >= 2, "{seen:?}");
-    assert_eq!(password[0].steps, 0);
+    assert!(checking.len() >= 2, "{seen:?}");
+    assert_eq!(checking[0].steps, 0);
     assert!(
-        password
+        checking
             .iter()
             .all(|sample| sample.total_steps == Some(total)),
-        "{password:?}"
+        "{checking:?}"
     );
     assert!(
-        password
+        checking
             .windows(2)
             .all(|pair| pair[0].steps <= pair[1].steps),
-        "{password:?}"
+        "{checking:?}"
     );
     assert!(
-        password
+        checking
             .iter()
             .any(|sample| (1..total).contains(&sample.steps)),
-        "no report while the key was derived: {password:?}"
+        "no report while the key was derived: {checking:?}"
     );
     // The derivation's end is reported.
-    assert_eq!(password.last().unwrap().steps, total);
+    assert_eq!(checking.last().unwrap().steps, total);
 }
 
 #[test]
