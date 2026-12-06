@@ -18,15 +18,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
           persist-credentials: false
       - name: Build the clean product candidate
         run: |
           set -euo pipefail
-          product="$RUNNER_TEMP/product"
+          product="$GITHUB_WORKSPACE/product"
           output="$RUNNER_TEMP/jpeg-replay"
           mkdir "$output"
-          git worktree add --detach "$product" "$SOURCE"
           (
             cd "$product"
             test "$(git rev-parse HEAD)" = "$SOURCE"
