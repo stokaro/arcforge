@@ -294,6 +294,132 @@ fn a_private_copy_shows_how_far_it_has_come() {
     assert!(status.contains(" of "), "{status}");
 }
 
+/// Bytes decoded, such as the TAR in a `.tar.gz` or the files before an
+/// entry of a solid archive, show apart from the file's bytes, with their
+/// total only where the archive records it and never as a percentage
+/// (#564).
+#[test]
+fn decoded_bytes_show_apart_from_the_files_bytes() {
+    use arcforge_core::archive::{OpenPhase, OpenProgress};
+    let listing = OpenProgress {
+        entries: 1200,
+        ..OpenProgress::bytes(OpenPhase::Reading, 3 * 1024 * 1024, Some(10 * 1024 * 1024))
+    }
+    .decoded(45 * 1024 * 1024, None);
+    let status = open_progress_status(&listing);
+    assert!(reports_open_progress(&status), "{status}");
+    assert_eq!(
+        status,
+        "Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB · 45.0 MiB decoded"
+    );
+    let copying = OpenProgress::bytes(OpenPhase::Copying, 0, Some(12 * 1024 * 1024))
+        .decoded(180 * 1024 * 1024, None);
+    assert_eq!(
+        open_progress_status(&copying),
+        "Copying the archive to a private file… 0 B of 12.0 MiB · 180.0 MiB decoded to reach it"
+    );
+    let known = open_progress_status(&copying.decoded(180 * 1024 * 1024, Some(256 * 1024 * 1024)));
+    assert!(
+        known.ends_with(" · 180.0 MiB of 256.0 MiB decoded to reach it"),
+        "{known}"
+    );
+    assert!(!status.contains('%') && !known.contains('%'));
+}
+
+/// Opening a `.tar.gz` shows the TAR decoded apart from the compressed
+/// bytes read, while the huge member in it is passed. The window keeps
+/// only the latest report and the core sends one at most every 100 ms, so
+/// a fast machine reads the whole stream between two of them: the job's
+/// own reports are checked, where the last of the reading phase always
+/// arrives, and then the status the window makes of them.
+#[test]
+fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
+    use arcforge_core::archive::OpenPhase;
+    use std::io::Write as _;
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("huge.tar.gz");
+    let tar = ustar(&[
+        ("huge.bin", &vec![0x5a; 4 << 20]),
+        ("after.txt", b"after\n"),
+    ]);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&tar).unwrap();
+    let compressed = encoder.finish().unwrap();
+    assert!(compressed.len() * 100 < tar.len());
+    fs::write(&path, &compressed).unwrap();
+    let request = jobs::Request {
+        ticket: jobs::Ticket {
+            generation: 1,
+            request: 1,
+        },
+        order: Default::default(),
+        cancel: CancellationToken::new(),
+        zip_write_profile: Default::default(),
+        task: jobs::Task::Open {
+            path,
+            policy: FilenamePolicy::default(),
+            preferences: None,
+            how: jobs::OpenAs::Document,
+            mode: ViewMode::Outline,
+            password: None,
+            open_as: None,
+            sidecars: Vec::new(),
+            memory: None,
+        },
+    };
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let report: jobs::ReportProgress = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |progress| {
+            if let jobs::JobProgress::Open(sample) = progress {
+                seen.lock().unwrap().push(sample);
+            }
+        })
+    };
+    assert!(jobs::execute(&request, &report).is_ok());
+    let seen = seen.lock().unwrap();
+    let reading = seen
+        .iter()
+        .rfind(|sample| sample.phase == OpenPhase::Reading)
+        .expect("the open reports reading the archive");
+    // The whole TAR was decoded from far fewer bytes of the file, and the
+    // stream records no decoded size, so there is no total.
+    assert_eq!(reading.decoded_bytes, tar.len() as u64, "{reading:?}");
+    assert_eq!(reading.total_decoded_bytes, None);
+    assert_eq!(reading.bytes, compressed.len() as u64);
+    let status = open_progress_status(reading);
+    assert!(
+        status.starts_with("Reading archive metadata… ") && status.ends_with(" decoded"),
+        "{status}"
+    );
+    assert!(!status.contains('%'), "{status}");
+}
+
+/// A TAR of `members`, each a file with a ustar header.
+fn ustar(members: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut tar = Vec::new();
+    for (name, data) in members {
+        let mut header = [0_u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..107].copy_from_slice(b"0000644");
+        header[108..115].copy_from_slice(b"0000000");
+        header[116..123].copy_from_slice(b"0000000");
+        header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        header[136..147].copy_from_slice(b"00000000000");
+        header[148..156].copy_from_slice(b"        ");
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+        header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        tar.extend_from_slice(&header);
+        tar.extend_from_slice(data);
+        tar.resize(tar.len().next_multiple_of(512), 0);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    tar
+}
+
 /// A password's key derivation reads nothing; the status says what it is
 /// and how far it has come, and never 100% before the next phase.
 #[test]

@@ -11,12 +11,13 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use super::super::{ArchiveError, CancellationToken};
-use super::{MAX_DECODER_MEMORY, StreamFailure, StreamFormat, lzw};
+use super::super::{ArchiveError, CancellationToken, DecoderMemory};
+use super::{StreamFailure, StreamFormat, lzw};
 
-const CHUNK: usize = 64 * 1024;
-/// The longest gzip name or comment the header facts keep.
-const MAX_HEADER_TEXT: usize = 1024;
+pub(super) const CHUNK: usize = 64 * 1024;
+/// The most of a gzip file name or comment that Info shows. The whole text
+/// stays in the file, and a save copies all of it.
+const SHOWN_HEADER_TEXT: usize = 1024;
 
 /// The limits one decode runs under. Each limit's name is the text of the
 /// [`StreamFailure::Limit`] it produces.
@@ -31,6 +32,11 @@ pub struct DecodeBudget<'a> {
     pub deadline: Option<Instant>,
     pub time_limit: &'a str,
     pub cancel: &'a CancellationToken,
+    /// What a member's dictionary or window may take.
+    pub memory: DecoderMemory,
+    /// The payload's size where the stream records it ([`StreamFacts`]):
+    /// output stops there, so no window holds more than that.
+    pub recorded_size: Option<u64>,
 }
 
 impl DecodeBudget<'_> {
@@ -39,6 +45,107 @@ impl DecodeBudget<'_> {
         self.deadline
             .is_some_and(|deadline| Instant::now() >= deadline)
     }
+
+    /// The most data one member decodes here: the payload's size where
+    /// `size` or the stream gives it, and what the decoder decodes before
+    /// output stops at `max_output`, at most a chunk past it. A window
+    /// never holds more than the data decoded so far.
+    fn data_bound(&self, size: Option<u64>) -> Option<u64> {
+        let data = size.or(self.recorded_size).map(|size| size.max(MIN_WINDOW));
+        let output =
+            (self.max_output < u64::MAX).then(|| self.max_output.saturating_add(CHUNK as u64));
+        data.into_iter().chain(output).min()
+    }
+
+    /// Refuse a member that needs `needed` bytes, before anything is
+    /// allocated, when the caller does not allow that much.
+    fn take(&self, needed: u64) -> Result<(), StreamFailure> {
+        match self.memory.limit_for(needed) {
+            None => Ok(()),
+            Some(limit) => Err(StreamFailure::Memory { needed, limit }),
+        }
+    }
+
+    /// The window an lzip member is given for a dictionary of `declared`
+    /// bytes: cut to the data it decodes ([`data_bound`]). The decoder
+    /// never grows its window past it.
+    ///
+    /// [`data_bound`]: Self::data_bound
+    fn lzip_window(&self, declared: u64) -> u64 {
+        self.data_bound(None)
+            .map_or(declared, |bound| declared.min(bound))
+    }
+
+    /// The memory an XZ block whose LZMA2 dictionary takes `declared`
+    /// bytes ([`xz_block_memory`]) takes here: the decoder grows its window
+    /// with the data, so where the data is bounded, no more than
+    /// [`grown_window`] of it and its state.
+    fn xz_memory(&self, declared: u64) -> u64 {
+        self.data_bound(None).map_or(declared, |size| {
+            declared.min(grown_window(size).saturating_add(LZMA_STATE))
+        })
+    }
+
+    /// The memory an `.lzma` stream with a dictionary of `dictionary`
+    /// bytes and `lc_lp` literal bits takes here: the decoder grows its
+    /// window with the data to [`grown_window`] of it at most.
+    fn lzma_alone_memory(&self, dictionary: u64, size: Option<u64>, lc_lp: u32) -> u64 {
+        let window = self
+            .data_bound(size)
+            .map_or(dictionary, |bound| dictionary.min(grown_window(bound)));
+        lzma_memory(window, lc_lp)
+    }
+
+    /// What decoding takes at most for a part that declares `declared`
+    /// bytes, in the terms of [`declared_memory`].
+    pub(in crate::archive) fn memory_for(&self, format: StreamFormat, declared: u64) -> u64 {
+        match format {
+            StreamFormat::Xz => self.xz_memory(declared),
+            StreamFormat::Lzip => lzma_memory(self.lzip_window(declared), LZIP_LC_LP),
+            _ => declared,
+        }
+    }
+}
+
+/// The smallest dictionary the LZMA decoders keep.
+const MIN_WINDOW: u64 = 4096;
+
+/// The LZMA decoder's state besides its window and literal tables: the
+/// other probabilities and the range decoder, as lzma-rust2 counts them
+/// for LZMA2.
+const LZMA_STATE: u64 = 40 * 1024;
+
+/// lzip fixes lc 3 and lp 0.
+const LZIP_LC_LP: u32 = 3;
+
+/// What lzma-rust2 takes for an LZMA window of `window` bytes with
+/// `lc_lp` literal context and position bits: the window, which it grows
+/// with the data and never past this size, and the literal probabilities,
+/// 0x300 of two bytes for each literal state.
+fn lzma_memory(window: u64, lc_lp: u32) -> u64 {
+    let literals = (0x300_u64 * 2) << lc_lp.min(12);
+    window.saturating_add(literals).saturating_add(LZMA_STATE)
+}
+
+/// What lzma-rust2 counts for an XZ block's LZMA2 dictionary of `dictionary`
+/// bytes, as it compares it with its memory limit: the dictionary rounded
+/// up to 16 bytes, at least 4 KiB, and 40 KiB of state.
+fn xz_block_memory(dictionary: u32) -> u64 {
+    let rounded = if dictionary >= u32::MAX - 15 {
+        u32::MAX
+    } else {
+        (dictionary.max(4096) + 15) & !15
+    };
+    (40 + u64::from(rounded / 1024)) * 1024
+}
+
+/// The most an LZMA2 window grows to for `size` bytes of output: it
+/// doubles from 64 KiB to a chunk past the output at most, so up to twice
+/// the data.
+fn grown_window(size: u64) -> u64 {
+    size.saturating_add(CHUNK as u64)
+        .checked_next_power_of_two()
+        .unwrap_or(u64::MAX)
 }
 
 /// A complete decode.
@@ -58,11 +165,13 @@ pub struct Decoded {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct StreamFacts {
     pub format: StreamFormat,
-    /// The name a gzip header stores, read as ISO 8859-1. Shown; never used
-    /// to choose an output path.
+    /// The name a gzip header stores, read as ISO 8859-1, its first 1,024
+    /// bytes and an ellipsis when it is longer. Shown; never used to choose
+    /// an output path.
     pub stored_name: Option<String>,
     /// A gzip header's modification time in seconds since 1970.
     pub stored_modified: Option<i64>,
+    /// The gzip comment, shown as the name is.
     pub stored_comment: Option<String>,
     /// What the format checks, in words.
     pub check: Option<&'static str>,
@@ -75,6 +184,12 @@ pub struct StreamFacts {
     pub members: Option<u64>,
     /// The CRC-32 of the whole payload, where one lzip member records it.
     pub crc32: Option<u32>,
+    /// The memory decoding the first member takes for its dictionary or
+    /// window and its tables, where the headers say, as the decoder's
+    /// library allocates it: the declared size, or less where the recorded
+    /// payload size is smaller. Later members are checked before an
+    /// extraction or a test starts ([`declared_memory`]).
+    pub decoder_memory: Option<u64>,
     /// The first header's fields a writer keeps or reports changing.
     #[serde(skip)]
     pub(in crate::archive) header: StreamHeader,
@@ -107,8 +222,8 @@ pub(in crate::archive) struct StreamHeader {
 /// A gzip member's header (RFC 1952).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::archive) struct GzipFields {
-    pub name: Option<Vec<u8>>,
-    pub comment: Option<Vec<u8>>,
+    pub name: Option<HeaderText>,
+    pub comment: Option<HeaderText>,
     pub modified: u32,
     pub extra: Option<Vec<u8>>,
     /// The operating system byte.
@@ -119,13 +234,33 @@ pub(in crate::archive) struct GzipFields {
     pub text: bool,
     /// The header carries a CRC-16 of itself.
     pub header_crc: bool,
-    /// The name and the comment were read whole: neither is longer than
-    /// the 1024 bytes kept of each.
-    pub complete: bool,
-    /// Only the fixed fields were read: the time, the extra flags, the
-    /// operating system and the flags. The header is longer than a facts
-    /// read takes, so its name, comment and extra field are unknown.
-    pub unread: bool,
+}
+
+/// A gzip file name or comment: text ended by a zero byte, of any length
+/// (RFC 1952 sets none). Only where it is and what it holds are kept, so a
+/// header of any length costs a few bytes of memory; a save copies the text
+/// from the file as a stream.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::archive) struct HeaderText {
+    /// Where the text starts in the file.
+    pub offset: u64,
+    /// Its length in bytes, without the zero byte that ends it.
+    pub length: u64,
+    /// Its first bytes, at most [`SHOWN_HEADER_TEXT`], for Info.
+    pub shown: Vec<u8>,
+    /// The CRC-32 of the whole text, which a save checks as it copies it.
+    pub crc32: u32,
+}
+
+impl HeaderText {
+    /// The text as Info shows it: ISO 8859-1, cut after 1,024 bytes.
+    fn display(&self) -> String {
+        let mut text = latin1(&self.shown);
+        if self.length > self.shown.len() as u64 {
+            text.push('…');
+        }
+        text
+    }
 }
 
 /// The reader every codec reads from.
@@ -329,6 +464,13 @@ impl Output<'_> {
         if written > self.budget.max_output {
             return Err(StreamFailure::limit(self.budget.output_limit));
         }
+        // A window grows with the output: stopping at the recorded size
+        // keeps it within the memory that size was checked for.
+        if self.budget.recorded_size.is_some_and(|size| written > size) {
+            return Err(StreamFailure::CheckMismatch {
+                check: "recorded size",
+            });
+        }
         self.sink.write_all(bytes).map_err(sink_failure)?;
         self.written = written;
         (self.progress)(written);
@@ -493,21 +635,34 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
     } else {
         None
     };
-    let mut complete = true;
-    let mut text = |input: &mut Input<'_>| -> Result<Vec<u8>, StreamFailure> {
-        let mut kept = Vec::new();
+    // The text is passed a buffer at a time, so a header of any length
+    // reads in fixed memory; each refill checks Cancel and the deadline.
+    let mut text = |input: &mut Input<'_>| -> Result<HeaderText, StreamFailure> {
+        let mut text = HeaderText {
+            offset: input.position,
+            ..HeaderText::default()
+        };
+        let mut digest = crc32fast::Hasher::new();
         loop {
-            let mut byte = [0];
-            input.read_exact_or_truncated(&mut byte)?;
-            crc.update(&byte);
-            if byte[0] == 0 {
-                return Ok(kept);
+            let bytes = input.available()?;
+            if bytes.is_empty() {
+                return Err(StreamFailure::Truncated);
             }
-            if kept.len() < MAX_HEADER_TEXT {
-                kept.push(byte[0]);
-            } else {
-                complete = false;
+            let end = bytes.iter().position(|&byte| byte == 0);
+            let part = &bytes[..end.unwrap_or(bytes.len())];
+            crc.update(part);
+            digest.update(part);
+            let room = SHOWN_HEADER_TEXT - text.shown.len();
+            text.shown.extend_from_slice(&part[..room.min(part.len())]);
+            text.length += part.len() as u64;
+            let used = part.len();
+            if end.is_some() {
+                crc.update(&[0]);
+                input.consume(used + 1);
+                text.crc32 = digest.finalize();
+                return Ok(text);
             }
+            input.consume(used);
         }
     };
     let name = if flags & 0x08 != 0 {
@@ -538,24 +693,7 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
         xfl: fixed[8],
         text: flags & 0x01 != 0,
         header_crc: flags & 0x02 != 0,
-        complete,
-        unread: false,
     })
-}
-
-/// The whole header of the gzip member that starts `file`, however long
-/// its name, comment and extra field are, under the read budget, the
-/// deadline and cancellation. For a stream already decoded, whose header
-/// is known to end; `read_facts` stops after about 70 KB of it.
-pub(in crate::archive) fn read_gzip_header(
-    file: &mut (impl Read + Seek),
-    budget: &DecodeBudget<'_>,
-) -> Result<GzipFields, StreamFailure> {
-    file.seek(SeekFrom::Start(0))
-        .map_err(|error| StreamFailure::Io {
-            detail: error.to_string(),
-        })?;
-    gzip_header(&mut Input::new(file, *budget))
 }
 
 fn gzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
@@ -708,6 +846,25 @@ fn xz_error(error: &io::Error) -> StreamFailure {
     }
 }
 
+/// What stopped an XZ stream: a block whose dictionary needs more memory
+/// than the caller allows, named with the amount, or [`xz_error`].
+fn xz_failure(
+    decoder: &lzma_rust2::XzStream,
+    error: &io::Error,
+    budget: &DecodeBudget<'_>,
+) -> StreamFailure {
+    if error.kind() == io::ErrorKind::OutOfMemory
+        && let Some(kib) = decoder.memory_usage()
+    {
+        let needed = budget.xz_memory(u64::from(kib) * 1024);
+        return StreamFailure::Memory {
+            needed,
+            limit: budget.memory.refusal(needed),
+        };
+    }
+    xz_error(error)
+}
+
 const XZ_MAGIC: [u8; 6] = [0xfd, b'7', b'z', b'X', b'Z', 0];
 
 /// The check type in an XZ stream header: none, CRC32, CRC64 or SHA-256.
@@ -730,7 +887,16 @@ fn xz(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), Str
             },
         );
     }
-    let memory = u32::try_from(MAX_DECODER_MEMORY / 1024).unwrap_or(u32::MAX);
+    // The decoder compares each block's dictionary with this limit before
+    // it allocates the block's window. The window grows with the data, so
+    // with a recorded size, or an output bound, within what the caller
+    // allows no block can take more, whatever its dictionary.
+    let budget = output.budget;
+    let allowance = budget.memory.allowance();
+    let memory = match budget.data_bound(None) {
+        Some(size) if grown_window(size).saturating_add(LZMA_STATE) <= allowance => u32::MAX,
+        _ => u32::try_from(allowance / 1024).unwrap_or(u32::MAX - 1),
+    };
     let mut buffer = vec![0; CHUNK];
     let mut streams = 0_u64;
     let mut checked = true;
@@ -749,7 +915,7 @@ fn xz(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), Str
             };
             let result = decoder
                 .process(available, &mut buffer, action)
-                .map_err(|error| xz_error(&error))?;
+                .map_err(|error| xz_failure(&decoder, &error, &budget))?;
             input.consume(result.bytes_consumed);
             output.write(&buffer[..result.bytes_produced])?;
             if !header_seen && decoder.streams_started() > 0 {
@@ -813,6 +979,14 @@ fn lzma_error(error: &io::Error) -> StreamFailure {
     }
 }
 
+/// The literal context and position bits an LZMA properties byte codes,
+/// added: what the literal probabilities grow with.
+fn lzma_lc_lp(properties: u8) -> u32 {
+    let lc = properties % 9;
+    let lp = (properties / 9) % 5;
+    u32::from(lc + lp)
+}
+
 /// An `.lzma` header: properties, dictionary size and declared size.
 fn lzma_header(header: &[u8]) -> Option<(u8, u32, Option<u64>)> {
     let header: &[u8; 13] = header.get(..13)?.try_into().ok()?;
@@ -830,18 +1004,21 @@ fn lzma_alone(
     output: &mut Output<'_>,
 ) -> Result<(u64, bool), StreamFailure> {
     let header = input.peek(13)?;
-    let (_, dictionary, size) = lzma_header(header).ok_or_else(|| {
+    let (properties, dictionary, size) = lzma_header(header).ok_or_else(|| {
         if header.len() < 13 {
             StreamFailure::Truncated
         } else {
             StreamFailure::damaged("the file does not start with an LZMA header")
         }
     })?;
-    if u64::from(dictionary) > MAX_DECODER_MEMORY {
-        return Err(StreamFailure::limit("decoder memory"));
-    }
-    let memory = u32::try_from(MAX_DECODER_MEMORY / 1024).unwrap_or(u32::MAX);
-    let mut decoder = lzma_rust2::LzmaReader::new_mem_limit(&mut *input, memory, None)
+    // The decoder grows its window with the data, so a declared size
+    // bounds it.
+    output.budget.take(output.budget.lzma_alone_memory(
+        u64::from(dictionary),
+        size,
+        lzma_lc_lp(properties),
+    ))?;
+    let mut decoder = lzma_rust2::LzmaReader::new_mem_limit(&mut *input, u32::MAX, None)
         .map_err(|error| lzma_error(&error))?;
     // At a declared size, require the range coder's finished state, as
     // liblzma does, and accept an end marker after the last byte.
@@ -914,15 +1091,16 @@ fn lzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
                 });
             }
         };
-        if u64::from(dictionary) > MAX_DECODER_MEMORY {
-            return Err(StreamFailure::limit("decoder memory"));
-        }
+        // A member holds no more than the payload, so a dictionary larger
+        // than that is cut to it, and the window never grows past it.
+        let window = output.budget.lzip_window(u64::from(dictionary));
+        output.budget.take(lzma_memory(window, LZIP_LC_LP))?;
+        let window = u32::try_from(window).unwrap_or(dictionary).min(dictionary);
         input.consume(6);
         let mut crc = crc32fast::Hasher::new();
         // lzip fixes lc 3, lp 0 and pb 2, and always writes an end marker.
-        let mut decoder =
-            lzma_rust2::LzmaReader::new(&mut *input, u64::MAX, 3, 0, 2, dictionary, None)
-                .map_err(|error| lzma_error(&error))?;
+        let mut decoder = lzma_rust2::LzmaReader::new(&mut *input, u64::MAX, 3, 0, 2, window, None)
+            .map_err(|error| lzma_error(&error))?;
         let copied = copy_member(&mut decoder, output, &mut |chunk| crc.update(chunk));
         let (_, unused) = decoder.into_parts();
         let unused = unused.to_vec();
@@ -1001,9 +1179,164 @@ fn zstd_read_error(error: &io::Error) -> StreamFailure {
     }
 }
 
-fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
+/// What a Zstandard frame header declares (RFC 8878 3.1.1.1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ZstdFrame {
+    /// The header's length, from the magic number to the content size.
+    pub length: usize,
+    /// The window the decoder keeps: the window descriptor's, or the
+    /// content size in a single-segment frame.
+    pub window: u64,
+    pub content_size: Option<u64>,
+    pub single_segment: bool,
+}
+
+impl ZstdFrame {
+    /// The longest frame header: magic, descriptor, window, a 4-byte
+    /// dictionary ID and an 8-byte content size.
+    const MAX_LENGTH: usize = 18;
+
+    /// The header that starts `bytes`, or `None` when they end before it
+    /// does or it is not a frame header.
+    pub(super) fn parse(bytes: &[u8]) -> Option<Self> {
+        if bytes.get(..4)? != ZSTD_MAGIC.to_le_bytes() {
+            return None;
+        }
+        let descriptor = *bytes.get(4)?;
+        let single_segment = descriptor & 0x20 != 0;
+        let dictionary = [0, 1, 2, 4][usize::from(descriptor & 0x03)];
+        let size_bytes = match descriptor >> 6 {
+            0 => usize::from(single_segment),
+            1 => 2,
+            2 => 4,
+            _ => 8,
+        };
+        let at = 5 + usize::from(!single_segment) + dictionary;
+        let field = bytes.get(at..at + size_bytes)?;
+        let mut size = [0; 8];
+        size[..size_bytes].copy_from_slice(field);
+        let content_size = (size_bytes > 0).then(|| {
+            let size = u64::from_le_bytes(size);
+            if size_bytes == 2 { size + 256 } else { size }
+        });
+        let window = if single_segment {
+            content_size?
+        } else {
+            let descriptor = bytes[5];
+            let base = 1_u64 << (10 + u32::from(descriptor >> 3));
+            base + base / 8 * u64::from(descriptor & 0x07)
+        };
+        Some(Self {
+            length: at + size_bytes,
+            window,
+            content_size,
+            single_segment,
+        })
+    }
+
+    /// The window the decoder keeps: the declared window, or the content
+    /// size where that is smaller, as the decoder then reads the frame as a
+    /// single segment.
+    pub(super) fn window_kept(self) -> u64 {
+        self.content_size
+            .map_or(self.window, |size| self.window.min(size))
+    }
+
+    /// The memory decoding the frame takes ([`zstd_memory`]).
+    pub(super) fn memory(self) -> u64 {
+        zstd_memory(self.window_kept())
+    }
+}
+
+/// ruzstd keeps a ring buffer this much larger than a power of two, twice
+/// its largest block, where a window commonly settles.
+const ZSTD_SLACK: u64 = 2 * 128 * 1024;
+/// The most one call to decode blocks adds to the buffer past the window
+/// before it is drained: a chunk, and the block that passes it.
+const ZSTD_OVERRUN: u64 = CHUNK as u64 + 128 * 1024;
+/// The decoder's memory besides its ring buffer: its Huffman and FSE
+/// tables, a block's literals, sequences and bytes.
+const ZSTD_TABLES: u64 = 2 * 1024 * 1024;
+
+/// The capacity ruzstd 0.9's ring buffer takes to hold `required` bytes,
+/// growing from `capacity` (`RingBuffer::reserve_amortized`).
+fn zstd_capacity(capacity: u64, required: u64) -> u64 {
+    let power = |bytes: u64| bytes.checked_next_power_of_two().unwrap_or(u64::MAX);
+    if required <= ZSTD_SLACK {
+        power(capacity).max(power(required)) + 1
+    } else {
+        power(required - ZSTD_SLACK).saturating_add(ZSTD_SLACK + 1)
+    }
+}
+
+/// The memory ruzstd takes for a frame whose window is `window` bytes. Each
+/// frame gets a new decoder, whose first reset reserves the window in one
+/// allocation of [`zstd_capacity`]: up to twice the window, but a power of
+/// two and 256 KiB for most. Where the window and what one decode adds do
+/// not fit in that, the buffer grows once more, and both are held while
+/// it copies. The decoder's tables come on top.
+pub(super) fn zstd_memory(window: u64) -> u64 {
+    let reserved = zstd_capacity(0, window.saturating_add(1));
+    let most = window.saturating_add(ZSTD_OVERRUN);
+    let buffer = if most < reserved {
+        reserved
+    } else {
+        reserved.saturating_add(zstd_capacity(reserved, most.saturating_add(1)))
+    };
+    buffer.saturating_add(ZSTD_TABLES)
+}
+
+/// A decoder started on the frame at the input, after checking the memory
+/// its window takes. A frame that records a content size smaller than its
+/// window is read as a single segment, with the content size as its
+/// window, since a frame holds no more than its content. Equivalent for
+/// every frame that keeps to its content size; one that does not fails
+/// either way.
+///
+/// The decoder is new for each frame, so an earlier frame's buffer is
+/// freed first. It is reset on a copy of the header before the reset that
+/// starts the frame: ruzstd then reserves the whole window at once, where
+/// a first reset would grow it by doubling, holding the old and the new
+/// buffer while it copies.
+fn zstd_start(
+    input: &mut Input<'_>,
+    budget: &DecodeBudget<'_>,
+) -> Result<ruzstd::decoding::FrameDecoder, StreamFailure> {
     let mut decoder = ruzstd::decoding::FrameDecoder::new();
-    decoder.set_max_window_size(MAX_DECODER_MEMORY);
+    let frame = ZstdFrame::parse(input.peek(ZstdFrame::MAX_LENGTH)?);
+    let reset = match frame {
+        Some(frame) => {
+            budget.take(frame.memory())?;
+            decoder.set_max_window_size(frame.window_kept());
+            let rewrite =
+                !frame.single_segment && frame.content_size.is_some_and(|size| size < frame.window);
+            let mut header = input.peek(frame.length)?.to_vec();
+            if rewrite {
+                header[4] |= 0x20;
+                header.remove(5);
+            }
+            decoder.reset(header.as_slice()).and_then(|()| {
+                if rewrite {
+                    input.consume(frame.length);
+                    decoder.reset(header.as_slice())
+                } else {
+                    decoder.reset(&mut *input)
+                }
+            })
+        }
+        // A header cut short or malformed: the decoder says why, under
+        // the allowance.
+        None => {
+            decoder.set_max_window_size(budget.memory.allowance());
+            decoder.reset(&mut *input)
+        }
+    };
+    reset
+        .map(|()| decoder)
+        .map_err(|error| input.take_stop().unwrap_or_else(|| zstd_error(&error)))
+}
+
+fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
     let mut frames = 0;
     let mut checked = true;
     let mut first = true;
@@ -1057,9 +1390,7 @@ fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
             .get(4)
             .is_some_and(|&descriptor| descriptor >> 6 != 0 || descriptor & 0x20 != 0);
         let frame_start = output.written;
-        if let Err(error) = decoder.reset(&mut *input) {
-            return Err(input.take_stop().unwrap_or_else(|| zstd_error(&error)));
-        }
+        let mut decoder = zstd_start(input, &output.budget)?;
         let mut chunk = vec![0; CHUNK];
         loop {
             if !decoder.is_finished()
@@ -1189,12 +1520,15 @@ pub(super) fn plausible_start(format: StreamFormat, prefix: &[u8]) -> bool {
 
 /// Read what the stream's first header and, where the format allows it, its
 /// trailers record. Reads a few KiB, plus each lzip trailer or XZ footer,
-/// index and header for at most `MAX_TRAILERS` of them, and any XZ stream
-/// padding, all under the read budget, the deadline and cancellation.
+/// index and header for at most `MAX_TRAILERS` of them, any XZ stream
+/// padding, and a gzip header whole, however long its name and comment
+/// are, all under the read budget, the deadline and cancellation.
+/// `progress` gets the bytes of a gzip header read so far, as they are read.
 pub fn read_facts(
     format: StreamFormat,
     file: &mut (impl Read + Seek),
     budget: &DecodeBudget<'_>,
+    progress: &mut dyn FnMut(u64),
 ) -> Result<StreamFacts, StreamFailure> {
     let io = |error: io::Error| StreamFailure::Io {
         detail: error.to_string(),
@@ -1211,43 +1545,33 @@ pub fn read_facts(
         size: None,
         members: None,
         crc32: None,
+        decoder_memory: None,
         header: StreamHeader::default(),
     };
     let mut head = Vec::new();
     (&mut *file).take(18).read_to_end(&mut head).map_err(io)?;
+    // What a decode of the whole stream with no output bound takes, once
+    // the payload's size is known.
+    let whole = |size| DecodeBudget {
+        max_output: u64::MAX,
+        recorded_size: size,
+        ..*budget
+    };
     match format {
         StreamFormat::Gzip => {
             file.seek(SeekFrom::Start(0)).map_err(io)?;
-            let cap = 2 * MAX_HEADER_TEXT as u64 + 70_000;
-            let mut limited = (&mut *file).take(cap);
-            let mut input = Input::new(&mut limited, *budget);
-            match gzip_header(&mut input) {
-                Ok(header) => {
-                    facts.stored_name = header.name.as_deref().map(latin1);
-                    facts.stored_comment = header.comment.as_deref().map(latin1);
-                    facts.stored_modified =
-                        (header.modified != 0).then_some(i64::from(header.modified));
-                    facts.header.gzip = Some(header);
-                }
-                // RFC 1952 sets no length for the name or the comment. A
-                // header longer than the facts read is shown without them,
-                // and marked unread; decoding reads and checks the whole
-                // header, and a TAR open reads it again once decoded.
-                Err(StreamFailure::Truncated) if length > cap && head.len() >= 10 => {
-                    let modified = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
-                    facts.stored_modified = (modified != 0).then_some(i64::from(modified));
-                    facts.header.gzip = Some(GzipFields {
-                        modified,
-                        xfl: head[8],
-                        os: head[9],
-                        text: head[3] & 0x01 != 0,
-                        header_crc: head[3] & 0x02 != 0,
-                        unread: true,
-                        ..GzipFields::default()
-                    });
-                }
-                Err(failure) => return Err(failure),
-            }
+            // RFC 1952 sets no length for the name or the comment, so the
+            // header is read to its end, reporting as it goes.
+            let mut reporting = Reporting {
+                inner: &mut *file,
+                read: 0,
+                progress,
+            };
+            let header = gzip_header(&mut Input::new(&mut reporting, *budget))?;
+            facts.stored_name = header.name.as_ref().map(HeaderText::display);
+            facts.stored_comment = header.comment.as_ref().map(HeaderText::display);
+            facts.stored_modified = (header.modified != 0).then_some(i64::from(header.modified));
+            facts.header.gzip = Some(header);
             facts.check = Some("CRC-32 and size of each gzip member");
         }
         StreamFormat::Zlib => {
@@ -1278,25 +1602,37 @@ pub fn read_facts(
                 facts.header.xz_filters = Some(block.filters);
                 facts.header.dictionary = block.dictionary;
             }
-            let index = xz_index_size(file, length, budget)?;
-            facts.size = index.map(|(size, _)| size);
-            facts.header.xz_blocks = index.map(|(_, blocks)| blocks);
+            let index = xz_walk(file, length, budget, MAX_TRAILERS, false)?;
+            facts.size = index.as_ref().map(|walk| walk.size);
+            facts.header.xz_blocks = index.as_ref().map(|walk| walk.blocks);
+            facts.decoder_memory = facts
+                .header
+                .dictionary
+                .map(|dictionary| whole(facts.size).xz_memory(xz_block_memory(dictionary)));
         }
         StreamFormat::LzmaAlone => {
-            if let Some((_, dictionary, size)) = lzma_header(&head) {
+            if let Some((properties, dictionary, size)) = lzma_header(&head) {
                 facts.window_bytes = Some(u64::from(dictionary));
                 facts.size = size;
+                facts.decoder_memory = Some(whole(size).lzma_alone_memory(
+                    u64::from(dictionary),
+                    size,
+                    lzma_lc_lp(properties),
+                ));
             }
         }
         StreamFormat::Lzip => {
             facts.header.dictionary = lzip_dictionary(&head);
             facts.window_bytes = facts.header.dictionary.map(u64::from);
             facts.check = Some("CRC-32 and sizes of each lzip member");
-            if let Some((members, size, crc32)) = lzip_members(file, length, budget)? {
-                facts.members = Some(members);
-                facts.size = Some(size);
-                facts.crc32 = crc32;
+            if let Some(walk) = lzip_members(file, length, budget, MAX_TRAILERS)? {
+                facts.members = Some(walk.members);
+                facts.size = Some(walk.size);
+                facts.crc32 = walk.crc32.filter(|_| walk.members == 1);
             }
+            facts.decoder_memory = facts
+                .window_bytes
+                .map(|dictionary| whole(facts.size).memory_for(StreamFormat::Lzip, dictionary));
         }
         StreamFormat::Zstd => {
             if head.len() >= 5
@@ -1309,10 +1645,11 @@ pub fn read_facts(
                 let single_segment = descriptor & 0x20 != 0;
                 facts.header.zstd =
                     Some((descriptor, head.get(5).copied().filter(|_| !single_segment)));
-                if !single_segment && let Some(&window) = head.get(5) {
-                    let exponent = 10 + u32::from(window >> 3);
-                    let base = 1_u64 << exponent;
-                    facts.window_bytes = Some(base + base / 8 * u64::from(window & 7));
+                if let Some(frame) = ZstdFrame::parse(&head) {
+                    if !single_segment {
+                        facts.window_bytes = Some(frame.window);
+                    }
+                    facts.decoder_memory = Some(frame.memory());
                 }
             }
         }
@@ -1325,6 +1662,22 @@ pub fn read_facts(
     }
     file.seek(SeekFrom::Start(0)).map_err(io)?;
     Ok(facts)
+}
+
+/// A reader that reports the bytes read so far after each read.
+struct Reporting<'a, R> {
+    inner: &'a mut R,
+    read: u64,
+    progress: &'a mut dyn FnMut(u64),
+}
+
+impl<R: Read> Read for Reporting<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.inner.read(buffer)?;
+        self.read += count as u64;
+        (self.progress)(self.read);
+        Ok(count)
+    }
 }
 
 /// What an XZ block header records of how the block was compressed.
@@ -1425,18 +1778,32 @@ fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&byte| char::from(byte)).collect()
 }
 
+/// What the trailers and headers of an lzip file's members record.
+struct LzipWalk {
+    members: u64,
+    /// The sum of the data sizes.
+    size: u64,
+    /// The CRC-32 of the first member's data.
+    crc32: Option<u32>,
+    /// The largest dictionary a member declares.
+    dictionary: u32,
+}
+
 /// Walk lzip members back from the end through the member sizes their
-/// trailers record. `None` when the walk does not land exactly on the
-/// start: trailing data or damage, which decoding then reports.
+/// trailers record, for at most `max_members` of them. `None` when the
+/// walk does not land exactly on the start: trailing data or damage, which
+/// decoding then reports, or more members than that.
 fn lzip_members(
     file: &mut (impl Read + Seek),
     length: u64,
     budget: &DecodeBudget<'_>,
-) -> Result<Option<(u64, u64, Option<u32>)>, StreamFailure> {
+    max_members: u64,
+) -> Result<Option<LzipWalk>, StreamFailure> {
     let mut end = length;
     let mut members = 0_u64;
     let mut size = 0_u64;
     let mut crc32 = None;
+    let mut largest = 0_u32;
     let mut reads = 0_u64;
     while end > 0 {
         budget
@@ -1470,10 +1837,13 @@ fn lzip_members(
             .seek(SeekFrom::Start(start))
             .and_then(|_| file.read_exact(&mut header))
             .is_err()
-            || lzip_dictionary(&header).is_none()
         {
             return Ok(None);
         }
+        let Some(dictionary) = lzip_dictionary(&header) else {
+            return Ok(None);
+        };
+        largest = largest.max(dictionary);
         let Some(total) = size.checked_add(u64::from_le_bytes(
             trailer[4..12].try_into().unwrap_or_default(),
         )) else {
@@ -1484,12 +1854,17 @@ fn lzip_members(
             trailer[..4].try_into().unwrap_or_default(),
         ));
         members += 1;
-        if members > MAX_TRAILERS {
+        if members > max_members {
             return Ok(None);
         }
         end = start;
     }
-    Ok((members > 0).then_some((members, size, crc32.filter(|_| members == 1))))
+    Ok((members > 0).then_some(LzipWalk {
+        members,
+        size,
+        crc32,
+        dictionary: largest,
+    }))
 }
 
 /// At most this many lzip members or XZ streams are walked back from the
@@ -1538,11 +1913,10 @@ fn xz_integer(bytes: &[u8]) -> Option<(u64, usize)> {
     None
 }
 
-/// The uncompressed bytes and block bytes an XZ index records, when the
-/// index and its CRC32 are valid.
 /// The uncompressed size, the padded size of the blocks and the number
-/// of blocks one XZ index records.
-fn xz_index_totals(index: &[u8]) -> Option<(u64, u64, u64)> {
+/// of blocks one XZ index records, when the index and its CRC32 are
+/// valid. `each` gets every block's padded size, in order.
+fn xz_index_totals(index: &[u8], each: &mut dyn FnMut(u64)) -> Option<(u64, u64, u64)> {
     let (body, crc) = index.split_at(index.len().checked_sub(4)?);
     if index.first() != Some(&0)
         || u32::from_le_bytes(crc.try_into().ok()?) != crc32fast::hash(body)
@@ -1560,8 +1934,10 @@ fn xz_index_totals(index: &[u8]) -> Option<(u64, u64, u64)> {
         if unpadded == 0 {
             return None;
         }
+        let padded = unpadded.checked_add(3)? & !3;
         uncompressed = uncompressed.checked_add(size)?;
-        blocks = blocks.checked_add(unpadded.checked_add(3)? & !3)?;
+        blocks = blocks.checked_add(padded)?;
+        each(padded);
     }
     // Up to three zero bytes pad the index to a multiple of four.
     let padding = body.get(at..)?;
@@ -1572,17 +1948,31 @@ fn xz_index_totals(index: &[u8]) -> Option<(u64, u64, u64)> {
     ))
 }
 
+/// What the indexes of an XZ file record, and its block headers declare.
+struct XzWalk {
+    /// The uncompressed size of every stream.
+    size: u64,
+    /// The blocks the indexes record.
+    blocks: u64,
+    /// The most memory a block's LZMA2 dictionary takes
+    /// ([`xz_block_memory`]), when the block headers were read.
+    block_memory: Option<u64>,
+}
+
 /// The size and the number of blocks the indexes of an XZ file record,
-/// walking its streams back from the end under the read budget, the
-/// deadline and cancellation.
-/// `None` when the structure is not as the format requires; decoding then
-/// reports what is wrong. Decoding also checks each index record against
-/// the block it describes.
-fn xz_index_size(
+/// walking at most `max_streams` streams back from the end under the read
+/// budget, the deadline and cancellation, and with `headers` the
+/// dictionary of every block, read from its header where the index puts
+/// it. `None` when the structure is not as the format requires; decoding
+/// then reports what is wrong. Decoding also checks each index record
+/// against the block it describes.
+fn xz_walk(
     file: &mut (impl Read + Seek),
     length: u64,
     budget: &DecodeBudget<'_>,
-) -> Result<Option<(u64, u64)>, StreamFailure> {
+    max_streams: u64,
+    headers: bool,
+) -> Result<Option<XzWalk>, StreamFailure> {
     if !length.is_multiple_of(4) {
         return Ok(None);
     }
@@ -1591,6 +1981,7 @@ fn xz_index_size(
     let mut records = 0_u64;
     let mut streams = 0_u64;
     let mut reads = 0_u64;
+    let mut block_memory = 0_u64;
     let mut chunk = vec![0; 4096];
     while end > 0 {
         let mut footer = [0; 12];
@@ -1647,7 +2038,7 @@ fn xz_index_size(
         if !read_fact_bytes(file, index_start, &mut index, &mut reads, budget)? {
             return Ok(None);
         }
-        let Some((uncompressed, blocks, count)) = xz_index_totals(&index) else {
+        let Some((uncompressed, blocks, count)) = xz_index_totals(&index, &mut |_| {}) else {
             return Ok(None);
         };
         records = records.saturating_add(count);
@@ -1668,15 +2059,198 @@ fn xz_index_size(
         {
             return Ok(None);
         }
+        if headers {
+            let mut offset = start + 12;
+            let mut padded = Vec::new();
+            xz_index_totals(&index, &mut |size| padded.push(size));
+            for size in padded {
+                let Some(memory) = xz_block_header_memory(file, offset, &mut reads, budget)? else {
+                    return Ok(None);
+                };
+                block_memory = block_memory.max(memory);
+                offset += size;
+            }
+        }
         let Some(total) = size.checked_add(uncompressed) else {
             return Ok(None);
         };
         size = total;
         streams += 1;
-        if streams > MAX_TRAILERS {
+        if streams > max_streams {
             return Ok(None);
         }
         end = start;
     }
-    Ok(Some((size, records)))
+    Ok(Some(XzWalk {
+        size,
+        blocks: records,
+        block_memory: headers.then_some(block_memory),
+    }))
+}
+
+/// What the LZMA2 dictionary of the XZ block at `offset` takes
+/// ([`xz_block_memory`]), from its header. `None` when the header cannot
+/// be read whole or names no dictionary.
+fn xz_block_header_memory(
+    file: &mut (impl Read + Seek),
+    offset: u64,
+    reads: &mut u64,
+    budget: &DecodeBudget<'_>,
+) -> Result<Option<u64>, StreamFailure> {
+    let mut size = [0];
+    if !read_fact_bytes(file, offset, &mut size, reads, budget)? || size[0] == 0 {
+        return Ok(None);
+    }
+    let mut header = vec![0; (usize::from(size[0]) + 1) * 4 - 1];
+    if !read_fact_bytes(file, offset + 1, &mut header, reads, budget)? {
+        return Ok(None);
+    }
+    Ok(parse_xz_block_header(&header)
+        .and_then(|block| block.dictionary)
+        .map(xz_block_memory))
+}
+
+/// The most memory decoding the whole input takes, from what its headers,
+/// trailers and indexes declare, without decoding it: the largest of what
+/// each lzip member's dictionary, XZ block's dictionary
+/// ([`xz_block_memory`]) or Zstandard frame ([`zstd_memory`]) declares,
+/// which [`DecodeBudget::memory_for`] turns into what the decoder then
+/// takes. Reads each member's trailer and header, each XZ index and block
+/// header, and each Zstandard block header, so it is work in proportion
+/// to their number, under the read budget, the deadline and
+/// cancellation. `None` for another format, and when the structure cannot
+/// be followed to the end, or an XZ index is past 1 MiB: decoding then
+/// checks each part as it starts, and says what is wrong.
+pub(in crate::archive) fn declared_memory(
+    format: StreamFormat,
+    file: &mut (impl Read + Seek),
+    budget: &DecodeBudget<'_>,
+) -> Result<Option<u64>, StreamFailure> {
+    let io = |error: io::Error| StreamFailure::Io {
+        detail: error.to_string(),
+    };
+    let length = file.seek(SeekFrom::End(0)).map_err(io)?;
+    let declared = match format {
+        StreamFormat::Lzip => {
+            lzip_members(file, length, budget, u64::MAX)?.map(|walk| u64::from(walk.dictionary))
+        }
+        StreamFormat::Xz => {
+            xz_walk(file, length, budget, u64::MAX, true)?.and_then(|walk| walk.block_memory)
+        }
+        StreamFormat::Zstd => zstd_frames(file, length, budget)?,
+        _ => None,
+    };
+    file.seek(SeekFrom::Start(0)).map_err(io)?;
+    Ok(declared)
+}
+
+/// The most memory a Zstandard frame of the file takes ([`zstd_memory`]),
+/// walking frame headers and passing each block by its 3-byte header,
+/// and skippable frames by their size. Reads a few KiB at a time where a
+/// header is, so blocks smaller than that are passed from one read.
+fn zstd_frames(
+    file: &mut (impl Read + Seek),
+    length: u64,
+    budget: &DecodeBudget<'_>,
+) -> Result<Option<u64>, StreamFailure> {
+    let mut reader = FactReader {
+        file,
+        length,
+        budget,
+        reads: 0,
+        buffer: Vec::new(),
+        start: 0,
+    };
+    let mut at = 0_u64;
+    let mut most = None;
+    while at < length {
+        let Some(&[a, b, c, d]) = reader.bytes(at, 4)? else {
+            return Ok(None);
+        };
+        match u32::from_le_bytes([a, b, c, d]) {
+            ZSTD_MAGIC => {
+                let head = reader.bytes(at, ZstdFrame::MAX_LENGTH)?;
+                let Some(frame) = head.and_then(ZstdFrame::parse) else {
+                    return Ok(None);
+                };
+                let checksum = head.is_some_and(|head| head[4] & 0x04 != 0);
+                most = most.max(Some(frame.memory()));
+                at += frame.length as u64;
+                loop {
+                    let Some(&[a, b, c]) = reader.bytes(at, 3)? else {
+                        return Ok(None);
+                    };
+                    let header = u32::from_le_bytes([a, b, c, 0]);
+                    let size = u64::from(header >> 3);
+                    // Raw and compressed blocks hold their size; an RLE
+                    // block holds one byte; the fourth type is reserved.
+                    let content = match (header >> 1) & 3 {
+                        0 | 2 => size,
+                        1 => 1,
+                        _ => return Ok(None),
+                    };
+                    at = at.saturating_add(3 + content);
+                    if header & 1 != 0 {
+                        break;
+                    }
+                }
+                if checksum {
+                    at = at.saturating_add(4);
+                }
+            }
+            0x184d_2a50..=0x184d_2a5f => {
+                let Some(&[_, _, _, _, a, b, c, d]) = reader.bytes(at, 8)? else {
+                    return Ok(None);
+                };
+                let size = u32::from_le_bytes([a, b, c, d]);
+                at = at.saturating_add(8 + u64::from(size));
+            }
+            // Trailing data: decoding says where.
+            _ => return Ok(None),
+        }
+    }
+    Ok(most.filter(|_| at == length))
+}
+
+/// Reads for a walk over a file's headers, a few KiB at a time, charged to
+/// the read budget.
+struct FactReader<'a, F> {
+    file: &'a mut F,
+    length: u64,
+    budget: &'a DecodeBudget<'a>,
+    reads: u64,
+    buffer: Vec<u8>,
+    /// Where `buffer` starts in the file.
+    start: u64,
+}
+
+impl<F: Read + Seek> FactReader<'_, F> {
+    const READ: u64 = 4096;
+
+    /// The `count` bytes at `offset`, or fewer where the file ends before
+    /// them; `None` when the file ends there or cannot supply them.
+    fn bytes(&mut self, offset: u64, count: usize) -> Result<Option<&[u8]>, StreamFailure> {
+        if offset >= self.length {
+            return Ok(None);
+        }
+        let wanted = (count as u64).min(self.length - offset);
+        let end = self.start + self.buffer.len() as u64;
+        if offset < self.start || offset + wanted > end {
+            let take = Self::READ.max(wanted).min(self.length - offset);
+            self.buffer.resize(take as usize, 0);
+            self.start = offset;
+            if !read_fact_bytes(
+                self.file,
+                offset,
+                &mut self.buffer,
+                &mut self.reads,
+                self.budget,
+            )? {
+                self.buffer.clear();
+                return Ok(None);
+            }
+        }
+        let at = (offset - self.start) as usize;
+        Ok(Some(&self.buffer[at..at + wanted as usize]))
+    }
 }

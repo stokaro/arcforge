@@ -179,14 +179,18 @@ fn recording() -> (
 }
 
 /// An open the user started has no metadata budget, so a 7z whose header
-/// is over the background allowance opens, with progress (#454).
+/// is over the background allowance opens, with progress (#454). A
+/// background open says what the header needs and why it stops.
 #[test]
 fn a_header_over_the_background_budget_opens_when_the_user_starts_it() {
     let file = TempArchive::new(many_entries());
     let count = MANY;
     assert!(matches!(
         open_with_limits(&file.path, &ArchiveLimits::default()),
-        Err(ArchiveError::LimitExceeded(_))
+        Err(ArchiveError::MemoryNeeded {
+            needed,
+            limit: MemoryLimit::Background { bytes },
+        }) if needed > bytes && bytes == 2 * 1024 * 1024
     ));
 
     let (sink, seen) = recording();
@@ -423,6 +427,98 @@ fn a_7z_opens_inside_a_zip_and_a_zip_inside_a_solid_7z() {
     );
 }
 
+/// Opening an entry of a solid 7z as an archive, as `--inner` does,
+/// reports the members decoded before it in its block apart from the
+/// entry's bytes, and before them; a preview of it does too, of the sizes
+/// the header records for those members (#564).
+#[test]
+fn an_entry_of_a_solid_block_reports_the_members_decoded_before_it() {
+    use std::sync::{Arc, Mutex};
+    let padding = vec![b'p'; 4 << 20];
+    let prefix = padding.len() as u64;
+    let zip = zip_fixture(&[EntryFixture::stored(b"a.txt", b"alpha\n")], b"");
+    let size = zip.bytes.len() as u64;
+    let outer = sevenz_of(&[("padding.bin", &padding), ("inner.zip", &zip.bytes)]);
+    let file = TempArchive::new(&outer);
+    let parent = file.open();
+    let samples: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::every_report(move |sample| samples.lock().unwrap().push(sample))
+    };
+    let copying = || -> Vec<OpenProgress> {
+        std::mem::take(&mut *samples.lock().unwrap())
+            .into_iter()
+            .filter(|sample| sample.phase == OpenPhase::Copying)
+            .collect()
+    };
+    let before_the_entry = |reports: &[OpenProgress]| -> usize {
+        let first_written = reports
+            .iter()
+            .position(|sample| sample.bytes > 0)
+            .unwrap_or_else(|| panic!("nothing of the entry: {reports:?}"));
+        let before = &reports[..first_written];
+        assert!(
+            before
+                .windows(2)
+                .all(|pair| pair[0].decoded_bytes <= pair[1].decoded_bytes),
+            "{before:?}"
+        );
+        assert_eq!(
+            before.last().map(|sample| sample.decoded_bytes),
+            Some(prefix)
+        );
+        let last = reports.last().unwrap();
+        assert_eq!((last.bytes, last.decoded_bytes), (size, prefix), "{last:?}");
+        assert!(
+            reports
+                .iter()
+                .all(|sample| sample.total_bytes == Some(size))
+        );
+        first_written
+    };
+
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.progress = sink.clone();
+    let child = builtin_registry()
+        .open_nested(&parent, 1, &request)
+        .unwrap();
+    assert_eq!(child.entries[0].name.display, "a.txt");
+    let reports = copying();
+    // The block decodes in 64 KiB chunks, each reported.
+    assert!(before_the_entry(&reports) >= 16, "{reports:?}");
+    assert!(
+        reports
+            .iter()
+            .all(|sample| sample.total_decoded_bytes.is_none())
+    );
+
+    // A preview's size limit holds the prefix too.
+    let preview_limits = ArchiveLimits {
+        max_preview_bytes: 2 * prefix,
+        ..ArchiveLimits::user_started()
+    };
+    let payload = preview_entry_payload_with_progress(
+        &parent,
+        1,
+        &preview_limits,
+        &CancellationToken::new(),
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(payload.bytes.as_slice(), zip.bytes.as_slice());
+    let reports = copying();
+    assert!(before_the_entry(&reports) >= 16, "{reports:?}");
+    assert!(
+        reports
+            .iter()
+            .all(|sample| sample.total_decoded_bytes == Some(prefix))
+    );
+}
+
 /// A failed 7z attempt is charged what it read, not one pass of its file,
 /// so under a script's read limit the rest of the budget is left (#458):
 /// a stored 7z of 2 MiB whose header is damaged reads its start header
@@ -546,5 +642,152 @@ fn a_fifo_put_at_the_archive_path_is_never_waited_on() {
     assert!(
         matches!(preview, Err(ArchiveError::SourceChanged)),
         "{preview:?}"
+    );
+}
+
+/// `bytes` with the start header's CRC-32s written again after a change to
+/// the next header.
+fn with_start_header_crcs(mut bytes: Vec<u8>) -> Vec<u8> {
+    let offset =
+        32 + usize::try_from(u64::from_le_bytes(bytes[12..20].try_into().unwrap())).unwrap();
+    let size = usize::try_from(u64::from_le_bytes(bytes[20..28].try_into().unwrap())).unwrap();
+    let crc = crc32fast::hash(&bytes[offset..offset + size]);
+    bytes[28..32].copy_from_slice(&crc.to_le_bytes());
+    let start = crc32fast::hash(&bytes[12..32]);
+    bytes[8..12].copy_from_slice(&start.to_le_bytes());
+    bytes
+}
+
+fn next_header(bytes: &[u8]) -> usize {
+    32 + usize::try_from(u64::from_le_bytes(bytes[12..20].try_into().unwrap())).unwrap()
+}
+
+/// A 7z block's window never holds more than the block decodes, so a
+/// dictionary declared far past its data, as `7z -md=1536m` writes for a
+/// small file, takes only the data's memory: the block decodes with
+/// 256 KiB allowed, where its 1536 MiB dictionary would be refused.
+#[test]
+fn a_7z_dictionary_larger_than_its_data_takes_only_the_data() {
+    let text = "a 7z block whose dictionary is far larger than its data\n".repeat(64);
+    let mut bytes = sevenz_of(&[("notes.txt", text.as_bytes())]);
+    let offset = next_header(&bytes);
+    // The bundled writer stores a header this small as it is.
+    assert_eq!(bytes[offset], 0x01);
+    // The LZMA2 coder: flags with its ID's length and properties, the ID,
+    // one byte of properties, and the dictionary's code; 37 is 1536 MiB.
+    let at = bytes[offset..]
+        .windows(3)
+        .position(|window| window == [0x21, 0x21, 0x01])
+        .unwrap()
+        + offset
+        + 3;
+    bytes[at] = 37;
+    let file = TempArchive::new(&with_start_header_crcs(bytes));
+    let limits = ArchiveLimits {
+        decoder_memory: DecoderMemory::Allowed(256 * 1024),
+        ..ArchiveLimits::user_started()
+    };
+    let snapshot = open_with_limits(&file.path, &limits).unwrap();
+    let cancel = CancellationToken::new();
+    let preview = preview_entry_payload(&snapshot, 0, &limits, &cancel).unwrap();
+    assert_eq!(preview.text(), Some(text.as_str()));
+    // The bound still holds for a block that needs more. It needs a
+    // window of 4 KiB for its 3,648 bytes, the decoder's literal tables
+    // and its state.
+    let limits = ArchiveLimits {
+        decoder_memory: DecoderMemory::Allowed(1024),
+        ..ArchiveLimits::user_started()
+    };
+    assert_eq!(
+        preview_entry_payload(&snapshot, 0, &limits, &cancel).unwrap_err(),
+        ArchiveError::MemoryNeeded {
+            needed: 4096 + 24 * 1024 + 40 * 1024,
+            limit: MemoryLimit::Allowed { bytes: 1024 },
+        }
+    );
+}
+
+/// Checking a selection's memory measures the memory available once, not
+/// once for each entry: the entries of one block share one figure. The
+/// block's size is written as 1 GiB and its dictionary as 1536 MiB, so its
+/// need is past what is taken without measuring.
+#[test]
+fn a_7z_selection_measures_the_memory_available_once() {
+    let mut bytes = sevenz_of(&[
+        ("a.txt", &[b'a'; 100]),
+        ("b.txt", &[b'b'; 100]),
+        ("c.txt", &[b'c'; 100]),
+    ]);
+    let offset = next_header(&bytes);
+    assert_eq!(bytes[offset], 0x01);
+    let at = bytes[offset..]
+        .windows(3)
+        .position(|window| window == [0x21, 0x21, 0x01])
+        .unwrap()
+        + offset
+        + 3;
+    bytes[at] = 37;
+    // kCodersUnpackSize, then 300 in two bytes; 1 GiB takes five.
+    let at = bytes[offset..]
+        .windows(3)
+        .position(|window| window == [0x0c, 0x81, 0x2c])
+        .unwrap()
+        + offset
+        + 1;
+    bytes.splice(at..at + 2, [0xf0, 0, 0, 0, 0x40]);
+    let size = u64::from_le_bytes(bytes[20..28].try_into().unwrap()) + 3;
+    bytes[20..28].copy_from_slice(&size.to_le_bytes());
+    let file = TempArchive::new(&with_start_header_crcs(bytes));
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::user_started()).unwrap();
+    let _available = super::super::memory::test_memory::set(4 << 30);
+    let limits = StreamLimits {
+        decoder_memory: DecoderMemory::Available,
+        ..StreamLimits::user_started()
+    };
+    let cancel = CancellationToken::new();
+    // Reading the header again takes the allowance for its parser.
+    let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+    let before = super::super::memory::test_memory::measured();
+    stream.preflight_entries(&mut (0..3)).unwrap();
+    assert_eq!(super::super::memory::test_memory::measured() - before, 1);
+}
+
+/// The vendored parser decodes an encoded header with a dictionary cut to
+/// the header's size: a header 7-Zip compressed, declaring a 1536 MiB
+/// dictionary, opens within the 2 MiB of a background open.
+#[test]
+fn a_7z_header_with_a_large_dictionary_opens_within_its_size() {
+    let mut bytes = fixture_bytes(include_str!(
+        "../../../../../tests/fixtures/7zip-26.06-solid.hex"
+    ));
+    let count = TempArchive::new(&bytes).open().entries.len();
+    let offset = next_header(&bytes);
+    // kEncodedHeader, and its LZMA coder: flags, the three-byte ID, five
+    // bytes of properties, of which the last four are the dictionary.
+    assert_eq!(bytes[offset], 0x17);
+    let at = bytes[offset..]
+        .windows(5)
+        .position(|window| window == [0x23, 0x03, 0x01, 0x01, 0x05])
+        .unwrap()
+        + offset
+        + 6;
+    bytes[at..at + 4].copy_from_slice(&(1536_u32 << 20).to_le_bytes());
+    let file = TempArchive::new(&with_start_header_crcs(bytes));
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    assert_eq!(snapshot.entries.len(), count);
+    // The decoded header and its decoder are held together, so a bound
+    // under their sum names the sum: 1 KiB for the decoded header, which
+    // is smaller, and 26 KiB for the LZMA decoder's 4 KiB window, literal
+    // tables and state, as lzma-rust2 counts them.
+    let limits = ArchiveLimits {
+        max_central_directory_bytes: 16 * 1024,
+        ..ArchiveLimits::default()
+    };
+    assert_eq!(
+        open_with_limits(&file.path, &limits).unwrap_err(),
+        ArchiveError::MemoryNeeded {
+            needed: 27 * 1024,
+            limit: MemoryLimit::Background { bytes: 16 * 1024 },
+        }
     );
 }

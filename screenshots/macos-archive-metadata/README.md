@@ -34,7 +34,8 @@ Scenes 101–104 open `Notes from Finder.zip`. Selecting `a.txt` shows the store
 member path, Finder info, and the attribute count. At 280 points wide, the
 dark Inspector keeps the metadata heading and three-attribute summary visible.
 Attribute details continue below the visible area. Selecting `._a.txt` offers
-**Show “a.txt”**. Selecting `._lonely.txt` shows **No matching item** and explains
+**Show “a.txt”**. Its Kind is AppleDouble file, the same as its siblings
+whose bytes have not been read (#580). Selecting `._lonely.txt` shows **No matching item** and explains
 that extraction treats the member as an ordinary file. The driver verified
 that the ZIP stayed byte-identical.
 
@@ -67,7 +68,17 @@ uses the installed KDE companion on Wayland in both appearances.
 built the clean PR merge snapshot `7dc256273e65b5139bcbe56cd4170923697684b3`
 with Rust 1.100.1 and the `native-capture` feature. The application, fixtures,
 and capture code match merged `34db4c7f`. The `evidence.json` records and
-`99-appledouble-report.png` images preserve the earlier in-window report for this snapshot. Run
+`99-appledouble-report.png` images preserve the earlier in-window report for this snapshot.
+
+Scenes 103 and 104 were retaken for #580 in
+[CI run 47636239150](https://github.com/stokaro/arcforge/actions/runs/47636239150),
+which built the PR merge snapshot `c23ee501cdc9d23cd4a711da1ff6aef9a46d0dca`
+of #581: [macOS](https://github.com/stokaro/arcforge/actions/runs/47636239150/artifacts/15982217370),
+[Windows](https://github.com/stokaro/arcforge/actions/runs/47636239150/artifacts/15982394281) and
+[Linux](https://github.com/stokaro/arcforge/actions/runs/47636239150/artifacts/15983645305)
+artifacts. Their records in the evidence files name that run, with the
+same desktops and settings as below. The earlier captures showed the Kind
+"macOS metadata (AppleDouble)" for the selected file only. Run
 `cargo xtask gui-capture --target <target> --directory <new-directory>` on
 the corresponding desktop. The
 [native sequence](../../docs/native-captures.md#run-and-inspect) explains how

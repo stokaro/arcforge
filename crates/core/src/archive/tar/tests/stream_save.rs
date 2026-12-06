@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::super::super::stream::{
     CompressWriter, DecodeBudget, GzipFields, KeptHeader, StreamFacts, StreamFormat,
-    StreamWriteOptions, decode, read_facts,
+    StreamWriteOptions, decode, read_facts, write_gzip_header,
 };
 use super::super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveSnapshot, CancellationToken, NO_STAGED_FILES,
@@ -42,7 +42,10 @@ fn facts(format: StreamFormat, bytes: &[u8]) -> StreamFacts {
             deadline: None,
             time_limit: "test time",
             cancel: &cancel,
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
         },
+        &mut |_| {},
     )
     .unwrap()
 }
@@ -62,6 +65,8 @@ fn members(format: StreamFormat, bytes: &[u8]) -> u64 {
             deadline: None,
             time_limit: "test time",
             cancel: &cancel,
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
         },
         &mut |_| {},
     )
@@ -70,8 +75,21 @@ fn members(format: StreamFormat, bytes: &[u8]) -> u64 {
 }
 
 fn compress(format: StreamFormat, level: u32, kept: Option<&KeptHeader>, data: &[u8]) -> Vec<u8> {
+    // A kept gzip header's name and comment are copied from the stream
+    // the open read them in, as a save copies them from its source.
+    let mut sink = Vec::new();
+    if let Some(gzip) = kept.and_then(|kept| kept.gzip.as_ref()) {
+        write_gzip_header(
+            &mut sink,
+            gzip,
+            level,
+            &mut Cursor::new(gzip_source()),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    }
     let mut writer =
-        CompressWriter::new(&StreamWriteOptions { format, level }, Vec::new(), kept).unwrap();
+        CompressWriter::new(&StreamWriteOptions { format, level }, sink, kept).unwrap();
     writer.write_all(data).unwrap();
     writer.finish().unwrap()
 }
@@ -143,19 +161,26 @@ fn changes(review: &RewriteMetadataPreview) -> Vec<&str> {
         .collect()
 }
 
+/// A gzip member of the test TAR with a file name, a comment, a time, an
+/// extra field and an operating system in its header, as flate2 writes it.
+fn gzip_source() -> Vec<u8> {
+    let mut encoder = flate2::GzBuilder::new()
+        .filename(b"notes.tar".to_vec())
+        .comment(b"field notes, \xe9t\xe9".to_vec())
+        .mtime(1_700_000_000)
+        .extra(b"AF\x04\x00kept".to_vec())
+        .operating_system(3)
+        .write(Vec::new(), flate2::Compression::best());
+    encoder.write_all(&tar()).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// The header of [`gzip_source`], as an open reads it.
 fn gzip_header() -> GzipFields {
-    GzipFields {
-        name: Some(b"notes.tar".to_vec()),
-        comment: Some(b"field notes, \xe9t\xe9".to_vec()),
-        modified: 1_700_000_000,
-        extra: Some(b"AF\x04\x00kept".to_vec()),
-        os: 3,
-        xfl: 2,
-        text: false,
-        header_crc: false,
-        complete: true,
-        unread: false,
-    }
+    facts(StreamFormat::Gzip, &gzip_source())
+        .header
+        .gzip
+        .unwrap()
 }
 
 /// The review's account of what a save writes is the header the writer
@@ -220,17 +245,13 @@ fn the_planned_stream_header_is_the_one_written() {
 
 #[test]
 fn a_gzip_save_keeps_the_whole_header_and_asks_nothing() {
+    let source = gzip_source();
     let header = gzip_header();
-    let mut encoder = flate2::GzBuilder::new()
-        .filename(header.name.clone().unwrap())
-        .comment(header.comment.clone().unwrap())
-        .mtime(header.modified)
-        .extra(header.extra.clone().unwrap())
-        .operating_system(header.os)
-        .write(Vec::new(), flate2::Compression::best());
-    encoder.write_all(&tar()).unwrap();
-    let source = encoder.finish().unwrap();
-    assert_eq!(facts(StreamFormat::Gzip, &source).header.gzip, Some(header));
+    assert_eq!(header.name.as_ref().unwrap().shown, b"notes.tar");
+    assert_eq!(
+        header.comment.as_ref().unwrap().shown,
+        b"field notes, \xe9t\xe9"
+    );
 
     let (review, saved) = review_and_save("notes.tar.gz", &source);
     let stream = review.stream.as_ref().unwrap();
@@ -254,12 +275,13 @@ fn a_gzip_save_keeps_the_whole_header_and_asks_nothing() {
     );
 }
 
-/// A gzip member whose header is longer than a facts read takes: a full
-/// 64 KiB extra field and a 4 KiB name and comment.
+/// A gzip member whose name and comment are longer than the 1,024 bytes a
+/// save kept before, with a full 64 KiB extra field: a header of about
+/// 160 KB, more than the 70 KB a facts read took before.
 fn gzip_with_long_header() -> Vec<u8> {
     let mut encoder = flate2::GzBuilder::new()
-        .filename(vec![b'n'; 4096])
-        .comment(vec![b'c'; 4096])
+        .filename(long_text(b'n', 40_000))
+        .comment(long_text(b'c', 50_000))
         .mtime(1_700_000_000)
         .extra(
             (0..65_535_u32)
@@ -272,70 +294,162 @@ fn gzip_with_long_header() -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
+/// `length` bytes of text that are not all alike, without a zero byte.
+fn long_text(first: u8, length: usize) -> Vec<u8> {
+    (0..length)
+        .map(|i| {
+            if i % 97 == 0 {
+                first
+            } else {
+                b'a' + (i % 26) as u8
+            }
+        })
+        .collect()
+}
+
+/// The bytes of the gzip header that starts `member`: up to the zero byte
+/// after its comment, the last field these tests write.
+fn header_bytes(member: &[u8]) -> &[u8] {
+    let header = facts(StreamFormat::Gzip, member).header.gzip.unwrap();
+    let comment = header.comment.unwrap();
+    &member[..(comment.offset + comment.length + 1) as usize]
+}
+
 #[test]
-fn a_gzip_header_longer_than_the_facts_read_is_kept_or_reviewed() {
+fn a_gzip_save_keeps_a_long_name_and_comment_byte_for_byte() {
     let source = gzip_with_long_header();
-    let extra: Vec<u8> = (0..65_535_u32).map(|i| (i % 251) as u8 + 1).collect();
+    let header = facts(StreamFormat::Gzip, &source).header.gzip.unwrap();
+    let (name, comment) = (header.name.unwrap(), header.comment.unwrap());
+    assert_eq!((name.length, comment.length), (40_000, 50_000));
+    // Info shows the first 1,024 bytes of each.
+    assert_eq!((name.shown.len(), comment.shown.len()), (1024, 1024));
+    let shown = facts(StreamFormat::Gzip, &source).stored_name.unwrap();
+    assert!(shown.ends_with('…') && shown.chars().count() == 1025);
 
-    // The facts read stops before the header ends and keeps what the
-    // fixed fields say.
-    let partial = facts(StreamFormat::Gzip, &source);
-    let unread = partial.header.gzip.clone().unwrap();
-    assert!(unread.unread);
-    assert_eq!(
-        (unread.modified, unread.os, unread.xfl),
-        (1_700_000_000, 3, 2)
-    );
-    assert_eq!((unread.name, unread.extra), (None, None));
-    assert_eq!(partial.stored_modified, Some(1_700_000_000));
-
-    // A save planned from those facts alone keeps the time and the
-    // operating system and asks first about the rest.
-    let plan = StreamPlan::new(&Outer {
-        format: StreamFormat::Gzip,
-        facts: partial,
-        decoded: None,
-        trailing: None,
-    });
-    assert_eq!(
-        plan.review
-            .changes
-            .iter()
-            .map(|change| change.property.as_str())
-            .collect::<Vec<_>>(),
-        ["gzip_header_unread"]
-    );
-    assert!(
-        plan.review
-            .kept
-            .iter()
-            .any(|kept| kept == "modification time")
-    );
-    assert!(!plan.review.kept.iter().any(|kept| kept == "file name"));
-    let written = written_header(StreamFormat::Gzip, plan.options.level, &plan.kept)
-        .gzip
-        .unwrap();
-    assert_eq!(
-        (written.modified, written.os, written.name),
-        (1_700_000_000, 3, None)
-    );
-
-    // A TAR open decodes the stream, then reads the header whole: the
-    // save keeps the extra field and the time, and cuts the name and the
-    // comment to the 1024 bytes kept of each, which the review asks about.
     let (review, saved) = review_and_save("long.tar.gz", &source);
-    assert_eq!(changes(&review), ["gzip_header_text"]);
-    assert!(review.needs_confirmation());
+    assert!(changes(&review).is_empty(), "{:?}", changes(&review));
+    assert!(!review.needs_confirmation());
     let stream = review.stream.as_ref().unwrap();
     for field in ["file name", "modification time", "comment", "extra field"] {
         assert!(stream.kept.iter().any(|kept| kept == field), "{field}");
     }
-    let saved = facts(StreamFormat::Gzip, &saved).header.gzip.unwrap();
-    assert_eq!(saved.extra, Some(extra));
-    assert_eq!(saved.name, Some(vec![b'n'; 1024]));
-    assert_eq!(saved.comment, Some(vec![b'c'; 1024]));
-    assert_eq!((saved.modified, saved.os, saved.xfl), (1_700_000_000, 3, 2));
-    assert!(saved.complete && !saved.unread);
+    assert!(header_bytes(&source).len() > 150_000);
+    assert_eq!(header_bytes(&saved), header_bytes(&source));
+    assert_eq!(
+        facts(StreamFormat::Gzip, &saved).header.gzip,
+        facts(StreamFormat::Gzip, &source).header.gzip
+    );
+    python_reads_gzip(&saved, header_bytes(&source), &tar_after_rename(&saved));
+}
+
+/// The TAR a saved gzip member holds, decoded by ArcForge, for Python to
+/// compare its own decoding with.
+fn tar_after_rename(saved: &[u8]) -> Vec<u8> {
+    let cancel = CancellationToken::new();
+    let mut tar = Vec::new();
+    decode(
+        StreamFormat::Gzip,
+        &mut Cursor::new(saved),
+        &mut tar,
+        &DecodeBudget {
+            max_output: u64::MAX,
+            output_limit: "test output",
+            max_input: saved.len() as u64,
+            input_limit: "test input",
+            deadline: None,
+            time_limit: "test time",
+            cancel: &cancel,
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
+        },
+        &mut |_| {},
+    )
+    .unwrap();
+    tar
+}
+
+/// Python's gzip module reads `member` whole, passing the header and
+/// checking the CRC-32 and size, and finds `tar` in it; and `member` starts
+/// with `header`. Skipped with a message when Python 3 is not installed.
+fn python_reads_gzip(member: &[u8], header: &[u8], tar: &[u8]) {
+    let folder = Folder::new();
+    let saved = folder.write("saved.tar.gz", member);
+    let expected = folder.write("expected.tar", tar);
+    let script = "import gzip, sys\n\
+        data = open(sys.argv[1], 'rb').read()\n\
+        expected = open(sys.argv[2], 'rb').read()\n\
+        assert gzip.decompress(data) == expected\n\
+        assert data[:int(sys.argv[3])] == open(sys.argv[4], 'rb').read()\n\
+        print('ok')\n";
+    let header_file = folder.write("header.bin", header);
+    let output = match std::process::Command::new("python3")
+        .arg("-I")
+        .arg("-c")
+        .arg(script)
+        .arg(&saved)
+        .arg(&expected)
+        .arg(header.len().to_string())
+        .arg(&header_file)
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("skipping the Python gzip check: python3 did not start: {error}");
+            return;
+        }
+    };
+    assert!(
+        // Python writes "ok\r\n" on Windows.
+        output.status.success() && output.stdout.trim_ascii_end() == b"ok",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn reading_a_long_gzip_header_reports_progress_and_stops_when_canceled() {
+    let source = gzip_with_long_header();
+    let budget = |cancel| DecodeBudget {
+        max_output: 0,
+        output_limit: "test output",
+        max_input: u64::MAX,
+        input_limit: "test input",
+        deadline: None,
+        time_limit: "test time",
+        cancel,
+        memory: crate::archive::DecoderMemory::Available,
+        recorded_size: None,
+    };
+    let cancel = CancellationToken::new();
+    let mut reported = Vec::new();
+    let read = read_facts(
+        StreamFormat::Gzip,
+        &mut Cursor::new(&source),
+        &budget(&cancel),
+        &mut |bytes| reported.push(bytes),
+    )
+    .unwrap();
+    assert_eq!(read.header.gzip.unwrap().comment.unwrap().length, 50_000);
+    assert!(reported.len() > 2, "{reported:?}");
+    assert!(reported.windows(2).all(|pair| pair[0] <= pair[1]));
+    assert!(reported.last().copied().unwrap() > 150_000);
+
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    let result = read_facts(
+        StreamFormat::Gzip,
+        &mut Cursor::new(&source),
+        &budget(&cancel),
+        &mut |bytes| {
+            if bytes > 70_000 {
+                stop.cancel();
+            }
+        },
+    );
+    assert_eq!(
+        result.err(),
+        Some(super::super::super::stream::StreamFailure::Cancelled)
+    );
 }
 
 #[test]

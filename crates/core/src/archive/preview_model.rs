@@ -66,7 +66,9 @@ impl PreviewFailure {
             ArchiveError::Unsupported(_) | ArchiveError::UnsupportedLayout(_) => Self::Unsupported,
             ArchiveError::SourceChanged => Self::SourceChanged,
             ArchiveError::Cancelled => Self::Cancelled,
-            ArchiveError::LimitExceeded(_) => Self::Limit(PreviewLimit::Source),
+            ArchiveError::LimitExceeded(_) | ArchiveError::MemoryNeeded { .. } => {
+                Self::Limit(PreviewLimit::Source)
+            }
             ArchiveError::InvalidArchive(_) => Self::Corrupt,
             _ => Self::Unreadable,
         }

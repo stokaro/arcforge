@@ -92,14 +92,14 @@ detection without the password cannot say where it starts.
 | --- | --- | --- | --- | --- |
 | ZIP, ZIP64 | Reading: directory window copy in bytes of its size, every 1 MiB, Cancel per 64 KiB (`provider.rs:634-640`, `provider/io.rs:351-396`); then each central record, entries of the recorded count (`provider.rs:674-681`). Silent: preflight, a hash of the copy, the `zip` crate's `try_new` (`645-655`). **Since #563** the copy is hashed as it is made, so that pass is gone | None | Checking: one local header per entry (`716-729`). **Silent**: identity check and a re-hash of the whole directory from the file (`737-740`). **Since #563** the re-hash reports Verifying with the bytes hashed of the directory's size, then Verifying per entry (`743-750`) | Listing per entry (`1198-1204`); collision warnings report nothing (`1392-1441`). **Since #563** the last Listing report passes at once before them |
 | TAR, raw | Reading: file offset of file length (`tar/mod.rs:357-365`); members are passed with a seek. At 16c0170a the last report fell back to the header bytes read (`tar/mod.rs:398,482`). **Fixed here**. Moving the member index to its file at 64 MiB was a silent stretch; **since #563** the members held stay in memory and later ones go to the file | None | None | Listing (`tar/entries.rs:237,389`), then a silent pass that read every member back for the metadata revision. **Since #563** the revision is computed in the listing pass |
-| TAR, compressed | Reading: compressed bytes of file length. At 16c0170a a member was passed whole before a report, and reports needed 4 MiB of source (`tar/parse.rs:1592,1656`); the reader waited on `recv()` (`tar/input.rs:394`). **Fixed here** | The whole stream is decoded on a thread; the decoder's own progress callback is a no-op (`tar/input.rs:336`), the listing reports the compressed position instead | The stream's own check at the end | Listing, as raw |
+| TAR, compressed | Reading: compressed bytes of file length. At 16c0170a a member was passed whole before a report, and reports needed 4 MiB of source (`tar/parse.rs:1592,1656`); the reader waited on `recv()` (`tar/input.rs:394`). **Fixed here** | The whole stream is decoded on a thread; the decoder's own progress callback is a no-op (`tar/input.rs:336`), the listing reports the compressed position instead. **Since #564** it reports the TAR position as decoded bytes too, with no total | The stream's own check at the end | Listing, as raw |
 | 7z | Reading: header bytes read, with **no total** although the header size is known (`sevenz.rs:294-299,370`). **Since #563** the total is the start header and the header it names, plus the packed bytes an encoded header names once it is read | An encoded header (up to 128 MiB) is decoded in `sevenz-rust2`; reads report and check Cancel, the in-memory parse after it has neither (`vendor/sevenz-rust2/src/reader.rs:676-723`). Solid blocks are not read | Stamp and handle recheck (`sevenz.rs:225`) | Cancel per entry, report every 1,024 (`sevenz.rs:205-223`); `layout()` has no Cancel check |
 | RAR, single or solid | rars reads headers and seeks over data, solid or not; Reading is the archive offset of the file length (`rar/mod.rs:1721-1757`) | Encrypted headers are parsed twice (`377-381`); the first parse has no password and derives nothing | With a password, RAR 5 key derivation ran with no progress and no Cancel (`rar/mod.rs:735,2317-2320`). **Fixed in #566**: it reports the Password phase with its iterations as steps and stops within 4096 iterations of Cancel, and every parse of one open shares one key cache, so a header-encrypted set derives its key once and a password checked at open is not derived again to read. Since the review of #566 the checks of the headers that listings, inventories and filename reviews make parse through that cache as well, under their own Cancel, and a refused password's key is not kept in it | Cancel and a report every 1,024 entries (`1431-1438`) |
 | RAR volume set | Volume 1 as above; **`volumes::open_set` takes no sink** and parses every later volume and the selected one again (`rar/mod.rs:585-595`, `rar/volumes.rs:200-209,546-837`). **Since #563** each parse reports Reading with the volume's number, the count of volumes named in order beside the first one, and the volume's bytes. Since the review of #563 the set keeps the open's parse of the selected volume rather than parse it again from its start, and counts the volumes named beside the first one, which lists their folder, only for an open that reports | – | Per-volume checks, silent | Cancel per volume (`volumes.rs:663`) |
 | Split ZIP | **`rewrite_directory` reads every central record and local header across parts with no report** (`source/split_zip.rs:1132-1313`), then the ZIP provider repeats its phases with progress. **Since #563** the pre-pass reports Reading with the directory's bytes | – | As ZIP | As ZIP |
 | Numbered pieces (`.001`) and other joined bytes | Copying: bytes written of the known length, Cancel per 64 KiB (`source.rs:813,845-849,955`) | The provider opens the copy | A named part may be opened alone first, with detection again (`source/nested.rs:316-368`) | As the provider |
 | Single-file stream | **No open progress**: the provider keeps the default `open_with_progress` (`registry.rs:310-320`) | Only the facts are read, not the whole stream (`stream/provider.rs:150-180`) | – | One entry |
-| Nested (CLI `--inner`; the desktop does not open nested archives yet) | Copying: bytes of the declared size (`source/nested.rs:1045-1053`) | **The stream's progress is dropped** (`&mut \|_\| {}` at `nested.rs:1053`), so decoding the members before the entry in a solid block shows 0 bytes; the RAR producer is joined on drop (`rar/stream.rs:286`) | Detection and a full open of the copy | As the provider |
+| Nested (CLI `--inner`; the desktop does not open nested archives yet) | Copying: bytes of the declared size (`source/nested.rs:1045-1053`) | **The stream's progress is dropped** (`&mut \|_\| {}` at `nested.rs:1053`), so decoding the members before the entry in a solid block shows 0 bytes; the RAR producer is joined on drop (`rar/stream.rs:286`). **Since #564** the copy reports the stream's progress: the bytes written, and apart from them the bytes decoded to reach the entry in a solid 7z or RAR or a compressed TAR, counted as they are decoded. A RAR producer is canceled and never joined. The members before an entry of a solid RAR volume set are decoded inside rars and still not counted | Detection and a full open of the copy | As the provider |
 | Scan for Entries | Reading: entry offset of the file length and entries found, per entry (`recovery.rs:272-276`) | Inside one streamed entry the data-descriptor search reports nothing (`542-640`). **Since #563** every read reports the furthest offset reached | – | No report and no `finish` (`719-735`). **Since #563** Listing per entry, and a final report of Reading and of Listing |
 | Desktop, after the snapshot | Preparing reports entries indexed against the snapshot count. Folder totals, visible rows, and sort run under Finalizing, with cancellation checked during the work. A remembered filename policy may reinterpret the names before indexing | | | |
 
@@ -110,7 +110,7 @@ three times, `provider.rs:1539-1546`); reads (`provider/io.rs:475`,
 `source/split_zip.rs:404`, `stream/provider.rs:151`, `recovery.rs:697`);
 free-space queries (`source.rs:673-693`); library work without a hook
 (`sevenz-rust2`'s header parse, the `zip` crate's `try_new`; rars key
-derivation until #566); and the join in `rar/stream.rs:286`. On a local disk each of
+derivation until #566); and the join in `rar/stream.rs:286`, until #564. On a local disk each of
 these is short. On an unresponsive network share any of them can block for
 as long as the share does.
 
@@ -322,9 +322,12 @@ skipped. Where present, the phase names are those of `OpenPhase`.
   Detecting (compressed bytes for a compressed stream), bytes **written**
   in Copying, and bytes **read again** in Verifying. A repeated read is
   never added to the first pass.
-- Decoded bytes are a counter of their own (to add as `decoded_bytes`),
+- Decoded bytes are a counter of their own (`decoded_bytes`, since #564),
   never mixed with compressed input: a TAR listing that decodes 2 GB from
-  200 MB reports both.
+  200 MB reports both. In Copying it counts what is decoded only to reach
+  the entry, apart from the entry's bytes written. `total_decoded_bytes`
+  is set only where the archive records it: a preview's offset of a TAR
+  member or a 7z block's prefix.
 - `total_entries` is set only when the archive records a count before the
   entries are read (ZIP end record, 7z header), and `total_bytes` only when
   the work has a known end: the file length for a forward read, the
@@ -437,6 +440,11 @@ threads and the same Requested / Acknowledged / Stopped states, under its
 own ticket. It can use `OpenProgress` and the sink as they are once the
 decoded counter exists, without a queued-job rewrite: the preview window
 holds one ticket and the workspace already applies only the current one.
+Since #564 `preview_entry_payload_with_progress` reports Copying of the
+entry's size, with the bytes decoded to reach it of their recorded total,
+for a compressed TAR (in 1 MiB steps) and a solid 7z (every 64 KiB). A RAR
+preview decodes in one rars call with no hook and reports nothing yet; the
+desktop does not show preview progress until #545.
 
 ## Remedies compared
 
@@ -463,9 +471,9 @@ same measurement: the next open waited as long as the blocked read in the
 3. #563 (done): report the silent stages measured on a local disk (ZIP's
    re-hash, the TAR metadata revision, split ZIP's pre-pass, RAR volume
    sets, 7z totals, detection's program scan) and add the Detecting phase.
-4. #564: a decoded-bytes counter, decode progress forwarded in nested
-   copies and previews (shared with #545), and no join of the RAR producer
-   on drop.
+4. #564 (done): a decoded-bytes counter, decode progress forwarded in
+   nested copies and previews (shared with #545), and no join of the RAR
+   producer on drop.
 5. #565: counters for the desktop's list preparation, and the percentage
    and estimate rules in the desktop and CLI.
 6. #566 (done): progress and Cancel for RAR 5 key derivation at open

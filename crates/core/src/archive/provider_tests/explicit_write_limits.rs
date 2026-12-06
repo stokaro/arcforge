@@ -165,6 +165,7 @@ fn a_rar_or_tar_create_stops_at_each_limit_it_is_given_and_leaves_nothing() {
             max_total_bytes: LARGEST + 1_000,
             max_read_bytes: 10 * LARGEST,
             operation_timeout: Duration::from_secs(3_600),
+            decoder_memory: crate::archive::DecoderMemory::Available,
         };
         create(&roomy, &mut |_| {}).unwrap();
         fs::remove_file(&output).unwrap();
@@ -271,6 +272,7 @@ fn a_rar_or_tar_save_stops_at_each_limit_it_is_given_and_keeps_the_source() {
             max_total_bytes: LARGEST + 1_000,
             max_read_bytes: 10 * LARGEST,
             operation_timeout: Duration::from_secs(3_600),
+            decoder_memory: crate::archive::DecoderMemory::Available,
         };
         let kept = saved(&roomy, SaveTarget::NewFile(&output), &quiet).unwrap();
         assert_eq!(kept.snapshot.entries.len(), snapshot.entries.len() - 1);

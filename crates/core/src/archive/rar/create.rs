@@ -64,7 +64,7 @@ use super::super::{
     InputAction, NewArchiveEncryption, NewArchiveInputs, OpenProgressSink, StagedInput,
     StreamLimits,
 };
-use super::{DICTIONARY_LIMIT, RarProvider, map_error};
+use super::{DICTIONARY_MAX, RarProvider, map_error};
 
 /// The RAR format a new archive is written in.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -1523,7 +1523,9 @@ fn verify_set(
     let mut extract = ArchiveReadOptions::new()
         .with_cancellation(&token)
         .with_solid_skip_budget(u64::MAX)
-        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+        // The writer fitted each dictionary to the data, at most 16 MiB,
+        // and packing took more memory than reading back takes.
+        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
     extract.password = password.map(ArchivePassword::expose);
     let mut done = 0_u64;
     let mut bytes = 0_u64;
@@ -1763,7 +1765,9 @@ fn verify(
     let mut extract = ArchiveReadOptions::new()
         .with_cancellation(&token)
         .with_solid_skip_budget(u64::MAX)
-        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
+        // The writer fitted each dictionary to the data, at most 16 MiB,
+        // and packing took more memory than reading back takes.
+        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
     extract.password = password.map(ArchivePassword::expose);
     let result = archive.extract_with_control_and_errors(
         extract,

@@ -83,17 +83,37 @@ impl Drop for TerminalProgress {
 }
 
 fn status(sample: &OpenProgress) -> String {
+    let line = phase_status(sample);
+    if sample.decoded_bytes == 0 {
+        return line;
+    }
+    // Decoded bytes are shown apart from the file's bytes, and with no
+    // percentage: their total is rarely known before the end.
+    let decoded = of_total(sample.decoded_bytes, sample.total_decoded_bytes);
+    match sample.phase {
+        OpenPhase::Copying => format!("{line} · {decoded} decoded to reach it"),
+        _ => format!("{line} · {decoded} decoded"),
+    }
+}
+
+fn mib(bytes: u64) -> String {
+    format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+}
+
+/// `done` of `total`, or `done` alone when the total is not known.
+fn of_total(done: u64, total: Option<u64>) -> String {
+    match total {
+        Some(total) if total != 0 && done <= total => format!("{} of {}", mib(done), mib(total)),
+        _ => mib(done),
+    }
+}
+
+fn phase_status(sample: &OpenProgress) -> String {
     let entries = match sample.total_entries {
         Some(total) => format!("{} of {total} entries", sample.entries),
         None => format!("{} entries", sample.entries),
     };
-    let mib = |bytes: u64| format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
-    let bytes = match sample.total_bytes {
-        Some(total) if total != 0 && sample.bytes <= total => {
-            format!("{} of {}", mib(sample.bytes), mib(total))
-        }
-        _ => mib(sample.bytes),
-    };
+    let bytes = of_total(sample.bytes, sample.total_bytes);
     match sample.phase {
         OpenPhase::Detecting => format!("Looking for the archive… {bytes}"),
         OpenPhase::Reading if sample.volume != 0 => match sample.total_volumes {
@@ -262,6 +282,48 @@ mod tests {
         assert_eq!(
             status(&OpenProgress::entries(OpenPhase::Verifying, 5, Some(10))),
             "Verifying entry headers… 5 of 10 entries"
+        );
+    }
+
+    #[test]
+    fn status_shows_decoded_bytes_apart_from_the_files_bytes() {
+        // A compressed TAR's listing: the file's compressed bytes against
+        // its length, and the TAR decoded from them, whose size is not
+        // known.
+        let listing = OpenProgress {
+            entries: 1200,
+            ..OpenProgress::bytes(OpenPhase::Reading, 3 * 1024 * 1024, Some(10 * 1024 * 1024))
+        }
+        .decoded(45 * 1024 * 1024, None);
+        assert_eq!(
+            status(&listing),
+            "Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB · 45.0 MiB decoded"
+        );
+        // An entry of a solid archive opened as an archive: nothing of it
+        // is written yet while the members before it are decoded.
+        let copying = OpenProgress::bytes(OpenPhase::Copying, 0, Some(12 * 1024 * 1024))
+            .decoded(180 * 1024 * 1024, None);
+        assert_eq!(
+            status(&copying),
+            "Copying the archive to a private file… 0.0 MiB of 12.0 MiB · 180.0 MiB decoded to reach it"
+        );
+        // With a total the archive records, the decoded bytes are of it,
+        // still without a percentage.
+        let known = copying.decoded(180 * 1024 * 1024, Some(256 * 1024 * 1024));
+        let line = status(&known);
+        assert!(
+            line.ends_with("· 180.0 MiB of 256.0 MiB decoded to reach it"),
+            "{line}"
+        );
+        assert!(!status(&listing).contains('%') && !line.contains('%'));
+        // Nothing decoded, nothing said.
+        assert_eq!(
+            status(&OpenProgress::bytes(
+                OpenPhase::Copying,
+                0,
+                Some(1024 * 1024)
+            )),
+            "Copying the archive to a private file… 0.0 MiB of 1.0 MiB"
         );
     }
 }

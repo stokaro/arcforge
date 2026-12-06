@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 
 use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::source::ReadMeter;
-use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts, read_gzip_header};
+use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts};
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
@@ -54,7 +54,7 @@ pub use write::{
     create_tar,
 };
 
-use input::{FileInput, PipeInput, ReadBudget};
+use input::{FileInput, PipeInput, ReadBudget, TarInput};
 use parse::{Damage, End, Listing, WalkBudget};
 use session::{Outer, Stamp, TarSession};
 
@@ -357,17 +357,25 @@ pub(super) fn open(
         max_members: limits.max_entries,
     };
     // The headers are read in one pass: how far into the file it has come
-    // (compressed bytes for a compressed TAR) and the members found.
-    let reading = |bytes, entries| OpenProgress {
-        entries,
-        ..OpenProgress::bytes(OpenPhase::Reading, bytes, Some(stamp.length))
+    // (compressed bytes for a compressed TAR), the members found, and for a
+    // compressed TAR, apart from the file's bytes, the TAR bytes decoded
+    // from them, which have no total: the stream does not record its
+    // decoded size before its end.
+    let compressed = outer_format.is_some();
+    let reading = |at: parse::Listed| {
+        OpenProgress {
+            entries: at.members,
+            ..OpenProgress::bytes(OpenPhase::Reading, at.source, Some(stamp.length))
+        }
+        .decoded(if compressed { at.tar } else { 0 }, None)
     };
-    let mut report = |bytes, entries| progress.report(reading(bytes, entries));
+    let mut report = |at| progress.report(reading(at));
     // `read` is what the listing read from the file, `reached` how far into
     // the file it came, for progress: further than `read` for a raw TAR,
     // whose member data is passed with seeks. `facts_read` is what reading
-    // a compressed stream's facts took besides.
-    let (listing, outer, read, facts_read, reached) = match outer_format {
+    // a compressed stream's facts took besides. `tar_bytes` is how far into
+    // the TAR the listing came.
+    let (listing, outer, read, facts_read, (reached, tar_bytes)) = match outer_format {
         None => {
             let mut input = FileInput::new(
                 file.try_clone()?,
@@ -378,6 +386,8 @@ pub(super) fn open(
                     deadline: Instant::now().checked_add(limits.operation_timeout),
                     time_limit: "TAR listing time".into(),
                     cancel: cancel.clone(),
+                    memory: limits.decoder_memory,
+                    recorded_size: None,
                 },
             )?
             .metered(&meter);
@@ -390,7 +400,7 @@ pub(super) fn open(
                     !zeros_to_end(&mut input, (after, rest), entries, &mut report)?;
             }
             let reached = input.position_in_file();
-            (listing, None, input.bytes_read(), 0, reached)
+            (listing, None, input.bytes_read(), 0, (reached, reached))
         }
         Some(format) => {
             let mut counted = Counted {
@@ -398,7 +408,7 @@ pub(super) fn open(
                 count: 0,
                 meter: &meter,
             };
-            let header_budget = || DecodeBudget {
+            let header_budget = DecodeBudget {
                 max_output: 0,
                 output_limit: "stream header output bytes",
                 max_input: limits.max_read_bytes,
@@ -406,8 +416,18 @@ pub(super) fn open(
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
             };
-            let mut facts = read_facts(format, &mut counted, &header_budget())?;
+            // A gzip header has no set length: a long one reports as it is
+            // read, before any member is found.
+            let facts = read_facts(format, &mut counted, &header_budget, &mut |bytes| {
+                report(parse::Listed {
+                    source: bytes,
+                    tar: 0,
+                    members: 0,
+                });
+            })?;
             let facts_read = counted.count;
             file.rewind()?;
             // Listing a compressed TAR decodes all of it.
@@ -420,11 +440,14 @@ pub(super) fn open(
                     deadline: Instant::now().checked_add(limits.operation_timeout),
                     time_limit: "TAR listing time".into(),
                     cancel: cancel.clone(),
+                    memory: limits.decoder_memory,
+                    recorded_size: facts.size,
                 },
                 Some(&meter),
             )?;
             let mut listing = parse::list(&mut input, walk, true, &mut report)?;
             let result = input.finish()?;
+            let tar_bytes = input.position();
             let (decoded, trailing) = match result {
                 Ok(decoded) => (Some(decoded), None),
                 Err(StreamFailure::TrailingData { offset }) => (None, Some(offset)),
@@ -447,18 +470,6 @@ pub(super) fn open(
                 Err(failure) => return Err(failure.into()),
             };
             let read = input.bytes_read();
-            // The facts read stops after about 70 KB of a gzip header, whose
-            // name and comment have no set length. The listing decoded past
-            // the header, so it ends: read it whole, for a save to keep.
-            let mut counted = Counted {
-                file: &mut file,
-                count: facts_read,
-                meter: &meter,
-            };
-            if facts.header.gzip.as_ref().is_some_and(|gzip| gzip.unread) {
-                facts.header.gzip = Some(read_gzip_header(&mut counted, &header_budget())?);
-            }
-            let facts_read = counted.count;
             file.rewind()?;
             (
                 listing,
@@ -470,12 +481,16 @@ pub(super) fn open(
                 }),
                 read,
                 facts_read,
-                read,
+                (read, tar_bytes),
             )
         }
     };
     cancel.check()?;
-    progress.finish(reading(reached, listing.members.len() as u64));
+    progress.finish(reading(parse::Listed {
+        source: reached,
+        tar: tar_bytes,
+        members: listing.members.len() as u64,
+    }));
     finish_open(
         path,
         file,
@@ -541,7 +556,11 @@ fn zeros_to_end(
         }
         offset += length as u64;
         if offset - reported >= TRAILING_REPORT_EVERY {
-            report(offset, entries);
+            report(parse::Listed {
+                source: offset,
+                tar: offset,
+                members: entries,
+            });
             reported = offset;
         }
     }
@@ -652,6 +671,7 @@ fn finish_open(
         // The bytes that recognized the layout, then those the stream's
         // facts and the listing read.
         opened_read: head.len() as u64 + read,
+        outer_memory: Mutex::new(None),
     };
     session.edit_blocker = rewrite::editing_blocker(&session);
     let mut disabled = Vec::new();

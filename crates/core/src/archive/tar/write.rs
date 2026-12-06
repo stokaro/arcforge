@@ -861,6 +861,10 @@ pub(super) fn verify_stage(
         deadline: None,
         time_limit: "TAR verification time".into(),
         cancel: cancel.clone(),
+        // The stage holds ArcForge's own stream, written with its own
+        // dictionary and window: what the work may take is no bound here.
+        memory: super::super::DecoderMemory::Available,
+        recorded_size: None,
     };
     // Each read also counts against the write's own read limit, if any.
     let mut source = match compression {

@@ -9,15 +9,16 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
+use super::super::memory::test_memory;
 use super::super::{
-    ArchiveError, ArchiveLimits, CancellationToken, CreateFormat, CreateOptions, ExtractionLimits,
-    ExtractionSelection, ExtractionStatus, FilenamePolicy, InputLimits, IntegrityMode,
-    NameProvenance, StreamLimits, TestOutcome, create_archive, extract_archive, open_archive,
-    plan_new_archive_inputs, preview_entry, test_archive,
+    ArchiveError, ArchiveLimits, CancellationToken, CreateFormat, CreateOptions, DecoderMemory,
+    ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy, InputLimits,
+    IntegrityMode, MemoryLimit, NameProvenance, StreamLimits, TestOutcome, create_archive,
+    extract_archive, open_archive, plan_new_archive_inputs, preview_entry, test_archive,
 };
+use super::decode::ZstdFrame;
 use super::{
-    DecodeBudget, Decoded, MAX_DECODER_MEMORY, StreamFailure, StreamFormat, StreamWriteOptions,
-    decode,
+    DecodeBudget, Decoded, StreamFailure, StreamFormat, StreamWriteOptions, decode, read_facts,
 };
 
 const CORPUS: &str = include_str!("../../../../../tests/fixtures/stream-corpus.txt");
@@ -110,6 +111,8 @@ struct Limits {
     max_input: u64,
     deadline: Option<Instant>,
     cancel: CancellationToken,
+    memory: DecoderMemory,
+    recorded_size: Option<u64>,
 }
 
 impl Default for Limits {
@@ -119,6 +122,8 @@ impl Default for Limits {
             max_input: 64 * 1024 * 1024,
             deadline: Some(Instant::now() + Duration::from_secs(60)),
             cancel: CancellationToken::new(),
+            memory: DecoderMemory::Available,
+            recorded_size: None,
         }
     }
 }
@@ -144,6 +149,8 @@ fn run(
             deadline: limits.deadline,
             time_limit: "test time",
             cancel: &limits.cancel,
+            memory: limits.memory,
+            recorded_size: limits.recorded_size,
         },
         &mut |_| {},
     )?;
@@ -475,25 +482,429 @@ fn input_time_and_cancellation_budgets_stop_decoding() {
     assert!(run(StreamFormat::Gzip, text, &exact).is_ok());
 }
 
+const KIB: u64 = 1024;
+const MIB: u64 = 1024 * KIB;
+const GIB: u64 = 1024 * MIB;
+
+/// What the stream's headers and trailers record, as an open reads them.
+fn facts_of(format: StreamFormat, bytes: &[u8]) -> super::StreamFacts {
+    let cancel = CancellationToken::new();
+    read_facts(
+        format,
+        &mut std::io::Cursor::new(bytes),
+        &DecodeBudget {
+            max_output: 0,
+            output_limit: "test output",
+            max_input: u64::MAX,
+            input_limit: "test input",
+            deadline: None,
+            time_limit: "test time",
+            cancel: &cancel,
+            memory: DecoderMemory::Available,
+            recorded_size: None,
+        },
+        &mut |_| {},
+    )
+    .unwrap()
+}
+
+/// Decode `bytes` with decoders held to `memory`, knowing the payload's
+/// size where the stream records it, as a session does.
+fn decode_within(
+    format: StreamFormat,
+    bytes: &[u8],
+    memory: DecoderMemory,
+) -> Result<(Decoded, String), StreamFailure> {
+    let limits = Limits {
+        memory,
+        recorded_size: facts_of(format, bytes).size,
+        ..Limits::default()
+    };
+    run(format, bytes, &limits)
+}
+
+/// `xz` with its first block's LZMA2 dictionary declared as `property`
+/// codes it, the block header's CRC-32 written again.
+fn xz_with_dictionary(xz: &[u8], property: u8) -> Vec<u8> {
+    let mut xz = xz.to_vec();
+    let size = (usize::from(xz[12]) + 1) * 4;
+    let header = 12..12 + size;
+    // Filter flags: the LZMA2 ID, one byte of properties, then the code.
+    let at = xz[header.clone()]
+        .windows(2)
+        .position(|pair| pair == [0x21, 0x01])
+        .unwrap()
+        + 12
+        + 2;
+    xz[at] = property;
+    let crc = crc32fast::hash(&xz[header.start..header.end - 4]);
+    xz[header.end - 4..header.end].copy_from_slice(&crc.to_le_bytes());
+    xz
+}
+
+/// A Zstandard frame of `frame`'s blocks whose header declares a window of
+/// 2^`window_log` bytes, and `content_size` when given.
+fn zstd_with_window(frame: &[u8], window_log: u8, content_size: Option<u64>) -> Vec<u8> {
+    let parsed = ZstdFrame::parse(frame).unwrap();
+    let checksum = frame[4] & 0x04;
+    let mut bytes = 0xfd2f_b528_u32.to_le_bytes().to_vec();
+    if let Some(size) = content_size {
+        bytes.push(0x80 | checksum);
+        bytes.push((window_log - 10) << 3);
+        bytes.extend_from_slice(&u32::try_from(size).unwrap().to_le_bytes());
+    } else {
+        bytes.push(checksum);
+        bytes.push((window_log - 10) << 3);
+    }
+    bytes.extend_from_slice(&frame[parsed.length..]);
+    bytes
+}
+
+/// What ruzstd takes for a frame with a 2 GiB window: the window and
+/// 256 KiB for two blocks in one ring buffer, and its tables.
+const LONG_31: u64 = 2 * GIB + 256 * KIB + 1 + 2 * MIB;
+
 #[test]
-fn declared_dictionaries_and_windows_past_the_memory_budget_are_refused() {
+fn a_large_declared_dictionary_takes_only_the_memory_its_data_needs() {
     let corpus = corpus();
-    let memory = StreamFailure::limit("decoder memory");
-    // An lzip header coding a 512 MiB dictionary.
+    let small = DecoderMemory::Allowed(256 * KIB);
+    // XZ with a 1536 MiB LZMA2 dictionary for 10,440 bytes: the index
+    // records the size, so the window never grows past it.
+    let xz = xz_with_dictionary(&corpus.get("xz/crc64.xz").bytes, 37);
+    assert_eq!(
+        facts_of(StreamFormat::Xz, &xz).header.dictionary,
+        Some(1536 << 20)
+    );
+    let digest = |name: &str| corpus.payloads[corpus.get(name).payload].1;
+    assert_eq!(
+        decode_within(StreamFormat::Xz, &xz, small).unwrap().1,
+        digest("xz/crc64.xz")
+    );
+    assert!(facts_of(StreamFormat::Xz, &xz).decoder_memory.unwrap() <= 256 * KIB);
+    // lzip with a 512 MiB dictionary: its trailer records the size, so
+    // it takes a window of 10,440 bytes, the literal tables of its
+    // lc + lp = 3 and the decoder's state.
     let mut lzip = corpus.get("lzip/text.lz").bytes.clone();
     lzip[5] = 29;
-    assert!(u64::from(1_u32 << 29) > MAX_DECODER_MEMORY);
-    assert_eq!(decode_all(StreamFormat::Lzip, &lzip).unwrap_err(), memory);
-    // An .lzma header declaring a 1 GiB dictionary.
+    assert_eq!(
+        facts_of(StreamFormat::Lzip, &lzip).decoder_memory,
+        Some(10_440 + 12 * KIB + 40 * KIB)
+    );
+    assert_eq!(
+        decode_within(StreamFormat::Lzip, &lzip, small).unwrap().1,
+        digest("lzip/text.lz")
+    );
+    // An .lzma file from a pipe records no size, but a preview stops at
+    // its 256 KiB, so its 1 GiB dictionary takes a window of that much.
     let mut lzma = corpus.get("lzma/text.lzma").bytes.clone();
     lzma[1..5].copy_from_slice(&(1_u32 << 30).to_le_bytes());
+    let preview = Limits {
+        max_output: 256 * KIB,
+        memory: DecoderMemory::Allowed(MIB),
+        ..Limits::default()
+    };
     assert_eq!(
-        decode_all(StreamFormat::LzmaAlone, &lzma).unwrap_err(),
-        memory
+        run(StreamFormat::LzmaAlone, &lzma, &preview).unwrap().1,
+        digest("lzma/text.lzma")
     );
-    // A Zstandard frame declaring a 2 GiB window, then one empty raw block.
-    let zstd = [0x28, 0xb5, 0x2f, 0xfd, 0x00, 0xa8, 0x01, 0x00, 0x00];
-    assert_eq!(decode_all(StreamFormat::Zstd, &zstd).unwrap_err(), memory);
+    // Zstandard with a 2 GiB window and a recorded content size: the
+    // decoder keeps a window of the content size. Its ring buffer starts
+    // at 16 KiB and grows once to 256 KiB for a block and a chunk of
+    // output; its tables take 2 MiB.
+    let frame = &corpus.get("zstd/checksum.zst").bytes;
+    let zstd = zstd_with_window(frame, 31, Some(corpus.payloads["text"].0));
+    assert_eq!(
+        ZstdFrame::parse(&zstd).map(|frame| (frame.window, frame.window_kept(), frame.memory())),
+        Some((2 * GIB, 10_440, 16 * KIB + 1 + 256 * KIB + 1 + 2 * MIB))
+    );
+    assert_eq!(
+        decode_within(StreamFormat::Zstd, &zstd, DecoderMemory::Allowed(3 * MIB))
+            .unwrap()
+            .1,
+        digest("zstd/checksum.zst")
+    );
+}
+
+#[test]
+fn a_declared_window_past_what_the_work_may_take_is_refused_with_the_amount() {
+    let corpus = corpus();
+    let refused = |format, bytes: &[u8], memory, recorded_size| {
+        // No output bound, as for an extraction: a window is bounded only
+        // by the size the stream records.
+        let limits = Limits {
+            memory,
+            recorded_size,
+            max_output: u64::MAX,
+            ..Limits::default()
+        };
+        run(format, bytes, &limits).unwrap_err()
+    };
+    // Without a recorded size the whole declared dictionary is needed.
+    let mut lzip = corpus.get("lzip/text.lz").bytes.clone();
+    lzip[5] = 29;
+    assert_eq!(
+        refused(StreamFormat::Lzip, &lzip, DecoderMemory::Allowed(MIB), None),
+        StreamFailure::Memory {
+            needed: 512 * MIB + 12 * KIB + 40 * KIB,
+            limit: MemoryLimit::Allowed { bytes: MIB },
+        }
+    );
+    // An .lzma file written from a pipe records no size: its 1 GiB
+    // dictionary is needed whole, with the decoder's literal tables and
+    // state.
+    let mut lzma = corpus.get("lzma/text.lzma").bytes.clone();
+    lzma[1..5].copy_from_slice(&(1_u32 << 30).to_le_bytes());
+    let lzma_needed = GIB + 12 * KIB + 40 * KIB;
+    assert_eq!(
+        facts_of(StreamFormat::LzmaAlone, &lzma).decoder_memory,
+        Some(lzma_needed)
+    );
+    assert_eq!(
+        refused(
+            StreamFormat::LzmaAlone,
+            &lzma,
+            DecoderMemory::Allowed(MIB),
+            None
+        ),
+        StreamFailure::Memory {
+            needed: lzma_needed,
+            limit: MemoryLimit::Allowed { bytes: MIB },
+        }
+    );
+    let xz = xz_with_dictionary(&corpus.get("xz/crc64.xz").bytes, 37);
+    assert_eq!(
+        refused(StreamFormat::Xz, &xz, DecoderMemory::Allowed(MIB), None),
+        StreamFailure::Memory {
+            needed: 1536 * MIB + 40 * KIB,
+            limit: MemoryLimit::Allowed { bytes: MIB },
+        }
+    );
+    // A Zstandard frame with a 2 GiB window and no content size, as zstd
+    // --long=31 writes from a pipe, past the memory available: the work
+    // the user started is refused with both amounts, before anything is
+    // allocated; background work keeps its own bound. ruzstd reserves
+    // the window and 256 KiB for two blocks at once, and its tables take
+    // 2 MiB.
+    let zstd = zstd_with_window(&corpus.get("zstd/checksum.zst").bytes, 31, None);
+    let _available = test_memory::set(GIB);
+    assert_eq!(
+        refused(StreamFormat::Zstd, &zstd, DecoderMemory::Available, None),
+        StreamFailure::Memory {
+            needed: LONG_31,
+            limit: MemoryLimit::Available { bytes: GIB },
+        }
+    );
+    assert_eq!(
+        refused(
+            StreamFormat::Zstd,
+            &zstd,
+            DecoderMemory::Background(256 * MIB),
+            None
+        ),
+        StreamFailure::Memory {
+            needed: LONG_31,
+            limit: MemoryLimit::Background { bytes: 256 * MIB },
+        }
+    );
+    assert_eq!(
+        ArchiveError::from(refused(
+            StreamFormat::Zstd,
+            &zstd,
+            DecoderMemory::Available,
+            None
+        ))
+        .to_string(),
+        "decoding needs 2 GiB of memory, and 1 GiB is available now"
+    );
+}
+
+#[test]
+fn extracting_a_stream_past_available_memory_names_the_amount_and_writes_nothing() {
+    let corpus = corpus();
+    let zstd = zstd_with_window(&corpus.get("zstd/checksum.zst").bytes, 31, None);
+    let folder = Folder::new();
+    let path = folder.write("long.txt.zst", &zstd);
+    let _available = test_memory::set(GIB);
+    // An open the user starts looks into the stream for a TAR, which
+    // needs the window too; background work opens it as a stream.
+    assert_eq!(
+        open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &CancellationToken::new(),
+        )
+        .unwrap_err(),
+        ArchiveError::MemoryNeeded {
+            needed: LONG_31,
+            limit: MemoryLimit::Available { bytes: GIB },
+        }
+    );
+    let snapshot = open(&path).unwrap();
+    let destination = folder.0.join("out");
+    let error = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits {
+            stream: StreamLimits::user_started(),
+            ..ExtractionLimits::default()
+        },
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .map(|report| report.error)
+    .unwrap_or_else(Some)
+    .unwrap();
+    assert_eq!(
+        error,
+        ArchiveError::MemoryNeeded {
+            needed: LONG_31,
+            limit: MemoryLimit::Available { bytes: GIB },
+        }
+    );
+    assert!(!destination.join("long.txt").exists());
+}
+
+/// An XZ stream or lzip member of `data` whose dictionary is `dictionary`
+/// bytes.
+fn lzma_part(format: StreamFormat, dictionary: u32, data: &[u8]) -> Vec<u8> {
+    use std::io::Write as _;
+    match format {
+        StreamFormat::Xz => {
+            let mut options = lzma_rust2::XzOptions::with_preset(1);
+            options.lzma_options.dict_size = dictionary;
+            let mut writer = lzma_rust2::XzWriter::new(Vec::new(), options).unwrap();
+            writer.write_all(data).unwrap();
+            writer.finish().unwrap()
+        }
+        StreamFormat::Lzip => {
+            let mut options = lzma_rust2::LzipOptions::with_preset(1);
+            options.lzma_options.dict_size = dictionary;
+            let mut writer = lzma_rust2::LzipWriter::new(Vec::new(), options);
+            writer.write_all(data).unwrap();
+            writer.finish().unwrap()
+        }
+        _ => unreachable!("only XZ and lzip"),
+    }
+}
+
+/// A later XZ stream, lzip member or Zstandard frame that needs more
+/// memory than the first is found before an extraction creates anything:
+/// the walk over every one's headers names the largest need. Nothing is
+/// written, so the desktop may ask, and its alert's promise holds.
+#[test]
+fn a_later_part_that_needs_more_memory_is_refused_before_anything_is_written() {
+    let corpus = corpus();
+    let folder = Folder::new();
+    let first = b"a first part that needs little memory\n".repeat(64);
+    let later = b"a later part that needs more memory than the first\n".repeat(40_000);
+    let joined = |parts: &[Vec<u8>]| parts.concat();
+    let cases = [
+        // 104 KiB for the first stream's 64 KiB dictionary; the second
+        // declares 8 MiB, of which a window of the 4 MiB the stream's
+        // 2 MiB can grow it to is taken.
+        (
+            "parts.txt.xz",
+            joined(&[
+                lzma_part(StreamFormat::Xz, 64 * 1024, &first),
+                lzma_part(StreamFormat::Xz, 8 << 20, &later),
+            ]),
+            4 * MIB + 40 * KIB,
+            MIB,
+        ),
+        // lzip cuts the second member's 8 MiB dictionary to the 2 MiB of
+        // data the stream records.
+        (
+            "parts.txt.lz",
+            joined(&[
+                lzma_part(StreamFormat::Lzip, 64 * 1024, &first),
+                lzma_part(StreamFormat::Lzip, 8 << 20, &later),
+            ]),
+            (first.len() + later.len()) as u64 + 12 * KIB + 40 * KIB,
+            MIB,
+        ),
+        // A small frame, then one with a 2 GiB window and no content size.
+        (
+            "parts.txt.zst",
+            joined(&[
+                corpus.get("zstd/checksum.zst").bytes.clone(),
+                zstd_with_window(&corpus.get("zstd/checksum.zst").bytes, 31, None),
+            ]),
+            LONG_31,
+            3 * MIB,
+        ),
+    ];
+    for (name, bytes, needed, allowed) in cases {
+        let path = folder.write(name, &bytes);
+        let snapshot = open(&path).unwrap();
+        let destination = folder.0.join(format!("{name}.out"));
+        let limits = ExtractionLimits {
+            stream: StreamLimits {
+                decoder_memory: DecoderMemory::Allowed(allowed),
+                ..StreamLimits::user_started()
+            },
+            ..ExtractionLimits::default()
+        };
+        let result = extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &destination,
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert_eq!(
+            result.map(|report| report.bytes_written).unwrap_err(),
+            ArchiveError::MemoryNeeded {
+                needed,
+                limit: MemoryLimit::Allowed { bytes: allowed },
+            },
+            "{name}"
+        );
+        assert!(!destination.exists(), "{name}");
+    }
+}
+
+/// zstd --long=31 reading a pipe writes a frame that declares a 2 GiB
+/// window and no content size. It decodes when the work may take that
+/// much. Skipped when the zstd program is not installed, or less than
+/// 4 GiB of memory is available for the decoder's window.
+#[test]
+fn a_zstd_long_31_frame_from_a_pipe_decodes() {
+    if super::super::memory::available_memory().is_some_and(|bytes| bytes < 4 * GIB) {
+        eprintln!("skipping: less than 4 GiB of memory is available for a 2 GiB window");
+        return;
+    }
+    let payload = b"long distance matching, window log 31\n".repeat(4096);
+    let child = std::process::Command::new("zstd")
+        .args(["--long=31", "-q", "-c", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else {
+        eprintln!("skipping: the zstd program is not installed");
+        return;
+    };
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = {
+        let payload = payload.clone();
+        std::thread::spawn(move || std::io::Write::write_all(&mut stdin, &payload))
+    };
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap().unwrap();
+    assert!(output.status.success());
+    let frame = ZstdFrame::parse(&output.stdout).unwrap();
+    assert_eq!((frame.window, frame.content_size), (2 * GIB, None));
+    let expected = hex(&Sha256::digest(&payload));
+    let limits = Limits {
+        memory: DecoderMemory::Allowed(3 * GIB),
+        ..Limits::default()
+    };
+    assert_eq!(
+        run(StreamFormat::Zstd, &output.stdout, &limits).unwrap().1,
+        expected
+    );
 }
 
 #[test]
@@ -897,6 +1308,8 @@ fn every_writer_round_trips_deterministically_through_the_independent_decoders_c
             deadline: Some(Instant::now() + Duration::from_secs(60)),
             time_limit: "",
             cancel: &CancellationToken::new(),
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
         },
         &mut |_| {},
     )
@@ -1227,11 +1640,12 @@ fn lzma_accepts_an_end_marker_after_a_declared_size() {
 }
 
 #[test]
-fn a_gzip_header_longer_than_the_facts_read_still_opens() {
+fn a_gzip_header_of_any_length_opens_and_info_shows_its_comment() {
     let corpus = corpus();
     let mut gzip = corpus.get("gzip/no-name.gz").bytes.clone();
     assert_eq!(gzip[3], 0, "no optional header fields");
-    // RFC 1952 sets no length for the comment.
+    // RFC 1952 sets no length for the comment; an open read about 70 KB
+    // of the header before and showed nothing of a longer one.
     gzip[3] = 0x10;
     let mut comment = vec![b'c'; 80_000];
     comment.push(0);
@@ -1243,6 +1657,20 @@ fn a_gzip_header_longer_than_the_facts_read_still_opens() {
     let folder = Folder::new();
     let snapshot = open(&folder.write("long.txt.gz", &gzip)).unwrap();
     assert_eq!(snapshot.entries.len(), 1);
+    let properties = super::super::archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let comment = properties
+        .format_details
+        .iter()
+        .find(|detail| detail.label == "Header comment")
+        .unwrap();
+    // Info shows the first 1,024 bytes, and says there is more.
+    assert_eq!(comment.value, format!("{}…", "c".repeat(1024)));
 }
 
 #[test]
@@ -1366,6 +1794,8 @@ fn decoded_file(format: StreamFormat, path: &Path) -> Vec<u8> {
             deadline: None,
             time_limit: "",
             cancel: &CancellationToken::new(),
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
         },
         &mut |_| {},
     )
@@ -1653,6 +2083,7 @@ fn separate_streams_have_no_write_limits_and_match_their_plan() {
         max_total_bytes: 1,
         max_read_bytes: 1,
         operation_timeout: Duration::ZERO,
+        decoder_memory: crate::archive::DecoderMemory::Available,
     };
     let batch = create_archive_batch(
         &plan,

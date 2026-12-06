@@ -303,10 +303,42 @@ fn mc_extract_ctrl_c_leaves_a_report_and_skips_remaining_archives() {
 }
 
 #[test]
-fn mc_extract_rejects_overlong_packets_before_creating_output() {
+fn mc_extract_takes_more_marked_archives_than_the_former_limits() {
+    // 5,001 marked names in a selection of more than 1 MiB: the menu
+    // refused both before, at 4,096 names and 1 MiB.
+    let fixture = Fixture::new();
+    let source = fs::canonicalize(&fixture.0).unwrap();
+    fs::rename(fixture.path(), source.join("marked.zip")).unwrap();
+    let target = source.join("destination");
+    fs::create_dir(&target).unwrap();
+    let mut selection = b"marked.zip".to_vec();
+    let padding = "n".repeat(200);
+    for index in 0..5_000 {
+        selection.extend_from_slice(format!(" missing-{index:04}-{padding}.zip").as_bytes());
+    }
+    let packet = packet(&source, b"", &selection);
+    assert!(packet.len() > 1024 * 1024);
+
+    let result = menu_action(
+        &fixture,
+        &["--destination".as_ref(), target.as_os_str()],
+        &packet,
+    );
+    let report = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(4), "{report}");
+    assert!(
+        report.contains("1 succeeded, 5000 failed, 0 skipped"),
+        "{report}"
+    );
+    assert!(target.join("marked/hello.txt").is_file());
+}
+
+#[test]
+fn mc_extract_refuses_a_malformed_selection_before_creating_output() {
     let fixture = Fixture::new();
     let target = fixture.0.join("destination");
     fs::create_dir(&target).unwrap();
+    // Longer than the former 1 MiB limit, and without the menu's framing.
     let packet = vec![b'x'; 1_048_577];
     let result = menu_action(
         &fixture,
@@ -314,6 +346,56 @@ fn mc_extract_rejects_overlong_packets_before_creating_output() {
         &packet,
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("too large"));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("incomplete Midnight Commander selection")
+    );
     assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+}
+
+/// Midnight Commander's extraction follows the command line: it takes
+/// `--max-memory-bytes`, and an archive whose decoder needs more is
+/// refused with the amount, how to decode it anyway, and no output.
+#[test]
+fn mc_extract_names_the_memory_a_decoder_needs_and_the_option() {
+    let fixture = Fixture::new();
+    let source = fs::canonicalize(&fixture.0).unwrap();
+    let corpus = include_str!("../../../../tests/fixtures/stream-corpus.txt");
+    let line = corpus
+        .lines()
+        .find(|line| line.starts_with("zstd/checksum.zst "))
+        .unwrap();
+    let mut bytes = fixture_bytes(line.split(' ').nth(3).unwrap());
+    // A 2 GiB window and no content size, as zstd --long=31 writes from a
+    // pipe. ruzstd takes the window, 256 KiB for two blocks and 2 MiB of
+    // tables for it.
+    bytes[5] = 21 << 3;
+    fs::write(source.join("long.txt.zst"), bytes).unwrap();
+    let target = source.join("destination");
+    fs::create_dir(&target).unwrap();
+    let packet = packet(&source, b"", b"long.txt.zst ");
+
+    let result = menu_action(
+        &fixture,
+        &[
+            "--destination".as_ref(),
+            target.as_os_str(),
+            "--max-memory-bytes".as_ref(),
+            "1048576".as_ref(),
+        ],
+        &packet,
+    );
+    assert_eq!(result.status.code(), Some(4));
+    let report = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        report
+            .contains("long.txt.zst: decoding needs 2 GiB of memory, more than the 1 MiB allowed"),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2149842945 or more."
+        ),
+        "{report}"
+    );
+    assert!(fs::read_dir(&target).unwrap().next().is_none());
 }

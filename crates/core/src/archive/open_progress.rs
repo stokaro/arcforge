@@ -41,6 +41,10 @@ pub enum OpenPhase {
 }
 
 /// One progress report of an open. Counts start again at each phase.
+///
+/// Serialized with these field names; `decoded_bytes` and
+/// `total_decoded_bytes` count decoded data apart from the source bytes in
+/// `bytes`, and a decoded counter without a total has no percentage.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct OpenProgress {
     pub phase: OpenPhase,
@@ -49,10 +53,19 @@ pub struct OpenProgress {
     /// The entries the archive records, where it says so before they are read.
     pub total_entries: Option<u64>,
     /// Bytes done in this phase: of the directory read, or how far into the
-    /// file the reading has come.
+    /// file the reading has come (compressed bytes of a compressed TAR); in
+    /// Copying, the bytes written.
     pub bytes: u64,
     /// The bytes this phase reads in all, where known.
     pub total_bytes: Option<u64>,
+    /// Bytes decoded in this phase, never counted in `bytes`: the TAR a
+    /// compressed TAR's listing decodes from the source, or in Copying the
+    /// data decoded only to reach the entry, such as the members before it
+    /// in a solid block or a compressed TAR. 0 where nothing is decoded.
+    pub decoded_bytes: u64,
+    /// The decoded bytes in all, only where the archive records them before
+    /// they are decoded. A gzip stream's decoded size is not known.
+    pub total_decoded_bytes: Option<u64>,
     /// Steps done of work that reads nothing, such as the iterations of a
     /// password's key derivation.
     pub steps: u64,
@@ -94,6 +107,15 @@ impl OpenProgress {
         }
     }
 
+    /// This report with `decoded_bytes` decoded of `total_decoded_bytes`.
+    pub const fn decoded(self, decoded_bytes: u64, total_decoded_bytes: Option<u64>) -> Self {
+        Self {
+            decoded_bytes,
+            total_decoded_bytes,
+            ..self
+        }
+    }
+
     /// A report of `phase` with nothing counted yet.
     pub const fn new(phase: OpenPhase) -> Self {
         Self {
@@ -102,6 +124,8 @@ impl OpenProgress {
             total_entries: None,
             bytes: 0,
             total_bytes: None,
+            decoded_bytes: 0,
+            total_decoded_bytes: None,
             steps: 0,
             total_steps: None,
             volume: 0,
@@ -254,5 +278,18 @@ mod tests {
             OpenProgress::entries(OpenPhase::Checking, 7, None)
         );
         assert!(!OpenProgressSink::default().is_active());
+    }
+
+    #[test]
+    fn decoded_bytes_serialize_apart_from_the_source_bytes() {
+        let sample = OpenProgress::bytes(OpenPhase::Reading, 3 << 20, Some(10 << 20))
+            .decoded(45 << 20, None);
+        let json = serde_json::to_value(sample).unwrap();
+        assert_eq!(json["phase"], "reading");
+        assert_eq!(json["bytes"], 3 << 20);
+        assert_eq!(json["total_bytes"], 10 << 20);
+        assert_eq!(json["decoded_bytes"], 45 << 20);
+        assert!(json["total_decoded_bytes"].is_null());
+        assert_eq!(OpenProgress::new(OpenPhase::Copying).decoded_bytes, 0);
     }
 }

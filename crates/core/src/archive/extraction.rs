@@ -21,7 +21,7 @@ use same_file::Handle;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
-use super::apple_double_index::{read_members, unread_members};
+use super::apple_double_index::{MembersRead, read_members, unread_members};
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
@@ -52,13 +52,17 @@ mod metadata;
 mod apple_double;
 #[path = "extraction_links.rs"]
 mod links;
+#[path = "extraction_spool.rs"]
+mod spool;
 #[path = "extraction_stage.rs"]
 mod stage;
-use metadata::AppliedMetadata;
+use metadata::{AppliedMetadata, Restored};
 pub use metadata::{
     ExtractionEntryMetadata, ExtractionMetadataItem, ExtractionMetadataReport,
     ExtractionPermissionsAction, ExtractionTimeAction,
 };
+#[cfg(test)]
+pub(in crate::archive) use spool::decode_passes;
 #[cfg(unix)]
 use stage::StageHome;
 use stage::{StageError, StageHomes};
@@ -444,7 +448,7 @@ pub(crate) fn plan_with_apple_double(
         apple_double,
         ..Layout::default()
     };
-    let (selection, _) = apple_double_selection(
+    let Selected { selection, .. } = apple_double_selection(
         snapshot,
         selection,
         layout,
@@ -452,6 +456,7 @@ pub(crate) fn plan_with_apple_double(
         cancel,
         started,
         &mut |_| {},
+        None,
     )?;
     let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     let mut stream_limits = limits.stream.clone();
@@ -1198,18 +1203,26 @@ fn drop_metadata_folders(
 /// The members are read in one pass, reported to `progress` as
 /// [`ExtractionPhase::ReadingMetadata`]. With Apply, a member of a
 /// selected item that cannot be read leaves the item without its metadata;
-/// the warnings returned with the selection name each one.
-fn apple_double_selection(
-    snapshot: &ArchiveSnapshot,
+/// the warnings returned with the selection name each one. For an
+/// extraction into `target` the pass keeps the files it decodes on the way
+/// to the members of a solid archive, and its stream, as [`spool`] says.
+#[allow(clippy::too_many_arguments)]
+fn apple_double_selection<'s>(
+    snapshot: &'s ArchiveSnapshot,
     selection: &ExtractionSelection,
     layout: Layout,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
     progress: &mut dyn FnMut(ExtractionProgress),
-) -> Result<(ExtractionSelection, Vec<String>), ArchiveError> {
+    target: Option<spool::Target<'_>>,
+) -> Result<Selected<'s>, ArchiveError> {
     if !snapshot.has_apple_double() {
-        return Ok((selection.clone(), Vec::new()));
+        return Ok(Selected {
+            selection: selection.clone(),
+            warnings: Vec::new(),
+            spool: None,
+        });
     }
     check_job(started, limits, cancel)?;
     let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
@@ -1233,8 +1246,9 @@ fn apple_double_selection(
         .operation_timeout
         .saturating_sub(started.elapsed());
     let unread = unread_members(snapshot, members.iter().copied());
+    let mut spool = None;
     if !unread.is_empty() {
-        read_members(snapshot, &unread, &stream_limits, cancel, &mut |read| {
+        let mut report = |read: MembersRead| {
             progress(ExtractionProgress {
                 phase: ExtractionPhase::ReadingMetadata,
                 completed_entries: read.done,
@@ -1243,7 +1257,24 @@ fn apple_double_selection(
                 total_bytes: 0,
                 current_entry: read.current,
             });
-        })?;
+        };
+        // Keep makes no members of the plan that the pass would read, and
+        // reads only those of folders.
+        if let Some(target) = target.filter(|_| !keep) {
+            let wanted: BTreeSet<EntryId> = ids.iter().chain(&members).copied().collect();
+            spool = spool::read(
+                snapshot,
+                &wanted,
+                &unread,
+                target,
+                &stream_limits,
+                cancel,
+                &mut report,
+            )?;
+        }
+        if spool.is_none() {
+            read_members(snapshot, &unread, &stream_limits, cancel, &mut report)?;
+        }
         progress(ExtractionProgress {
             phase: ExtractionPhase::Checking,
             completed_entries: 0,
@@ -1254,7 +1285,11 @@ fn apple_double_selection(
         });
     }
     if !apply || *selection == ExtractionSelection::All {
-        return Ok((selection.clone(), Vec::new()));
+        return Ok(Selected {
+            selection: selection.clone(),
+            warnings: Vec::new(),
+            spool,
+        });
     }
     // A selected item whose metadata cannot be read is extracted without
     // it, as with Leave Out, and the review and the report say so. A
@@ -1287,7 +1322,20 @@ fn apple_double_selection(
     } else {
         selection.clone()
     };
-    Ok((selection, warnings))
+    Ok(Selected {
+        selection,
+        warnings,
+        spool,
+    })
+}
+
+/// The selection an extraction works on, from [`apple_double_selection`].
+struct Selected<'s> {
+    selection: ExtractionSelection,
+    /// Warnings about members of selected items that could not be read.
+    warnings: Vec<String>,
+    /// The pass over the members, when it kept its work.
+    spool: Option<spool::Spool<'s>>,
 }
 
 fn charge_plan(
@@ -1573,6 +1621,179 @@ pub fn extract_archive_with(
     }
 }
 
+/// When [`extract_archive_reviewed`] stops for a review.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReviewPoint {
+    /// Before anything is written.
+    Always,
+    /// Only when something in the destination needs a choice.
+    OnConflicts,
+}
+
+/// What the user chose in a review that holds an extraction.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReviewAnswer {
+    /// Extract with these options: the reviewed ones, with any choices
+    /// made in the review for what exists.
+    Extract(ExtractionOptions),
+    /// Check the destination with these options and review the result.
+    Review(ExtractionOptions),
+}
+
+/// How [`extract_archive_reviewed`] ended.
+#[derive(Debug)]
+pub enum Reviewed {
+    /// Nothing was held: the review to show, as [`preview_extraction`]
+    /// returns it. Extracting after it starts a new extraction.
+    Preview(ExtractionPreview),
+    /// The extraction ran, after any review.
+    Extracted(ExtractionReport),
+}
+
+/// Extract as [`extract_archive_with`] does, or with [`ReviewPoint::Always`]
+/// review first as [`preview_extraction`] does, without decoding a solid
+/// archive twice.
+///
+/// Under Apply and Leave Out the `._` members are read before the plan. In
+/// a solid 7z block or a solid RAR that read keeps the selected files it
+/// decodes on its way, in a hidden stage, and holds its stream open after
+/// the last member. `review` is then called on this thread with the plan
+/// checked against the destination, at `point`, and the extraction waits
+/// for the answer, which may change the conflict choices or ask for another
+/// review. An error from `review`, such as [`ArchiveError::Cancelled`],
+/// ends the extraction with nothing written and the stage removed. An
+/// answer that changes the destination, the placement or what happens to
+/// the members lets the read go and starts over.
+///
+/// Without such a read nothing is held and `review` is not called: with
+/// [`ReviewPoint::Always`] the review is returned to be shown, and with
+/// [`ReviewPoint::OnConflicts`] the extraction runs, and fails with
+/// [`ArchiveError::OutputConflicts`] where something needs a choice.
+#[allow(clippy::too_many_arguments)]
+pub fn extract_archive_reviewed(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+    point: ReviewPoint,
+    review: &mut dyn FnMut(ExtractionPreview) -> Result<ReviewAnswer, ArchiveError>,
+) -> Result<Reviewed, ArchiveError> {
+    let mut started = Instant::now();
+    progress(checking());
+    check_options(options)?;
+    let Selected {
+        selection: selected,
+        warnings,
+        spool,
+    } = apple_double_selection(
+        snapshot,
+        selection,
+        Layout::from(options),
+        limits,
+        cancel,
+        started,
+        &mut *progress,
+        Some(spool_target(destination, options)),
+    )?;
+    let Some(spool) = spool else {
+        return match point {
+            ReviewPoint::Always => preview_selected(
+                snapshot,
+                &selected,
+                destination,
+                options,
+                limits,
+                cancel,
+                started,
+                warnings,
+            )
+            .map(Reviewed::Preview),
+            ReviewPoint::OnConflicts => extract_selected(
+                snapshot,
+                &selected,
+                destination,
+                options,
+                (limits, cancel, started),
+                progress,
+                warnings,
+                None,
+                #[cfg(test)]
+                None,
+            )
+            .map(Reviewed::Extracted),
+        };
+    };
+    let mut options = options.clone();
+    let mut ask = point == ReviewPoint::Always;
+    loop {
+        let preview = preview_selected(
+            snapshot,
+            &selected,
+            destination,
+            &options,
+            limits,
+            cancel,
+            started,
+            warnings.clone(),
+        )?;
+        if !ask && preview.blocked == 0 {
+            break;
+        }
+        let (next, again) = match review(preview)? {
+            ReviewAnswer::Extract(next) => (next, false),
+            ReviewAnswer::Review(next) => (next, true),
+        };
+        cancel.check()?;
+        // The time the review was open is not the extraction's.
+        started = Instant::now();
+        check_options(&next)?;
+        if !spool.serves(destination, &next) {
+            drop(spool);
+            return if again {
+                preview_extraction_with_progress(
+                    snapshot,
+                    selection,
+                    destination,
+                    &next,
+                    limits,
+                    cancel,
+                    progress,
+                )
+                .map(Reviewed::Preview)
+            } else {
+                extract_archive_with(
+                    snapshot,
+                    selection,
+                    destination,
+                    &next,
+                    limits,
+                    cancel,
+                    progress,
+                )
+                .map(Reviewed::Extracted)
+            };
+        }
+        options = next;
+        ask = again;
+    }
+    extract_selected(
+        snapshot,
+        &selected,
+        destination,
+        &options,
+        (limits, cancel, started),
+        progress,
+        warnings,
+        Some(spool),
+        #[cfg(test)]
+        None,
+    )
+    .map(Reviewed::Extracted)
+}
+
 /// Plan an extraction and check it against the destination without writing.
 pub fn preview_extraction(
     snapshot: &ArchiveSnapshot,
@@ -1607,10 +1828,41 @@ pub fn preview_extraction_with_progress(
     let started = Instant::now();
     check_options(options)?;
     let layout = Layout::from(options);
-    let (selection, unread_metadata) = apple_double_selection(
-        snapshot, selection, layout, limits, cancel, started, progress,
+    let Selected {
+        selection,
+        warnings,
+        ..
+    } = apple_double_selection(
+        snapshot, selection, layout, limits, cancel, started, progress, None,
     )?;
-    let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
+    preview_selected(
+        snapshot,
+        &selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        started,
+        warnings,
+    )
+}
+
+/// What extracting `selection`, whose members are read, into `destination`
+/// would do, for its review. `unread_metadata` warns about members that
+/// could not be read.
+#[allow(clippy::too_many_arguments)]
+fn preview_selected(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+    unread_metadata: Vec<String>,
+) -> Result<ExtractionPreview, ArchiveError> {
+    let layout = Layout::from(options);
+    let plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     let mut stream_limits = limits.stream.clone();
     stream_limits.operation_timeout = stream_limits
@@ -2161,6 +2413,9 @@ enum TestStage {
     /// The flush of a file on a network destination. An error here stands
     /// for an error the flush reports.
     Flush(EntryId),
+    /// The time restored on a file is set again after a member stored
+    /// after it was applied. An error here stands for an error setting it.
+    RestoreTimeAgain,
 }
 #[cfg(test)]
 type TestHook<'a> = &'a dyn Fn(TestStage) -> io::Result<()>;
@@ -2244,26 +2499,73 @@ fn extract_impl(
     #[cfg(test)] hook: Option<TestHook<'_>>,
 ) -> Result<ExtractionReport, ArchiveError> {
     let started = Instant::now();
-    progress(ExtractionProgress {
+    progress(checking());
+    check_options(options)?;
+    let Selected {
+        selection,
+        warnings,
+        spool,
+    } = apple_double_selection(
+        snapshot,
+        selection,
+        Layout::from(options),
+        limits,
+        cancel,
+        started,
+        &mut *progress,
+        Some(spool_target(destination, options)),
+    )?;
+    extract_selected(
+        snapshot,
+        &selection,
+        destination,
+        options,
+        (limits, cancel, started),
+        progress,
+        warnings,
+        spool,
+        #[cfg(test)]
+        hook,
+    )
+}
+
+fn checking() -> ExtractionProgress {
+    ExtractionProgress {
         phase: ExtractionPhase::Checking,
         completed_entries: 0,
         total_entries: 0,
         bytes_written: 0,
         total_bytes: 0,
         current_entry: None,
-    });
-    check_options(options)?;
+    }
+}
+
+/// What a read of the members keeps its work for: this extraction.
+fn spool_target<'a>(destination: &'a Path, options: &ExtractionOptions) -> spool::Target<'a> {
+    spool::Target {
+        destination,
+        placement: options.placement,
+        apple_double: options.apple_double,
+    }
+}
+
+/// Extract `selection`, whose members are read. `spool` is the read when
+/// it kept its work; `unread_metadata` warns about members that could not
+/// be read.
+#[allow(clippy::too_many_arguments)]
+fn extract_selected<'s>(
+    snapshot: &'s ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    (limits, cancel, started): (&ExtractionLimits, &CancellationToken, Instant),
+    progress: &mut dyn FnMut(ExtractionProgress),
+    unread_metadata: Vec<String>,
+    spool: Option<spool::Spool<'s>>,
+    #[cfg(test)] hook: Option<TestHook<'_>>,
+) -> Result<ExtractionReport, ArchiveError> {
     let layout = Layout::from(options);
-    let (selection, unread_metadata) = apple_double_selection(
-        snapshot,
-        selection,
-        layout,
-        limits,
-        cancel,
-        started,
-        &mut *progress,
-    )?;
-    let mut plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
+    let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     // A link whose file is left out is read where that file is.
     let places = links::read_places(&plan.entries, snapshot);
@@ -2300,7 +2602,22 @@ fn extract_impl(
     stream_limits.operation_timeout = stream_limits
         .operation_timeout
         .saturating_sub(started.elapsed());
-    let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
+    // Staged files go into place by rename. Where one would be copied,
+    // which needs room for it twice, the read is let go with its stage,
+    // and the extraction decodes from the start, as it did before.
+    #[cfg(any(unix, windows))]
+    let spool = spool.filter(|spool| match (&new_target, &existing) {
+        (Some(target), _) => spool.moves_all(&target.parent, false, &plan.entries),
+        (None, Some(existing)) => spool.moves_all(&existing.dir, true, &plan.entries),
+        (None, None) => false,
+    });
+    let (mut stream, staging) = match spool {
+        Some(spool) => {
+            let (stream, staging) = spool.resume(snapshot, &stream_limits, cancel)?;
+            (stream, Some(staging))
+        }
+        None => (begin_stream(snapshot, &stream_limits, cancel)?, None),
+    };
     stream.preflight_entries(
         &mut plan
             .entries
@@ -2308,6 +2625,29 @@ fn extract_impl(
             .map(|entry| entry.entry_id)
             .chain(apple_double::AppleDoubles::reads(&plan)),
     )?;
+    // What the extraction does not read leaves the stage now. The rest is
+    // on the destination's volume already, where a move places it.
+    if let Some(staging) = &staging {
+        let read: HashSet<EntryId> = plan
+            .entries
+            .iter()
+            .map(|entry| entry.entry_id)
+            .chain(apple_double::AppleDoubles::reads(&plan))
+            .collect();
+        staging.keep_only(|id| read.contains(&id));
+    }
+    // A staged link is read, not moved.
+    let staged_bytes = |skipped: &HashSet<EntryId>| {
+        staging.as_ref().map_or(0, |staging| {
+            staging.bytes_of(
+                plan.entries
+                    .iter()
+                    .filter(|entry| entry.kind == EntryKind::File)
+                    .map(|entry| entry.entry_id)
+                    .filter(|id| !skipped.contains(id)),
+            )
+        })
+    };
     let mark = stream.download_mark()?;
     let mut marker = Marker {
         mark: mark.as_ref(),
@@ -2321,7 +2661,11 @@ fn extract_impl(
     let root = if let Some(target) = new_target {
         target.verify_parent()?;
         require_absent_extraction_target(&target)?;
-        free_space::check_needed(free_space::volume_space(&target.parent), plan.total_bytes)?;
+        free_space::check_needed(
+            free_space::volume_space(&target.parent),
+            plan.total_bytes
+                .saturating_sub(staged_bytes(&HashSet::new())),
+        )?;
         target
             .parent
             .create_dir_with(&target.leaf, &private_directory_builder())
@@ -2368,7 +2712,14 @@ fn extract_impl(
             .iter()
             .filter(|entry| !skipped.contains(&entry.entry_id))
             .fold(0_u64, |total, entry| total.saturating_add(entry.size));
-        free_space::check_needed(free_space::volume_space(&existing.dir), needed)?;
+        // A staged file that is skipped frees its space now.
+        if let Some(staging) = &staging {
+            staging.keep_only(|id| !skipped.contains(&id));
+        }
+        free_space::check_needed(
+            free_space::volume_space(&existing.dir),
+            needed.saturating_sub(staged_bytes(&skipped)),
+        )?;
         existing.verify()?;
         Root::Existing(existing)
     };
@@ -2447,6 +2798,7 @@ fn extract_impl(
                 link_bytes: 0,
                 links: links::Links::new(&plan, snapshot),
                 volume,
+                staging: staging.clone(),
                 #[cfg(test)]
                 hook,
             };
@@ -2530,6 +2882,9 @@ fn extract_impl(
         Ok(())
     })();
     report.warnings.extend(placer.homes.take_warnings());
+    if let Some(staging) = &staging {
+        staging.close(&mut report.warnings);
+    }
     report.apple_double = apple.finish(&plan, &report);
     if mark.is_some() {
         report.download_mark = if marker.not_stored {
@@ -2578,6 +2933,9 @@ struct Output<'j, 'p> {
     /// The destination's volume. On a network volume each file is flushed
     /// before it counts.
     volume: Volume,
+    /// Files a read of the `._` members decoded and staged on its way.
+    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
+    staging: Option<std::rc::Rc<spool::Staging>>,
     #[cfg(test)]
     hook: Option<TestHook<'j>>,
 }
@@ -2695,6 +3053,21 @@ impl<'p> Output<'_, 'p> {
             return Ok(false);
         };
         let directory = open_output_directory(self.root, &parent_actual, anchored)?;
+        #[cfg(any(unix, windows))]
+        if matches!(data, FileData::Stream)
+            && let Some(staging) = self.staging.clone()
+            && let Some(staged) = staging.take_movable(entry.entry_id, &directory)
+            && let Some(written) = self.move_staged(
+                entry,
+                (&staging, staged),
+                &directory,
+                (&parent_actual, name),
+                restore,
+                track,
+            )?
+        {
+            return Ok(written);
+        }
         let time = archived.modified_time;
         let (mut file, written, how) = match self.placer.open_file(
             &directory,
@@ -2932,13 +3305,15 @@ impl<'p> Output<'_, 'p> {
             WriteKind::New => copied?,
         };
         self.crc32_verified &= verified;
+        let mut restored = Restored::default();
         if let Some(applied) = applied_metadata {
+            restored = applied.restored();
             applied.report(self.report);
         }
         self.apple.file_written(
             &entry.path,
             &output_path,
-            &file,
+            (&file, restored),
             applied_apple_double,
             &mut self.report.warnings,
         );
@@ -2960,6 +3335,159 @@ impl<'p> Output<'_, 'p> {
         self.publish(None);
         Ok(true)
     }
+}
+
+impl Output<'_, '_> {
+    /// Write a file the read of the `._` members staged, by moving it into
+    /// place with the choices for what exists, as [`Self::write_file`]
+    /// writes one from the archive. Returns whether it was written, or
+    /// `None` when the folder cannot take a rename from the stage: the
+    /// staged file is then back in the stage, and is copied as the stream
+    /// serves it.
+    #[cfg(any(unix, windows))]
+    fn move_staged(
+        &mut self,
+        entry: &PlannedExtractionEntry,
+        (staging, staged): (&spool::Staging, spool::Staged),
+        directory: &Dir,
+        (parent_actual, name): (&str, &str),
+        restore: Option<ExtractionEntryMetadata>,
+        track: bool,
+    ) -> Result<Option<bool>, ArchiveError> {
+        let time = entry_by_id(self.snapshot, entry.entry_id)?.modified_time;
+        let verified = staged.verified;
+        let mut applied_metadata = None;
+        let mut applied_apple_double = Vec::new();
+        let mut taken_apple_double = Vec::new();
+        let moved = (|| -> Result<Moved, ArchiveError> {
+            let file = &staged.file;
+            let planned_path = join(parent_actual, name);
+            // As a file written in place: marked, with its metadata and the
+            // folder's inherited ACL, before anyone can see it. Windows
+            // marks a file through its path.
+            #[cfg(unix)]
+            self.marker.file(file, self.display_root, None)?;
+            #[cfg(windows)]
+            self.marker.file(file, staging.path(), Some(&staged.name))?;
+            if self.volume == Volume::Network {
+                network_flush::flush(file).map_err(|error| flush_failed(&planned_path, &error))?;
+            }
+            (applied_apple_double, taken_apple_double) =
+                self.apple.apply_to_staged(&entry.path, file);
+            if let Some(metadata) = restore
+                && self.can_restore_streamed_metadata(verified)
+            {
+                applied_metadata = Some(metadata.restore_file(file, &planned_path));
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(acl) = arcforge_platform_fs::inherited_acl(directory, false)? {
+                acl.apply(file)?;
+            }
+            self.placer.move_file(
+                directory,
+                (parent_actual, name),
+                &entry.path,
+                time,
+                (staging.dir(), &staged.name, file),
+            )
+        })();
+        let written = match moved {
+            Ok(Moved::New) => name.to_owned(),
+            Ok(Moved::KeptBoth(written)) => {
+                self.report.kept_both.push(RenamedOutput {
+                    entry_id: Some(entry.entry_id),
+                    path: join(parent_actual, name),
+                    written: join(parent_actual, &written),
+                });
+                written
+            }
+            Ok(Moved::Replaced) => {
+                self.report.replaced.push(ReplacedOutput {
+                    entry_id: entry.entry_id,
+                    path: join(parent_actual, name),
+                });
+                name.to_owned()
+            }
+            Ok(Moved::Skip(reason)) => {
+                staging.discard(staged);
+                self.report.skipped.push(SkippedOutput {
+                    entry_id: Some(entry.entry_id),
+                    path: join(parent_actual, name),
+                    reason,
+                });
+                self.report.completed_entries.push(entry.entry_id);
+                self.apple
+                    .not_written(&entry.path, AppleDoubleSkip::NotWritten);
+                self.publish(None);
+                return Ok(Some(false));
+            }
+            Ok(Moved::Elsewhere) => {
+                // Nothing is visible yet. What was set on the staged file
+                // is set again on the copy.
+                self.apple.put_back(&entry.path, taken_apple_double);
+                staging.put_back(entry.entry_id, staged);
+                return Ok(None);
+            }
+            Ok(Moved::ChangedAfterRename) => {
+                self.report.warnings.push(format!(
+                    "Could not confirm the verified replacement at {:?} after renaming it.",
+                    join(parent_actual, name)
+                ));
+                return Err(ArchiveError::DestinationChanged);
+            }
+            Err(error) => {
+                staging.discard(staged);
+                return Err(error);
+            }
+        };
+        let output_path = join(parent_actual, &written);
+        self.crc32_verified &= verified;
+        let mut restored = Restored::default();
+        if let Some(applied) = applied_metadata {
+            restored = applied.restored();
+            applied.report(self.report);
+        }
+        self.apple.file_written(
+            &entry.path,
+            &output_path,
+            (&staged.file, restored),
+            applied_apple_double,
+            &mut self.report.warnings,
+        );
+        if track
+            && let Err(error) = self.links.record(
+                entry.entry_id,
+                parent_actual,
+                &written,
+                &staged.file,
+                verified,
+            )
+        {
+            self.report.warnings.push(format!(
+                "Could not identify {output_path:?} after writing it ({error}), so its hard links and copies are written from the archive."
+            ));
+        }
+        // The stream does not count a file that is moved.
+        self.local_bytes = self.local_bytes.saturating_add(staged.size);
+        self.report.bytes_written = self.report.bytes_written.saturating_add(staged.size);
+        self.report.files_written += 1;
+        self.report.completed_entries.push(entry.entry_id);
+        self.publish(None);
+        Ok(Some(true))
+    }
+}
+
+/// Where a staged file went.
+#[cfg(any(unix, windows))]
+enum Moved {
+    New,
+    KeptBoth(String),
+    Replaced,
+    Skip(SkipReason),
+    ChangedAfterRename,
+    /// Nowhere: the system refuses to rename it into the folder, as Linux
+    /// does into a folder with another encryption policy or project quota.
+    Elsewhere,
 }
 
 /// The error for a file whose flush failed on a network destination.
@@ -3389,6 +3917,98 @@ impl<'a> Placer<'a> {
         Err(ArchiveError::DestinationChanged)
     }
 
+    /// Move `staged` in `stage`, open as `file`, to `name` in `directory`,
+    /// with the choices for what exists there now, as [`Self::open_file`]
+    /// and [`finish_replace`] place a file written there. Windows renames
+    /// the file through its handle, as it publishes a replacement.
+    #[cfg(any(unix, windows))]
+    fn move_file(
+        &mut self,
+        directory: &Dir,
+        (parent_actual, name): (&str, &str),
+        planned: &str,
+        time: ModifiedTime,
+        (stage, staged, file): (&Dir, &str, &File),
+    ) -> Result<Moved, ArchiveError> {
+        // The staged name is the held file's until the rename, unless
+        // someone with this account's access swapped it.
+        #[cfg(unix)]
+        let held = Handle::from_file(file.try_clone()?.into_std())?;
+        #[cfg(unix)]
+        let rename = |candidate: &str| {
+            use rustix::fs::{RenameFlags, renameat_with};
+            verify_named_file(stage, staged, &held)?;
+            renameat_with(stage, staged, directory, candidate, RenameFlags::NOREPLACE)
+                .map_err(io::Error::from)
+        };
+        #[cfg(windows)]
+        let rename = |candidate: &str| {
+            arcforge_platform_fs::publish_open_file(
+                file,
+                directory,
+                std::ffi::OsStr::new(candidate),
+            )
+        };
+        #[cfg(windows)]
+        let _ = (stage, staged);
+        let crossed = std::cell::Cell::new(false);
+        let crossing = |renamed: io::Result<()>| {
+            if matches!(&renamed, Err(error) if error.kind() == io::ErrorKind::CrossesDevices) {
+                crossed.set(true);
+            }
+            renamed
+        };
+        let exclusive = |candidate: &str| crossing(rename(candidate));
+        for _ in 0..3 {
+            let Some(existing) = probe(directory, name)? else {
+                match exclusive(name) {
+                    Ok(()) => return Ok(Moved::New),
+                    // Created by someone else since the check: decide again.
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(_) if crossed.get() => return Ok(Moved::Elsewhere),
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            let choice = self.options.choice(planned, false);
+            let mut decision = decide(choice, false, &existing, time);
+            if let Some(source) = &self.source {
+                decision = guard_source(decision, directory, name, source)?;
+            }
+            return match decision {
+                Decision::Skip(reason) => Ok(Moved::Skip(reason)),
+                Decision::Replace => {
+                    // On disk before it takes the name, as a replacement
+                    // written in place is.
+                    crate::durable::sync_all(file)?;
+                    let expected = Handle::from_file(file.try_clone()?.into_std())?;
+                    #[cfg(unix)]
+                    let renamed = verify_named_file(stage, staged, &expected)
+                        .and_then(|()| stage.rename(staged, directory, name));
+                    #[cfg(windows)]
+                    let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
+                    if verify_named_file(directory, name, &expected).is_ok() {
+                        return Ok(Moved::Replaced);
+                    }
+                    if matches!(&renamed, Err(error) if error.kind() == io::ErrorKind::CrossesDevices)
+                    {
+                        return Ok(Moved::Elsewhere);
+                    }
+                    renamed?;
+                    Ok(Moved::ChangedAfterRename)
+                }
+                Decision::KeepBoth => match self.keep_both(parent_actual, name, false, exclusive) {
+                    Ok((written, ())) => Ok(Moved::KeptBoth(written)),
+                    Err(_) if crossed.get() => Ok(Moved::Elsewhere),
+                    Err(error) => Err(error),
+                },
+                Decision::Merge | Decision::Blocked(_) => {
+                    Err(conflict_error(1, vec![planned.to_owned()]))
+                }
+            };
+        }
+        Err(ArchiveError::DestinationChanged)
+    }
+
     /// Create the first free Keep Both name for `name` with `create`, which
     /// must fail with `AlreadyExists` for a name that exists.
     fn keep_both<T>(
@@ -3600,6 +4220,31 @@ impl PrivateStage {
         // entries in a shared destination. A stage there could never be
         // removed safely, so it stays in a protected folder on the same
         // mount, and its contents move from there.
+        Self::in_home(destination, &home, prefix, homes)
+    }
+
+    /// Make a stage for output renamed into `destination`, the folder at
+    /// absolute `destination_path`, in a protected folder elsewhere on its
+    /// mount, whatever that folder's protection: what it holds is not
+    /// output yet. It takes the folder's group and default ACL, which a
+    /// file renamed out of it keeps, or it is not made: a folder whose group
+    /// is not one of this user's has none.
+    fn outside(
+        destination: &Dir,
+        destination_path: &Path,
+        prefix: &str,
+        homes: &StageHomes,
+    ) -> Result<Self, StageError> {
+        let home = homes.outside(destination, destination_path)?;
+        Self::in_home(destination, &home, prefix, homes)
+    }
+
+    fn in_home(
+        destination: &Dir,
+        home: &std::sync::Arc<StageHome>,
+        prefix: &str,
+        homes: &StageHomes,
+    ) -> Result<Self, StageError> {
         if !home.in_session() {
             homes.sweep_once(&home.dir);
         }
@@ -3878,6 +4523,28 @@ fn linux_mount_inherits_group(mounts: &[u8], id: &[u8]) -> Option<bool> {
             .split(|&byte| byte == b',')
             .any(|option| matches!(option, b"grpid" | b"bsdgroups")),
     )
+}
+
+/// The default ACL of `folder`, which new entries in it inherit, or `None`.
+#[cfg(target_os = "linux")]
+fn linux_default_acl(folder: &Dir) -> io::Result<Option<Vec<u8>>> {
+    use rustix::fs::{fgetxattr, fgetxattr_query};
+    use rustix::io::Errno;
+
+    let folder = folder.open(".")?;
+    match fgetxattr_query(&folder, "system.posix_acl_default") {
+        Ok(length) if length <= 64 * 1024 => {
+            let mut acl = vec![0_u8; length];
+            let read = fgetxattr(&folder, "system.posix_acl_default", &mut acl[..])?;
+            acl.truncate(read);
+            Ok(Some(acl))
+        }
+        Ok(_) => Err(io::Error::other(
+            "the folder's ACL exceeds the metadata limit",
+        )),
+        Err(Errno::NODATA | Errno::NOTSUP) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(target_os = "linux")]

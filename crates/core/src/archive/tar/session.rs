@@ -17,12 +17,15 @@ use crc32fast::Hasher;
 use same_file::Handle;
 
 use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
-use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
+use super::super::stream::{
+    DecodeBudget, Decoded, StreamFacts, StreamFailure, StreamFormat, declared_memory,
+};
 use super::super::{
     AppleDoubleContent, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveStream, CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy,
-    FormatDetail, ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview,
-    SkipReason, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
+    FormatDetail, OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties,
+    Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry, WorkProgressSink,
 };
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
@@ -94,6 +97,10 @@ pub(super) struct TarSession {
     /// Bytes of the file the open read: the headers of a raw TAR, and all
     /// of a compressed TAR's stream, as compressed bytes.
     pub opened_read: u64,
+    /// The most memory a part of the compressed stream declares, once an
+    /// extraction or a test has walked them ([`declared_memory`]):
+    /// `Some(None)` when the walk could not follow the stream.
+    pub outer_memory: Mutex<Option<Option<u64>>>,
 }
 
 impl TarSession {
@@ -133,6 +140,56 @@ impl TarSession {
     }
 
     /// A new handle on the source, checked to be the file that was opened.
+    /// The decoded TAR's size where its stream records it.
+    /// The most memory decoding the compressed stream around the TAR takes
+    /// under `limits`: from the walk over every member, lzip member, XZ
+    /// block or Zstandard frame, done once, or, where the walk cannot
+    /// follow the stream, the first one's from the facts. `None` for a raw
+    /// TAR.
+    fn outer_memory(
+        &self,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        started: Instant,
+    ) -> Result<Option<u64>, ArchiveError> {
+        let Some(outer) = &self.outer else {
+            return Ok(None);
+        };
+        let budget = DecodeBudget {
+            max_output: u64::MAX,
+            output_limit: "decoded TAR bytes",
+            max_input: limits.max_read_bytes,
+            input_limit: "entry input bytes",
+            deadline: limits.deadline(started),
+            time_limit: "extraction time",
+            cancel,
+            memory: limits.decoder_memory,
+            recorded_size: outer.facts.size,
+        };
+        let mut cached = self
+            .outer_memory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let declared = match *cached {
+            Some(declared) => declared,
+            None => {
+                let mut file = self.reopen()?;
+                let declared = declared_memory(outer.format, &mut file, &budget);
+                self.check_unchanged(&file)?;
+                let declared = declared?;
+                *cached = Some(declared);
+                declared
+            }
+        };
+        Ok(declared
+            .map(|declared| budget.memory_for(outer.format, declared))
+            .or(outer.facts.decoder_memory))
+    }
+
+    pub(super) fn recorded_size(&self) -> Option<u64> {
+        self.outer.as_ref().and_then(|outer| outer.facts.size)
+    }
+
     pub(super) fn reopen(&self) -> Result<File, ArchiveError> {
         let file = super::super::source::open_regular(&self.path)
             .map_err(|_| ArchiveError::SourceChanged)?;
@@ -147,7 +204,7 @@ impl TarSession {
             Some(outer) => Reader::Pipe {
                 format: outer.format,
                 pipe: None,
-                budget,
+                budget: Box::new(budget),
                 retired: 0,
             },
         })
@@ -214,7 +271,9 @@ enum Reader {
     Pipe {
         format: StreamFormat,
         pipe: Option<PipeInput>,
-        budget: ReadBudget,
+        /// Boxed, as it is the larger part of a variant the raw reader
+        /// does not need.
+        budget: Box<ReadBudget>,
         /// Compressed bytes read by decodes that were restarted.
         retired: u64,
     },
@@ -231,16 +290,20 @@ impl Reader {
     }
 
     /// Position the input at `member`'s first header record, check that the
-    /// records are the ones listed, and leave it at the content.
+    /// records are the ones listed, and leave it at the content. A
+    /// compressed TAR decodes the bytes before the content to pass them;
+    /// `passed` hears how many, after every skip step and once at the
+    /// content, so a caller can report them and the work done for them.
     fn seek_member(
         &mut self,
         session: &TarSession,
         member: &Member,
+        passed: &mut dyn FnMut(u64),
     ) -> Result<&mut dyn TarInput, ArchiveError> {
-        let input: &mut dyn TarInput = match self {
+        let (input, decoded_from): (&mut dyn TarInput, _) = match self {
             Self::Raw(input) => {
                 input.seek_to(member.header_offset)?;
-                input
+                (input, None)
             }
             Self::Pipe {
                 format,
@@ -260,11 +323,18 @@ impl Reader {
                     *pipe = Some(PipeInput::spawn(session.reopen()?, *format, &next)?);
                 }
                 let pipe = pipe.as_mut().expect("started above");
-                let gap = member.header_offset - pipe.position();
-                if pipe.skip(gap)? != gap {
-                    return Err(ArchiveError::SourceChanged);
+                let from = pipe.position();
+                let gap = member.header_offset - from;
+                let mut left = gap;
+                while left > 0 {
+                    let step = left.min(pipe.skip_step());
+                    if pipe.skip(step)? != step {
+                        return Err(ArchiveError::SourceChanged);
+                    }
+                    left -= step;
+                    passed(gap - left);
                 }
-                pipe
+                (pipe, Some(from))
             }
         };
         let mut left = member.data_offset - member.header_offset;
@@ -284,6 +354,9 @@ impl Reader {
         let map = member.content_offset() - member.data_offset;
         if input.skip(map)? != map {
             return Err(ArchiveError::SourceChanged);
+        }
+        if let Some(from) = decoded_from {
+            passed(input.position() - from);
         }
         Ok(input)
     }
@@ -332,8 +405,16 @@ impl ArchiveSession for TarSession {
         let decoded = self.listing.end_offset.max(end).max(1);
         let compressed =
             (u128::from(end) * u128::from(self.stamp.length)).div_ceil(u128::from(decoded));
+        // The outer stream's window, within what the preview's decoder
+        // may take.
+        let memory = self
+            .outer
+            .as_ref()
+            .and_then(|outer| outer.facts.decoder_memory)
+            .is_none_or(|needed| limits.decoder_memory.limit_for(needed).is_none());
         member.data_offset <= limits.max_preview_bytes
             && compressed <= u128::from(limits.max_read_bytes)
+            && memory
     }
 
     fn extraction_skip(&self, entry: EntryId) -> Option<SkipReason> {
@@ -461,9 +542,23 @@ impl ArchiveSession for TarSession {
     fn preview(
         &self,
         entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_progress(entry, policy, limits, cancel, &OpenProgressSink::default())
+    }
+
+    /// The bytes read, as Copying of the member's size; for a compressed
+    /// TAR, apart from them, the bytes decoded to reach the member, of the
+    /// member's offset in the TAR.
+    fn preview_with_progress(
+        &self,
+        entry: EntryId,
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<Vec<u8>, ArchiveError> {
         let Some(member) = self.content_member(entry)? else {
             return Err(ArchiveError::Unsupported(
@@ -484,11 +579,24 @@ impl ArchiveSession for TarSession {
             deadline: Instant::now().checked_add(limits.operation_timeout),
             time_limit: "preview time".into(),
             cancel: cancel.clone(),
+            memory: limits.decoder_memory,
+            recorded_size: self.recorded_size(),
         })?;
-        let input = reader.seek_member(self, &member)?;
+        // A preview decodes from the start of the stream.
+        let to_reach = self.outer.is_some().then(|| member.content_offset());
+        let copying = |read: usize, decoded: u64| {
+            OpenProgress::bytes(OpenPhase::Copying, read as u64, Some(member.size))
+                .decoded(decoded, to_reach)
+        };
+        let mut decoded = 0;
+        let input = reader.seek_member(self, &member, &mut |passed| {
+            decoded = passed;
+            progress.report(copying(0, passed));
+        })?;
         let mut bytes = Vec::with_capacity(member.size as usize);
         parse::copy_content(input, &member, &self.listing.maps, &mut |chunk| {
             bytes.extend_from_slice(chunk);
+            progress.report(copying(bytes.len(), decoded));
             Ok(())
         })?;
         cancel.check()?;
@@ -515,6 +623,8 @@ impl ArchiveSession for TarSession {
             deadline: limits.deadline(started),
             time_limit: "extraction time".into(),
             cancel: cancel.clone(),
+            memory: limits.decoder_memory,
+            recorded_size: self.recorded_size(),
         })?;
         Ok(Box::new(TarEntries {
             session: self,
@@ -616,22 +726,37 @@ impl TarEntries<'_> {
             return Err(error.clone());
         }
         let before = self.totals.bytes_written;
+        let entry_size = if content { member.size } else { 0 };
         let mut counting = Counting {
             sink,
             written: 0,
             limit: self.limits.max_entry_bytes,
             limit_name: "per-entry streamed output bytes",
         };
+        // A compressed TAR decodes what comes before the member to pass it,
+        // like the members before an entry in a solid archive.
+        let discarded_before = self.totals.bytes_discarded;
+        let mut discarded = 0;
         let result = (|| {
-            let input = self.reader.seek_member(session, &member)?;
+            let input = self.reader.seek_member(session, &member, &mut |passed| {
+                discarded = passed;
+                progress(StreamProgress {
+                    entry_id: entry,
+                    bytes_discarded: discarded_before + passed,
+                    entry_bytes_written: 0,
+                    total_bytes_written: before,
+                    entry_size,
+                });
+            })?;
             if !content {
                 return Ok(0);
             }
+            let discarded = discarded_before + discarded;
             parse::copy_content(input, &member, &session.listing.maps, &mut |chunk| {
                 counting.write(chunk)?;
                 progress(StreamProgress {
                     entry_id: entry,
-                    bytes_discarded: 0,
+                    bytes_discarded: discarded,
                     entry_bytes_written: counting.written,
                     total_bytes_written: before + counting.written,
                     entry_size: member.size,
@@ -639,6 +764,7 @@ impl TarEntries<'_> {
                 Ok(())
             })
         })();
+        self.totals.bytes_discarded = discarded_before + discarded;
         self.totals.bytes_written += counting.written;
         self.totals.bytes_read = self.reader.bytes_read();
         match result {
@@ -714,6 +840,16 @@ impl EntryStream for TarEntries<'_> {
                 return Err(ArchiveError::LimitExceeded(
                     "cumulative streamed output bytes".into(),
                 ));
+            }
+            // The compressed stream's memory, every part of it, checked
+            // before the caller creates anything, as the decoder checks
+            // each part when it starts.
+            if count > 0
+                && let Some(needed) =
+                    self.session
+                        .outer_memory(&self.limits, &self.cancel, self.started)?
+            {
+                self.limits.decoder_memory.check(needed)?;
             }
             Ok(())
         })();

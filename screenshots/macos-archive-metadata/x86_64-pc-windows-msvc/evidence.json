@@ -131,7 +131,7 @@
     {
       "scene": "103-appledouble-file",
       "artifact_path": "client/103-appledouble-file.png",
-      "sha256": "cbb977fb905b41ca65f3cffc3c295a67ca1ac5781cee4ac14851f9db97c46ea9",
+      "sha256": "220359d07315556e5ae0ef2a5fb6a99dd19a97d473c58ce5c634142b06c7eca8",
       "dimensions": [
         960,
         640
@@ -151,18 +151,21 @@
         "inspector_tab": 0,
         "inspector_tabs": true,
         "inspector_width": 317,
-        "kind": "macOS metadata (AppleDouble)",
+        "kind": "AppleDouble file",
         "member": "__MACOSX/Notes/._a.txt",
         "no_matching_item_in_view": null,
         "summary": "Finder info · 2 attributes",
         "summary_in_view": true,
         "target": "entry"
-      }
+      },
+      "run_id": 47636239150,
+      "artifact_id": 15982394281,
+      "source_commit": "c23ee501cdc9d23cd4a711da1ff6aef9a46d0dca"
     },
     {
       "scene": "104-appledouble-orphan",
       "artifact_path": "client/104-appledouble-orphan.png",
-      "sha256": "ebba1656d13cb8b4c3ff5c52150b056983b492f34d873254a588e930f8fb006d",
+      "sha256": "d00604f9a2be5d5b3f46009a5d7f311da4742c3803ed3c5965b12c21ccc73447",
       "dimensions": [
         960,
         640
@@ -182,13 +185,16 @@
         "inspector_tab": 0,
         "inspector_tabs": true,
         "inspector_width": 317,
-        "kind": "macOS metadata (AppleDouble)",
+        "kind": "AppleDouble file",
         "member": "__MACOSX/Notes/._lonely.txt",
         "no_matching_item_in_view": true,
         "summary": "Finder info · 2 attributes",
         "summary_in_view": true,
         "target": "missing"
-      }
+      },
+      "run_id": 47636239150,
+      "artifact_id": 15982394281,
+      "source_commit": "c23ee501cdc9d23cd4a711da1ff6aef9a46d0dca"
     },
     {
       "scene": "105-archive-search-status",

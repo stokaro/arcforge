@@ -299,6 +299,7 @@ fn permissions_description(permissions: ExtractionPermissionsAction) -> String {
 
 impl ArchiveWorkspace {
     pub(super) fn cancel_extraction_review(&mut self) {
+        self.release_held_extraction();
         self.extraction.checking = false;
         self.extraction.recheck = false;
         self.extraction.metadata_review = None;

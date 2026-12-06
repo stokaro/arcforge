@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+# Maintainer-only native captures: a set amount of available memory, so the
+# memory alerts show on any machine. Never enabled by a package.
+native-capture = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

@@ -496,6 +496,13 @@ fn volumes_opened_again_count_among_the_open_s_handles() {
     let held = budget.open_file_handles();
     assert!((1..=2).contains(&held), "{held} handles counted");
     drop(snapshot);
+    // A dropped stream's producer is canceled and left to end by itself
+    // (#564); it closes its volumes, and gives back their places, when it
+    // does.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while budget.open_file_handles() != 0 && std::time::Instant::now() < deadline {
+        std::thread::yield_now();
+    }
     assert_eq!(budget.open_file_handles(), 0);
 }
 

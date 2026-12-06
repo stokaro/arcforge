@@ -4331,6 +4331,90 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
     assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
 }
 
+/// The memory the user agreed to belongs to the document: the open that
+/// asked for it keeps it, and another document starts without it.
+#[test]
+fn agreed_memory_belongs_to_one_document() {
+    use arcforge_core::archive::DecoderMemory;
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let fixture = Fixture::new(b"entry.txt");
+    let request = Request {
+        zip_write_profile: Default::default(),
+        order: columns::Order::default(),
+        ticket: Ticket {
+            generation: 1,
+            request: 1,
+        },
+        cancel: CancellationToken::new(),
+        task: Task::Open {
+            path: fixture.path.clone(),
+            policy: FilenamePolicy::default(),
+            preferences: None,
+            how: crate::jobs::OpenAs::Document,
+            mode: crate::jobs::ViewMode::Outline,
+            password: None,
+            open_as: None,
+            sidecars: Vec::new(),
+            memory: Some(2 * GIB),
+        },
+    };
+    let report: jobs::ReportProgress = Arc::new(|_| {});
+    let Ok(Completed::Document { document, .. }) = jobs::execute(&request, &report) else {
+        panic!("the fixture opens");
+    };
+    assert_eq!(document.decoder_memory(), DecoderMemory::Agreed(2 * GIB));
+    // A smaller amount agreed later does not lower it.
+    document.agree_memory(Some(GIB));
+    assert_eq!(document.agreed_memory(), Some(2 * GIB));
+    assert_eq!(
+        fixture.document().decoder_memory(),
+        DecoderMemory::Available
+    );
+}
+
+/// What capture scene 108 shows (#579), with the capture-only memory
+/// source: a Zstandard frame whose decoder needs 514 MiB opens while plenty
+/// is available, and its test, with 64 MiB available, stops before
+/// decoding and asks in the memory alert. No real dialog is shown: the
+/// test's presenter leaves the alert unanswered, on every platform.
+#[cfg(feature = "native-capture")]
+#[test]
+fn a_test_past_the_memory_available_asks_in_the_memory_alert() {
+    use arcforge_core::archive::memory::capture_memory;
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("Long Window.zst");
+    let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(text);
+    fs::write(&path, frame).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    capture_memory::set(Some(64 << 30));
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    capture_memory::set(Some(64 << 20));
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    capture_memory::set(None);
+    assert!(workspace.memory_prompt_on_screen(), "{}", workspace.status);
+    assert!(workspace.capture_memory_alert().is_none());
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alert = workspace.capture_memory_alert().unwrap();
+    assert_eq!(alert.question, "Allow ArcForge to use 514 MiB of memory?");
+    assert!(
+        alert.detail.contains("64 MiB is available now"),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("decoding needs 514 MiB of memory, and 64 MiB is available now")
+    );
+}
+
 fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
     ExtractionReport {
         destination: "new-output".into(),
@@ -4457,6 +4541,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             password: None,
             open_as: None,
             sidecars: Vec::new(),
+            memory: None,
         },
     };
     worker

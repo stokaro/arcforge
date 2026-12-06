@@ -6,16 +6,17 @@
 //! level its extra flags name), the zlib and bzip2 levels, the XZ check
 //! type, and the LZMA2 or lzip dictionary up to the writer's largest. Every
 //! other recorded property the save changes is listed in the review, which
-//! then asks before the save: a gzip text flag or header CRC, a header text
-//! cut short,
+//! then asks before the save: a gzip text flag or header CRC,
 //! several members, streams or frames written as one, Zstandard skippable
 //! frames, XZ blocks written as one, XZ filters, a larger dictionary, a
 //! zlib window, and a Zstandard window or content size. A header the open
 //! could not read is a change too, since the save cannot keep what it does
-//! not know.
+//! not know. A gzip file name and comment are kept whole at any length: the
+//! save copies them from the source file as it writes the header.
 
 use super::super::stream::{
     GzipFields, KeptHeader, MAX_KEPT_DICTIONARY, StreamFormat, StreamHeader, StreamWriteOptions,
+    gzip_extra_flags,
 };
 use super::super::{RewriteStream, RewriteStreamChange};
 use super::session::Outer;
@@ -170,16 +171,11 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
                     modified: source.modified,
                     extra: source.extra,
                     os: if kept.gzip.is_some() { source.os } else { 255 },
-                    xfl: match level {
-                        9.. => 2,
-                        0 | 1 => 4,
-                        _ => 0,
-                    },
-                    // flate2 writes no FTEXT flag.
+                    xfl: gzip_extra_flags(level),
+                    // The header is written as flate2 writes one: without
+                    // an FTEXT flag or a CRC-16.
                     text: false,
                     header_crc: false,
-                    complete: true,
-                    unread: false,
                 }),
                 ..StreamHeader::default()
             }
@@ -346,17 +342,6 @@ fn compare(
             review.change(
                 "gzip_header_crc",
                 "The gzip header's CRC-16 is not written again.".into(),
-            );
-        }
-        if source.unread {
-            review.change(
-                "gzip_header_unread",
-                "The gzip header is too long to read before the save, so its file name, comment and extra field are not kept.".into(),
-            );
-        } else if !source.complete {
-            review.change(
-                "gzip_header_text",
-                "The gzip file name or comment is longer than 1024 bytes and is cut to its first 1024 bytes.".into(),
             );
         }
     }

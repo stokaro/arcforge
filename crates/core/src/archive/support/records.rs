@@ -513,7 +513,8 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
 ];
 
 const NO_COMMENTS: &str = "The format has no comments.";
-const STREAM_BUDGETS: &str = "Within the decoder's output, input, time and 256 MiB memory budgets.";
+const STREAM_BUDGETS: &str =
+    "Within the decoder's output, input and time budgets, with the memory its window needs.";
 
 /// A single-file stream read and, where `$create` offers it, written by
 /// `stream-rs`. A macro rather than a `const fn`, so the slices are
@@ -554,7 +555,7 @@ macro_rules! stream {
                     O::RawExtract,
                     S::Partial,
                     STREAM_PROVIDER,
-                    "Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget.",
+                    "Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs.",
                 ),
                 not_offered(
                     O::TransformedExport,
@@ -1723,7 +1724,7 @@ const RAR_CODECS: &[CodecRecord] = &[
         encode: S::Unsupported,
         evidence: None,
         pending: &[],
-        note: "RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to 4 GiB are read, as RAR and UnRAR read without -md; a larger one is refused for its entry, although rars reads a 4224 MiB one as UnRAR does. Not written: for that dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405).",
+        note: "RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to RAR 7's 64 GiB are read; a file takes the memory its window can hold, at most its dictionary, and a window over 4 GiB is read only once the user allows it, as RAR and UnRAR read one only with -md (#583). A larger dictionary is refused for its entry. Not written: for a 4224 MiB dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405).",
     },
 ];
 

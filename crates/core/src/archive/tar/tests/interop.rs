@@ -256,6 +256,8 @@ fn tarfile(archive: &Path) -> Option<serde_json::Value> {
                 deadline: None,
                 time_limit: "test time",
                 cancel: &cancel,
+                memory: crate::archive::DecoderMemory::Available,
+                recorded_size: None,
             },
             &mut |_| {},
         )

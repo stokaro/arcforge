@@ -193,7 +193,9 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
-        if !self.extraction_native_report_pending() {
+        // The memory alert asks first: Continue extracts again, and Cancel
+        // closes the sheet, so neither leaves a report to show.
+        if !self.extraction_native_report_pending() || self.memory_prompt_on_screen() {
             return;
         }
         if matches!(self.extraction.report_presentation, Presentation::Pending)

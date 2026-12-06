@@ -469,6 +469,22 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Preview))
     }
 
+    /// As [`preview`](Self::preview), reporting to `progress` the entry's
+    /// bytes read, as [`OpenPhase::Copying`](super::OpenPhase::Copying) of
+    /// its size, and apart from them the bytes decoded only to reach it,
+    /// such as the members before it in a solid 7z block or a compressed
+    /// TAR. A provider that reads only the entry reports nothing.
+    fn preview_with_progress(
+        &self,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview(entry, policy, limits, cancel)
+    }
+
     /// Whether a preview of `entry` keeps to `limits` in the work it does
     /// besides reading the entry: rechecking the archive's metadata, and
     /// decoding the entries a solid entry depends on. The entry's own sizes
@@ -524,6 +540,14 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// Why extraction leaves out `entry`, which has nothing to create, when
     /// the provider knows more than the entry's kind says.
     fn extraction_skip(&self, _entry: EntryId) -> Option<SkipReason> {
+        None
+    }
+
+    /// The solid stream that holds `entry`'s data, when reading it decodes
+    /// the data of other entries stored before it there: a solid 7z block
+    /// of more than one file, or a solid RAR. Entries with the same value
+    /// share one stream. `None` when the entry is decoded on its own.
+    fn solid_group(&self, _entry: EntryId) -> Option<u64> {
         None
     }
 
@@ -1081,12 +1105,35 @@ pub fn preview_entry_payload(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<EntryPreviewPayload, ArchiveError> {
+    preview_entry_payload_with_progress(
+        snapshot,
+        entry,
+        limits,
+        cancel,
+        &OpenProgressSink::default(),
+    )
+}
+
+/// As [`preview_entry_payload`], reporting to `progress` how far the read
+/// has come, and the bytes decoded only to reach the entry apart from its
+/// own: see [`ArchiveSession::preview_with_progress`].
+pub fn preview_entry_payload_with_progress(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<EntryPreviewPayload, ArchiveError> {
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
     snapshot.check_backing()?;
-    let bytes = snapshot
-        .session
-        .preview(entry, &snapshot.policy, limits, cancel)?;
+    let bytes = snapshot.session.preview_with_progress(
+        entry,
+        &snapshot.policy,
+        limits,
+        cancel,
+        progress,
+    )?;
     Ok(EntryPreviewPayload {
         entry_id: entry,
         bytes: Arc::new(bytes),

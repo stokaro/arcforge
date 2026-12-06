@@ -300,7 +300,8 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
 
 /// The buttons the scene's alert shows, left to right: the password
 /// prompt's OK and Cancel, the open-failure alert's actions then Cancel,
-/// the test alert's actions then OK, an alert about temporary copies'
+/// the test alert's actions then OK, the memory alert's Continue then
+/// Cancel, an alert about temporary copies'
 /// actions then Cancel, a RAR check's actions then Cancel or a RAR
 /// repair's then OK, or the unsaved-changes alert's choices.
 fn alert_buttons(observed: &Value) -> Vec<String> {
@@ -343,6 +344,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["test_failure"]["actions"].as_array() {
         return listed(actions, "OK");
     }
+    if let Some(actions) = observed["memory_alert"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["temporary_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -373,6 +377,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 title == format!("Do you want to save the changes you made to “{name}”?")
             }) || value["open_failure"]["question"] == title
                 || value["test_failure"]["question"] == title
+                || value["memory_alert"]["question"] == title
                 || value["add_review"]["question"] == title
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
@@ -742,6 +747,40 @@ mod tests {
         assert!(windows_expiry_owner_ready(&report));
         report["owner_disabled_during_review"] = json!(false);
         assert!(!windows_expiry_owner_ready(&report));
+    }
+
+    /// The memory alert of scene 108: Continue, then Cancel as IDCANCEL;
+    /// on Linux zenity may title it with its question.
+    #[test]
+    fn the_memory_alert_shows_continue_then_cancel() {
+        let observed = json!({"memory_alert": {
+            "question": "Allow ArcForge to use 514 MiB of memory?",
+            "actions": ["Continue"],
+        }});
+        let buttons = alert_buttons(&observed);
+        assert_eq!(buttons, ["Continue", "Cancel"]);
+        let mut alert = report("windows");
+        alert["title"] = json!("ArcForge");
+        alert["window_role"] = json!("alert");
+        alert["dialog_backend"] = json!("TaskDialogIndirect");
+        alert["button_labels"] = json!(buttons);
+        alert["button_ids"] = json!([100, 2]);
+        assert!(
+            validate_report(
+                &alert,
+                41,
+                "ArcForge",
+                [800, 600],
+                "windows",
+                "alert",
+                &buttons
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            alert_title(&observed, "Allow ArcForge to use 514 MiB of memory?"),
+            cfg!(target_os = "linux")
+        );
     }
 
     #[test]

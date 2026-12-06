@@ -1425,3 +1425,143 @@ fn an_unreadable_member_of_a_selected_file_does_not_stop_apply() {
         }
     }
 }
+
+/// A member stored after its file is applied once the file's metadata is
+/// restored. The file keeps the archive's modified time, which setting a
+/// resource fork moves to now, and its read-only mode, under which macOS
+/// refuses the metadata. The report names what was applied, as when the
+/// member comes first (#591). Only macOS applies members.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_member_after_its_file_keeps_the_restored_time_and_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    // 2020-01-01 00:00:00 UTC, an even second for ZIP.
+    let time = UNIX_EPOCH + Duration::from_secs(1_577_836_800);
+    let attributes = build([0; 32], &[("com.example.a", b"first")], b"");
+    let fork = build(finder(b"TEXTttxt"), &[("com.example.a", b"first")], b"fork");
+    // The file, its mode, its member, and what the member applies.
+    let files: [(&str, u32, &[u8], &[&str]); 3] = [
+        ("attributes.txt", 0o644, &attributes, &["com.example.a"]),
+        (
+            "fork.txt",
+            0o644,
+            &fork,
+            &[
+                "com.example.a",
+                "com.apple.FinderInfo",
+                "com.apple.ResourceFork",
+            ],
+        ),
+        (
+            "locked.txt",
+            0o444,
+            &fork,
+            &[
+                "com.example.a",
+                "com.apple.FinderInfo",
+                "com.apple.ResourceFork",
+            ],
+        ),
+    ];
+    // Every difference, so that one run shows them all.
+    let mut differences = Vec::new();
+    for kind in [
+        Kind::Zip,
+        Kind::Rar { solid: false },
+        Kind::Rar { solid: true },
+    ] {
+        let folder = Folder::new();
+        for (name, mode, member, _) in files {
+            let path = folder.write(&format!("items/Notes/{name}"), name.as_bytes());
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            folder.write(&format!("items/__MACOSX/Notes/._{name}"), member);
+        }
+        let base = folder.path("items");
+        let (_, snapshot) = create(
+            &folder,
+            kind,
+            &[base.join("Notes"), base.join("__MACOSX")],
+            None,
+        );
+        // Each member is stored after its file.
+        for (name, ..) in files {
+            assert!(
+                id(&snapshot, &format!("Notes/{name}"))
+                    < id(&snapshot, &format!("__MACOSX/Notes/._{name}"))
+            );
+        }
+        let output = folder.path("out");
+        let passes = crate::archive::extraction::decode_passes::count();
+        let report = extract(
+            &snapshot,
+            ExtractionSelection::All,
+            &output,
+            &ExtractionOptions {
+                preserve_metadata: true,
+                ..choosing(AppleDoubleChoice::Apply)
+            },
+        )
+        .unwrap();
+        assert!(report.error.is_none(), "{kind:?}: {:?}", report.error);
+        // The three files and Notes.
+        let counts = report.metadata.as_ref().unwrap();
+        assert_eq!(
+            (
+                counts.modification_times_restored,
+                counts.permissions_restored
+            ),
+            (4, 4),
+            "{kind:?}"
+        );
+        // The solid RAR keeps its decoder after reading the members, moves
+        // the files it staged into place, and applies the members to them
+        // later (#578): it must end the same.
+        if matches!(kind, Kind::Rar { solid: true }) {
+            assert_eq!(
+                crate::archive::extraction::decode_passes::count() - passes,
+                1
+            );
+        }
+        assert_eq!(report.warnings, Vec::<String>::new(), "{kind:?}");
+        for (name, mode, _, applied) in files {
+            let path = output.join("Notes").join(name);
+            let metadata = fs::metadata(&path).unwrap();
+            if metadata.modified().unwrap() != time {
+                differences.push(format!(
+                    "{kind:?} {name}: modified {:?}",
+                    metadata.modified()
+                ));
+            }
+            if metadata.permissions().mode() & 0o7777 != mode {
+                differences.push(format!(
+                    "{kind:?} {name}: mode {:o}",
+                    metadata.permissions().mode()
+                ));
+            }
+            if attribute(&path, "com.example.a").as_deref() != Some(&b"first"[..]) {
+                differences.push(format!("{kind:?} {name}: no com.example.a"));
+            }
+            let expected = AppleDoubleResult::Applied {
+                applied: applied.iter().map(|name| (*name).to_owned()).collect(),
+                not_applied: Vec::new(),
+            };
+            let reported = outcome(&report, &format!("__MACOSX/Notes/._{name}"));
+            if reported != &expected {
+                differences.push(format!("{kind:?} {name}: reported {reported:?}"));
+            }
+        }
+        assert_eq!(
+            attribute(&output.join("Notes/fork.txt"), "com.apple.ResourceFork").unwrap(),
+            b"fork"
+        );
+    }
+    assert_eq!(differences, Vec::<String>::new());
+}

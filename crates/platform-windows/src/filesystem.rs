@@ -11,13 +11,14 @@ use std::{fs, io};
 
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
-    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT,
-    FileFsDeviceInformation, FileFsFullSizeInformation, FileRenameInformation, NtCreateFile,
-    NtQueryVolumeInformationFile, NtSetInformationFile,
+    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT,
+    FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT, FileFsDeviceInformation,
+    FileFsFullSizeInformation, FileRenameInformation, NtCreateFile, NtQueryVolumeInformationFile,
+    NtSetInformationFile,
 };
 use windows_sys::Wdk::System::SystemServices::{
     FILE_FS_DEVICE_INFORMATION, FILE_FS_FULL_SIZE_INFORMATION, FILE_REMOTE_DEVICE,
-    FILE_REMOTE_DEVICE_VSMB,
+    FILE_REMOTE_DEVICE_VSMB, RtlValidRelativeSecurityDescriptor,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
@@ -28,21 +29,25 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx, CONTAINER_INHERIT_ACE,
-    DACL_SECURITY_INFORMATION, EqualSid, GetLengthSid, GetTokenInformation, InitializeAcl,
-    IsValidSid, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_REVISION, ACL_SIZE_INFORMATION, AclSizeInformation,
+    AddAccessAllowedAceEx, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, EqualSid,
+    GetAclInformation, GetLengthSid, GetSecurityDescriptorLength, GetTokenInformation,
+    INHERIT_ONLY_ACE, INHERITED_ACE, InitializeAcl, IsValidSid, LABEL_SECURITY_INFORMATION,
+    NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_INFORMATION_CLASS,
     TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
-    FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
     FILE_GENERIC_WRITE, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
     FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileBasicInfo,
     FileDispositionInfo, FileIdInfo, GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE,
     SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+use windows_sys::Win32::System::Memory::LocalSize;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 /// Access for an exclusively created replacement. `DELETE` authorizes a
@@ -51,6 +56,11 @@ pub const REPLACEMENT_ACCESS: u32 = FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | 
 
 /// Keep other handles from writing or renaming the file during verification.
 pub const REPLACEMENT_SHARING: u32 = FILE_SHARE_READ;
+
+/// Access for a file staged on its way to another folder: it is read back
+/// where it is copied, and `DELETE` authorizes its rename or discard
+/// through the handle. Open it with [`REPLACEMENT_SHARING`].
+pub const STAGED_ACCESS: u32 = FILE_GENERIC_READ | REPLACEMENT_ACCESS;
 
 /// Access to give a finished file its name with [`publish_open_file`]
 /// without writing to it: `DELETE` authorizes the rename, and reading its
@@ -93,6 +103,26 @@ pub fn file_change_time(file: &fs::File) -> io::Result<i64> {
         return Err(io::Error::last_os_error());
     }
     Ok(info.ChangeTime)
+}
+
+/// The attributes of the open file or directory, such as
+/// `FILE_ATTRIBUTE_COMPRESSED`. The handle needs `FILE_READ_ATTRIBUTES`.
+pub fn file_attributes(file: &impl AsHandle) -> io::Result<u32> {
+    let mut info = FILE_BASIC_INFO::default();
+    // SAFETY: The open handle is borrowed and the buffer has exactly the
+    // size and alignment required for FileBasicInfo.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_handle().as_raw_handle(),
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.FileAttributes)
 }
 
 /// Open a disk input for attributes only, without following a final reparse
@@ -175,8 +205,52 @@ fn nt_status(status: NTSTATUS) -> io::Result<()> {
 }
 
 /// Create a directory exclusively and return its handle with attribute access.
-/// The directory inherits its access control from the opened parent.
+/// The directory inherits its access control from the opened parent, and
+/// the handle reads it ([`file_inheritance`]).
 pub fn create_metadata_directory(parent: &impl AsHandle, name: &str) -> io::Result<fs::File> {
+    create_directory(
+        parent,
+        name,
+        FILE_LIST_DIRECTORY
+            | FILE_TRAVERSE
+            | FILE_READ_ATTRIBUTES
+            | FILE_WRITE_ATTRIBUTES
+            | READ_CONTROL,
+        FILE_ATTRIBUTE_NORMAL,
+    )
+}
+
+/// Create a hidden directory exclusively for files staged on their way to
+/// other folders of the volume, and return its handle. The directory
+/// inherits its access control from the opened parent. The handle reads
+/// that access control ([`file_inheritance`]) and can mark the directory
+/// for deletion ([`discard_open_file`]); while it is open, no other handle
+/// can rename or delete the directory.
+pub fn create_stage_directory(parent: &impl AsHandle, name: &str) -> io::Result<fs::File> {
+    create_directory(
+        parent,
+        name,
+        FILE_LIST_DIRECTORY
+            | FILE_TRAVERSE
+            | FILE_READ_ATTRIBUTES
+            | FILE_WRITE_ATTRIBUTES
+            | READ_CONTROL
+            | DELETE,
+        FILE_ATTRIBUTE_HIDDEN,
+    )
+}
+
+/// Open `name` in the opened parent, a directory when `directory`, to
+/// remove it: its handle reads the owner and can mark it for deletion
+/// ([`discard_open_file`]). A reparse point is opened itself, never
+/// followed. An object that another handle holds open without letting
+/// others delete it, as a stage in use and its files are held, is refused
+/// with a sharing violation.
+pub fn open_for_removal(
+    parent: &impl AsHandle,
+    name: &str,
+    directory: bool,
+) -> io::Result<fs::File> {
     let mut wide = filename_utf16(OsStr::new(name))?;
     let bytes = (wide.len() * size_of::<u16>()) as u16;
     let name = UNICODE_STRING {
@@ -184,7 +258,78 @@ pub fn create_metadata_directory(parent: &impl AsHandle, name: &str) -> io::Resu
         MaximumLength: bytes,
         Buffer: wide.as_mut_ptr(),
     };
-    let attributes = OBJECT_ATTRIBUTES {
+    let object = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: parent.as_handle().as_raw_handle(),
+        ObjectName: &name,
+        Attributes: OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+        SecurityDescriptor: ptr::null(),
+        SecurityQualityOfService: ptr::null(),
+    };
+    // A directory's handle also opens its files by name.
+    let (kind, listing) = if directory {
+        (FILE_DIRECTORY_FILE, FILE_LIST_DIRECTORY | FILE_TRAVERSE)
+    } else {
+        (FILE_NON_DIRECTORY_FILE, 0)
+    };
+    let mut handle = ptr::null_mut();
+    let mut result = IO_STATUS_BLOCK::default();
+    // SAFETY: The borrowed parent, counted UTF-16 name, object attributes
+    // and writable output slots stay live throughout the synchronous call.
+    // FILE_OPEN never creates anything, and the single component is never
+    // resolved through a reparse point.
+    let status = unsafe {
+        NtCreateFile(
+            &mut handle,
+            listing | READ_CONTROL | DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            &object,
+            &mut result,
+            ptr::null(),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            FILE_OPEN,
+            kind | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT,
+            ptr::null(),
+            0,
+        )
+    };
+    if status == STATUS_REPARSE_POINT_ENCOUNTERED {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a link or another reparse point is not removed",
+        ));
+    }
+    nt_status(status)?;
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::other(
+            "Windows returned no handle for the object",
+        ));
+    }
+    // SAFETY: A successful NtCreateFile returned an owned handle.
+    let object = unsafe { fs::File::from_raw_handle(handle) };
+    if object.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a link or another reparse point is not removed",
+        ));
+    }
+    Ok(object)
+}
+
+fn create_directory(
+    parent: &impl AsHandle,
+    name: &str,
+    access: u32,
+    attributes: u32,
+) -> io::Result<fs::File> {
+    let mut wide = filename_utf16(OsStr::new(name))?;
+    let bytes = (wide.len() * size_of::<u16>()) as u16;
+    let name = UNICODE_STRING {
+        Length: bytes,
+        MaximumLength: bytes,
+        Buffer: wide.as_mut_ptr(),
+    };
+    let object = OBJECT_ATTRIBUTES {
         Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
         RootDirectory: parent.as_handle().as_raw_handle(),
         ObjectName: &name,
@@ -203,15 +348,11 @@ pub fn create_metadata_directory(parent: &impl AsHandle, name: &str) -> io::Resu
     let status = unsafe {
         NtCreateFile(
             &mut handle,
-            FILE_LIST_DIRECTORY
-                | FILE_TRAVERSE
-                | FILE_READ_ATTRIBUTES
-                | FILE_WRITE_ATTRIBUTES
-                | SYNCHRONIZE,
-            &attributes,
+            access | SYNCHRONIZE,
+            &object,
             &mut result,
             ptr::null(),
-            FILE_ATTRIBUTE_NORMAL,
+            attributes,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             FILE_CREATE,
             FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
@@ -614,4 +755,207 @@ pub fn owned_by_current_user(object: &impl AsHandle) -> io::Result<bool> {
         };
     drop(descriptor);
     Ok(owned)
+}
+
+/// What a file created in the open directory inherits from it: the access
+/// entries and the integrity label that pass to files, in their order,
+/// without the flags that say how they pass. A file renamed into another
+/// directory keeps what it got where it was created, so a staged file has,
+/// renamed into a directory, what a file created there gets when the two
+/// directories give the same. The handle needs `READ_CONTROL`, which a
+/// handle opened for reading has. A volume that keeps no access control
+/// gives nothing.
+pub fn file_inheritance(directory: &impl AsHandle) -> io::Result<Vec<u8>> {
+    let mut access: *mut ACL = ptr::null_mut();
+    let mut label: *mut ACL = ptr::null_mut();
+    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    // SAFETY: The handle is borrowed for the call and the output slots are
+    // writable. Both lists point into the descriptor, which `LocalMemory`
+    // frees after they are read.
+    let status = unsafe {
+        GetSecurityInfo(
+            directory.as_handle().as_raw_handle(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut access,
+            &mut label,
+            &mut descriptor,
+        )
+    };
+    if matches!(status, ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED) {
+        return Ok(Vec::new());
+    }
+    if status != 0 {
+        return Err(io::Error::from_raw_os_error(status as i32));
+    }
+    let descriptor = LocalMemory(descriptor);
+    if descriptor.0.is_null() {
+        return Err(invalid_acl());
+    }
+    // The descriptor may come from another machine, as for a folder on a
+    // share, so its offsets and sizes are checked against the block that
+    // holds it before anything reads through them.
+    // SAFETY: GetSecurityInfo returned the descriptor in a block from
+    // LocalAlloc, which the LocalMemory guard keeps live.
+    let allocated = unsafe { LocalSize(descriptor.0) };
+    let checked = u32::try_from(allocated).map_err(|_| invalid_acl())?;
+    // SAFETY: The block holds `allocated` bytes, and the call reads no more
+    // than the length it is given.
+    if allocated == 0 || !unsafe { RtlValidRelativeSecurityDescriptor(descriptor.0, checked, 0) } {
+        return Err(invalid_acl());
+    }
+    // SAFETY: The descriptor is a valid self-relative descriptor inside the
+    // live block, so its length is defined; it is kept within the block.
+    let descriptor_size =
+        (unsafe { GetSecurityDescriptorLength(descriptor.0) } as usize).min(allocated);
+    let mut inherited = Vec::new();
+    for (list, acl) in [(0_u8, access), (1, label)] {
+        inherited.push(list);
+        if acl.is_null() {
+            continue;
+        }
+        let header_size = size_of::<ACL>();
+        let remaining = acl
+            .addr()
+            .checked_sub(descriptor.0.addr())
+            .and_then(|offset| descriptor_size.checked_sub(offset))
+            .filter(|&remaining| remaining >= header_size)
+            .ok_or_else(invalid_acl)?;
+        let mut info = ACL_SIZE_INFORMATION::default();
+        // SAFETY: The ACL lies inside the descriptor, whose offsets and sizes
+        // were checked against its block, and info is writable for the
+        // requested structure.
+        let status = unsafe {
+            GetAclInformation(
+                acl,
+                ptr::from_mut(&mut info).cast(),
+                size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        };
+        if status == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let used = info.AclBytesInUse as usize;
+        if !(header_size..=remaining).contains(&used) {
+            return Err(invalid_acl());
+        }
+        // SAFETY: The entries occupy the bytes after the header through
+        // AclBytesInUse, which the check above keeps within the descriptor's
+        // length, itself within the live block.
+        let entries = unsafe {
+            std::slice::from_raw_parts(acl.cast::<u8>().add(header_size), used - header_size)
+        };
+        append_inherited_entries(entries, info.AceCount, &mut inherited)?;
+    }
+    drop(descriptor);
+    Ok(inherited)
+}
+
+fn invalid_acl() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid Windows access list")
+}
+
+fn append_inherited_entries(
+    mut entries: &[u8],
+    count: u32,
+    inherited: &mut Vec<u8>,
+) -> io::Result<()> {
+    const HOW_IT_PASSES: u32 = OBJECT_INHERIT_ACE
+        | CONTAINER_INHERIT_ACE
+        | NO_PROPAGATE_INHERIT_ACE
+        | INHERIT_ONLY_ACE
+        | INHERITED_ACE;
+    const HEADER_SIZE: usize = size_of::<ACE_HEADER>();
+    for _ in 0..count {
+        let &[kind, flags, low, high] = entries
+            .first_chunk::<HEADER_SIZE>()
+            .ok_or_else(invalid_acl)?;
+        let length = usize::from(u16::from_le_bytes([low, high]));
+        // Windows needs only the older and object entries to be a multiple
+        // of 4 bytes long; callback and label entries may end on 2.
+        if length < HEADER_SIZE {
+            return Err(invalid_acl());
+        }
+        let (entry, rest) = entries.split_at_checked(length).ok_or_else(invalid_acl)?;
+        if u32::from(flags) & OBJECT_INHERIT_ACE != 0 {
+            inherited.push(kind);
+            inherited.push((u32::from(flags) & !HOW_IT_PASSES) as u8);
+            inherited.extend_from_slice(&entry[2..]);
+        }
+        entries = rest;
+    }
+    if !entries.is_empty() {
+        return Err(invalid_acl());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod file_inheritance_tests {
+    use super::*;
+
+    #[test]
+    fn file_inheritance_keeps_entry_order_and_clears_only_inheritance_flags() {
+        let flags = (OBJECT_INHERIT_ACE | INHERITED_ACE) as u8 | 0x40;
+        let entries = [
+            1,
+            flags,
+            8,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            CONTAINER_INHERIT_ACE as u8,
+            8,
+            0,
+            2,
+            0,
+            0,
+            0,
+            0,
+            OBJECT_INHERIT_ACE as u8,
+            8,
+            0,
+            3,
+            0,
+            0,
+            0,
+        ];
+        let mut inherited = Vec::new();
+        append_inherited_entries(&entries, 3, &mut inherited).unwrap();
+        assert_eq!(
+            inherited,
+            [1, 0x40, 8, 0, 1, 0, 0, 0, 0, 0, 8, 0, 3, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn an_entry_ending_on_two_bytes_is_read_whole() {
+        // A callback entry of 6 bytes, then an ordinary one.
+        let flags = OBJECT_INHERIT_ACE as u8;
+        let entries = [9, flags, 6, 0, 7, 0, 0, flags, 8, 0, 1, 0, 0, 0];
+        let mut inherited = Vec::new();
+        append_inherited_entries(&entries, 2, &mut inherited).unwrap();
+        assert_eq!(inherited, [9, 0, 6, 0, 7, 0, 0, 0, 8, 0, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn inconsistent_access_list_sizes_are_rejected() {
+        let flags = OBJECT_INHERIT_ACE as u8;
+        for (entries, count) in [
+            (&[0, flags, 8][..], 1),
+            (&[0, flags, 0, 0][..], 1),
+            (&[0, flags, 8, 0][..], 1),
+            (&[0, flags, 4, 0][..], 2),
+            (&[0, flags, 4, 0][..], 0),
+        ] {
+            let error = append_inherited_entries(entries, count, &mut Vec::new()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        }
+    }
 }

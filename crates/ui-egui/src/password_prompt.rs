@@ -339,9 +339,12 @@ pub(super) enum Purpose {
 }
 
 /// The action that found it needed a password, repeated once the session
-/// has it.
+/// has it, or that found it needed more memory than is available, repeated
+/// once the user allows it.
 pub(super) enum Resume {
     Preview(EntryId),
+    /// A preview the user asked for with Load Preview.
+    LoadPreview(EntryId),
     OpenFile {
         entry: EntryId,
         handoff: super::open_file::Handoff,
@@ -995,7 +998,7 @@ impl ArchiveWorkspace {
 
     /// Repeat the action that asked for the password, if `document` is
     /// still the open one.
-    fn resume(
+    pub(super) fn resume(
         &mut self,
         unlocked: &Arc<PreparedDocument>,
         resume: Resume,
@@ -1016,6 +1019,11 @@ impl ArchiveWorkspace {
                         .is_some_and(|entry| super::jobs::PreviewLoad::Automatic.permits(entry))
                 {
                     self.load_preview(super::jobs::PreviewLoad::Automatic, context);
+                }
+            }
+            Resume::LoadPreview(entry) => {
+                if self.selected == Some(entry) {
+                    self.load_preview(super::jobs::PreviewLoad::OnDemand, context);
                 }
             }
             Resume::OpenFile {

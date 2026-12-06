@@ -94,6 +94,8 @@ fn a_member_index_reads_back_the_same_from_memory_and_from_a_file() {
                 deadline: None,
                 time_limit: "test".into(),
                 cancel: CancellationToken::new(),
+                memory: crate::archive::DecoderMemory::Available,
+                recorded_size: None,
             },
         )
         .unwrap();
@@ -104,7 +106,7 @@ fn a_member_index_reads_back_the_same_from_memory_and_from_a_file() {
                 max_members: u64::MAX,
             },
             false,
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap()
     };
@@ -332,6 +334,8 @@ fn checking_a_long_tail_of_zeros_reports_progress_and_stops_when_canceled() {
                 deadline: None,
                 time_limit: "time".into(),
                 cancel: cancel.clone(),
+                memory: crate::archive::DecoderMemory::Available,
+                recorded_size: None,
             },
         )
         .unwrap()
@@ -342,7 +346,7 @@ fn checking_a_long_tail_of_zeros_reports_progress_and_stops_when_canceled() {
         &mut input(&CancellationToken::new()),
         (after, rest),
         7,
-        &mut |bytes, entries| reports.push((bytes, entries)),
+        &mut |at| reports.push((at.source, at.members)),
     )
     .unwrap();
     assert!(zeros);
@@ -356,7 +360,7 @@ fn checking_a_long_tail_of_zeros_reports_progress_and_stops_when_canceled() {
 
     let cancel = CancellationToken::new();
     let mut reads = input(&cancel);
-    let error = super::super::zeros_to_end(&mut reads, (after, rest), 7, &mut |_, _| {
+    let error = super::super::zeros_to_end(&mut reads, (after, rest), 7, &mut |_| {
         cancel.cancel();
     })
     .unwrap_err();

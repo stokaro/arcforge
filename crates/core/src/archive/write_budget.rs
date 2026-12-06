@@ -60,6 +60,8 @@ pub(in crate::archive) struct WriteBudget {
     /// Another counter of the write's archive reads, such as the read count
     /// of the RAR session it copies from, with its value at the start.
     other: Option<(Arc<AtomicU64>, u64)>,
+    /// What a decoder of the source may take.
+    memory: super::DecoderMemory,
 }
 
 impl WriteBudget {
@@ -71,7 +73,13 @@ impl WriteBudget {
             max_read: limits.max_read_bytes,
             meter: ReadMeter::default(),
             other: None,
+            memory: limits.decoder_memory,
         }
+    }
+
+    /// What a decoder of the source, or of the stage read back, may take.
+    pub(in crate::archive) fn memory(&self) -> super::DecoderMemory {
+        self.memory
     }
 
     /// Count what `counter` grows by from now on as reads of this write.

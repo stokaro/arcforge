@@ -55,7 +55,10 @@ Opening is work the user started, so it has no entry, metadata, read or
 time limit (`ArchiveLimits::user_started()`). It reports through the shared
 open progress, as ZIP and RAR do: while the headers are read, the members
 found and how far into the file the reading has come (compressed bytes for
-a compressed TAR); then the names, while the listing is built. The same
+a compressed TAR, and apart from them the TAR bytes decoded, which have no
+total: “3.0 MiB of 10.0 MiB · 45.0 MiB decoded”,
+[#564](https://github.com/stokaro/arcforge/issues/564)); then the names,
+while the listing is built. The same
 pass over the members computes the archive's revision, so no pass without
 reports follows the names ([#563](https://github.com/stokaro/arcforge/issues/563)). A report
 follows every 64 KiB of the file or 1,024 members, and the status shows at
@@ -86,7 +89,12 @@ What stays bounded:
 - a sparse map of any length: past 4096 segments the map moves to a file in
   a private folder of its own, kept like the member index's below and
   checked against the free-space reserve as it grows;
-- the stream decoder's window or dictionary: 256 MiB, as for any stream;
+- the stream decoder's window or dictionary: what the data needs, while it
+  fits in the memory available, as for any stream
+  ([decision](decisions/decoder-memory.md)); an extraction or a test reads
+  the headers of every part of the outer stream and checks the largest
+  need before it creates anything; an automatic preview takes at most
+  256 MiB;
 - the member index in memory: the first 64 MiB of member records stay in
   memory and every later record goes to a file in a private folder of the
   process's ArcForge session, the recovery root that also holds temporary
@@ -125,7 +133,10 @@ Preview, Hash, Test and Extract read members through one session. In a raw
 TAR each member is a seek away. In a compressed TAR the stream is decoded
 from its start to the member; members asked for in archive order are read in
 one pass, and extraction stops after the last selected member, before the
-rest of the stream.
+rest of the stream. The decoded bytes passed to reach a member are reported
+in 1 MiB steps, before any byte of the member: as decoded bytes of the
+member's offset in a preview, and as bytes decoded and discarded in an
+extraction, a test or the copy of a member opened as an archive (#564).
 
 A TAR records no checksum of a member's data, so a preview is not reported
 as CRC-checked and extraction reports members unverified. Test reads every
@@ -289,19 +300,20 @@ A compressed TAR must pass its stream's own check while it is copied, and
 it is compressed again in the same format, keeping what the stream's first
 header records where the writer can write it: the gzip header (name, time,
 comment, extra field, operating-system byte, and the level its extra flags
-name), the zlib and bzip2 level, the XZ check type, and the LZMA2 or lzip
+name; the name and comment are copied from the source file as they are, at
+any length), the zlib and bzip2 level, the XZ check type, and the LZMA2 or lzip
 dictionary up to 8 MiB, the largest the writer uses. Every other recorded
 property the save changes is listed in the review before the save, in the
 desktop's save alert and in the CLI's `--dry-run` (text and JSON
 `stream.changes`), and the desktop asks before saving: a gzip text flag
-(FTEXT), a gzip header CRC-16 or a header text over 1024 bytes, several gzip members, bzip2 or XZ streams
+(FTEXT), a gzip header CRC-16, several gzip members, bzip2 or XZ streams
 or Zstandard frames written as one, XZ blocks written as one, Zstandard
 skippable frames, XZ filters other than LZMA2, a larger dictionary, a zlib window under 32 KiB, a
 Zstandard content size, and a Zstandard window other than the writer's
 128 KiB. A header the open could not read is a change too: the save cannot
-keep what it does not know. A gzip header whose name or comment runs past
-the first 70 KB the open reads is read whole once the open has decoded the
-stream, so the save keeps its extra field and time. A first XZ block header in a later stream (after
+keep what it does not know. The open reads a gzip header whole, however
+long its name and comment are, showing progress and stopping at Cancel. A
+first XZ block header in a later stream (after
 an empty one), an XZ index over 1 MiB, and a first Zstandard frame after a
 skippable frame, as pzstd writes, are listed as unknown. XZ, lzip and
 Zstandard do not record their level, so the save uses

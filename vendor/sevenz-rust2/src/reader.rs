@@ -683,15 +683,26 @@ impl Archive {
                 thread_count,
                 memory_limit_kb,
             )?;
-            // Read the decoded header lazily. `take` caps the read at the declared unpack
-            // size and the memory limit, and `read_to_end` grows the buffer only with decoded
-            // data. `read_to_end` grows a buffer past its starting capacity first with an
-            // infallible allocation of twice that capacity and later with fallible ones. A new
-            // buffer starts without capacity, and its infallible growth holds at most 32 bytes.
-            buf = Vec::new();
-            let bounded_header_size = buf_size.min((max_header_size as u64).saturating_add(1));
+            // ArcForge: `read_encoded_header` refused a decoded header that, with its
+            // decoders, is over the memory limit, before decoding any of it.
+            //
+            // The buffer is reserved once at the declared size, so the decoded header
+            // takes the memory named and no more: growing it as data arrives would double
+            // its capacity and copy it, up to three times the size for a moment. `take`
+            // caps the read at that size, so `read_to_end` never grows the buffer: when it
+            // is full, it probes with a small stack buffer and finds the end. Reserving
+            // touches no page, so a declared size the data does not reach costs no
+            // physical memory where the system commits pages lazily, and the read then
+            // fails below.
+            if buf_size > max_header_size as u64 {
+                return Err(Error::MaxMemLimited {
+                    max_kb: memory_limit_kb,
+                    actaul_kb: usize::try_from(buf_size.div_ceil(1024)).unwrap_or(usize::MAX),
+                });
+            }
+            buf = try_with_capacity(buf_size as usize)?;
             (&mut out_reader)
-                .take(bounded_header_size)
+                .take(buf_size)
                 .read_to_end(&mut buf)
                 .map_err(|e| Error::bad_password(e, !password.is_empty()))?;
             if buf.len() > max_header_size {
@@ -758,6 +769,22 @@ impl Archive {
         reader.seek(SeekFrom::Start(block_offset))?;
         let coder_len = block.coders.len();
         let unpack_size = block.get_unpack_size();
+        // ArcForge: the decoded header and the decoders' windows and state
+        // are held together while it decodes, so their sum is checked
+        // against the limit, before anything is allocated, and named.
+        let mut needed_kb = usize::try_from(unpack_size.div_ceil(1024)).unwrap_or(usize::MAX);
+        for (index, coder) in block.ordered_coder_iter() {
+            needed_kb = needed_kb.saturating_add(crate::decoder::memory_usage_kb(
+                coder,
+                block.get_unpack_size_at_index(index),
+            )?);
+        }
+        if needed_kb > memory_limit_kb {
+            return Err(Error::MaxMemLimited {
+                max_kb: memory_limit_kb,
+                actaul_kb: needed_kb,
+            });
+        }
         let pack_size = archive.pack_sizes[first_pack_stream_index];
         let input_reader = BoundedReader::new(reader, pack_size);
         let mut decoder: Box<dyn Read> = Box::new(input_reader);

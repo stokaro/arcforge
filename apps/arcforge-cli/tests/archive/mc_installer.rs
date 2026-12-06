@@ -340,22 +340,30 @@ fn mc_installer_view_rejects_malformed_locale_keys_without_writing() {
 }
 
 #[test]
-fn mc_installer_view_rejects_an_oversized_result_before_backup() {
+fn mc_installer_view_edits_a_configuration_larger_than_the_former_limit() {
+    // A 1.5 MiB mc.ext.ini, past the 1 MiB the installer read before.
     let profile = Profile::new();
     let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_arcforge-cli")));
     fs::create_dir_all(profile.config()).unwrap();
     let target = profile.config().join("mc.ext.ini");
     let mut original = STOCK_ASSOCIATIONS.to_vec();
     original.push(b'#');
-    original.resize(1024 * 1024, b'x');
+    original.resize(3 * 512 * 1024, b'x');
+    original.push(b'\n');
     fs::write(&target, &original).unwrap();
-    for action in ["plan-view", "install-view"] {
-        let output = profile.view_command(action, &report).output().unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("configuration exceeds 1 MiB"));
-        assert_eq!(fs::read(&target).unwrap(), original);
-        assert_eq!(fs::read_dir(profile.config()).unwrap().count(), 1);
-    }
+    text(profile.view_command("plan-view", &report).output().unwrap());
+    assert_eq!(fs::read(&target).unwrap(), original);
+    text(
+        profile
+            .view_command("install-view", &report)
+            .output()
+            .unwrap(),
+    );
+    let saved = fs::read(&target).unwrap();
+    assert!(saved.starts_with(&original));
+    assert!(String::from_utf8_lossy(&saved).contains("[ArcForge prepared view]"));
+    text(profile.command("uninstall-view").output().unwrap());
+    assert_eq!(fs::read(&target).unwrap(), original);
 }
 
 #[test]

@@ -50,8 +50,12 @@ const LOCK: &str = "lock";
 /// another run, because its owner may be about to take the lock.
 #[cfg(unix)]
 const LOCK_PENDING: &str = "lock.pending";
-pub(super) const STAGE_PREFIXES: [&str; 3] =
-    [".arcforge-extract-", ".arcforge-link-", ".arcforge-folder-"];
+pub(super) const STAGE_PREFIXES: [&str; 4] = [
+    ".arcforge-extract-",
+    ".arcforge-link-",
+    ".arcforge-folder-",
+    ".arcforge-spool-",
+];
 /// The folder in the user's cache that holds stages.
 #[cfg(unix)]
 const CACHE_FOLDER: &str = "ArcForge";
@@ -265,6 +269,14 @@ pub(super) fn exposure(dir: &Dir) -> io::Result<Option<Exposure>> {
     Ok(None)
 }
 
+/// Whether an entry renamed from folder `from` into folder `into` keeps
+/// what each gives its entries: the two are on one mount and alike in
+/// Linux fscrypt encryption and project quota inheritance.
+#[cfg(unix)]
+pub(super) fn renames_alike(from: &Dir, into: &Dir) -> io::Result<bool> {
+    Ok(Volume::of(from)? == Volume::of(into)?)
+}
+
 /// What decides whether a stage's contents can be renamed into a folder.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -440,7 +452,26 @@ impl StageHomes {
         let Some(exposed) = exposure(destination)? else {
             return Ok(None);
         };
-        if exposed == Exposure::NoPermissions {
+        self.home(destination, path, Some(exposed)).map(Some)
+    }
+
+    /// The home for a stage that stays out of `destination`, the folder at
+    /// absolute `path`, however well that folder protects it: files decoded
+    /// before a review are not output yet.
+    #[cfg(unix)]
+    pub fn outside(&self, destination: &Dir, path: &Path) -> Result<Arc<StageHome>, StageError> {
+        let exposed = exposure(destination)?;
+        self.home(destination, path, exposed)
+    }
+
+    #[cfg(unix)]
+    fn home(
+        &self,
+        destination: &Dir,
+        path: &Path,
+        exposed: Option<Exposure>,
+    ) -> Result<Arc<StageHome>, StageError> {
+        if exposed == Some(Exposure::NoPermissions) {
             return Err(StageError::Unavailable(no_permissions(path)));
         }
         let volume = Volume::of(destination)?;
@@ -457,7 +488,7 @@ impl StageHomes {
             if let Some(home) = cached
                 && exposure(&home.dir)?.is_none()
             {
-                return Ok(Some(home));
+                return Ok(home);
             }
         }
         if let Some(message) = state.refused.get(path) {
@@ -466,7 +497,7 @@ impl StageHomes {
         match search(&state.sources, path, exposed, &volume, true) {
             Ok(Found::Home(home)) => {
                 state.homes.push((volume, Arc::clone(&home)));
-                Ok(Some(home))
+                Ok(home)
             }
             Ok(Found::Possible) => unreachable!("a search that creates returns a home"),
             Err(message) => {
@@ -517,7 +548,7 @@ impl StageHomes {
             return Ok(result.clone());
         }
         let volume = Volume::of(destination)?;
-        let result = search(&state.sources, path, exposure, &volume, false).map(|_| ());
+        let result = search(&state.sources, path, Some(exposure), &volume, false).map(|_| ());
         state.probed.insert(path.to_owned(), result.clone());
         Ok(result)
     }
@@ -549,17 +580,21 @@ fn no_permissions(path: &Path) -> String {
 }
 
 /// Find a home for a destination at `path` on `volume` that `exposure`
-/// keeps from holding a stage itself. When `create` is false nothing is
-/// created and a found home is reported as possible.
+/// keeps from holding a stage itself, or that is not to hold one when it
+/// is `None`. When `create` is false nothing is created and a found home
+/// is reported as possible.
 #[cfg(unix)]
 fn search(
     sources: &Sources,
     path: &Path,
-    exposure: Exposure,
+    exposure: Option<Exposure>,
     volume: &Volume,
     create: bool,
 ) -> Result<Found, String> {
-    let mut reasons = vec![format!("{path:?} {}", exposure.text())];
+    let mut reasons: Vec<String> = exposure
+        .map(|exposure| format!("{path:?} {}", exposure.text()))
+        .into_iter()
+        .collect();
     let found = |dir: Dir, path: PathBuf| {
         if create {
             Found::Home(Arc::new(StageHome {
@@ -870,20 +905,33 @@ fn remove_ended(holder: &Dir, name: &str) -> io::Result<bool> {
     if !lock.metadata()?.is_file() || lock.try_lock().is_err() {
         return Ok(false);
     }
+    // A spool holds a file for each entry it decoded before a review.
+    let spool = name.starts_with(super::spool::PREFIX);
     let mut names = Vec::new();
     for entry in stage.entries()? {
         names.push(entry?.file_name());
-        if names.len() > 4 {
+        if !spool && names.len() > 4 {
             return Ok(false);
         }
     }
+    let mut staged = Vec::new();
     for name in &names {
         match name.to_str() {
             Some(LOCK | PAYLOAD | LINK) => {}
             // A staged folder is renamed out before anything goes in it.
             Some(OUTPUT) if stage.open_dir_nofollow(OUTPUT)?.entries()?.next().is_none() => {}
+            Some(name)
+                if spool
+                    && super::spool::is_staged_name(name)
+                    && stage.symlink_metadata(name)?.is_file() =>
+            {
+                staged.push(name);
+            }
             _ => return Ok(false),
         }
+    }
+    for name in staged {
+        stage.remove_file(name)?;
     }
     for name in [PAYLOAD, LINK] {
         match stage.remove_file(name) {

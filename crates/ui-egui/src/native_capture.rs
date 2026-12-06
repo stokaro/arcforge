@@ -8,6 +8,7 @@ use std::path::Path;
 
 mod filename_workflow;
 mod files_sidebar;
+mod memory;
 mod new_archive;
 mod passwords;
 mod preparation;
@@ -17,6 +18,8 @@ mod recovery;
 mod storage;
 mod temporary;
 
+pub(crate) use memory::MemoryCapture;
+pub use memory::ReadyMemoryAlert;
 pub use passwords::ReadyPassword;
 pub use preparation::ReadyPreparation;
 pub use rar::ReadyOpenStatus;
@@ -126,6 +129,10 @@ pub enum Scene {
     MissingVolumeAlert,
     SplitZipMissing,
     SplitZipDamaged,
+    /// From the empty window, a Zstandard file whose decoder needs more
+    /// memory than the capture says is available: the open-failure alert
+    /// names the amount and offers Open Anyway. The observer cancels.
+    MemoryOpenAlert,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -133,6 +140,10 @@ pub enum Scene {
     /// inspector's Info tab: the support record's implementation and why
     /// saving is off.
     ScannedInfo,
+    /// The same file opened with plenty of memory, then tested with less:
+    /// the memory alert names the amount and asks to continue. The
+    /// observer cancels, so nothing is decoded.
+    MemoryAlert,
     /// Testing a copy of the demo archive with a damaged entry reports it
     /// in a native alert with the error icon.
     TestFailure,
@@ -326,8 +337,10 @@ impl Scene {
         Self::MissingVolumeAlert,
         Self::SplitZipMissing,
         Self::SplitZipDamaged,
+        Self::MemoryOpenAlert,
         Self::OpenFailure,
         Self::ScannedInfo,
+        Self::MemoryAlert,
         Self::TestFailure,
         Self::BeforeAddReview,
         Self::WriteLimits,
@@ -445,6 +458,8 @@ impl Scene {
             Self::MissingVolumeAlert => "86-missing-volume-alert",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
+            Self::MemoryOpenAlert => "107-memory-open-alert",
+            Self::MemoryAlert => "108-memory-alert",
             Self::SplitZipDamaged => "97-split-zip-damaged",
             Self::AppleDoubleReview => "98-appledouble-review",
             Self::AppleDoubleReport => "99-appledouble-report",
@@ -538,6 +553,8 @@ impl Scene {
                 | Self::MissingVolumeAlert
                 | Self::SplitZipMissing
                 | Self::SplitZipDamaged
+                | Self::MemoryOpenAlert
+                | Self::MemoryAlert
                 | Self::AppleDoubleReview
                 | Self::AppleDoubleReport
                 | Self::OpenFailure
@@ -658,6 +675,8 @@ pub enum ReadyScene {
     FilesSidebar(ReadyFilesSidebar),
     /// Scene 105: an open still running, with its status.
     OpenStatus(ReadyOpenStatus),
+    /// Scene 108: the memory alert in front of the tested file.
+    MemoryAlert(ReadyMemoryAlert),
     ListPreparation(ReadyPreparation),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
@@ -1257,6 +1276,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_extraction_metadata_alert())
             .or_else(|| self.capture_extraction_report_alert())
             .or_else(|| self.test_alert())
+            .or_else(|| self.capture_memory_alert())
             .or_else(|| self.capture_add_alert())
             .or_else(|| self.capture_save_review_alert())
             .or_else(|| self.capture_creation_alert())
@@ -1671,6 +1691,7 @@ impl ArchiveWorkspace {
     /// waits; an error says what the alert left or what could not be
     /// undone.
     pub fn finish_native_capture(&mut self) -> Result<bool, String> {
+        arcforge_core::archive::memory::capture_memory::set(None);
         self.release_search_hold();
         self.cancel_preparation_hold();
         self.capture_temporary_closed(None)
@@ -1693,6 +1714,7 @@ impl ArchiveWorkspace {
         }
         if !self.capture_unlock_prompt_closed(scene)?
             || !self.capture_temporary_closed(Some(scene))?
+            || !self.capture_memory_closed(scene)?
         {
             return Ok(None);
         }
@@ -1781,6 +1803,10 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(INCOMPLETE_FIXTURE),
                 );
             }
+            Scene::MemoryOpenAlert => {
+                return self.prepare_memory_open_capture(context, saved_copy);
+            }
+            Scene::MemoryAlert => return self.prepare_memory_alert_capture(context, saved_copy),
             Scene::OpenAsAlert => {
                 return self.prepare_open_failure_capture(
                     context,

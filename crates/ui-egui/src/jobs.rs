@@ -4,25 +4,26 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
-    CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, EditReport, EntryId,
-    EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase, ExtractionPreview,
-    ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits,
-    InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport,
-    ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders, OpenPhase,
-    OpenProgress, OpenProgressSink, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
-    StreamLimits, WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
-    check_creation_options, check_staged_files, create_archive_batch, export_listing_with_progress,
-    extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
-    plan_new_archive_inputs, plan_new_folder, plan_portable_cleanup_with_progress,
-    plan_rename_with_edits, preview_entry_payload, preview_extraction_with_progress, project_names,
-    reinterpret, revalidate_archive_with_progress, save_archive_reviewed_with_progress,
-    test_archive, validate_archive_comment,
+    CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
+    EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase,
+    ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy,
+    InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits,
+    ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState,
+    NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget, ReviewPoint,
+    Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkProgress, WorkProgressSink,
+    archive_properties, check_create_batch_options, check_creation_options, check_staged_files,
+    create_archive_batch, export_listing_with_progress, extract_archive_reviewed, plan_copy,
+    plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
+    project_names, reinterpret, revalidate_archive_with_progress,
+    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -174,6 +175,10 @@ pub(super) struct PreparedDocument {
     pub metadata_samples: MetadataSamples,
     search_keys: Vec<String>,
     outline: Vec<ViewRow>,
+    /// The memory the user agreed this document's decoders may take, after
+    /// work on it stopped and named the amount; zero before. It belongs
+    /// to this document and its edits, not to the next file opened.
+    agreed_memory: AtomicU64,
 }
 
 fn displayed_sizes(edits: &EditHistory, entry: &ArchiveEntry) -> FolderTotals {
@@ -536,12 +541,34 @@ impl PreparedDocument {
             search_keys,
             outline,
             metadata_samples: MetadataSamples::default(),
+            agreed_memory: AtomicU64::new(0),
         };
         if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
                 MetadataSamples::for_rows(&document, &document.outline, cancel)?;
         }
         Ok(document)
+    }
+
+    /// Let this document's decoders take up to `bytes`, after the user
+    /// agreed to the amount a refusal named. A larger amount agreed
+    /// before stays.
+    pub fn agree_memory(&self, bytes: Option<u64>) {
+        if let Some(bytes) = bytes {
+            self.agreed_memory.fetch_max(bytes, Ordering::Relaxed);
+        }
+    }
+
+    /// The memory the user agreed this document's decoders may take.
+    pub fn agreed_memory(&self) -> Option<u64> {
+        Some(self.agreed_memory.load(Ordering::Relaxed)).filter(|&bytes| bytes > 0)
+    }
+
+    /// What decoders of work the user starts on this document may take:
+    /// what is available, and what the user agreed to for it.
+    pub fn decoder_memory(&self) -> DecoderMemory {
+        self.agreed_memory()
+            .map_or(DecoderMemory::Available, DecoderMemory::Agreed)
     }
 
     /// The entry a row shows: an archive entry, or a staged copy.
@@ -1179,6 +1206,10 @@ pub(super) enum Task {
         /// needs beside it, such as a volume of a set (#84), by the name
         /// as the file system has it.
         sidecars: Vec<(std::ffi::OsString, PathBuf)>,
+        /// The memory the user agreed the decoders may take, after an
+        /// open of the same file stopped and named it. The document that
+        /// opens keeps the agreement; no other file has it.
+        memory: Option<u64>,
     },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
@@ -1404,6 +1435,8 @@ pub(super) enum JobProgress {
     Creation(CreateProgress),
     CreationBatch(CreateBatchProgress),
     SaveReview(Box<super::save_review::Request>),
+    /// An extraction holds its decoder open until this review is answered.
+    ExtractionReview(Box<super::held_extraction::Request>),
     /// How far opening or reopening an archive has come.
     Open(OpenProgress),
     /// How far user-started work over the opened archive has come, such
@@ -1920,10 +1953,14 @@ pub(super) fn execute(
             password,
             open_as,
             sidecars,
+            memory,
         } => {
             // The user chose the file and can stop the open, so it has no
             // entry, metadata, read or time limit; it reports its progress.
-            let user_started = ArchiveLimits::user_started();
+            let mut user_started = ArchiveLimits::user_started();
+            if let Some(bytes) = *memory {
+                user_started.decoder_memory = DecoderMemory::Agreed(bytes);
+            }
             let open_progress = open_progress_of(progress, Some(path.as_path()));
             let opened = if *how == OpenAs::Scan {
                 arcforge_core::archive::scan_entries_with_progress(
@@ -1980,17 +2017,21 @@ pub(super) fn execute(
                     // blocking work, so it happens here.
                     let mut failed = super::open_failure::OpenFailed::new(path, &error);
                     failed.open_as.clone_from(open_as);
+                    // Open Anyway opens again with the same password.
+                    failed.password = password.as_ref().map(ArchivePassword::share);
                     return Ok(Completed::OpenFailed(Box::new(failed)));
                 }
                 Err(error) => return Err(error),
             };
             open_progress.report_now(preparation_sample(0, snapshot.entries.len()));
-            let document = Arc::new(super::filename_review::load_preferences(
+            let document = super::filename_review::load_preferences(
                 snapshot,
                 preferences.as_deref(),
                 &request.cancel,
                 &open_progress,
-            )?);
+            )?;
+            document.agree_memory(*memory);
+            let document = Arc::new(document);
             let rows = document.view_rows("", None, *mode, &BTreeSet::new(), &request.cancel)?;
             Ok(Completed::Document {
                 document,
@@ -2053,8 +2094,12 @@ pub(super) fn execute(
             entry,
             load,
         } => {
+            let mut limits = load.limits();
+            if matches!(load, PreviewLoad::OnDemand) {
+                limits.decoder_memory = document.decoder_memory();
+            }
             let preview =
-                preview_entry_payload(&document.source, *entry, &load.limits(), &request.cancel)?;
+                preview_entry_payload(&document.source, *entry, &limits, &request.cancel)?;
             let name = document
                 .entry(*entry)
                 .map(|entry| entry.name.display.as_str());
@@ -2289,6 +2334,7 @@ pub(super) fn execute(
                 &preparation,
             )?;
             updated.filename_preferences = document.filename_preferences.clone();
+            updated.agree_memory(document.agreed_memory());
             let updated = Arc::new(updated);
             let mut folder = folder.clone();
             let mut expanded = expanded.clone();
@@ -2388,7 +2434,8 @@ pub(super) fn execute(
             };
             // A RAR save has no time limit, so neither has its review; a ZIP
             // save and its review share the write profile's deadline.
-            let save_limits = document.source.save_limits(&write_limits);
+            let mut save_limits = document.source.save_limits(&write_limits);
+            save_limits.decoder_memory = document.decoder_memory();
             let deadline = save_limits.deadline(std::time::Instant::now());
             let saved = save_archive_reviewed_with_progress(
                 &document.source,
@@ -2428,16 +2475,15 @@ pub(super) fn execute(
         } => {
             let selection = exact_selection(document, selection, folders, &request.cancel)?;
             // Preserve the actual filesystem outcome if cancellation races completion.
-            return extract_archive_with(
-                &document.snapshot,
+            return extract_reviewed(
+                document,
                 &selection,
                 destination,
                 options,
-                &ExtractionLimits::default(),
-                &request.cancel,
-                &mut |sample| progress(JobProgress::Extraction(sample)),
-            )
-            .map(Completed::Extraction);
+                ReviewPoint::OnConflicts,
+                request,
+                progress,
+            );
         }
         Task::Integrity {
             document,
@@ -2459,7 +2505,10 @@ pub(super) fn execute(
                 snapshot,
                 &selection,
                 mode,
-                &StreamLimits::user_started(),
+                &StreamLimits {
+                    decoder_memory: document.decoder_memory(),
+                    ..StreamLimits::user_started()
+                },
                 &request.cancel,
                 &mut |step| {
                     // The progress channel carries extraction progress; a
@@ -2484,20 +2533,60 @@ pub(super) fn execute(
             options,
         } => {
             let selection = exact_selection(document, selection, folders, &request.cancel)?;
-            preview_extraction_with_progress(
-                &document.snapshot,
+            // An extraction that ran after the review reports what it
+            // wrote, however a cancel raced its end.
+            match extract_reviewed(
+                document,
                 &selection,
                 destination,
                 options,
-                &ExtractionLimits::default(),
-                &request.cancel,
-                &mut |sample| progress(JobProgress::Extraction(sample)),
-            )
-            .map(|preview| Completed::ExtractionPreview(Box::new(preview)))
+                ReviewPoint::Always,
+                request,
+                progress,
+            ) {
+                Ok(Completed::Extraction(report)) => return Ok(Completed::Extraction(report)),
+                result => result,
+            }
         }
     }?;
     check_cancel(&request.cancel)?;
     Ok(result)
+}
+
+/// Extract, or review first at `point`. A review that holds the decoder of
+/// a solid archive is answered through the workspace while this job waits.
+fn extract_reviewed(
+    document: &PreparedDocument,
+    selection: &ExtractionSelection,
+    destination: &std::path::Path,
+    options: &ExtractionOptions,
+    point: ReviewPoint,
+    request: &Request,
+    progress: &ReportProgress,
+) -> Result<Completed, ArchiveError> {
+    extract_archive_reviewed(
+        &document.snapshot,
+        selection,
+        destination,
+        options,
+        &document_limits(document),
+        &request.cancel,
+        &mut |sample| progress(JobProgress::Extraction(sample)),
+        point,
+        &mut |preview| super::held_extraction::review(preview, &request.cancel, &**progress),
+    )
+    .map(|outcome| match outcome {
+        Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
+        Reviewed::Extracted(report) => Completed::Extraction(report),
+    })
+}
+
+/// An extraction's limits, with the memory the user agreed `document`'s
+/// decoders may take.
+fn document_limits(document: &PreparedDocument) -> ExtractionLimits {
+    let mut limits = ExtractionLimits::default();
+    limits.stream.decoder_memory = document.decoder_memory();
+    limits
 }
 
 fn prepare_clean_view(
@@ -2580,6 +2669,7 @@ mod tests {
                 password: None,
                 open_as: None,
                 sidecars: Vec::new(),
+                memory: None,
             },
         }
     }

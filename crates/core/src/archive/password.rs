@@ -77,8 +77,10 @@ impl ArchivePassword {
     }
 
     /// Another handle to the same bytes, for a session or a reader thread
-    /// of the same document. The bytes are not copied.
-    pub(crate) fn share(&self) -> Self {
+    /// of the same document, or for opening the same file again, as after
+    /// the user agreed to the memory an open named. The bytes are not
+    /// copied.
+    pub fn share(&self) -> Self {
         Self(Arc::clone(&self.0))
     }
 

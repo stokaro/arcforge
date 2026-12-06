@@ -91,10 +91,7 @@ impl ExtractionEntryMetadata {
     pub(super) fn restore_file(self, file: &File, path: &str) -> AppliedMetadata {
         self.apply(
             path,
-            |time| {
-                file.try_clone()?.into_std().set_modified(time)?;
-                Ok(file.metadata()?.modified()?.into_std())
-            },
+            |time| set_file_time(file, time),
             |mode| set_permissions(|| Ok(file.try_clone()?.into_std()), mode),
         )
     }
@@ -148,15 +145,27 @@ impl ExtractionEntryMetadata {
                 .ok_or_else(|| io::Error::other("date is outside the system time range"))
                 .and_then(|desired| {
                     if set_time(desired)? == desired {
-                        Ok(())
+                        Ok(desired)
                     } else {
-                        Err(io::Error::other("the filesystem stored a different time"))
+                        Err(different_time())
                     }
                 });
-            applied.time = applied.record(restored, path, "modification time");
+            applied.time = match restored {
+                Ok(time) => Some(time),
+                Err(error) => {
+                    applied.warn(&error, path, "modification time");
+                    None
+                }
+            };
         }
         if let ExtractionPermissionsAction::Restore { safe_mode, .. } = self.permissions {
-            applied.mode = applied.record(set_mode(safe_mode), path, "permissions");
+            applied.mode = match set_mode(safe_mode) {
+                Ok(()) => true,
+                Err(error) => {
+                    applied.warn(&error, path, "permissions");
+                    false
+                }
+            };
         }
         applied
     }
@@ -164,29 +173,93 @@ impl ExtractionEntryMetadata {
 
 #[derive(Default)]
 pub(super) struct AppliedMetadata {
-    time: bool,
+    /// The modification time restored and read back.
+    time: Option<SystemTime>,
     mode: bool,
     warnings: Vec<String>,
 }
 
+/// What [`AppliedMetadata`] restored and counted, kept for a file that
+/// something may change after it was restored.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Restored {
+    pub(super) time: Option<SystemTime>,
+    pub(super) mode: bool,
+}
+
 impl AppliedMetadata {
-    fn record(&mut self, result: io::Result<()>, path: &str, field: &str) -> bool {
-        match result {
-            Ok(()) => true,
-            Err(error) => {
-                self.warnings
-                    .push(format!("Could not restore {field} for {path:?}: {error}"));
-                false
-            }
+    fn warn(&mut self, error: &io::Error, path: &str, field: &str) {
+        self.warnings
+            .push(format!("Could not restore {field} for {path:?}: {error}"));
+    }
+
+    pub(super) fn restored(&self) -> Restored {
+        Restored {
+            time: self.time,
+            mode: self.mode,
         }
     }
 
     pub(super) fn report(self, report: &mut super::ExtractionReport) {
         if let Some(counts) = &mut report.metadata {
-            counts.modification_times_restored += u64::from(self.time);
+            counts.modification_times_restored += u64::from(self.time.is_some());
             counts.permissions_restored += u64::from(self.mode);
         }
         report.warnings.extend(self.warnings);
+    }
+}
+
+fn set_file_time(file: &File, time: SystemTime) -> io::Result<SystemTime> {
+    file.try_clone()?.into_std().set_modified(time)?;
+    Ok(file.metadata()?.modified()?.into_std())
+}
+
+fn different_time() -> io::Error {
+    io::Error::other("the filesystem stored a different time")
+}
+
+/// Set the modification time restored on `file` again, through the open
+/// file, and check what the filesystem stored.
+pub(super) fn restore_time(file: &File, time: SystemTime) -> io::Result<()> {
+    if set_file_time(file, time)? == time {
+        Ok(())
+    } else {
+        Err(different_time())
+    }
+}
+
+/// Give `file`'s owner write access while `apply` runs, when its mode
+/// denies it, and put the mode back afterwards. macOS refuses to set
+/// extended attributes on a file its mode makes read-only, even for its
+/// owner. The error is from putting the mode back; a mode that could not be
+/// changed is left as it was, and `apply` meets the refusal.
+pub(super) fn with_owner_write<T>(file: &File, apply: impl FnOnce() -> T) -> (T, io::Result<()>) {
+    #[cfg(unix)]
+    {
+        use cap_std::fs::PermissionsExt as _;
+        use std::os::unix::fs::PermissionsExt as _;
+        let read_only = file
+            .metadata()
+            .map(|metadata| metadata.permissions().mode() & 0o7777)
+            .ok()
+            .filter(|mode| mode & 0o200 == 0)
+            .filter(|&mode| {
+                let writable = std::fs::Permissions::from_mode(mode | 0o200);
+                file.try_clone()
+                    .and_then(|file| file.into_std().set_permissions(writable))
+                    .is_ok()
+            });
+        let result = apply();
+        let put_back = match read_only {
+            Some(mode) => set_permissions(|| Ok(file.try_clone()?.into_std()), mode),
+            None => Ok(()),
+        };
+        (result, put_back)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        (apply(), Ok(()))
     }
 }
 

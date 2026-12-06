@@ -323,6 +323,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         read_bytes: seen
             .contains("--max-read-bytes")
             .then_some(open_limits.max_read_bytes),
+        // A ZIP's methods have no window this option bounds.
+        memory: None,
     };
     Ok(Request {
         path: path.ok_or("portable-cleanup requires one ZIP")?,

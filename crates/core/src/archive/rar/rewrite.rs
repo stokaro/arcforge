@@ -75,7 +75,7 @@ use super::super::{
     RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
-    ArchiveFacts, COMMENT_MEMORY, CommentRead, DICTIONARY_LIMIT, MemberKind, RAR_DEFAULT_LEVEL,
+    ArchiveFacts, COMMENT_MEMORY, CommentRead, DICTIONARY_MAX, MemberKind, RAR_DEFAULT_LEVEL,
     RarProvider, RarSession, codec_id, dictionary_bytes, map_error, member_crc32, member_kind,
     method_level, parse_at, size_text,
 };
@@ -682,7 +682,7 @@ impl Plan {
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_max_member_output_bytes(COMMENT_MEMORY)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
                 password.as_ref(),
             ))
             .map_err(|error| match error.root_cause() {
@@ -699,7 +699,7 @@ impl Plan {
             .rewrite_builder_copying(with_password(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
                 password.as_ref(),
             ))
             .map_err(|error| rewrite_error(&error))?;
@@ -1100,6 +1100,7 @@ pub(super) fn save(
             "RAR save",
             plan.expected.iter().map(|retained| retained.size),
         )?;
+        check_save_memory(session, &plan.expected, limits)?;
         save_planned(
             session,
             plan,
@@ -1112,6 +1113,29 @@ pub(super) fn save(
             progress,
         )
     })
+}
+
+/// Whether the save may take the memory the windows of the files it decodes
+/// need, before it reads any: in a solid archive the whole archive is
+/// decoded to pack it again, else each file it keeps is decoded to check
+/// it or to pack it again. The archive it writes and reads back has no
+/// larger window: a copied file keeps its own, and a file packed again
+/// gets a dictionary of at most 16 MiB fitted to its data.
+fn check_save_memory(
+    session: &RarSession,
+    expected: &[Expected],
+    limits: &StreamLimits,
+) -> Result<(), ArchiveError> {
+    let needed = if session.facts.solid {
+        session.window_need(session.members.len().saturating_sub(1))
+    } else {
+        expected
+            .iter()
+            .map(|retained| session.window_need(retained.source))
+            .max()
+            .unwrap_or(0)
+    };
+    super::check_window(needed, limits.decoder_memory)
 }
 
 #[expect(
@@ -1507,7 +1531,7 @@ fn check_save_password(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_solid_skip_budget(u64::MAX)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
                 Some(&password),
             ),
             |_member| {
@@ -1660,7 +1684,7 @@ fn decode_copies(
             ArchiveReadOptions::new()
                 .with_cancellation(&token)
                 .with_solid_skip_budget(u64::MAX)
-                .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+                .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
             password.as_ref(),
         ),
         |_member| {
@@ -1812,7 +1836,7 @@ fn write(
         ArchiveReadOptions::new()
             .with_cancellation(&token)
             .with_solid_skip_budget(u64::MAX)
-            .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+            .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
         password.as_ref(),
     );
     let written = session.archive.with_rewrite_payloads(
@@ -2073,7 +2097,7 @@ fn verify(
             ArchiveReadOptions::new()
                 .with_cancellation(&token)
                 .with_solid_skip_budget(u64::MAX)
-                .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+                .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
             password.as_ref(),
         ),
         |member| {

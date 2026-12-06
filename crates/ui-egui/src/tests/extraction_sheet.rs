@@ -1104,3 +1104,364 @@ fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
     assert_eq!(alert.default_label(), "Done");
     assert!(!workspace.workspace_idle());
 }
+
+/// A solid RAR in `fixture` whose `._` member comes after a large file,
+/// and an existing folder `out` beside it that holds an older copy of that
+/// file. Returns the large file's data.
+fn solid_rar_with_member(fixture: &mut Fixture) -> (Vec<u8>, PathBuf) {
+    use arcforge_core::archive::rar::RarWriteOptions;
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive_encrypted,
+        plan_new_archive_inputs,
+    };
+    let big: Vec<u8> = (0..2 * 1024 * 1024)
+        .map(|at| b"solid stream text\n"[at % 18])
+        .collect();
+    let items = fixture.directory.join("items");
+    fs::create_dir_all(items.join("Notes")).unwrap();
+    fs::create_dir_all(items.join("__MACOSX/Notes")).unwrap();
+    fs::write(items.join("Notes/a.txt"), &big).unwrap();
+    fs::write(items.join("__MACOSX/Notes/._a.txt"), b"just a file").unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        &[items.join("Notes"), items.join("__MACOSX")],
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    fixture.path = fixture.directory.join("solid.rar");
+    create_archive_encrypted(
+        &inputs,
+        &fixture.path,
+        &CreateOptions {
+            format: CreateFormat::Rar(RarWriteOptions {
+                solid: true,
+                ..RarWriteOptions::default()
+            }),
+            ..CreateOptions::default()
+        },
+        None,
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let out = folder(fixture);
+    fs::create_dir(out.join("Notes")).unwrap();
+    fs::write(out.join("Notes/a.txt"), b"old").unwrap();
+    (big, out)
+}
+
+/// Leave out macOS metadata and extract everything into `out` itself, so
+/// the member is read first and the large file is in the way.
+fn review_into(workspace: &mut ArchiveWorkspace, out: &Path, context: &egui::Context) {
+    workspace.apple_double_choice = AppleDoubleChoice::Skip;
+    workspace.review_extraction_parent(ExtractionScope::All, out.to_path_buf(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    start_default_extraction(workspace, context);
+    until_held(workspace);
+}
+
+/// The questions of the native alerts that show the finished extraction's
+/// report. The alerts stay open, and the window must not draw its own.
+fn native_report(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> Vec<String> {
+    let questions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = questions.clone();
+    let open = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert.question);
+        let open = open.clone();
+        answer_from_callback(move |callback| {
+            open.borrow_mut().push(callback);
+            Ok(())
+        })
+    }));
+    workspace.service_native_picker(&NoNativeParent, context);
+    // The window's own report has these buttons; the status line may
+    // name the result.
+    let text = frame(workspace);
+    assert!(!text.contains("Copy destination"), "{text}");
+    assert!(!text.contains("Return to archive"), "{text}");
+    questions.take()
+}
+
+/// Run the job until it ends or waits on a review.
+fn until_held(workspace: &mut ArchiveWorkspace) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while workspace.current.is_some() && workspace.extraction.held.is_none() {
+        workspace.poll();
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (big, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    review_into(&mut workspace, &out, &context);
+    // The job holds what it decoded while the list waits for choices.
+    let job = workspace.current.expect("the job waits on the list");
+    assert!(workspace.extraction.held.is_some());
+    assert!(!workspace.workspace_idle());
+    assert!(workspace.can_run_extraction());
+    let list = conflicts(&mut workspace);
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(list.item(0).path, "Notes/a.txt");
+    let root_names = names(&out);
+    match root_names.as_slice() {
+        [notes] => assert_eq!(notes, "Notes"),
+        #[cfg(windows)]
+        [stage, notes] if stage.starts_with(".arcforge-spool-") => {
+            use std::os::windows::fs::MetadataExt as _;
+
+            // Windows stages on the destination volume while the review is open.
+            const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+            let metadata = fs::symlink_metadata(out.join(stage)).unwrap();
+            assert!(metadata.is_dir());
+            assert_ne!(metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN, 0);
+            assert_eq!(notes, "Notes");
+        }
+        _ => panic!("unexpected entries while reviewing conflicts: {root_names:?}"),
+    }
+    assert_eq!(names(&out.join("Notes")), ["a.txt"]);
+    let text = frame(&mut workspace);
+    assert!(text.contains("Nothing has been written yet"), "{text}");
+
+    conflicts(&mut workspace).apply_to_all(ConflictChoice::KeepBoth);
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    finish_job(&mut workspace);
+    let report = report(&workspace);
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.kept_both.len(), 1);
+    assert!(workspace.extraction.held.is_none());
+    assert!(workspace.workspace_idle());
+    assert_eq!(names(&out), ["Notes", "__MACOSX"]);
+    assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+    let kept = keep_both_name("a", ".txt");
+    assert_eq!(fs::read(out.join("Notes").join(kept)).unwrap(), big);
+    assert_eq!(
+        fs::read(out.join("__MACOSX/Notes/._a.txt")).unwrap(),
+        b"just a file"
+    );
+    // The held job's result is reported as any extraction's, natively.
+    assert_eq!(
+        native_report(&mut workspace, &context),
+        ["Extraction complete"]
+    );
+    assert!(!workspace.workspace_idle());
+}
+
+#[test]
+fn closing_a_held_conflict_list_ends_its_job_with_nothing_written() {
+    for step in [ConflictStep::Back, ConflictStep::Dismiss] {
+        let mut fixture = Fixture::new(b"unused.txt");
+        let (_, out) = solid_rar_with_member(&mut fixture);
+        let context = egui::Context::default();
+        let mut workspace = open(&fixture);
+        review_into(&mut workspace, &out, &context);
+        assert!(workspace.extraction.held.is_some(), "{step:?}");
+        workspace.apply_conflict_step(step, &context);
+        // Nothing else starts until the job has ended and removed its stage.
+        assert!(!workspace.workspace_idle(), "{step:?}");
+        assert!(!workspace.can_run_extraction(), "{step:?}");
+        finish_job(&mut workspace);
+        assert!(workspace.extraction.held.is_none(), "{step:?}");
+        assert!(workspace.workspace_idle(), "{step:?}");
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert_eq!(names(&out), ["Notes"]);
+        assert_eq!(names(&out.join("Notes")), ["a.txt"]);
+        // A closed review has no report to show.
+        assert_eq!(
+            native_report(&mut workspace, &context),
+            Vec::<String>::new()
+        );
+        workspace.native_alerts = None;
+
+        // The next extraction is a job of its own. The member read for the
+        // closed list is known now, so nothing is held for this one.
+        if step == ConflictStep::Back {
+            extract(&mut workspace, &context);
+            assert!(workspace.extraction.held.is_none());
+            conflicts(&mut workspace).apply_to_all(ConflictChoice::Skip);
+            workspace.apply_conflict_step(ConflictStep::Extract, &context);
+            finish_job(&mut workspace);
+            assert_eq!(report(&workspace).skipped.len(), 1);
+            assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+        }
+    }
+}
+
+/// Quitting while a job holds its decoder for the conflict list ends the job
+/// as Cancel at the list does. The window stays open until the job has
+/// ended and removed its stage, as for a running extraction, and then
+/// closes.
+#[test]
+fn quitting_at_a_held_conflict_list_waits_for_the_job_to_end() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (_, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    review_into(&mut workspace, &out, &context);
+    assert!(workspace.extraction.held.is_some());
+    assert!(
+        workspace.hold_window_close(),
+        "the job still holds its stage"
+    );
+    assert!(workspace.current.is_some());
+    assert!(workspace.hold_window_close(), "the job is still ending");
+    finish_job(&mut workspace);
+    assert!(workspace.extraction.held.is_none());
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.hold_window_close(), "the window closes now");
+    // Nothing was written. On Windows the stage was a hidden folder here.
+    assert_eq!(names(&out), ["Notes"]);
+    assert_eq!(names(&out.join("Notes")), ["a.txt"]);
+}
+
+#[test]
+fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (big, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.apple_double_choice = AppleDoubleChoice::Skip;
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    workspace.start_extraction(&context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    until_held(&mut workspace);
+    let job = workspace.current.expect("the job waits on the list");
+    conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
+    workspace.extract_with_choices(&context);
+    until_held(&mut workspace);
+    assert_eq!(workspace.current, Some(job));
+
+    let copied_name = keep_both_name("a", ".txt");
+    let alert = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("the metadata review")
+        .native_alert(&out, workspace.appearance, false);
+    assert!(alert.detail.contains(&copied_name), "{}", alert.detail);
+    let copied = out.join("Notes").join(copied_name);
+    assert!(!copied.exists());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    finish_job(&mut workspace);
+    assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(copied).unwrap(), big);
+    assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+    assert_eq!(
+        native_report(&mut workspace, &context),
+        ["Extraction complete"]
+    );
+}
+
+/// An extraction that stopped for memory before it wrote anything asks in
+/// the memory alert alone: no extraction report is drawn or presented
+/// beside it, and Cancel closes the sheet without one (#579).
+#[test]
+fn an_extraction_stopped_for_memory_shows_no_report_beside_the_memory_alert() {
+    use arcforge_core::archive::MemoryLimit;
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let (worker, tasks, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert);
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    start_default_extraction(&mut workspace, &context);
+    let task = tasks.try_recv().unwrap();
+    assert!(matches!(task.task, Task::Extract { .. }));
+    workspace.apply(Reply {
+        ticket: task.ticket,
+        result: Err(ArchiveError::MemoryNeeded {
+            needed: 2 * GIB,
+            limit: MemoryLimit::Available { bytes: GIB },
+        }),
+    });
+    assert!(workspace.memory_prompt_on_screen());
+    let text = frame(&mut workspace);
+    assert!(!text.contains("Could not extract"), "{text}");
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let questions: Vec<String> = alerts
+        .borrow()
+        .iter()
+        .map(|alert| alert.question.clone())
+        .collect();
+    assert_eq!(questions, ["Allow ArcForge to use 2 GiB of memory?"]);
+    assert!(!workspace.extraction.open);
+    assert_eq!(
+        workspace.status,
+        "Nothing was written: decoding needs 2 GiB of memory."
+    );
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+}
+
+/// An extraction that stopped for memory after it wrote part of its output
+/// does not ask: the extraction report says it failed, keeps what was
+/// written and names the amount (#579).
+#[test]
+fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
+    use arcforge_core::archive::MemoryLimit;
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let (worker, tasks, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    workspace.review_extraction_parent(ExtractionScope::All, parent, false);
+    start_default_extraction(&mut workspace, &context);
+    let task = tasks.try_recv().unwrap();
+    let mut partial = super::extraction_report(ExtractionStatus::Failed);
+    partial.completed_entries.clear();
+    partial.error = Some(ArchiveError::MemoryNeeded {
+        needed: 2 * GIB,
+        limit: MemoryLimit::Available { bytes: GIB },
+    });
+    workspace.apply(Reply {
+        ticket: task.ticket,
+        result: Ok(Completed::Extraction(partial)),
+    });
+    assert!(!workspace.memory_prompt_on_screen());
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alerts = alerts.borrow();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].question, "Extraction failed");
+    assert!(
+        alerts[0]
+            .detail
+            .contains("decoding needs 2 GiB of memory, and 1 GiB is available now"),
+        "{}",
+        alerts[0].detail
+    );
+    assert!(
+        alerts[0].detail.contains("The new directory is retained."),
+        "{}",
+        alerts[0].detail
+    );
+}

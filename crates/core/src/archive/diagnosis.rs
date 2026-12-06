@@ -6,7 +6,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{ArchiveError, Interpretation, PasswordEvidence, UnsupportedLayout};
+use super::memory::memory_label;
+use super::{ArchiveError, Interpretation, MemoryLimit, PasswordEvidence, UnsupportedLayout};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
 /// image has its signature at 32 KiB.
@@ -91,6 +92,10 @@ pub enum OpenFailure {
         )]
         native: std::ffi::OsString,
     },
+    /// Reading the file needs more memory for a decoder, `needed` bytes,
+    /// than `limit` gives: the memory available now, or the bound set.
+    /// Nothing was decoded; the open can go on once the user allows it.
+    MemoryNeeded { needed: u64, limit: MemoryLimit },
     /// Anything else, such as a limit, with the reason as given.
     Other { reason: String },
 }
@@ -160,6 +165,10 @@ impl OpenFailure {
             Self::SidecarDenied { kind, .. } => {
                 format!("“{name}” refers to a {kind} that ArcForge did not open.")
             }
+            Self::MemoryNeeded { needed, .. } => format!(
+                "“{name}” needs {} of memory to open.",
+                memory_label(*needed)
+            ),
             Self::Other { .. } => format!("“{name}” could not be opened."),
         }
     }
@@ -254,6 +263,30 @@ impl OpenFailure {
                     )
                 }
             }
+            Self::MemoryNeeded { needed, limit } => {
+                let needed = memory_label(*needed);
+                match limit {
+                    MemoryLimit::Available { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, and {} is available now. ArcForge can go on; the computer may then move memory to disk and slow down.",
+                        memory_label(*bytes)
+                    ),
+                    MemoryLimit::Unmeasured { .. } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, and ArcForge could not measure the memory available. ArcForge can go on; if that much is not free, the computer may move memory to disk and slow down."
+                    ),
+                    MemoryLimit::Allowed { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} allowed.",
+                        memory_label(*bytes)
+                    ),
+                    MemoryLimit::Background { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} that work in the background takes. Open it to read it.",
+                        memory_label(*bytes)
+                    ),
+                    MemoryLimit::Unasked { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary. Like RAR, ArcForge takes more than {} for a dictionary only when you allow it.",
+                        memory_label(*bytes)
+                    ),
+                }
+            }
             Self::Other { reason } => format!("{reason}."),
         }
     }
@@ -336,7 +369,7 @@ impl OpenFailure {
             Self::InterpretationRequired { .. } => 16,
             Self::MissingSidecar { .. } => 17,
             Self::SidecarDenied { .. } => 18,
-            Self::Unreadable { .. } | Self::Other { .. } => 4,
+            Self::Unreadable { .. } | Self::MemoryNeeded { .. } | Self::Other { .. } => 4,
         }
     }
 }
@@ -351,6 +384,10 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
         },
         ArchiveError::Cancelled | ArchiveError::LimitExceeded(_) => OpenFailure::Other {
             reason: technical.clone(),
+        },
+        ArchiveError::MemoryNeeded { needed, limit } => OpenFailure::MemoryNeeded {
+            needed: *needed,
+            limit: *limit,
         },
         ArchiveError::UnsupportedLayout(layout) => {
             OpenFailure::UnsupportedLayout { layout: *layout }

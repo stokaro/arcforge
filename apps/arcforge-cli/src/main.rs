@@ -20,19 +20,19 @@ use std::time::{Duration, Instant};
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
-    CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions, ExtractionPreview,
-    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest, IntegrityMode,
-    InventoryError, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, MetadataAction, MetadataPolicy, MetadataScope, NameCandidateId,
-    NameState, NewFolders, OpenRequest, OutputAction, PasswordStatus, Placement, PlanSummary,
-    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference,
-    StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode, archive_properties,
-    builtin_registry, check_apple_double, container_listing, diagnose_open, entry_properties,
-    escape_display, export_entry, export_listing_with_progress, extract_archive_with, plan_copy,
-    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
-    write_archive_inventory,
+    CommentChoice, ConflictChoice, DecoderMemory, EntryId, ExtractionLimits, ExtractionOptions,
+    ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
+    FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
+    IntegrityMode, InventoryError, ListingFormat, ListingLimits, ListingRequest, ListingScope,
+    MAX_ARCHIVE_COMMENT_BYTES, MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope,
+    NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction, PasswordStatus, Placement,
+    PlanSummary, Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy,
+    SidecarReference, StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
+    archive_properties, builtin_registry, check_apple_double, container_listing, diagnose_open,
+    entry_properties, escape_display, export_entry, export_listing_with_progress,
+    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
+    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
+    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -154,6 +154,12 @@ Options:
   --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
   --max-read-bytes N         Maximum physical archive read bytes of the whole command
   --time-limit-seconds N     Cooperative deadline of the whole command
+  --max-memory-bytes N       Most memory one decoder may take (an XZ, LZMA, lzip or
+                             Zstandard window, a 7z or RAR dictionary or a 7z
+                             header), whatever is available; without it a decoder
+                             takes what the data needs while that much memory is
+                             available, or up to 256 MiB where that cannot be
+                             measured, and a RAR dictionary up to 4 GiB
                              Without these options a command has no entry, size, read
                              or time limit, every create and save included; test and
                              hash read at most four times the archive plus 8 GiB.
@@ -162,7 +168,8 @@ Options:
                              counts the archive bytes it reads from its source and
                              from the archive it writes, read back to check it. Every
                              command that opens an archive accepts --max-entries,
-                             --max-read-bytes and --time-limit-seconds; a read or time
+                             --max-read-bytes, --time-limit-seconds and
+                             --max-memory-bytes; a read or time
                              limit is one budget for the open, with every --inner
                              layer, and the work after it
   --zip-write-limits NAME    Limits of a ZIP create or save only (create, edit commands,
@@ -497,18 +504,28 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     }
 }
 
-const STREAM_LIMIT_OPTIONS: [&str; 5] = [
+const STREAM_LIMIT_OPTIONS: [&str; 6] = [
     "--max-entries",
     "--max-entry-bytes",
     "--max-total-bytes",
     "--max-read-bytes",
     "--time-limit-seconds",
+    MAX_MEMORY_BYTES,
 ];
 
 /// The limit options that bound opening the archive, which every command
 /// that opens one accepts. A read or time limit is one budget for the whole
 /// command: what the open used is gone for the operation that follows.
-const OPEN_LIMIT_OPTIONS: [&str; 3] = ["--max-entries", "--max-read-bytes", "--time-limit-seconds"];
+const OPEN_LIMIT_OPTIONS: [&str; 4] = [
+    "--max-entries",
+    "--max-read-bytes",
+    "--time-limit-seconds",
+    MAX_MEMORY_BYTES,
+];
+
+/// The option that sets the most memory one decoder may take, in place of
+/// the memory available when it starts.
+pub(crate) const MAX_MEMORY_BYTES: &str = "--max-memory-bytes";
 
 /// The read and time limits a script set, as one budget for the command.
 #[derive(Clone, Copy, Debug)]
@@ -516,6 +533,9 @@ struct ScriptBudget {
     started: Instant,
     time: Option<Duration>,
     read_bytes: Option<u64>,
+    /// The `--max-memory-bytes` value, which every decoder of the command
+    /// keeps to.
+    memory: Option<u64>,
 }
 
 /// What is left of a [`ScriptBudget`] once the archive is open.
@@ -523,16 +543,21 @@ struct ScriptBudget {
 pub(crate) struct Remaining {
     pub time: Option<Duration>,
     pub read_bytes: Option<u64>,
+    pub memory: Option<u64>,
 }
 
 impl Remaining {
-    /// `limits` held to what is left: the smaller of each.
+    /// `limits` held to what is left: the smaller of each, and the memory
+    /// the script set.
     pub(crate) fn bound(self, mut limits: StreamLimits) -> StreamLimits {
         if let Some(time) = self.time {
             limits.operation_timeout = limits.operation_timeout.min(time);
         }
         if let Some(bytes) = self.read_bytes {
             limits.max_read_bytes = limits.max_read_bytes.min(bytes);
+        }
+        if let Some(bytes) = self.memory {
+            limits.decoder_memory = DecoderMemory::Allowed(bytes);
         }
         limits
     }
@@ -564,6 +589,7 @@ impl ScriptBudget {
     /// whole file once.
     fn after_open(&self, snapshot: &ArchiveSnapshot) -> Remaining {
         Remaining {
+            memory: self.memory,
             time: self
                 .time
                 .map(|time| time.saturating_sub(self.started.elapsed())),
@@ -613,6 +639,7 @@ fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Res
         "--max-total-bytes" => limits.max_total_bytes = number,
         "--max-read-bytes" => limits.max_read_bytes = number,
         "--time-limit-seconds" => limits.operation_timeout = Duration::from_secs(number),
+        MAX_MEMORY_BYTES => limits.decoder_memory = DecoderMemory::Allowed(number),
         _ => unreachable!("checked stream limit option"),
     }
     Ok(())
@@ -1169,9 +1196,13 @@ fn archive_options(
         read_bytes: seen
             .contains("--max-read-bytes")
             .then_some(stream_limits.max_read_bytes),
+        memory: memory_option(seen.contains(MAX_MEMORY_BYTES), &stream_limits),
     };
     if seen.contains("--max-entries") {
         limits.max_entries = stream_limits.max_entries;
+    }
+    if seen.contains(MAX_MEMORY_BYTES) {
+        limits.decoder_memory = stream_limits.decoder_memory;
     }
     if seen.contains("--max-read-bytes") {
         limits.max_read_bytes = stream_limits.max_read_bytes;
@@ -3708,7 +3739,7 @@ fn inner_failure(
     if let Some(hint) = error_hint(&error)
         && options.password == PasswordSource::None
     {
-        text.push_str(hint);
+        text.push_str(&hint);
     }
     Output { code, text }
 }
@@ -3787,7 +3818,7 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
         text.push_str("Use --scan-entries to list and extract the entries that are there.\n");
     }
     if let Some(hint) = error_hint(&error) {
-        text.push_str(hint);
+        text.push_str(&hint);
     }
     match &error {
         ArchiveError::MissingSidecar {
@@ -3833,15 +3864,42 @@ fn archive_error(error: ArchiveError, json: bool) -> Output {
 /// password, how to see why items are blocked, or a larger volume size. A
 /// blocked item can have a reason the error does not name, such as a
 /// replacement that cannot be staged, which the review explains.
-fn error_hint(error: &ArchiveError) -> Option<&'static str> {
+fn error_hint(error: &ArchiveError) -> Option<String> {
     match error {
-        ArchiveError::PasswordRequired { .. } => {
-            Some("Give the password with --ask-password, or with --password-stdin in a script.\n")
-        }
-        ArchiveError::OutputConflicts { .. } => Some(
-            "Run the command with --dry-run to see why each item is blocked, and choose another action with --if-exists, --folders or --choice PATH=ACTION.\n",
+        ArchiveError::PasswordRequired { .. } => Some(
+            "Give the password with --ask-password, or with --password-stdin in a script.\n"
+                .into(),
         ),
-        ArchiveError::VolumeTooSmall { .. } => Some("Give a larger --volume-size.\n"),
+        ArchiveError::OutputConflicts { .. } => Some(
+            "Run the command with --dry-run to see why each item is blocked, and choose another action with --if-exists, --folders or --choice PATH=ACTION.\n".into(),
+        ),
+        ArchiveError::VolumeTooSmall { .. } => Some("Give a larger --volume-size.\n".into()),
+        _ => memory_hint(error).map(|hint| format!("{hint}\n")),
+    }
+}
+
+/// How to let a decoder take the memory `error` says it needs: the option
+/// with that amount. The desktop asks instead.
+pub(crate) fn memory_hint(error: &ArchiveError) -> Option<String> {
+    let ArchiveError::MemoryNeeded { needed, limit } = error else {
+        return None;
+    };
+    Some(match limit {
+        MemoryLimit::Available { .. } | MemoryLimit::Unmeasured { .. } => format!(
+            "To decode it anyway, give {MAX_MEMORY_BYTES} {needed}; the system may then page memory to disk."
+        ),
+        MemoryLimit::Allowed { .. }
+        | MemoryLimit::Background { .. }
+        | MemoryLimit::Unasked { .. } => {
+            format!("To decode it, give {MAX_MEMORY_BYTES} {needed} or more.")
+        }
+    })
+}
+
+/// The `--max-memory-bytes` value of `limits`, when the command gave it.
+fn memory_option(given: bool, limits: &StreamLimits) -> Option<u64> {
+    match limits.decoder_memory {
+        DecoderMemory::Allowed(bytes) if given => Some(bytes),
         _ => None,
     }
 }

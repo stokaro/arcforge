@@ -93,6 +93,16 @@ decoder chain before dispatch. The optional AES code in
 [`src/encryption/aes.rs`](vendor/sevenz-rust2/src/encryption/aes.rs) borrows
 the salt directly from coder properties, constructs a zero-padded IV from
 the stored bytes, and generates a temporary password in codec tests.
+For memory taken by need (2026-12-06), ArcForge changes `add_decoder` in
+[`src/decoder.rs`](vendor/sevenz-rust2/src/decoder.rs) to give an LZMA or
+LZMA2 decoder a dictionary no larger than its output, and to check that
+cut dictionary against the memory limit, through the added `window_for`;
+and `read_encoded_header` and `init_archive` in
+[`src/reader.rs`](vendor/sevenz-rust2/src/reader.rs) to refuse an encoded
+header whose declared decoded size and decoders together are over the
+memory limit before decoding it, with `Error::MaxMemLimited` naming that
+sum through the added `memory_usage_kb` in `src/decoder.rs`, and to reserve
+the decoded header's buffer once at its declared size.
 ArcForge builds this dependency with the `compress` feature and leaves the
 AES feature disabled. The
 [upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and

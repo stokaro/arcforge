@@ -352,6 +352,7 @@ impl FilenameTask {
                 let mut updated =
                     PreparedDocument::with_edits_progress(source, edits, cancel, &preparation)?;
                 updated.filename_preferences = document.filename_preferences.clone();
+                updated.agree_memory(document.agreed_memory());
                 if updated.source.policy != document.source.policy {
                     updated.filename_preferences.active = false;
                 }
@@ -407,6 +408,7 @@ impl FilenameTask {
                 forget_filename_policy(path, &document.source, now_seconds()?, cancel)
                     .map_err(|error| ArchiveError::Io(error.to_string()))?;
                 updated.filename_preferences = PreferenceState::default();
+                updated.agree_memory(document.agreed_memory());
                 Ok(FilenameCompleted::Forgot(Arc::new(updated)))
             }
             Self::Placement {

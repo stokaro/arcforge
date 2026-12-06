@@ -16,8 +16,8 @@ use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
     FilenamePolicy, FormatCapabilities, FormatDetail, ModifiedTime, NameProvenance, NameResolution,
-    NameState, ProviderDescriptor, ProviderMetadataProperties, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry,
+    NameState, OpenPhase, OpenProgress, OpenProgressSink, ProviderDescriptor,
+    ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
@@ -114,18 +114,31 @@ impl ArchiveProvider for StreamProvider {
             input,
             &mut sink,
             &DecodeBudget {
-                max_output: u64::MAX,
+                // The sink stops the decode at `limit` bytes; a decoder
+                // writes at most a chunk at a time, so the bound is never
+                // met first, and it keeps an LZMA window to the prefix.
+                max_output: limit as u64 + super::decode::CHUNK as u64,
                 output_limit: "decoded prefix bytes",
                 max_input: limits.max_read_bytes,
                 input_limit: "format detection input bytes",
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "format detection time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
             },
             &mut |_| {},
         );
         match result {
             Err(super::StreamFailure::Cancelled) => Err(ArchiveError::Cancelled),
+            // An open the user started needs the memory to look inside at
+            // all: say so, rather than open the file as a stream of unknown
+            // content. Background work opens it as a stream, as before.
+            Err(failure @ super::StreamFailure::Memory { limit, .. })
+                if !matches!(limit, super::super::MemoryLimit::Background { .. }) =>
+            {
+                Err(failure.into())
+            }
             // A complete short payload, or the sink saying it has enough.
             _ if sink.bytes.len() == limit || result.is_ok() => Ok(Some(sink.bytes)),
             _ => Ok(None),
@@ -135,11 +148,26 @@ impl ArchiveProvider for StreamProvider {
     fn open(
         &self,
         source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&super::super::ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let progress = OpenProgressSink::default();
+        self.open_with_progress(source, policy, limits, cancel, password, &progress)
+    }
+
+    /// Reads the stream's facts. A gzip header has no set length, so a long
+    /// one reports the bytes read as it goes.
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         // Single-file streams are never encrypted.
         _password: Option<&super::super::ArchivePassword>,
+        progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let ProviderSource {
             path,
@@ -176,6 +204,15 @@ impl ArchiveProvider for StreamProvider {
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
+            },
+            &mut |bytes| {
+                progress.report(OpenProgress::bytes(
+                    OpenPhase::Reading,
+                    bytes,
+                    Some(stamp.length),
+                ));
             },
         )?;
         let opened_read = counted.count;
@@ -250,6 +287,7 @@ impl ArchiveProvider for StreamProvider {
                 stamp,
                 facts,
                 opened_read,
+                declared_memory: Mutex::new(None),
             }),
         })
     }
@@ -334,9 +372,42 @@ struct StreamSession {
     facts: StreamFacts,
     /// Bytes of the file the open read.
     opened_read: u64,
+    /// What the walk over every member's headers found the parts declare
+    /// ([`super::decode::declared_memory`]), once an extraction or a test
+    /// has walked them: `Some(None)` when the walk could not follow the
+    /// stream.
+    declared_memory: Mutex<Option<Option<u64>>>,
 }
 
 impl StreamSession {
+    /// The most memory decoding the whole stream takes under `budget`, as
+    /// the decoder checks each member, lzip member, XZ block and
+    /// Zstandard frame when it starts: from the walk over every one's
+    /// headers, done once, or, where the walk cannot follow the stream,
+    /// the first member's from the facts.
+    fn memory_needed(&self, budget: &DecodeBudget<'_>) -> Result<Option<u64>, ArchiveError> {
+        let mut cached = self
+            .declared_memory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let declared = match *cached {
+            Some(declared) => declared,
+            None => {
+                let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+                self.check_unchanged(&file)?;
+                let declared =
+                    super::decode::declared_memory(self.facts.format, &mut *file, budget);
+                self.check_unchanged(&file)?;
+                let declared = declared?;
+                *cached = Some(declared);
+                declared
+            }
+        };
+        Ok(declared
+            .map(|declared| budget.memory_for(self.facts.format, declared))
+            .or(self.facts.decoder_memory))
+    }
+
     fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
         if Stamp::of(file)? == self.stamp {
             Ok(())
@@ -472,7 +543,10 @@ impl ArchiveSession for StreamSession {
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
             },
+            &mut |_| {},
         )?;
         if facts != self.facts {
             return Err(ArchiveError::SourceChanged);
@@ -517,6 +591,8 @@ impl ArchiveSession for StreamSession {
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "preview time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: self.facts.size,
             },
             &mut |_| {},
         );
@@ -574,6 +650,22 @@ impl StreamEntries<'_> {
         result
     }
 
+    /// The most the next entry may write, and the limit that names it.
+    fn output_bound(&self) -> (u64, &'static str) {
+        let left = self
+            .limits
+            .max_total_bytes
+            .saturating_sub(self.totals.bytes_written);
+        if self.limits.max_entry_bytes <= left {
+            (
+                self.limits.max_entry_bytes,
+                "per-entry streamed output bytes",
+            )
+        } else {
+            (left, "cumulative streamed output bytes")
+        }
+    }
+
     fn known_size_fits(&self) -> Result<(), ArchiveError> {
         if let Some(size) = self.session.facts.size {
             if size > self.limits.max_entry_bytes {
@@ -607,18 +699,7 @@ impl StreamEntries<'_> {
             return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
         }
         self.known_size_fits()?;
-        let left = self
-            .limits
-            .max_total_bytes
-            .saturating_sub(self.totals.bytes_written);
-        let (max_output, output_limit) = if self.limits.max_entry_bytes <= left {
-            (
-                self.limits.max_entry_bytes,
-                "per-entry streamed output bytes",
-            )
-        } else {
-            (left, "cumulative streamed output bytes")
-        };
+        let (max_output, output_limit) = self.output_bound();
         let before = self.totals.bytes_written;
         let entry_size = self.session.facts.size.unwrap_or(0);
         let mut partial = 0;
@@ -635,6 +716,8 @@ impl StreamEntries<'_> {
                 deadline: self.limits.deadline(self.started),
                 time_limit: "extraction time",
                 cancel: &self.cancel,
+                memory: self.limits.decoder_memory,
+                recorded_size: self.session.facts.size,
             },
             &mut |written| {
                 partial = written;
@@ -680,6 +763,27 @@ impl EntryStream for StreamEntries<'_> {
             }
             if count > self.limits.max_entries {
                 return Err(ArchiveError::LimitExceeded("extraction entries".into()));
+            }
+            // Every member's dictionary or window, checked before the
+            // caller creates anything, as the decoder checks each when it
+            // starts. Where the members cannot be walked, the first one's;
+            // a later one is then checked when it starts.
+            if count > 0 {
+                let (max_output, _) = self.output_bound();
+                let budget = DecodeBudget {
+                    max_output,
+                    output_limit: "",
+                    max_input: self.budget,
+                    input_limit: "entry input bytes",
+                    deadline: self.limits.deadline(self.started),
+                    time_limit: "extraction time",
+                    cancel: &self.cancel,
+                    memory: self.limits.decoder_memory,
+                    recorded_size: self.session.facts.size,
+                };
+                if let Some(needed) = self.session.memory_needed(&budget)? {
+                    self.limits.decoder_memory.check(needed)?;
+                }
             }
             self.known_size_fits()
         })();

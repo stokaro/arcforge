@@ -20,12 +20,14 @@ mod filename_review;
 mod filesystem;
 mod folder_list;
 pub mod gtk_alert;
+mod held_extraction;
 mod help;
 mod jobs;
 mod kdialog;
 mod lifecycle;
 mod listing;
 mod marquee;
+mod memory_prompt;
 mod moving;
 mod native_path;
 mod new_archive;
@@ -430,6 +432,9 @@ struct ExtractionDialog {
     metadata_review: Option<extraction_metadata::Review>,
     metadata_review_unavailable: bool,
     report_presentation: extraction_report::Presentation,
+    /// The review a job waits on with the decoder of a solid archive open.
+    /// Its answer goes to that job.
+    held: Option<held_extraction::Held>,
     /// The worker is checking the destination for the conflict list.
     checking: bool,
     /// A check to submit on the next frame, after the extraction found items
@@ -701,6 +706,8 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    /// Work that stopped for memory, asking whether it may take it.
+    memory_prompt: Option<memory_prompt::MemoryPrompt>,
     deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
     add_review: Option<add_inputs::AddReview>,
     cleanup_review: Option<portable_cleanup::CleanupReview>,
@@ -809,6 +816,8 @@ pub struct ArchiveWorkspace {
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
+    #[cfg(feature = "native-capture")]
+    capture_memory: native_capture::MemoryCapture,
     /// Scene 80 has opened the self-extracting RAR.
     #[cfg(feature = "native-capture")]
     capture_sfx_open_requested: bool,
@@ -1071,6 +1080,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            memory_prompt: None,
             deferred_disk_drop: None,
             add_review: None,
             cleanup_review: None,
@@ -1134,6 +1144,8 @@ impl ArchiveWorkspace {
             capture_search_hold: None,
             #[cfg(feature = "native-capture")]
             capture_preparation_hold: None,
+            #[cfg(feature = "native-capture")]
+            capture_memory: Default::default(),
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -2203,6 +2215,7 @@ impl ArchiveWorkspace {
     ) {
         self.service_transition_alert(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
         self.repaint = Some(context.clone());
@@ -3187,6 +3200,12 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return;
         }
+        if self.end_held_extraction(reply.ticket) {
+            // The review was closed, and the sheet says so already.
+            self.current = None;
+            self.blocks_selection = false;
+            return;
+        }
         let extracting = self.extraction_active();
         let canceled_extraction_check = self.extraction.checking
             && matches!(
@@ -3238,6 +3257,36 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return;
         };
+        // Work the user started that stopped before decoding for memory
+        // asks whether it may take it, after the window shows why it
+        // stopped.
+        let memory = memory_prompt::needed(&result).and_then(|(needed, limit)| {
+            let resume = if extracting {
+                password_prompt::Resume::Extract
+            } else if let Some(entry) = hash_entry {
+                password_prompt::Resume::HashEntry(entry)
+            } else if testing {
+                password_prompt::Resume::Test
+            } else if saving {
+                let (_, destination, review_timeout) = self
+                    .save_request
+                    .take()
+                    .filter(|(ticket, ..)| *ticket == reply.ticket)?;
+                password_prompt::Resume::Save {
+                    destination,
+                    review_timeout,
+                }
+            } else {
+                let (_, entry) = self
+                    .preview_request
+                    .filter(|(ticket, _)| *ticket == reply.ticket)?;
+                password_prompt::Resume::LoadPreview(entry)
+            };
+            Some((needed, limit, resume))
+        });
+        if let Some((needed, limit, resume)) = memory {
+            self.ask_memory(needed, limit, resume);
+        }
         match result {
             Ok(Completed::CreationPlanned(inputs, summary)) => {
                 self.creation_plan_ready(inputs, summary)
@@ -3730,6 +3779,19 @@ impl ArchiveWorkspace {
         open_as: Option<String>,
         context: &egui::Context,
     ) {
+        self.open_document_within(path, password, open_as, None, context);
+    }
+
+    /// Open `path`, letting its decoders take the `memory` the user agreed
+    /// to after an open of it stopped and named the amount.
+    fn open_document_within(
+        &mut self,
+        path: PathBuf,
+        password: Option<arcforge_core::archive::ArchivePassword>,
+        open_as: Option<String>,
+        memory: Option<u64>,
+        context: &egui::Context,
+    ) {
         if !self.next_generation() {
             return;
         }
@@ -3759,6 +3821,7 @@ impl ArchiveWorkspace {
                 password,
                 open_as,
                 sidecars,
+                memory,
             },
             true,
             "Reading archive metadata…",
@@ -3875,6 +3938,12 @@ impl ArchiveWorkspace {
     fn cancel_worker(&mut self) {
         if self.file_job_active() {
             self.cancel();
+            return;
+        }
+        // A job waiting on the review is a file operation too: it ends, and
+        // its result is awaited.
+        if self.extraction.held.is_some() {
+            self.release_held_extraction();
             return;
         }
         if let Some(worker) = &mut self.worker {
@@ -4724,6 +4793,7 @@ impl ArchiveWorkspace {
     fn modal_archive_alert_pending(&self) -> bool {
         self.alert_pending()
             || self.drop_choice.is_some()
+            || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
             || self.extraction_native_report_pending()
@@ -4749,6 +4819,8 @@ impl ArchiveWorkspace {
             && self.add_review.is_none()
             && self.cleanup_review.is_none()
             && self.extraction.metadata_review.is_none()
+            // The job holding its decoder for the review still runs.
+            && self.extraction.held.is_none()
             && self.new_archive.is_none()
             && self.write_limits_dialog.is_none()
             && self.mac_metadata_dialog.is_none()
@@ -4765,6 +4837,13 @@ impl ArchiveWorkspace {
             || self.save_review.is_some()
             || self.modal_archive_alert_pending()
         {
+            true
+        } else if let Some(held) = &self.extraction.held {
+            self.error = Some(if held.waiting() {
+                "Choose what to do with the items that exist, or cancel the extraction.".into()
+            } else {
+                "Wait for the extraction to end.".into()
+            });
             true
         } else if self.filename_review.applying {
             self.error =
@@ -4921,7 +5000,13 @@ impl ArchiveWorkspace {
 
     /// Whether an extraction or its check can start now.
     fn can_run_extraction(&self) -> bool {
-        self.workspace_idle() && !self.blocks_selection && !self.source_changed
+        // A job holding its decoder for the review takes the answer itself.
+        let waiting = self
+            .extraction
+            .held
+            .as_ref()
+            .is_some_and(held_extraction::Held::waiting);
+        (waiting || (self.workspace_idle() && !self.blocks_selection)) && !self.source_changed
     }
 
     /// Close the sheet. A conflict list closed this way is cancelled.
@@ -4932,6 +5017,7 @@ impl ArchiveWorkspace {
         self.extraction.open = false;
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
+            self.release_held_extraction();
             self.extraction.state = ExtractionState::Editing;
             self.extraction.request = None;
             self.status = "Extraction cancelled. Nothing was written.".into();
@@ -5046,6 +5132,11 @@ impl ArchiveWorkspace {
     /// Submit the kept extraction request, or a check of its destination.
     /// Returns whether the worker took it.
     fn run_extraction(&mut self, check: bool, context: &egui::Context) -> bool {
+        // A job waiting on the review goes on with the answer.
+        if self.answer_held_extraction(check) {
+            context.request_repaint();
+            return true;
+        }
         let (Some(document), Some(request)) =
             (self.document.clone(), self.extraction.request.clone())
         else {
@@ -5116,6 +5207,7 @@ impl ArchiveWorkspace {
             extract_into::ConflictStep::Stay => {}
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
             extract_into::ConflictStep::Back => {
+                self.release_held_extraction();
                 self.extraction.state = ExtractionState::Editing;
                 self.extraction.request = None;
             }
@@ -5157,6 +5249,10 @@ impl ArchiveWorkspace {
         let sample = match reply.progress {
             jobs::JobProgress::SaveReview(request) => {
                 self.receive_save_review(reply.ticket, *request);
+                return;
+            }
+            jobs::JobProgress::ExtractionReview(request) => {
+                self.receive_extraction_review(reply.ticket, *request);
                 return;
             }
             jobs::JobProgress::Creation(sample) => {
@@ -9817,9 +9913,12 @@ impl ArchiveWorkspace {
     }
 
     fn extraction_window(&mut self, context: &egui::Context) {
+        // An extraction that stopped for memory is not finished while the
+        // memory alert asks whether it may go on.
         if !self.extraction.open
             || self.extraction.metadata_review.is_some()
             || self.extraction_native_report_pending()
+            || self.memory_prompt_on_screen()
         {
             return;
         }
@@ -12570,7 +12669,26 @@ fn size_ratio(size: u64, compressed_size: u64) -> String {
 }
 
 /// The status line of an open: what it is doing, and how far it has come.
+/// Bytes decoded, such as the TAR inside a `.tar.gz` or the files before an
+/// entry in a solid archive, are shown apart from the file's bytes, with no
+/// percentage: their total is rarely known before the end.
 fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String {
+    use arcforge_core::archive::OpenPhase;
+    let line = open_phase_status(sample);
+    if sample.decoded_bytes == 0 {
+        return line;
+    }
+    let decoded = bytes_progress(
+        sample.decoded_bytes,
+        sample.total_decoded_bytes.unwrap_or(0),
+    );
+    match sample.phase {
+        OpenPhase::Copying => format!("{line} · {decoded} decoded to reach it"),
+        _ => format!("{line} · {decoded} decoded"),
+    }
+}
+
+fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
     use arcforge_core::archive::OpenPhase;
     let entries = match sample.total_entries {
         Some(total) => format!("{} of {total} entries", sample.entries),

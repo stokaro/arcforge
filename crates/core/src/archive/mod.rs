@@ -21,6 +21,7 @@ mod inventory;
 mod listing;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mc_tree;
+pub mod memory;
 mod metadata_policy;
 mod names;
 mod network_flush;
@@ -101,6 +102,7 @@ pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use mc_tree::McArchiveTree;
+pub use memory::{DecoderMemory, MemoryLimit};
 pub use metadata_policy::*;
 pub use names::*;
 pub use open_progress::{OpenPhase, OpenProgress, OpenProgressSink};
@@ -547,6 +549,9 @@ pub struct ArchiveLimits {
     /// [`Duration::MAX`] means no time limit: code that turns it into a
     /// deadline uses [`ArchiveLimits::deadline`].
     pub operation_timeout: Duration,
+    /// What a decoder may take: a stream's dictionary or window, a 7z
+    /// block's dictionary, or a decoded 7z header.
+    pub decoder_memory: DecoderMemory,
 }
 
 impl ArchiveLimits {
@@ -554,8 +559,9 @@ impl ArchiveLimits {
     /// an archive the user chose, reopening it, and reading a saved
     /// archive's listing back. It has no entry count, metadata size, read or
     /// time budget. The preview limits stay, because they bound the payload
-    /// a preview holds in memory. The decoder-memory cap and the path depth
-    /// and length rules do not come from these limits and still apply.
+    /// a preview holds in memory. Decoders take the memory they need while
+    /// it is available ([`DecoderMemory::Available`]). The path depth and
+    /// length rules do not come from these limits and still apply.
     ///
     /// [`ArchiveLimits::default`] remains the short budget for background
     /// work the user is not waiting on, such as the automatic preview of
@@ -567,6 +573,7 @@ impl ArchiveLimits {
             max_metadata_bytes: u64::MAX,
             max_read_bytes: u64::MAX,
             operation_timeout: Duration::MAX,
+            decoder_memory: DecoderMemory::Available,
             ..Self::default()
         }
     }
@@ -588,6 +595,7 @@ impl Default for ArchiveLimits {
             max_preview_bytes: 256 * 1024,
             max_preview_compressed_bytes: 16 * 1024 * 1024,
             operation_timeout: Duration::from_secs(15),
+            decoder_memory: DecoderMemory::Background(memory::BACKGROUND_DECODER_MEMORY),
         }
     }
 }
@@ -603,6 +611,8 @@ pub struct StreamLimits {
     /// [`Duration::MAX`] means no time limit: code that turns it into a
     /// deadline uses [`StreamLimits::deadline`].
     pub operation_timeout: Duration,
+    /// What a decoder may take, as [`ArchiveLimits::decoder_memory`].
+    pub decoder_memory: DecoderMemory,
 }
 
 impl StreamLimits {
@@ -610,7 +620,8 @@ impl StreamLimits {
     /// Extract and Test: no entry count, size, read or time budget. The
     /// opened listing already bounds the entries, and extraction is bounded
     /// by the free space it keeps on the destination (at most
-    /// [`FREE_SPACE_RESERVE`]).
+    /// [`FREE_SPACE_RESERVE`]). Decoders take the memory they need while
+    /// it is available.
     pub fn user_started() -> Self {
         Self {
             max_entries: u64::MAX,
@@ -618,6 +629,7 @@ impl StreamLimits {
             max_total_bytes: u64::MAX,
             max_read_bytes: u64::MAX,
             operation_timeout: Duration::MAX,
+            decoder_memory: DecoderMemory::Available,
         }
     }
 
@@ -636,6 +648,7 @@ impl Default for StreamLimits {
             max_total_bytes: 4 * 1024 * 1024 * 1024,
             max_read_bytes: 8 * 1024 * 1024 * 1024,
             operation_timeout: Duration::from_secs(300),
+            decoder_memory: DecoderMemory::Background(memory::BACKGROUND_DECODER_MEMORY),
         }
     }
 }
@@ -843,6 +856,14 @@ pub enum ArchiveError {
         needed: Option<u64>,
         reserve: u64,
     },
+    /// A decoder needs more memory than the work may take: `needed` bytes
+    /// for a dictionary, a window or a decoded header, past `limit`.
+    /// Nothing was allocated for it. Work the user starts may go on once
+    /// the user agrees ([`DecoderMemory::Agreed`]) or sets a larger bound.
+    MemoryNeeded {
+        needed: u64,
+        limit: MemoryLimit,
+    },
     /// The volume of the temporary folder is low on free space for a
     /// private copy, such as the entry a nested open decodes. Like
     /// extraction, the copy has no size limit and stops while `reserve`
@@ -1046,6 +1067,36 @@ impl fmt::Display for ArchiveError {
                 free_space::size_label(*available),
                 free_space::size_label(*reserve),
             ),
+            Self::MemoryNeeded { needed, limit } => {
+                let needed = free_space::size_label(*needed);
+                match limit {
+                    MemoryLimit::Background { bytes } => write!(
+                        f,
+                        "decoding needs {needed} of memory, more than the {} that work in the background may take; work you start, such as extracting or testing, can take it",
+                        free_space::size_label(*bytes)
+                    ),
+                    MemoryLimit::Available { bytes } => write!(
+                        f,
+                        "decoding needs {needed} of memory, and {} is available now",
+                        free_space::size_label(*bytes)
+                    ),
+                    MemoryLimit::Unmeasured { bytes } => write!(
+                        f,
+                        "decoding needs {needed} of memory, and the memory available could not be measured; without that, work takes no more than {}",
+                        free_space::size_label(*bytes)
+                    ),
+                    MemoryLimit::Allowed { bytes } => write!(
+                        f,
+                        "decoding needs {needed} of memory, more than the {} allowed",
+                        free_space::size_label(*bytes)
+                    ),
+                    MemoryLimit::Unasked { bytes } => write!(
+                        f,
+                        "decoding needs {needed} of memory, more than the {} taken without asking, as RAR reads a larger dictionary only when allowed",
+                        free_space::size_label(*bytes)
+                    ),
+                }
+            }
             Self::SpoolSpace {
                 folder,
                 available,
