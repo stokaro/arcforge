@@ -146,7 +146,7 @@ outside the recording interval to keep the caption controls visible.
 | Close Inspector | 0 | 3 | 43 ms |
 | Open Inspector | 0 | 1 | 25 ms |
 
-The enabled-motion job remains failed. The Files close and Inspector open
+This run failed the enabled-motion check. Files close and Inspector open
 each fell below the observer's three-position check. During that case,
 buffer acquisition took 60.24 ms at p95 and analysis used 0.15 ms of thread
 CPU at p95. These readings measure the hosted capture path. The physical
@@ -156,3 +156,29 @@ Retina motion requirement remains open.
 | --- | --- | --- | --- |
 | On | [Initial](macos-retina-empty/reduce-motion-true/01-empty-window.png) | [Restored](macos-retina-empty/reduce-motion-true/02-restored-window.png) | [Trace](macos-retina-empty/reduce-motion-true/motion.json) |
 | Off | [Initial](macos-retina-empty/reduce-motion-false/01-empty-window.png) | [Restored](macos-retina-empty/reduce-motion-false/02-restored-window.png) | [Trace](macos-retina-empty/reduce-motion-false/motion.json) |
+
+### Confirmation using the host presentation clock
+
+The [confirmation replay](https://github.com/stokaro/arcforge/actions/runs/47625722165/artifacts/15977422028)
+used the same packaged application and window size. The
+[observer revision](https://github.com/stokaro/arcforge/tree/d592baa9eb3602fe282ff8a04506945871518e20)
+uses the host clock for mouse-up, includes only later presentation times,
+and reports callback delivery separately. It restored the original
+system preference. Each disabled transition showed zero intermediate
+positions. The files with the original measurements are
+[Reduce Motion on](macos-retina-empty/presentation-reduce-motion-true.json)
+and [Reduce Motion off](macos-retina-empty/presentation-reduce-motion-false.json).
+
+| Toolbar action with Reduce Motion off | Observed intermediate positions | Largest interval between changed frames |
+| --- | ---: | ---: |
+| Close Files | 5 | 122 ms |
+| Open Files | 6 | 52 ms |
+| Close Inspector | 4 | 538 ms |
+| Open Inspector | 3 | 43 ms |
+
+The job passed the preference and width checks. During the 538 ms interval,
+20 complete frames retained the Inspector divider at 274.5 points before
+it advanced to 53.5 points. The longest pixel-buffer acquisition in that
+interval took 42.1 ms. The repeated positions establish a hold in the
+captured composition. Whether the app, the hosted renderer, or scheduling
+caused the hold, and whether it is visible on physical Retina, remain open.
