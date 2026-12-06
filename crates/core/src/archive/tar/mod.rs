@@ -365,9 +365,11 @@ pub(super) fn open(
         total_bytes: Some(stamp.length),
     };
     let mut report = |bytes, entries| progress.report(reading(bytes, entries));
-    // `read` is how far into the file the listing came, for progress;
-    // `facts_read` what reading a compressed stream's facts took besides.
-    let (listing, outer, read, facts_read) = match outer_format {
+    // `read` is what the listing read from the file, `reached` how far into
+    // the file it came, for progress: further than `read` for a raw TAR,
+    // whose member data is passed with seeks. `facts_read` is what reading
+    // a compressed stream's facts took besides.
+    let (listing, outer, read, facts_read, reached) = match outer_format {
         None => {
             let mut input = FileInput::new(
                 file.try_clone()?,
@@ -395,7 +397,8 @@ pub(super) fn open(
                     listing.trailing_data |= tail.iter().any(|&byte| byte != 0);
                 }
             }
-            (listing, None, input.bytes_read(), 0)
+            let reached = input.position_in_file();
+            (listing, None, input.bytes_read(), 0, reached)
         }
         Some(format) => {
             let mut counted = Counted {
@@ -475,11 +478,12 @@ pub(super) fn open(
                 }),
                 read,
                 facts_read,
+                read,
             )
         }
     };
     cancel.check()?;
-    progress.finish(reading(read, listing.members.len() as u64));
+    progress.finish(reading(reached, listing.members.len() as u64));
     finish_open(
         path,
         file,

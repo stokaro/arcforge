@@ -8,14 +8,20 @@
 //! lzip trailers, Zstandard checksums) are the ones a single-file stream
 //! uses. The reader sees the outer stream's own result once it has read the
 //! last decoded byte.
+//!
+//! The reader never waits on the decoder without looking at cancellation
+//! and the deadline: a decoder blocked in a slow or stalled read of the
+//! file cannot hold the open, and a canceled open returns while that read
+//! is still in the operating system. The decoder thread then ends at its
+//! next check or write and closes its handle of the file.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::super::source::ReadMeter;
 use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
@@ -39,6 +45,13 @@ pub(super) trait TarInput {
 
     /// Fail when the work was canceled, for loops over bytes already read.
     fn check(&self) -> Result<(), ArchiveError>;
+
+    /// The most bytes one [`Self::skip`] should pass, so that a caller
+    /// passing a large member can report progress and see cancellation
+    /// between steps. A skip that only seeks needs no steps.
+    fn skip_step(&self) -> u64 {
+        u64::MAX
+    }
 
     /// Fill `buffer`, or return how many bytes there were before the end.
     fn read_full(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
@@ -206,6 +219,11 @@ impl TarInput for FileInput {
 const PIPE_CHUNK: usize = 64 * 1024;
 /// Messages in flight: at most this many chunks wait in memory.
 const PIPE_DEPTH: usize = 8;
+/// How long the reader waits for the decoder before it looks at
+/// cancellation and the deadline again.
+const WAIT_STEP: Duration = Duration::from_millis(20);
+/// Decoded bytes one skip passes: 16 chunks, a few milliseconds of decoding.
+const SKIP_STEP: u64 = 1024 * 1024;
 
 enum Message {
     Data(Vec<u8>),
@@ -249,13 +267,13 @@ impl Write for PipeWriter {
 }
 
 /// Counts what the decoder read from the file.
-struct Counted {
-    file: File,
+struct Counted<R> {
+    file: R,
     read: Arc<AtomicU64>,
     meter: Option<ReadMeter>,
 }
 
-impl Read for Counted {
+impl<R: Read> Read for Counted<R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.file.read(buffer)?;
         self.read.fetch_add(count as u64, Ordering::Relaxed);
@@ -276,7 +294,9 @@ pub(super) struct PipeInput {
     /// The decode's result, once the last decoded byte was read.
     ended: Option<Result<Decoded, StreamFailure>>,
     read: Arc<AtomicU64>,
-    cancel: CancellationToken,
+    /// Cancellation and the deadline, which the reader checks itself while
+    /// it waits for the decoder.
+    budget: ReadBudget,
 }
 
 impl PipeInput {
@@ -296,8 +316,18 @@ impl PipeInput {
         budget: &ReadBudget,
         meter: Option<&ReadMeter>,
     ) -> Result<Self, ArchiveError> {
-        let meter = meter.cloned();
         file.seek(SeekFrom::Start(0))?;
+        Self::spawn_reader(file, format, budget, meter)
+    }
+
+    /// Start decoding the compressed bytes `file` reads from where it is.
+    pub(super) fn spawn_reader(
+        file: impl Read + Send + 'static,
+        format: StreamFormat,
+        budget: &ReadBudget,
+        meter: Option<&ReadMeter>,
+    ) -> Result<Self, ArchiveError> {
+        let meter = meter.cloned();
         let (sender, receiver) = mpsc::sync_channel(PIPE_DEPTH);
         let read = Arc::new(AtomicU64::new(0));
         let counter = Arc::clone(&read);
@@ -352,7 +382,7 @@ impl PipeInput {
             position: 0,
             ended: None,
             read,
-            cancel: budget.cancel.clone(),
+            budget: budget.clone(),
         })
     }
 
@@ -391,7 +421,17 @@ impl PipeInput {
         let Some(receiver) = &self.receiver else {
             return Ok(());
         };
-        match receiver.recv() {
+        // The decoder checks cancellation itself, but not while a read of
+        // the file blocks it: the wait does, so that a canceled open
+        // returns now and leaves the decoder to end after that read.
+        let message = loop {
+            match receiver.recv_timeout(WAIT_STEP) {
+                Ok(message) => break Ok(message),
+                Err(RecvTimeoutError::Timeout) => self.budget.check()?,
+                Err(RecvTimeoutError::Disconnected) => break Err(()),
+            }
+        };
+        match message {
             Ok(Message::Data(chunk)) => {
                 self.chunk = chunk;
                 self.at = 0;
@@ -438,6 +478,7 @@ impl TarInput for PipeInput {
         let mut left = count;
         while left > 0 {
             if self.at == self.chunk.len() {
+                self.budget.check()?;
                 if self.ended.is_some() {
                     return match self.ended_error() {
                         None => Ok(count - left),
@@ -464,7 +505,11 @@ impl TarInput for PipeInput {
     }
 
     fn check(&self) -> Result<(), ArchiveError> {
-        self.cancel.check()
+        self.budget.check()
+    }
+
+    fn skip_step(&self) -> u64 {
+        SKIP_STEP
     }
 }
 
