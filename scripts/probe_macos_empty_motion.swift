@@ -117,16 +117,13 @@ func axDescendants(_ element: AXUIElement, depth: Int) -> [AXUIElement] {
     return children + children.flatMap { axDescendants($0, depth: depth - 1) }
 }
 
-func mouse(_ kind: CGEventType, at point: CGPoint) {
-    CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)?
-        .post(tap: .cghidEventTap)
-}
-
-func click(_ point: CGPoint) {
-    mouse(.mouseMoved, at: point)
-    mouse(.leftMouseDown, at: point)
-    pause(0.06)
-    mouse(.leftMouseUp, at: point)
+func mouse(_ kind: CGEventType, at point: CGPoint) throws {
+    guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else {
+        throw ProbeError(description: "Quartz could not create the requested pointer event")
+    }
+    event.flags = []
+    event.setIntegerValueField(.mouseEventClickState, value: 1)
+    event.post(tap: .cghidEventTap)
 }
 
 func uptime() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
@@ -323,13 +320,13 @@ func sampleTransition(_ pane: Pane, opened: Bool, initial: [Double], point: CGPo
     try require(AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success &&
                 hit != nil && AXUIElementGetPid(hit!, &hitPid) == .success && hitPid == pid,
                 "The verified ArcForge toolbar did not own the pointer location")
-    mouse(.mouseMoved, at: point)
+    try mouse(.mouseMoved, at: point)
     try await Task.sleep(for: .milliseconds(90))
-    mouse(.leftMouseDown, at: point)
+    try mouse(.leftMouseDown, at: point)
     pause(0.06)
     let start = uptime()
-    mouse(.leftMouseUp, at: point)
-    try await Task.sleep(for: .milliseconds(900))
+    try mouse(.leftMouseUp, at: point)
+    try await Task.sleep(for: .milliseconds(1450))
 
     let frames = observer.snapshot.filter { $0.received >= start }
     guard let final = frames.last, near(final.paneWidths[index], target) else {
@@ -431,6 +428,7 @@ struct EmptyMotionReplay {
         let observer = MotionObserver(scale: 2, size: CGSize(width: config.width, height: config.height))
         let stream = SCStream(filter: filter, configuration: config, delegate: nil)
         try stream.addStreamOutput(observer, type: .screen, sampleHandlerQueue: DispatchQueue(label: "ArcForge pane samples"))
+        try capture(output.appendingPathComponent("01-empty-window.png"), frame: frame, window: windowID, pid: pid)
         try await stream.startCapture()
         let readyFrame = try await waitForStableFrame(windowID, pid: pid, display: display, size: size)
         try require(readyFrame == frame, "The window changed geometry during ScreenCaptureKit startup")
@@ -450,7 +448,6 @@ struct EmptyMotionReplay {
             }
             try await Task.sleep(for: .milliseconds(100))
         }
-        try capture(output.appendingPathComponent("01-empty-window.png"), frame: frame, window: windowID, pid: pid)
         guard let initial = observer.snapshot.last?.paneWidths,
               (180...260).contains(initial[0]), (300...405).contains(initial[1]) else {
             throw ProbeError(description: "Could not measure both initial dividers: \(observer.snapshot.last?.paneWidths ?? [])")
@@ -460,12 +457,20 @@ struct EmptyMotionReplay {
             for opened in [false, true] {
                 try require(windowOwned(windowID, by: pid, expected: frame), "ArcForge lost the active window")
                 let point = try toolbarPoint(pane, window: window, frame: frame)
-                let step = try await sampleTransition(pane, opened: opened, initial: initial, point: point,
-                                                      pid: pid, observer: observer)
-                transitions.append(step)
                 let phase = opened ? "opened" : "closed"
-                let file = String(format: "%02d-%@-%@.png", transitions.count + 1, pane.control.lowercased(), phase)
-                try capture(output.appendingPathComponent(file), frame: frame, window: windowID, pid: pid)
+                let step: Transition
+                do {
+                    step = try await sampleTransition(pane, opened: opened, initial: initial, point: point,
+                                                      pid: pid, observer: observer)
+                } catch {
+                    issues.append("\(pane.control) \(phase) failed after Quartz click: \(error)")
+                    try await stream.stopCapture()
+                    try await Task.sleep(for: .milliseconds(500))
+                    try? capture(output.appendingPathComponent("02-unexpected-window.png"),
+                                 frame: frame, window: windowID, pid: pid)
+                    throw error
+                }
+                transitions.append(step)
                 let intermediate = Set(step.intermediateWidths).count
                 let subject = "\(pane.control) \(phase) with Reduce Motion \(reduced)"
                 print("\(subject): \(intermediate) intermediate widths; endpoint \(step.endPoints) points")
@@ -481,6 +486,8 @@ struct EmptyMotionReplay {
             }
         }
         try await stream.stopCapture()
+        try await Task.sleep(for: .milliseconds(500))
+        try capture(output.appendingPathComponent("02-restored-window.png"), frame: frame, window: windowID, pid: pid)
         try require(issues.isEmpty, issues.joined(separator: "\n"))
     }
 }
