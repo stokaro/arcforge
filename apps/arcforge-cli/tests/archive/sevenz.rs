@@ -430,4 +430,16 @@ fn a_7z_with_a_header_over_the_background_allowance_is_created_and_reopened() {
         listed["data"]["entries"].as_array().unwrap().len(),
         FILES + 1
     );
+
+    // Inside another archive it is the same open the user started: its
+    // header used to get the 2 MiB of a background open there, as the
+    // outer archive's metadata, charged to the unlimited traversal, made
+    // its allowance look finite (#543).
+    let bytes = fs::read(&path).unwrap();
+    let outer = super::nested::create_zip(&fixture.0, "outer.zip", &[("names.7z", &bytes)]);
+    let nested = success(cli("list", &outer, &["--json", "--inner", "0"]));
+    assert_eq!(
+        nested["data"]["entries"].as_array().unwrap().len(),
+        FILES + 1
+    );
 }
