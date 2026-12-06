@@ -1,0 +1,37 @@
+{
+  "source_commit": "3798bda8987aff1ca40306a8814a8b8462842e4d",
+  "desktop": "KDE",
+  "architecture": "x86_64",
+  "appearance": "light",
+  "requested_workspace_points": [
+    900,
+    660
+  ],
+  "status": "passed",
+  "workspace": {
+    "surface": "29",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  },
+  "copied_bytes": 26214401,
+  "copied_sha256": "41f3ec247934092f2d7a0691424761912a8efad40a7e43c52996c886ee0cdd16",
+  "inspector_pdf_fourth": [
+    882,
+    346,
+    1148,
+    463
+  ],
+  "detached_pdf": {
+    "surface": "65",
+    "keyboard_focus": true,
+    "decoration_mode": 2
+  },
+  "detached_pdf_fourth": [
+    339,
+    238,
+    1092,
+    647
+  ],
+  "archive_unchanged": true,
+  "archive_unchanged_after_exit": true
+}

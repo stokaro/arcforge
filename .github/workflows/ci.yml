@@ -321,16 +321,24 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
-            -Output "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
+          $output = "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
+          if ($env:TARGET -eq 'aarch64-pc-windows-msvc' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+            ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output $output
+          } else {
+            ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
+          }
       - name: Exercise Windows archive replacement with the native Open picker
         id: windows-archive-scroll
         if: runner.os == 'Windows'
         continue-on-error: true
         shell: pwsh
         run: |
-          ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
-            -Output "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET/archive-open-scroll"
+          $output = "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET/archive-open-scroll"
+          if ($env:TARGET -eq 'aarch64-pc-windows-msvc' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+            ./scripts/run_windows_native_desktop.ps1 -Check ArchiveOpenScroll -Output $output
+          } else {
+            ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
+          }
       - name: Upload Windows input, dialog, selection, pane motion, and archive replacement evidence
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -339,8 +347,12 @@ jobs:
           path: ${{ runner.temp }}/arcforge-native-marquee-${{ github.run_id }}-${{ github.run_attempt }}/${{ matrix.target }}/
           if-no-files-found: warn
           retention-days: 14
+      - name: Capture real native GUI scenes on the isolated Windows ARM64 desktop
+        if: matrix.target == 'aarch64-pc-windows-msvc' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/arcforge-native-gui-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
       - name: Capture real native GUI scenes on Windows and macOS
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && (matrix.target != 'aarch64-pc-windows-msvc' || runner.environment != 'github-hosted')
         env:
           ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted native desktop session"
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"

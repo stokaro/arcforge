@@ -1,10 +1,14 @@
 # Desktop preview size and PDF scrolling
 
 
+See the [native replays of the complete preview and PDF scrolling](native-replay/README.md)
+for full windows, exact bundle sources, and checked results.
+
+## Earlier macOS diagnostics
+
 The macOS 27.2.1 diagnostic captures showed a verified preview at 25 MiB,
 the oversized notice one byte over the limit, the second PDF page, and the
-end of a long text file. They omitted the AppKit Inspector backing. Full-window
-captures of these scenes remain pending on macOS, Windows, and Linux.
+end of a long text file. Those frames omitted the AppKit Inspector backing.
 
 Generate the original fixture and build ArcForge from the repository root.
 
