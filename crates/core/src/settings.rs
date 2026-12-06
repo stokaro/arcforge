@@ -298,13 +298,19 @@ impl ZipWriteProfile {
         let standard = StreamLimits::default();
         match self {
             Self::NoLimits => StreamLimits::user_started(),
-            Self::Standard => standard,
+            // The user chose the profile for work they start: a decoder of
+            // the source takes the memory it needs while it is available.
+            Self::Standard => StreamLimits {
+                decoder_memory: crate::archive::DecoderMemory::Available,
+                ..standard
+            },
             Self::LargeArchives => StreamLimits {
                 max_entries: u64::MAX,
                 max_entry_bytes: 16 * GIB,
                 max_total_bytes: 64 * GIB,
                 max_read_bytes: 160 * GIB,
                 operation_timeout: std::time::Duration::from_secs(30 * 60),
+                decoder_memory: crate::archive::DecoderMemory::Available,
             },
         }
     }

@@ -94,6 +94,8 @@ fn a_member_index_reads_back_the_same_from_memory_and_from_a_file() {
                 deadline: None,
                 time_limit: "test".into(),
                 cancel: CancellationToken::new(),
+                memory: crate::archive::DecoderMemory::Available,
+                recorded_size: None,
             },
         )
         .unwrap();
@@ -332,6 +334,8 @@ fn checking_a_long_tail_of_zeros_reports_progress_and_stops_when_canceled() {
                 deadline: None,
                 time_limit: "time".into(),
                 cancel: cancel.clone(),
+                memory: crate::archive::DecoderMemory::Available,
+                recorded_size: None,
             },
         )
         .unwrap()

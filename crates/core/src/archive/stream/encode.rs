@@ -875,6 +875,10 @@ fn write_stream(
             deadline: None,
             time_limit: "stream verification time",
             cancel,
+            // ArcForge's own stream, with the dictionary or window its
+            // writer chose: what the work may take is no bound here.
+            memory: super::super::DecoderMemory::Available,
+            recorded_size: None,
         },
         &mut |bytes| {
             sample.bytes_done = bytes;

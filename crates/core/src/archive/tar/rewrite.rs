@@ -48,7 +48,7 @@ use super::super::provider::{
     carry_file_metadata, review_id, verify_reviewed_stage,
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
-use super::super::source::{ListedFolder, ReadMeter};
+use super::super::source::ListedFolder;
 use super::super::write_budget::{WriteBudget, bounds_entries, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport,
@@ -594,7 +594,7 @@ fn save_planned(
         &removed,
         &changes,
         file.try_clone()?.into_std(),
-        budget.meter(),
+        budget,
         cancel,
         &retained,
     )?;
@@ -637,7 +637,7 @@ fn save_planned(
         &staged,
         bytes_written,
         &expected,
-        budget.meter(),
+        budget,
         cancel,
         &retained,
     )?;
@@ -801,13 +801,22 @@ impl Source {
     }
 }
 
-fn budget(read_limit: &str, cancel: &CancellationToken) -> ReadBudget {
+/// The read budget of a save's source or stage. `recorded_size` is the
+/// decoded TAR's, where its stream records it.
+fn budget(
+    read_limit: &str,
+    cancel: &CancellationToken,
+    write: &WriteBudget,
+    recorded_size: Option<u64>,
+) -> ReadBudget {
     ReadBudget {
         max_read: u64::MAX,
         read_limit: read_limit.into(),
         deadline: None,
         time_limit: "TAR save time".into(),
         cancel: cancel.clone(),
+        memory: write.memory(),
+        recorded_size,
     }
 }
 
@@ -817,10 +826,11 @@ fn write(
     removed: &BTreeSet<usize>,
     changes: &BTreeMap<usize, Change>,
     file: File,
-    meter: &ReadMeter,
+    write_budget: &WriteBudget,
     cancel: &CancellationToken,
     retained: &Count<'_>,
 ) -> Result<Vec<Expected>, ArchiveError> {
+    let meter = write_budget.meter();
     retained.report(WorkPhase::Writing, 0, 0);
     let source_file = session.reopen()?;
     let mut source = match &session.outer {
@@ -828,14 +838,19 @@ fn write(
             FileInput::new(
                 source_file,
                 session.stamp.length,
-                budget("TAR source bytes", cancel),
+                budget("TAR source bytes", cancel, write_budget, None),
             )?
             .metered(meter),
         ),
         Some(outer) => Source::Pipe(PipeInput::spawn_metered(
             source_file,
             outer.format,
-            &budget("compressed TAR source bytes", cancel),
+            &budget(
+                "compressed TAR source bytes",
+                cancel,
+                write_budget,
+                outer.facts.size,
+            ),
             Some(meter),
         )?),
     };
@@ -1451,10 +1466,11 @@ fn verify(
     staged: &File,
     bytes_written: u64,
     expected: &[Expected],
-    meter: &ReadMeter,
+    write_budget: &WriteBudget,
     cancel: &CancellationToken,
     retained: &Count<'_>,
 ) -> Result<(), ArchiveError> {
+    let meter = write_budget.meter();
     retained.report(WorkPhase::CheckingWritten, 0, 0);
     let mut checked = 0_u64;
     let mismatch =
@@ -1464,14 +1480,14 @@ fn verify(
             FileInput::new(
                 staged.try_clone()?,
                 bytes_written,
-                budget("TAR verification input bytes", cancel),
+                budget("TAR verification input bytes", cancel, write_budget, None),
             )?
             .metered(meter),
         ),
         Some(outer) => Source::Pipe(PipeInput::spawn_metered(
             staged.try_clone()?,
             outer.format,
-            &budget("TAR verification input bytes", cancel),
+            &budget("TAR verification input bytes", cancel, write_budget, None),
             Some(meter),
         )?),
     };

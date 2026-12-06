@@ -6,7 +6,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{ArchiveError, Interpretation, PasswordEvidence, UnsupportedLayout};
+use super::memory::memory_label;
+use super::{ArchiveError, Interpretation, MemoryLimit, PasswordEvidence, UnsupportedLayout};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
 /// image has its signature at 32 KiB.
@@ -22,17 +23,25 @@ pub enum OpenFailure {
     Empty,
     /// The content is not an archive. `content` names what it is when
     /// ArcForge recognizes it, such as "a PDF document".
-    NotArchive { content: Option<&'static str> },
+    NotArchive {
+        content: Option<&'static str>,
+    },
     /// A ZIP without its end record: the end of the file is missing, which
     /// usually means an incomplete download or copy.
     Incomplete,
     /// An archive format this build does not read.
-    UnsupportedFormat { format: &'static str },
+    UnsupportedFormat {
+        format: &'static str,
+    },
     /// A file of a layout ArcForge recognizes and does not read, such as
     /// a split ZIP, refused rather than read as another layout (#84).
-    UnsupportedLayout { layout: UnsupportedLayout },
+    UnsupportedLayout {
+        layout: UnsupportedLayout,
+    },
     /// A ZIP whose directory is damaged; the first problem found.
-    Damaged { problem: String },
+    Damaged {
+        problem: String,
+    },
     /// An archive in another format ArcForge opens whose headers cannot be
     /// read; the first problem found.
     BrokenArchive {
@@ -40,16 +49,25 @@ pub enum OpenFailure {
         problem: String,
     },
     /// The archive's headers are encrypted and no password was given.
-    PasswordRequired { format: Option<&'static str> },
+    PasswordRequired {
+        format: Option<&'static str>,
+    },
     /// The file could not be read at all.
-    Unreadable { reason: String },
+    Unreadable {
+        reason: String,
+    },
     /// A provider for the format exists but is not available here, such
     /// as an optional helper that is not installed. Not a fault of the file.
-    ProviderUnavailable { provider: String, reason: String },
+    ProviderUnavailable {
+        provider: String,
+        reason: String,
+    },
     /// The provider rejected the given password: its check value did, or
     /// the decrypted headers failed their checksum, which a damaged
     /// archive would also cause.
-    WrongPassword { evidence: PasswordEvidence },
+    WrongPassword {
+        evidence: PasswordEvidence,
+    },
     /// The file can be read in more than one way and none is the default,
     /// such as an image with a ZIP appended (#53). Open As chooses one.
     InterpretationRequired {
@@ -92,7 +110,16 @@ pub enum OpenFailure {
         native: std::ffi::OsString,
     },
     /// Anything else, such as a limit, with the reason as given.
-    Other { reason: String },
+    /// Reading the file needs more memory for a decoder, `needed` bytes,
+    /// than `limit` gives: the memory available now, or the bound set.
+    /// Nothing was decoded; the open can go on once the user allows it.
+    MemoryNeeded {
+        needed: u64,
+        limit: MemoryLimit,
+    },
+    Other {
+        reason: String,
+    },
 }
 
 /// A failure with the technical reason kept for bug reports.
@@ -160,6 +187,10 @@ impl OpenFailure {
             Self::SidecarDenied { kind, .. } => {
                 format!("“{name}” refers to a {kind} that ArcForge did not open.")
             }
+            Self::MemoryNeeded { needed, .. } => format!(
+                "“{name}” needs {} of memory to open.",
+                memory_label(*needed)
+            ),
             Self::Other { .. } => format!("“{name}” could not be opened."),
         }
     }
@@ -254,6 +285,23 @@ impl OpenFailure {
                     )
                 }
             }
+            Self::MemoryNeeded { needed, limit } => {
+                let needed = memory_label(*needed);
+                match limit {
+                    MemoryLimit::Available { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, and {} is available now. ArcForge can go on; the computer may then move memory to disk and slow down.",
+                        memory_label(*bytes)
+                    ),
+                    MemoryLimit::Allowed { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} allowed.",
+                        memory_label(*bytes)
+                    ),
+                    MemoryLimit::Background { bytes } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} that work in the background takes. Open it to read it.",
+                        memory_label(*bytes)
+                    ),
+                }
+            }
             Self::Other { reason } => format!("{reason}."),
         }
     }
@@ -336,7 +384,7 @@ impl OpenFailure {
             Self::InterpretationRequired { .. } => 16,
             Self::MissingSidecar { .. } => 17,
             Self::SidecarDenied { .. } => 18,
-            Self::Unreadable { .. } | Self::Other { .. } => 4,
+            Self::Unreadable { .. } | Self::MemoryNeeded { .. } | Self::Other { .. } => 4,
         }
     }
 }
@@ -351,6 +399,10 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
         },
         ArchiveError::Cancelled | ArchiveError::LimitExceeded(_) => OpenFailure::Other {
             reason: technical.clone(),
+        },
+        ArchiveError::MemoryNeeded { needed, limit } => OpenFailure::MemoryNeeded {
+            needed: *needed,
+            limit: *limit,
         },
         ArchiveError::UnsupportedLayout(layout) => {
             OpenFailure::UnsupportedLayout { layout: *layout }

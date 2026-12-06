@@ -508,3 +508,65 @@ fn extract_has_no_size_limit_unless_a_flag_sets_one() {
     assert_eq!(extraction["status"], "failed");
     assert_eq!(extraction["incomplete"]["bytes_written"], 1_048_576);
 }
+
+/// A Zstandard frame of the corpus whose header declares a 2 GiB window,
+/// as `zstd --long=31` writes from a pipe, with no content size.
+fn zstd_with_2_gib_window() -> Vec<u8> {
+    let mut bytes = corpus("zstd/checksum.zst");
+    // The frame header: a checksum, no content size, then the window
+    // descriptor, whose exponent 21 is 2^31 bytes.
+    assert_eq!(bytes[4], 0x04);
+    bytes[5] = 21 << 3;
+    bytes
+}
+
+/// A decoder takes the memory its data needs. `--max-memory-bytes` sets
+/// the most it may take; past it the command stops before decoding, names
+/// the amount and the option, and writes nothing.
+#[test]
+fn a_window_past_the_memory_option_is_refused_with_the_amount() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("long.txt.zst");
+    fs::write(&path, zstd_with_2_gib_window()).unwrap();
+
+    let output = cli("test", &path, &["--max-memory-bytes", "1048576"]);
+    assert_eq!(output.status.code(), Some(4));
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.contains("decoding needs 2 GiB of memory, more than the 1 MiB allowed"),
+        "{text}"
+    );
+    assert!(
+        text.contains("To decode it, give --max-memory-bytes 2147483648 or more."),
+        "{text}"
+    );
+
+    let destination = fixture.0.join("out");
+    let output = extract(&path, &destination, &["--max-memory-bytes", "1048576"]);
+    assert_eq!(output.status.code(), Some(4));
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(value["data"]["error"]["kind"], "memory_needed");
+    assert_eq!(
+        value["data"]["error"]["detail"],
+        json!({"needed": 2_147_483_648_u64, "limit": {"kind": "allowed", "bytes": 1_048_576}})
+    );
+    assert!(!destination.exists());
+
+    // lzip with a 512 MiB dictionary records its size in its trailer, so
+    // its window is the size of its data and fits in 1 MiB.
+    let mut lzip = corpus("lzip/text.lz");
+    lzip[5] = 29;
+    let path = fixture.0.join("notes.txt.lz");
+    fs::write(&path, lzip).unwrap();
+    let (_, sha) = payload("text");
+    let hashed = cli("hash", &path, &["--max-memory-bytes", "1048576"]);
+    assert!(
+        hashed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&hashed.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(hashed.stdout).unwrap(),
+        format!("{sha}  notes.txt\n")
+    );
+}

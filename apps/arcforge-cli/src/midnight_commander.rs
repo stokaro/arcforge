@@ -15,11 +15,12 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use arcforge_core::archive::{
-    ArchiveError, ArchiveLimits, CancellationToken, ExtractionLimits, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, escape_display, extract_archive, open_archive,
+    ArchiveError, ArchiveLimits, CancellationToken, DecoderMemory, ExtractionLimits,
+    ExtractionSelection, ExtractionStatus, FilenamePolicy, MemoryLimit, escape_display,
+    extract_archive, open_archive,
 };
 
-use super::{Output, encoding, usage_error};
+use super::{MAX_MEMORY_BYTES, Output, encoding, usage_error};
 use report::BatchReport;
 
 const MAX_REPLY_BYTES: u64 = 4096;
@@ -39,6 +40,26 @@ struct Options {
     destination: Destination,
     policy: FilenamePolicy,
     prompt_encoding: bool,
+    /// `--max-memory-bytes`, as the command line takes it.
+    memory: Option<u64>,
+}
+
+/// How to let a decoder take the memory `error` says it needs, from
+/// Midnight Commander: the user menu entry or the command line's extract
+/// take `--max-memory-bytes`, as the command line's other commands do.
+pub(super) fn memory_hint(error: &ArchiveError) -> Option<String> {
+    let ArchiveError::MemoryNeeded { needed, limit } = error else {
+        return None;
+    };
+    let amount = match limit {
+        MemoryLimit::Available { .. } => format!("{needed}"),
+        MemoryLimit::Allowed { .. } | MemoryLimit::Background { .. } => {
+            format!("{needed} or more")
+        }
+    };
+    Some(format!(
+        "To decode it anyway, extract it with arcforge-cli extract and {MAX_MEMORY_BYTES} {amount}."
+    ))
 }
 
 impl Options {
@@ -47,6 +68,7 @@ impl Options {
         let mut policy = FilenamePolicy::default();
         let mut encoding_given = false;
         let mut mode_given = false;
+        let mut memory = None;
         let mut args = args.iter();
         while let Some(option) = args.next() {
             match option.to_str() {
@@ -83,6 +105,15 @@ impl Options {
                     };
                     mode_given = true;
                 }
+                Some(MAX_MEMORY_BYTES) if memory.is_none() => {
+                    memory = Some(
+                        args.next()
+                            .and_then(|value| value.to_str())
+                            .and_then(|text| text.parse::<u64>().ok())
+                            .filter(|&number| number > 0)
+                            .ok_or("--max-memory-bytes must be a positive integer")?,
+                    );
+                }
                 _ => return Err("unrecognized or repeated Midnight Commander option".into()),
             }
         }
@@ -96,6 +127,7 @@ impl Options {
             destination,
             policy,
             prompt_encoding,
+            memory,
         })
     }
 }
@@ -320,6 +352,7 @@ struct Job {
     source: LocalDirectory,
     destination: LocalDirectory,
     selected: Vec<OsString>,
+    memory: Option<u64>,
 }
 
 impl Job {
@@ -376,6 +409,7 @@ impl Job {
             source,
             destination,
             selected: packet.selected,
+            memory: options.memory,
         }))
     }
 }
@@ -424,6 +458,7 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
         source,
         destination,
         selected,
+        memory,
     } = job;
     let mut succeeded = 0;
     let mut canceled = 0;
@@ -434,9 +469,15 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
         "ArcForge extraction to {}\n",
         escape_display(&destination.path.to_string_lossy())
     ));
-    // The user asked for the extraction and can stop it with Ctrl+C.
-    let archive_limits = ArchiveLimits::user_started();
-    let extraction_limits = ExtractionLimits::default();
+    // The user asked for the extraction and can stop it with Ctrl+C. A
+    // decoder takes the memory available, or what --max-memory-bytes says.
+    let decoder_memory = memory.map_or(DecoderMemory::Available, DecoderMemory::Allowed);
+    let archive_limits = ArchiveLimits {
+        decoder_memory,
+        ..ArchiveLimits::user_started()
+    };
+    let mut extraction_limits = ExtractionLimits::default();
+    extraction_limits.stream.decoder_memory = decoder_memory;
     for name in &selected {
         if batch.failed() {
             break;
@@ -494,11 +535,15 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
                         canceled += 1;
                         interrupted = true;
                     }
+                    let hint = report.error.as_ref().and_then(memory_hint);
                     let detail = report.error.map_or_else(
                         || "extraction stopped".into(),
                         |error| escape_display(&error.to_string()),
                     );
                     let _ = writeln!(text, "{label}: {detail}");
+                    if let Some(hint) = hint {
+                        let _ = writeln!(text, "  {hint}");
+                    }
                     if report.destination_created {
                         let _ = writeln!(
                             text,
@@ -518,6 +563,9 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
             }
             Err(error) => {
                 let _ = writeln!(text, "{label}: {}", escape_display(&error.to_string()));
+                if let Some(hint) = memory_hint(&error) {
+                    let _ = writeln!(text, "  {hint}");
+                }
             }
         }
         batch.append(&text);

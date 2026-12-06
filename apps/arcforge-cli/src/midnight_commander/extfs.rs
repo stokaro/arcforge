@@ -167,6 +167,17 @@ fn with_cancel(
             }
             Output { code: 0, text }
         }
-        Err(error) => archive_error_with_warnings(error, false, &warnings),
+        Err(error) => {
+            let mut output = archive_error_with_warnings(error.clone(), false, &warnings);
+            // Midnight Commander runs this callback with fixed arguments, so
+            // the way to give the memory is the command line's extract.
+            if let Some(hint) = super::memory_hint(&error) {
+                output.text = format!(
+                    "arcforge-cli: {}\n{hint}\n",
+                    arcforge_core::archive::escape_display(&error.to_string())
+                );
+            }
+            output
+        }
     }
 }

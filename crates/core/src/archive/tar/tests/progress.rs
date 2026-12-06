@@ -53,6 +53,8 @@ pub(super) fn budget(cancel: &CancellationToken, deadline: Option<Instant>) -> R
         deadline,
         time_limit: "test listing time".into(),
         cancel: cancel.clone(),
+        memory: crate::archive::DecoderMemory::Available,
+        recorded_size: None,
     }
 }
 

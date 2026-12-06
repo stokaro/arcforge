@@ -300,7 +300,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Header name, time and comment, shown in Info. The size is unknown until the stream is read: ISIZE holds the last member's size modulo 4 GiB. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes every member and checks its CRC-32 and ISIZE. |
 | create | partial |  | One file at levels 1 to 9, default 6. No name, time or operating system is stored, as with gzip -n, so the same file and level give the same bytes. |
@@ -318,7 +318,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| deflate | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| deflate | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### zlib stream (`zlib`)
 
@@ -330,7 +330,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | The check. Whether a preset dictionary is needed is reported when the stream is read. The size is unknown until then. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes the stream and checks its Adler-32. A stream that needs a preset dictionary is refused with the dictionary's Adler-32. |
 | create | partial |  | One file at levels 1 to 9, default 6, without a preset dictionary. |
@@ -348,7 +348,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| deflate | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| deflate | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### bzip2 stream (`bzip2`)
 
@@ -360,7 +360,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Block size. The size is unknown until the stream is read. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes every concatenated stream and checks its block and stream CRCs. libbzip2 reports a CRC mismatch and invalid data alike, so both are reported as damage. |
 | create | partial |  | One file at block sizes 1 to 9, default 9. |
@@ -378,7 +378,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| bzip2 | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| bzip2 | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### XZ stream (`xz`)
 
@@ -390,7 +390,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Check type, and the decompressed size from the index of every concatenated stream. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes every stream and checks its block checks, each index record against its block, and the footer. Stream padding in groups of four zero bytes is accepted. A file with any stream of check type None is reported unverified. |
 | create | partial |  | One file at presets 0 to 6, default 6, with a CRC64 check. Presets 7 to 9 need 186 to 674 MiB to encode and are not offered. |
@@ -408,7 +408,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| lzma2 | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| lzma2 | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### LZMA (.lzma) stream (`lzma-alone`)
 
@@ -420,7 +420,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Properties, dictionary size, and the size when the header declares it. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes to the end marker or the declared size, and accepts an end marker after a declared size. The format has no check, so a successful test is reported unverified. |
 | create | unsupported |  | Read only: .lzma has no check value, and XZ, which ArcForge writes, replaces it. |
@@ -438,7 +438,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| lzma | partial | unsupported |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| lzma | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### Zstandard stream (`zstd`)
 
@@ -450,7 +450,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Window size and content checksum of the first frame. The size is unknown until the stream is read. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380). |
 | create | partial |  | One file at the fastest level, the only level ruzstd implements (#380), with a content checksum. |
@@ -468,7 +468,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| zstd | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| zstd | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### Brotli stream (`brotli`)
 
@@ -480,7 +480,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Window size. The size is unknown until the stream is read. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes the stream. The format has no check, so a successful test is reported unverified. |
 | create | partial |  | One file at qualities 0 to 11, default 9, with a 4 MiB window. |
@@ -498,7 +498,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| brotli | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| brotli | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### LZIP stream (`lzip`)
 
@@ -510,7 +510,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Dictionary size, and the decompressed size from the trailer of every member. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes every member and checks its CRC-32, data size and member size. |
 | create | partial |  | One file at presets 0 to 6, default 6, as one member. |
@@ -528,7 +528,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| lzma | partial | partial |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| lzma | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### Unix compress (.Z) stream (`compress`)
 
@@ -540,7 +540,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
 | metadata | partial |  | Largest code width. The size is unknown until the stream is read. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
-| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
 | test | partial |  | Decodes every code. The format has no size or check, so a successful test is reported unverified, and a cut-short file reads as a shorter one. |
 | create | unsupported |  | Read only: .Z has no size or check value; gzip and XZ replace it. |
@@ -558,7 +558,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| lzw | partial | unsupported |  | Within the decoder's output, input, time and 256 MiB memory budgets. |
+| lzw | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### RAR (`rar`)
 

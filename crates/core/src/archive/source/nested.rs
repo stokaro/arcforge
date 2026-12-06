@@ -1057,7 +1057,7 @@ pub fn open_nested(
     let expected = record.container.size;
     let mut writer =
         SpoolWriter::create(budget, &name, expected, limit)?.with_progress(&request.progress);
-    let limits = budget.stream_limits(limit);
+    let limits = budget.stream_limits(limit, request.limits.decoder_memory);
     let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
     let warning = keep_download_mark(stream.as_ref(), &writer);
     let copied = stream

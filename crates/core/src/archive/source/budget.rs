@@ -308,8 +308,13 @@ impl TraversalBudget {
     }
 
     /// The limits for decoding one entry into a spool of at most
-    /// `spool_limit` bytes.
-    pub(in crate::archive) fn stream_limits(&self, spool_limit: u64) -> StreamLimits {
+    /// `spool_limit` bytes, its decoders taking what `decoder_memory`
+    /// allows.
+    pub(in crate::archive) fn stream_limits(
+        &self,
+        spool_limit: u64,
+        decoder_memory: super::super::DecoderMemory,
+    ) -> StreamLimits {
         let output = spool_limit
             .min(self.remaining_decoded())
             .min(self.remaining_temp());
@@ -319,6 +324,7 @@ impl TraversalBudget {
             max_total_bytes: output,
             max_read_bytes: self.remaining_read(),
             operation_timeout: self.remaining_time(),
+            decoder_memory,
         }
     }
 }

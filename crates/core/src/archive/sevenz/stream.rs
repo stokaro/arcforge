@@ -11,8 +11,8 @@ use sevenz_rust2::ArchiveEntry as SevenZipEntry;
 
 use super::super::source::SourceWindow;
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, DownloadMark,
-    EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
+    ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, DecoderMemory,
+    DownloadMark, EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
     ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::{
@@ -189,6 +189,16 @@ impl ArchiveSession for Session {
         if decoded > limits.max_preview_bytes {
             return false;
         }
+        // The block's dictionary, cut to the block, within what the
+        // preview's decoder may take.
+        if let Ok(spec) = &layout.decoder
+            && limits
+                .decoder_memory
+                .limit_for(spec.method.memory(layout.size))
+                .is_some()
+        {
+            return false;
+        }
         // The packed bytes to the entry's end, in proportion to the block,
         // with one read chunk of slack: the packed limit and the read limit
         // hold them, and the read limit also the header read again.
@@ -227,6 +237,7 @@ impl ArchiveSession for Session {
             max_total_bytes: limits.max_preview_bytes,
             max_read_bytes: limits.max_read_bytes,
             operation_timeout: limits.operation_timeout,
+            decoder_memory: limits.decoder_memory,
         };
         let mut entries = self.entries(
             Binding::Archive(&self.path),
@@ -424,8 +435,11 @@ impl Cursor {
         layout: &BlockLayout,
         input: &SharedInput,
         decoded_remaining: &Rc<Cell<u64>>,
+        memory: DecoderMemory,
     ) -> Result<Self, ArchiveError> {
         let spec = layout.decoder.clone()?;
+        // Checked before anything is allocated for the block's window.
+        memory.check(spec.method.memory(layout.size))?;
         input
             .reader
             .borrow_mut()
@@ -437,15 +451,18 @@ impl Cursor {
                 dictionary,
                 properties,
             } => {
+                let window = super::window(dictionary, layout.size);
                 let mut reader =
-                    LzmaReader::new_with_props(input, layout.size, properties, dictionary, None)
+                    LzmaReader::new_with_props(input, layout.size, properties, window, None)
                         .map_err(super::decoder_error)?;
                 reader.set_relaxed_end_condition(false);
                 Decoder::Lzma(Box::new(reader))
             }
-            Method::Lzma2 { dictionary } => {
-                Decoder::Lzma2(Box::new(Lzma2Reader::new(input, dictionary, None)))
-            }
+            Method::Lzma2 { dictionary } => Decoder::Lzma2(Box::new(Lzma2Reader::new(
+                input,
+                super::window(dictionary, layout.size),
+                None,
+            ))),
         };
         Ok(Self {
             block: block_index,
@@ -521,7 +538,13 @@ impl Entries<'_> {
             let layout = &self.session.blocks[block];
             let mut cursor = match self.cursor.take() {
                 Some(cursor) if cursor.block == block && cursor.next_entry <= index => cursor,
-                _ => Cursor::start(block, layout, &self.input, &self.decoded_remaining)?,
+                _ => Cursor::start(
+                    block,
+                    layout,
+                    &self.input,
+                    &self.decoded_remaining,
+                    self.limits.decoder_memory,
+                )?,
             };
             // The members before the entry in its solid block are decoded
             // and discarded. They have no cap beyond the decoded budget, so
@@ -650,7 +673,7 @@ impl EntryStream for Entries<'_> {
             for id in entries {
                 self.check()?;
                 self.session.check_entry(EntryAccess::Extract, id)?;
-                let (_, entry) = self.session.entry(id)?;
+                let (index, entry) = self.session.entry(id)?;
                 if entry.size > self.limits.max_entry_bytes {
                     return Err(ArchiveError::LimitExceeded("7z entry bytes".into()));
                 }
@@ -659,6 +682,23 @@ impl EntryStream for Entries<'_> {
                     .ok_or_else(|| ArchiveError::LimitExceeded("7z selected entry bytes".into()))?;
                 count += 1;
                 self.selection_fits(count, size)?;
+                // The memory of the entry's block, checked before the
+                // caller creates anything.
+                if let Some(layout) = self
+                    .session
+                    .archive
+                    .stream_map
+                    .file_block_index
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .and_then(|block| self.session.blocks.get(block))
+                    && let Ok(spec) = &layout.decoder
+                {
+                    self.limits
+                        .decoder_memory
+                        .check(spec.method.memory(layout.size))?;
+                }
             }
             Ok(())
         })();

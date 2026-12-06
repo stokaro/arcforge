@@ -683,6 +683,14 @@ impl Archive {
                 thread_count,
                 memory_limit_kb,
             )?;
+            // ArcForge: refuse a header whose declared decoded size is over the memory
+            // limit before decoding any of it, naming that size.
+            if buf_size > max_header_size as u64 {
+                return Err(Error::MaxMemLimited {
+                    max_kb: memory_limit_kb,
+                    actaul_kb: usize::try_from(buf_size.div_ceil(1024)).unwrap_or(usize::MAX),
+                });
+            }
             // Read the decoded header lazily. `take` caps the read at the declared unpack
             // size and the memory limit, and `read_to_end` grows the buffer only with decoded
             // data. `read_to_end` grows a buffer past its starting capacity first with an

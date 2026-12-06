@@ -522,7 +522,13 @@ impl<'a> TestRun<'a> {
 /// The verdict for an entry that failed with `error`.
 fn verdict(encrypted: bool, error: ArchiveError) -> Result<EntryVerdict, Stop> {
     Ok(match error {
-        ArchiveError::Cancelled | ArchiveError::SourceChanged => return Err(Stop::Fatal(error)),
+        // A decoder that needs more memory than the test may take stops
+        // it with the amount, so the user can allow it and test again.
+        ArchiveError::Cancelled
+        | ArchiveError::SourceChanged
+        | ArchiveError::MemoryNeeded { .. } => {
+            return Err(Stop::Fatal(error));
+        }
         ArchiveError::LimitExceeded(limit) => return Err(Stop::Limit(limit)),
         ArchiveError::Unsupported(_) if encrypted => EntryVerdict::Encrypted,
         ArchiveError::PasswordRequired { .. } => EntryVerdict::Encrypted,

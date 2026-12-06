@@ -22,11 +22,11 @@ use super::provider::{BudgetReader, StagingZip};
 use super::source::SourceWindow;
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProvider,
-    CancellationToken, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenamePolicy,
-    FormatCapabilities, MetadataAction, MetadataField, MetadataOperation, MetadataPolicy,
-    MetadataRule, MetadataRuleGroup, MetadataScope, ModifiedTime, NameProvenance, NameResolution,
-    NameState, OpenPhase, OpenProgress, OpenProgressSink, OpenedArchive, ProviderDescriptor,
-    ProviderSource,
+    CancellationToken, DecoderMemory, EntryChecksum, EntryFacts, EntryId, EntryKind,
+    FilenamePolicy, FormatCapabilities, MetadataAction, MetadataField, MetadataOperation,
+    MetadataPolicy, MetadataRule, MetadataRuleGroup, MetadataScope, ModifiedTime, NameProvenance,
+    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, OpenedArchive,
+    ProviderDescriptor, ProviderSource,
 };
 
 pub(super) const PROVIDER: &str = "sevenz-rust2";
@@ -34,18 +34,15 @@ pub(super) const VERSION: &str = "0.27.0";
 const CODECS: &[&str] = &["stored", "lzma", "lzma2"];
 const HEADER_BYTES: u64 = 32;
 // The metadata parser allocates record arrays in proportion to the decoded
-// header. Keep its header allowance distinct from the larger payload dictionary.
-// This is the allowance of limits with a metadata budget, as in background work.
+// header. This is the allowance of limits with a metadata budget, as in
+// background work. An open the user started has no metadata budget
+// (`ArchiveLimits::user_started`): its header takes the memory it needs,
+// as a decoder does (`header_memory`).
 const HEADER_MEMORY_KIB: usize = 2 * 1024;
-// An open the user started has no metadata budget
-// (`ArchiveLimits::user_started`). Its header may then use the payload
-// decoder's memory cap, which the parser also applies to the header's decoder.
-const USER_HEADER_MEMORY_KIB: usize = DICTIONARY_BYTES as usize / 1024;
 // The pinned writer advertises the preset's 8 MiB LZMA dictionary even
 // for a tiny header. Only raise the decoder allowance after proving one
 // coder and bounding its declared output by the normal metadata allowance.
 const WRITER_HEADER_DECODER_KIB: usize = 9 * 1024;
-const DICTIONARY_BYTES: u32 = 128 * 1024 * 1024;
 
 const EXTRACT: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -412,19 +409,28 @@ fn read_header(
     read_header_with_progress(reader, limits, &OpenProgressSink::default())
 }
 
-/// The decoded header the parser may hold, in KiB, under `limits`: their
-/// metadata allowance, at most 2 MiB when they carry a metadata budget and
-/// at most the decoder memory cap when they carry none.
-fn header_memory_kib(limits: &ArchiveLimits) -> usize {
+/// What the header, raw and decoded, and its decoder may take under
+/// `limits`. Limits without a metadata budget, as of an open the user
+/// started, give it the memory it needs, as a payload decoder has. Limits
+/// with one keep it within that budget and at most 2 MiB: background work
+/// at that bound, or a user's own metadata limit.
+pub(super) fn header_memory(limits: &ArchiveLimits) -> DecoderMemory {
     let allowance = limits
         .max_central_directory_bytes
         .min(limits.max_metadata_bytes);
-    let cap = if allowance == u64::MAX {
-        USER_HEADER_MEMORY_KIB
-    } else {
-        HEADER_MEMORY_KIB
-    };
-    (allowance / 1024).min(cap as u64) as usize
+    if allowance == u64::MAX {
+        return limits.decoder_memory;
+    }
+    let bytes = allowance.min(HEADER_MEMORY_KIB as u64 * 1024);
+    match limits.decoder_memory {
+        DecoderMemory::Background(_) => DecoderMemory::Background(bytes),
+        _ => DecoderMemory::Allowed(bytes),
+    }
+}
+
+/// [`header_memory`] in whole KiB, as the parser takes it.
+fn header_memory_kib(memory: DecoderMemory) -> usize {
+    usize::try_from(memory.allowance() / 1024).unwrap_or(usize::MAX)
 }
 
 /// [`read_header`], reporting the header bytes read to `progress`.
@@ -454,10 +460,9 @@ fn read_header_with_progress(
         .checked_add(header_size)
         .filter(|&end| end <= source_len)
         .ok_or_else(|| invalid("next header lies outside the source file"))?;
-    let memory_kib = header_memory_kib(limits);
-    if header_size > memory_kib as u64 * 1024 {
-        return Err(ArchiveError::LimitExceeded("7z header bytes".into()));
-    }
+    let memory = header_memory(limits);
+    memory.check(header_size)?;
+    let memory_kib = header_memory_kib(memory).max(1);
     let mut descriptor = [0; 64];
     let decoder_memory = if header_size > 0
         && header_size <= descriptor.len() as u64
@@ -503,7 +508,7 @@ fn read_header_with_progress(
         Archive::default()
     } else {
         Archive::read_with_memory_limit(&mut hashed, &Password::empty(), decoder_memory)
-            .map_err(header_error)?
+            .map_err(|error| header_memory_error(error, memory))?
     };
     hashed.input.check()?;
     Ok((
@@ -554,6 +559,21 @@ fn header_uint(input: &[u8]) -> Option<(u64, &[u8])> {
     Some((u64::from_le_bytes(bytes), rest))
 }
 
+/// [`header_error`], with the parser's refusal of a header or header
+/// dictionary larger than its allowance named as the memory it needs.
+fn header_memory_error(error: sevenz_rust2::Error, memory: DecoderMemory) -> ArchiveError {
+    match error {
+        sevenz_rust2::Error::MaxMemLimited { actaul_kb, .. } => {
+            let needed = (actaul_kb as u64).saturating_mul(1024);
+            ArchiveError::MemoryNeeded {
+                needed,
+                limit: memory.refusal(needed),
+            }
+        }
+        error => header_error(error),
+    }
+}
+
 fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
     use sevenz_rust2::Error;
     match error {
@@ -588,6 +608,14 @@ fn u32_field(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes.try_into().expect("fixed 7z field"))
 }
 
+/// The window an LZMA or LZMA2 decoder of `size` bytes is given: the
+/// dictionary, cut to the size where that is smaller. Every match lies in
+/// the data decoded so far, so the cut changes nothing for valid data, and
+/// the window, which grows with the output, stays within it.
+fn window(dictionary: u32, size: u64) -> u32 {
+    u32::try_from(size.max(4096)).map_or(dictionary, |size| dictionary.min(size))
+}
+
 fn u64_field(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("fixed 7z field"))
 }
@@ -615,20 +643,29 @@ impl Method {
                 let size = (2 | (property & 1)) << (property / 2 + 11);
                 Self::Lzma2 { dictionary: size }
             }
-            (EncoderMethod::ID_LZMA2, [40]) => {
-                return Err(ArchiveError::LimitExceeded("7z decoder dictionary".into()));
-            }
+            // 4 GiB less one byte, the largest LZMA2 dictionary.
+            (EncoderMethod::ID_LZMA2, [40]) => Self::Lzma2 {
+                dictionary: u32::MAX,
+            },
             (EncoderMethod::ID_AES256_SHA256, _) => return Err(unsupported("encrypted entries")),
             (EncoderMethod::ID_LZMA | EncoderMethod::ID_LZMA2 | EncoderMethod::ID_COPY, _) => {
                 return Err(invalid("invalid compression properties"));
             }
             _ => return Err(unsupported("compression method")),
         };
-        if matches!(method, Self::Lzma { dictionary, .. } | Self::Lzma2 { dictionary } if dictionary > DICTIONARY_BYTES)
-        {
-            return Err(ArchiveError::LimitExceeded("7z decoder dictionary".into()));
-        }
         Ok(method)
+    }
+
+    /// The memory decoding `size` bytes takes: the dictionary, or the
+    /// size where that is smaller, as a window holds no more than the
+    /// data decoded so far and the decoder is given no larger a one.
+    fn memory(self, size: u64) -> u64 {
+        match self {
+            Self::Stored => 0,
+            Self::Lzma { dictionary, .. } | Self::Lzma2 { dictionary } => {
+                window(dictionary, size).into()
+            }
+        }
     }
 
     fn name(self) -> &'static str {
@@ -938,7 +975,7 @@ impl Session {
     /// them would accept.
     fn recheck_within(&self, limits: &ArchiveLimits) -> bool {
         self.archive.files.len() as u64 <= limits.max_entries
-            && self.header_bytes <= header_memory_kib(limits) as u64 * 1024
+            && header_memory(limits).limit_for(self.header_bytes).is_none()
     }
 
     fn entry(&self, id: EntryId) -> Result<(usize, &SevenZipEntry), ArchiveError> {
@@ -962,6 +999,7 @@ impl Session {
             Err(
                 error @ (ArchiveError::Cancelled
                 | ArchiveError::LimitExceeded(_)
+                | ArchiveError::MemoryNeeded { .. }
                 | ArchiveError::Io(_)),
             ) => Err(error),
             _ => Err(ArchiveError::SourceChanged),

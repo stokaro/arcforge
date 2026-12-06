@@ -42,6 +42,8 @@ fn facts(format: StreamFormat, bytes: &[u8]) -> StreamFacts {
             deadline: None,
             time_limit: "test time",
             cancel: &cancel,
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
         },
         &mut |_| {},
     )
@@ -63,6 +65,8 @@ fn members(format: StreamFormat, bytes: &[u8]) -> u64 {
             deadline: None,
             time_limit: "test time",
             cancel: &cancel,
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
         },
         &mut |_| {},
     )
@@ -355,6 +359,8 @@ fn tar_after_rename(saved: &[u8]) -> Vec<u8> {
             deadline: None,
             time_limit: "test time",
             cancel: &cancel,
+            memory: crate::archive::DecoderMemory::Available,
+            recorded_size: None,
         },
         &mut |_| {},
     )
@@ -410,6 +416,8 @@ fn reading_a_long_gzip_header_reports_progress_and_stops_when_canceled() {
         deadline: None,
         time_limit: "test time",
         cancel,
+        memory: crate::archive::DecoderMemory::Available,
+        recorded_size: None,
     };
     let cancel = CancellationToken::new();
     let mut reported = Vec::new();

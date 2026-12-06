@@ -378,6 +378,8 @@ pub(super) fn open(
                     deadline: Instant::now().checked_add(limits.operation_timeout),
                     time_limit: "TAR listing time".into(),
                     cancel: cancel.clone(),
+                    memory: limits.decoder_memory,
+                    recorded_size: None,
                 },
             )?
             .metered(&meter);
@@ -406,6 +408,8 @@ pub(super) fn open(
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
             };
             // A gzip header has no set length: a long one reports as it is
             // read, before any member is found.
@@ -424,6 +428,8 @@ pub(super) fn open(
                     deadline: Instant::now().checked_add(limits.operation_timeout),
                     time_limit: "TAR listing time".into(),
                     cancel: cancel.clone(),
+                    memory: limits.decoder_memory,
+                    recorded_size: facts.size,
                 },
                 Some(&meter),
             )?;

@@ -9,7 +9,9 @@
 //! chosen in the platform's open panel and the archive opened again with
 //! it (#84). A RAR recovery volume, and a RAR set missing a volume with
 //! recovery volumes beside it, offer Rebuild Volumes…; a damaged RAR offers
-//! Repair… from its recovery record (#83).
+//! Repair… from its recovery record (#83). A file whose decoder needs more
+//! memory than is available names the amount and offers Open Anyway,
+//! which lets decoders take it for the rest of the run.
 
 use std::fmt::Write as _;
 use std::future::Future;
@@ -106,6 +108,9 @@ impl OpenFailed {
     pub(super) fn actions(&self, can_reveal: bool, can_list: bool) -> Vec<FailureAction> {
         let failure = &self.diagnosis.failure;
         let mut actions = Vec::new();
+        if self.memory_needed().is_some() {
+            actions.push(FailureAction::OpenAnyway);
+        }
         if self.sidecar().is_some() {
             actions.push(FailureAction::ChooseFile);
         }
@@ -150,6 +155,18 @@ impl OpenFailed {
             actions.push(FailureAction::Reveal);
         }
         actions
+    }
+
+    /// The memory the open needs, when it is more than is available now:
+    /// Open Anyway lets decoders take it.
+    fn memory_needed(&self) -> Option<u64> {
+        match self.diagnosis.failure {
+            OpenFailure::MemoryNeeded {
+                needed,
+                limit: arcforge_core::archive::MemoryLimit::Available { .. },
+            } => Some(needed),
+            _ => None,
+        }
     }
 
     /// A RAR recovery volume, or a RAR set missing a volume with recovery
@@ -277,12 +294,15 @@ impl OpenFailed {
         };
         // A file with an archive inside it asks how to read it: nothing
         // failed, so the alert asks a question rather than reporting an
-        // error, and Windows shows it without the error icon.
+        // error, and Windows shows it without the error icon. So does a
+        // file that needs more memory than is available.
         let kind = if matches!(
             self.diagnosis.failure,
             OpenFailure::InterpretationRequired { .. }
         ) {
             AlertKind::Question
+        } else if self.memory_needed().is_some() {
+            AlertKind::Warning
         } else {
             AlertKind::Error
         };
@@ -387,6 +407,9 @@ pub(super) enum FailureAction {
     RebuildVolumes,
     /// Write a repaired copy of a RAR from its recovery record (#83).
     Repair,
+    /// Let decoders take the memory the open needs, past what is
+    /// available, and open the file again.
+    OpenAnyway,
 }
 
 impl FailureAction {
@@ -406,6 +429,8 @@ impl FailureAction {
             Self::ChooseFile => "Choose File…",
             Self::RebuildVolumes => super::recovery::rebuild_title(),
             Self::Repair => "Repair…",
+            Self::OpenAnyway if windows => "Open anyway",
+            Self::OpenAnyway => "Open Anyway",
         }
     }
 
@@ -420,6 +445,7 @@ impl FailureAction {
                 Self::Reveal => 'F',
                 Self::ChooseFile => 'C',
                 Self::RebuildVolumes | Self::Repair => 'R',
+                Self::OpenAnyway => 'A',
             },
         }
     }
@@ -783,6 +809,24 @@ impl ArchiveWorkspace {
                     open_as: failed.open_as.clone(),
                 });
                 self.native_picker_request = Some(super::NativePickerPurpose::Sidecar);
+            }
+            Some(FailureAction::OpenAnyway) => {
+                let Some(needed) = failed.memory_needed() else {
+                    return;
+                };
+                if failed.generation != self.generation || self.document.is_some() {
+                    self.status = format!("“{name}” was not opened: another archive was opened.");
+                    return;
+                }
+                if !self.workspace_idle() {
+                    self.status =
+                        format!("“{name}” was not opened: wait for the current task to finish.");
+                    return;
+                }
+                // The user agreed to the amount: decoders of work the user
+                // starts take as much for the rest of the run.
+                arcforge_core::archive::memory::confirm(needed);
+                self.open_document_with(failed.path.clone(), None, failed.open_as.clone(), context);
             }
             Some(FailureAction::RebuildVolumes) => {
                 // The check writes nothing and replaces no document, so the

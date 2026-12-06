@@ -22,8 +22,7 @@ use super::super::{
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
-    MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, USER_HEADER_MEMORY_KIB,
-    header_error, open_source,
+    MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, header_error, open_source,
 };
 
 pub const SEVENZ_LEVELS: RangeInclusive<u8> = 0..=9;
@@ -143,19 +142,19 @@ pub(in crate::archive) fn check_creation(
 
     // The writer collects its header in memory, and the archive must open
     // again when the user opens it. Allow space for each name and
-    // conservatively account for its entry, block, dates and checksums,
-    // within the header allowance of an open the user starts.
-    let mut header_bytes = 128_usize;
+    // conservatively account for its entry, block, dates and checksums:
+    // the header takes that much memory to write and to read back.
+    let mut header_bytes = 128_u64;
     for (name, input) in inputs.staged() {
         cancel.check()?;
-        header_bytes = header_bytes.saturating_add(128 + name.encode_utf16().count() * 2);
-        if header_bytes > USER_HEADER_MEMORY_KIB * 1024 || input.size > limits.max_entry_bytes {
+        header_bytes = header_bytes.saturating_add(128 + name.encode_utf16().count() as u64 * 2);
+        if input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "7z creation metadata or entry size".into(),
             ));
         }
     }
-    Ok(())
+    limits.decoder_memory.check(header_bytes)
 }
 
 pub(in crate::archive) fn create_archive(

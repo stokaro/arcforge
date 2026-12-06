@@ -205,6 +205,19 @@ policy uses the regular `--filename-encoding` and
 `--filename-encoding-mode` options. The `--interactive` action requires the
 foreground terminal before reading a reply.
 
+A decoder takes the memory the archive's data needs, as with the CLI. An
+archive whose decoder needs more than the memory available, such as a file
+made with `zstd --long=31`, is reported in the batch with the amount and
+the way to decode it anyway, and nothing is written for it:
+
+```text
+long.txt.zst: decoding needs 2 GiB of memory, and 1 GiB is available now
+  To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2147483648.
+```
+
+`--max-memory-bytes N` in the menu command sets the most one decoder may
+take, whatever is available, as the CLI option does.
+
 For direct extraction without the menu, use the normal CLI.
 
 ```sh

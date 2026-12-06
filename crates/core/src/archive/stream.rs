@@ -9,9 +9,11 @@
 //! the whole payload and the decoder checks it (an XZ index, lzip trailers,
 //! an LZMA header). Otherwise it is unknown, never zero.
 //!
-//! Decoding is bounded by the caller's output, input and time limits and by
-//! [`MAX_DECODER_MEMORY`]: a declared dictionary or window larger than that
-//! is refused before anything is allocated for it. Every family decodes
+//! Decoding is bounded by the caller's output, input and time limits. A
+//! dictionary or window takes what the data needs: the declared size, or
+//! the payload's recorded size where that is smaller, checked against the
+//! caller's [`DecoderMemory`](super::DecoderMemory) before anything is
+//! allocated for it ([`StreamFailure::Memory`]). Every family decodes
 //! every concatenated member or frame up to the end of the file and checks
 //! what the format records. Bytes after the last member are
 //! [`StreamFailure::TrailingData`]; only XZ stream padding, which the format
@@ -39,11 +41,6 @@ pub(super) use encode::{
 };
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;
-
-/// The most memory a decoder may need for one member or frame: an XZ, lzip
-/// or LZMA dictionary, or a Zstandard window. A stream that declares more is
-/// refused with [`StreamFailure::Limit`] before decoding.
-pub const MAX_DECODER_MEMORY: u64 = 256 * 1024 * 1024;
 
 /// The provider ID in descriptors and support records.
 pub const STREAM_PROVIDER: &str = "stream-rs";
@@ -305,6 +302,12 @@ pub enum StreamFailure {
     Limit {
         limit: String,
     },
+    /// A member's dictionary or window needs more memory than the caller
+    /// allows. Nothing was allocated for it.
+    Memory {
+        needed: u64,
+        limit: super::MemoryLimit,
+    },
     Cancelled,
     SourceChanged,
     /// The destination stopped the write while `reserve` bytes were still
@@ -362,6 +365,7 @@ impl std::fmt::Display for StreamFailure {
             ),
             Self::Unsupported { detail } => formatter.write_str(detail),
             Self::Limit { limit } => formatter.write_str(limit),
+            Self::Memory { .. } => write!(formatter, "{}", ArchiveError::from(self.clone())),
             Self::Cancelled => formatter.write_str("canceled"),
             Self::SourceChanged => formatter.write_str("the file changed while it was read"),
             Self::InsufficientSpace { .. } => {
@@ -383,6 +387,7 @@ impl From<StreamFailure> for ArchiveError {
                 Self::Unsupported(failure.to_string())
             }
             StreamFailure::Limit { limit } => Self::LimitExceeded(limit),
+            StreamFailure::Memory { needed, limit } => Self::MemoryNeeded { needed, limit },
             StreamFailure::Cancelled => Self::Cancelled,
             StreamFailure::SourceChanged => Self::SourceChanged,
             StreamFailure::InsufficientSpace { available, reserve } => Self::InsufficientSpace {

@@ -25,6 +25,7 @@ mod kdialog;
 mod lifecycle;
 mod listing;
 mod marquee;
+mod memory_prompt;
 mod moving;
 mod native_path;
 mod new_archive;
@@ -699,6 +700,8 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    /// Work that stopped for memory, asking whether it may take it.
+    memory_prompt: Option<memory_prompt::MemoryPrompt>,
     deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
     add_review: Option<add_inputs::AddReview>,
     cleanup_review: Option<portable_cleanup::CleanupReview>,
@@ -1067,6 +1070,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            memory_prompt: None,
             deferred_disk_drop: None,
             add_review: None,
             cleanup_review: None,
@@ -2197,6 +2201,7 @@ impl ArchiveWorkspace {
     ) {
         self.service_transition_alert(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
         self.repaint = Some(context.clone());
@@ -3231,6 +3236,36 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return;
         };
+        // Work the user started that stopped before decoding for memory
+        // asks whether it may take it, after the window shows why it
+        // stopped.
+        let memory = memory_prompt::needed(&result).and_then(|(needed, available)| {
+            let resume = if extracting {
+                password_prompt::Resume::Extract
+            } else if let Some(entry) = hash_entry {
+                password_prompt::Resume::HashEntry(entry)
+            } else if testing {
+                password_prompt::Resume::Test
+            } else if saving {
+                let (_, destination, review_timeout) = self
+                    .save_request
+                    .take()
+                    .filter(|(ticket, ..)| *ticket == reply.ticket)?;
+                password_prompt::Resume::Save {
+                    destination,
+                    review_timeout,
+                }
+            } else {
+                let (_, entry) = self
+                    .preview_request
+                    .filter(|(ticket, _)| *ticket == reply.ticket)?;
+                password_prompt::Resume::LoadPreview(entry)
+            };
+            Some((needed, available, resume))
+        });
+        if let Some((needed, available, resume)) = memory {
+            self.ask_memory(needed, available, resume);
+        }
         match result {
             Ok(Completed::CreationPlanned(inputs, summary)) => {
                 self.creation_plan_ready(inputs, summary)
@@ -4717,6 +4752,7 @@ impl ArchiveWorkspace {
     fn modal_archive_alert_pending(&self) -> bool {
         self.alert_pending()
             || self.drop_choice.is_some()
+            || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
             || self.recovery_alert_on_screen()

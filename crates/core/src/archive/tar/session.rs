@@ -133,6 +133,11 @@ impl TarSession {
     }
 
     /// A new handle on the source, checked to be the file that was opened.
+    /// The decoded TAR's size where its stream records it.
+    pub(super) fn recorded_size(&self) -> Option<u64> {
+        self.outer.as_ref().and_then(|outer| outer.facts.size)
+    }
+
     pub(super) fn reopen(&self) -> Result<File, ArchiveError> {
         let file = super::super::source::open_regular(&self.path)
             .map_err(|_| ArchiveError::SourceChanged)?;
@@ -147,7 +152,7 @@ impl TarSession {
             Some(outer) => Reader::Pipe {
                 format: outer.format,
                 pipe: None,
-                budget,
+                budget: Box::new(budget),
                 retired: 0,
             },
         })
@@ -214,7 +219,9 @@ enum Reader {
     Pipe {
         format: StreamFormat,
         pipe: Option<PipeInput>,
-        budget: ReadBudget,
+        /// Boxed, as it is the larger part of a variant the raw reader
+        /// does not need.
+        budget: Box<ReadBudget>,
         /// Compressed bytes read by decodes that were restarted.
         retired: u64,
     },
@@ -332,8 +339,16 @@ impl ArchiveSession for TarSession {
         let decoded = self.listing.end_offset.max(end).max(1);
         let compressed =
             (u128::from(end) * u128::from(self.stamp.length)).div_ceil(u128::from(decoded));
+        // The outer stream's window, within what the preview's decoder
+        // may take.
+        let memory = self
+            .outer
+            .as_ref()
+            .and_then(|outer| outer.facts.decoder_memory)
+            .is_none_or(|needed| limits.decoder_memory.limit_for(needed).is_none());
         member.data_offset <= limits.max_preview_bytes
             && compressed <= u128::from(limits.max_read_bytes)
+            && memory
     }
 
     fn extraction_skip(&self, entry: EntryId) -> Option<SkipReason> {
@@ -484,6 +499,8 @@ impl ArchiveSession for TarSession {
             deadline: Instant::now().checked_add(limits.operation_timeout),
             time_limit: "preview time".into(),
             cancel: cancel.clone(),
+            memory: limits.decoder_memory,
+            recorded_size: self.recorded_size(),
         })?;
         let input = reader.seek_member(self, &member)?;
         let mut bytes = Vec::with_capacity(member.size as usize);
@@ -515,6 +532,8 @@ impl ArchiveSession for TarSession {
             deadline: limits.deadline(started),
             time_limit: "extraction time".into(),
             cancel: cancel.clone(),
+            memory: limits.decoder_memory,
+            recorded_size: self.recorded_size(),
         })?;
         Ok(Box::new(TarEntries {
             session: self,

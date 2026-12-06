@@ -124,7 +124,10 @@ pub fn add_decoder<I: Read>(
             if coder.properties.len() < 5 {
                 return Err(Error::Other("LZMA properties too short".into()));
             }
-            let dict_size = get_lzma_dic_size(coder)?;
+            // ArcForge: the decoder's window grows with its output and
+            // never holds more than `uncompressed_len` bytes, so a
+            // dictionary larger than that needs only the output's memory.
+            let dict_size = window_for(get_lzma_dic_size(coder)?, uncompressed_len);
             let props = coder.properties[0];
             let mem_size = lzma_get_memory_usage_by_props(dict_size, props)
                 .map_err(|e| Error::bad_password(e, !password.is_empty()))?
@@ -148,7 +151,8 @@ pub fn add_decoder<I: Read>(
             Ok(Decoder::Lzma(Box::new(lz)))
         }
         EncoderMethod::ID_LZMA2 => {
-            let dic_size = get_lzma2_dic_size(coder)?;
+            // ArcForge: as for LZMA, the dictionary is cut to the output.
+            let dic_size = window_for(get_lzma2_dic_size(coder)?, uncompressed_len);
             let mem_size = lzma2_get_memory_usage(dic_size) as usize;
             if mem_size > max_mem_limit_kb {
                 return Err(Error::MaxMemLimited {
@@ -328,6 +332,13 @@ fn get_ppmd_order_memory_size(coder: &Coder, max_mem_limit_kb: usize) -> Result<
     }
 
     Ok((order, memory_size))
+}
+
+/// ArcForge: the dictionary a decoder of `uncompressed_len` bytes needs.
+/// Every match lies in the data decoded so far, so a dictionary larger
+/// than the output changes nothing; the cut keeps at least LZMA's 4 KiB.
+fn window_for(dict_size: u32, uncompressed_len: u64) -> u32 {
+    u32::try_from(uncompressed_len.max(4096)).map_or(dict_size, |len| dict_size.min(len))
 }
 
 fn get_lzma2_dic_size(coder: &Coder) -> Result<u32, Error> {

@@ -13,7 +13,7 @@
     "apps/arcforge-cli/Cargo.toml": "5d66037477147998f33d769c068abf268bf8581f895c7001692ee4e2a4cca478",
     "crates/alert-gtk/Cargo.toml": "30f1aaefce7f8f0ce4d98ce35618bf61e9b11ca6f087a54b1de025111f4457e2",
     "crates/core/Cargo.toml": "066754415d65a8e571abc737421850498a841dd44b844e01a50327f093e2bd15",
-    "crates/platform-fs/Cargo.toml": "273f8202922a15793ac7adce644f350970dfbc3f9b566ca48177b6b68349a979",
+    "crates/platform-fs/Cargo.toml": "97c7c10f9ce1464c334b495d7767b55a5f99a9e827b4dd87df854c64202a22d6",
     "crates/platform-linux/Cargo.toml": "0e636ad5c6925060a9229d233ea8f21c2ca46a853d343e34499b934b5710f2ba",
     "crates/platform-macos/Cargo.toml": "fe1d23cdd4c1e9cc541aaaf9e298636b346504f421adce6bee937c9cfbe774ec",
     "crates/platform-windows/Cargo.toml": "81d53e34506b07dbe040e2001b517e7f9c30802b22a5093af8d044a2f4decb48",

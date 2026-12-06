@@ -114,18 +114,34 @@ impl ArchiveProvider for StreamProvider {
             input,
             &mut sink,
             &DecodeBudget {
-                max_output: u64::MAX,
+                // The sink stops the decode at `limit` bytes; a decoder
+                // writes at most a chunk at a time, so the bound is never
+                // met first, and it keeps an LZMA window to the prefix.
+                max_output: limit as u64 + super::decode::CHUNK as u64,
                 output_limit: "decoded prefix bytes",
                 max_input: limits.max_read_bytes,
                 input_limit: "format detection input bytes",
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "format detection time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
             },
             &mut |_| {},
         );
         match result {
             Err(super::StreamFailure::Cancelled) => Err(ArchiveError::Cancelled),
+            // An open the user started needs the memory to look inside at
+            // all: say so, rather than open the file as a stream of unknown
+            // content. Background work opens it as a stream, as before.
+            Err(
+                failure @ super::StreamFailure::Memory {
+                    limit:
+                        super::super::MemoryLimit::Available { .. }
+                        | super::super::MemoryLimit::Allowed { .. },
+                    ..
+                },
+            ) => Err(failure.into()),
             // A complete short payload, or the sink saying it has enough.
             _ if sink.bytes.len() == limit || result.is_ok() => Ok(Some(sink.bytes)),
             _ => Ok(None),
@@ -191,6 +207,8 @@ impl ArchiveProvider for StreamProvider {
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
             },
             &mut |bytes| {
                 progress.report(OpenProgress::bytes(
@@ -494,6 +512,8 @@ impl ArchiveSession for StreamSession {
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: None,
             },
             &mut |_| {},
         )?;
@@ -540,6 +560,8 @@ impl ArchiveSession for StreamSession {
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "preview time",
                 cancel,
+                memory: limits.decoder_memory,
+                recorded_size: self.facts.size,
             },
             &mut |_| {},
         );
@@ -658,6 +680,8 @@ impl StreamEntries<'_> {
                 deadline: self.limits.deadline(self.started),
                 time_limit: "extraction time",
                 cancel: &self.cancel,
+                memory: self.limits.decoder_memory,
+                recorded_size: self.session.facts.size,
             },
             &mut |written| {
                 partial = written;
@@ -703,6 +727,14 @@ impl EntryStream for StreamEntries<'_> {
             }
             if count > self.limits.max_entries {
                 return Err(ArchiveError::LimitExceeded("extraction entries".into()));
+            }
+            // The first member's dictionary or window, checked before the
+            // caller creates anything; a later member's is checked when it
+            // starts.
+            if count > 0
+                && let Some(needed) = self.session.facts.decoder_memory
+            {
+                self.limits.decoder_memory.check(needed)?;
             }
             self.known_size_fits()
         })();

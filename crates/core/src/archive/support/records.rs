@@ -513,7 +513,8 @@ const ZIP_FEATURES: &[FeatureRecord] = &[
 ];
 
 const NO_COMMENTS: &str = "The format has no comments.";
-const STREAM_BUDGETS: &str = "Within the decoder's output, input, time and 256 MiB memory budgets.";
+const STREAM_BUDGETS: &str =
+    "Within the decoder's output, input and time budgets, with the memory its window needs.";
 
 /// A single-file stream read and, where `$create` offers it, written by
 /// `stream-rs`. A macro rather than a `const fn`, so the slices are
@@ -554,7 +555,7 @@ macro_rules! stream {
                     O::RawExtract,
                     S::Partial,
                     STREAM_PROVIDER,
-                    "Writes the decompressed file under the entry name, within the extraction output, read and time limits and the decoder memory budget.",
+                    "Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs.",
                 ),
                 not_offered(
                     O::TransformedExport,

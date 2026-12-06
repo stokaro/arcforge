@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use super::super::source::ReadMeter;
 use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
-use super::super::{ArchiveError, CancellationToken};
+use super::super::{ArchiveError, CancellationToken, DecoderMemory};
 
 /// A forward reader of TAR bytes with the position it has reached.
 pub(super) trait TarInput {
@@ -76,6 +76,10 @@ pub(super) struct ReadBudget {
     pub deadline: Option<Instant>,
     pub time_limit: String,
     pub cancel: CancellationToken,
+    /// What a decoder of a compressed TAR may take.
+    pub memory: DecoderMemory,
+    /// The decoded TAR's size where the stream records it.
+    pub recorded_size: Option<u64>,
 }
 
 impl ReadBudget {
@@ -338,6 +342,7 @@ impl PipeInput {
         let input_limit = budget.read_limit.clone();
         let deadline = budget.deadline;
         let time_limit = budget.time_limit.clone();
+        let (memory, recorded_size) = (budget.memory, budget.recorded_size);
         let thread = thread::Builder::new()
             .name("tar-decode".into())
             .spawn(move || {
@@ -362,6 +367,8 @@ impl PipeInput {
                         deadline,
                         time_limit: &time_limit,
                         cancel: &cancel,
+                        memory,
+                        recorded_size,
                     },
                     &mut |_| {},
                 );

@@ -86,7 +86,10 @@ What stays bounded:
 - a sparse map of any length: past 4096 segments the map moves to a file in
   a private folder of its own, kept like the member index's below and
   checked against the free-space reserve as it grows;
-- the stream decoder's window or dictionary: 256 MiB, as for any stream;
+- the stream decoder's window or dictionary: what the data needs, while it
+  fits in the memory available, as for any stream
+  ([decision](decisions/decoder-memory.md)); an automatic preview takes at
+  most 256 MiB;
 - the member index in memory: the first 64 MiB of member records stay in
   memory and every later record goes to a file in a private folder of the
   process's ArcForge session, the recovery root that also holds temporary
