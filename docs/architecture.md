@@ -269,6 +269,12 @@ Save As. Undo history keeps the pinned input alive independently of the editor
 copy. Source or entry conflicts leave the external copy available to save
 separately.
 
+App preferences are keyed by extension and only store platform app identifiers.
+The worker resolves the chosen identifier against the platform's currently
+registered handlers before opening the prepared file. If an editor replaces
+the copy with a document package, ArcForge reports the unsupported change and
+keeps the editor's output available.
+
 Filename review is a prepare/apply transaction on this same worker. The preview retains a private verified proposed source and a binding of the current source identity, reading policy and staged edit maps. Its public rows are descriptive. Apply validates the binding and source metadata again, then rebuilds the view and restores selection by entry ID under the current generation/request ticket. Changing a preview or cancelling it never changes active policy. Reset may restore unresolved browsing, while pathname operations still pass explicit resolution and extraction preflight. The user starts the review and can stop it, so it runs with `FilenameDecisionLimits::user_started()`: no count, byte, read or time budget, with progress and cancellation checks between entries. Explicit budgets still apply where a caller sets them.
 
 Remember/Forget use explicit, bounded profile-store requests on the worker, with the exclusive operation ticket retained through atomic publication. A completed preference commit remains completed after a late cancel. Profiles contain provider/format, the full metadata revision, entry count and explicit choices, not source paths or payloads. Startup lookup diagnoses invalid stores without preventing browsing; the CLI reads a profile only when explicitly named. See [profile identity and retention](filename-profiles.md).

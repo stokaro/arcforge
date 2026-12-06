@@ -942,7 +942,11 @@ impl ArchiveWorkspace {
 
     fn apply_temporary_reply(&mut self, reply: Reply) {
         match reply {
-            Reply::EditorObserved(observation) => self.temporary.editors.observe(observation),
+            Reply::EditorObserved(observation) => {
+                if let Some(reason) = self.temporary.editors.observe(observation) {
+                    self.error = Some(reason);
+                }
+            }
             Reply::EditorExported {
                 result,
                 copy,
@@ -1128,6 +1132,7 @@ impl ArchiveWorkspace {
             Prompt::Recovery(recovery)
         } else if work.exit == Exit::Idle
             && self.current.is_none()
+            && self.inline_rename.is_none()
             && let Some(offer) = work.editors.next_offer(
                 &work.copies,
                 self.document_token,

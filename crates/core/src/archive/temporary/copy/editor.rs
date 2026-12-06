@@ -57,6 +57,10 @@ impl EditorVersion {
     pub fn same_version(&self, other: &Self) -> bool {
         same_stamp(self.stamp, other.stamp) && self.digest == other.digest
     }
+
+    pub fn size(&self) -> u64 {
+        self.stamp.size()
+    }
 }
 
 impl TemporaryCopy {
@@ -279,11 +283,16 @@ impl EditorCopy {
         Some(self.original.change_time? == stamp.change_time?)
     }
 
-    fn open_payload(&self) -> io::Result<Option<File>> {
+    fn open_payload(&self) -> Result<Option<File>, ArchiveError> {
         match self.open_owned_payload() {
             Ok(file) => Ok(Some(file)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+            Err(error) if error.kind() == io::ErrorKind::IsADirectory => {
+                Err(ArchiveError::Unsupported(
+                    "The editor saved a document package. Use Save As in the editor to keep the package outside ArcForge.".into(),
+                ))
+            }
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -317,6 +326,9 @@ impl EditorCopy {
 }
 
 fn check_regular(metadata: &Metadata) -> io::Result<()> {
+    if metadata.is_dir() && !private::is_link(metadata) {
+        return Err(io::Error::from(io::ErrorKind::IsADirectory));
+    }
     if private::is_link(metadata)
         || !metadata.is_file()
         || cap_fs_ext::MetadataExt::nlink(metadata) > 1

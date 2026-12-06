@@ -109,7 +109,7 @@ CRC32, verification, and copy controls appear on the **Information** tab.
 
 ### Open a file in the default app
 
-A single click selects a row and loads the built-in preview. Double-click an archive file to open it in the app associated with its file type. Double-click an Outline folder to enter it.
+A single click selects a row and loads the built-in preview. Double-click an archive file to open it in the app associated with its file type. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
 ### Open a file with another application
 
@@ -130,6 +130,8 @@ The chosen application receives the same temporary copy as Open in Default App, 
 Save in the other application as usual. ArcForge waits for consecutive matching checks of the temporary copy before asking what to do. Choose **Update Archive** after the editor finishes saving. ArcForge checks that the file is still the version it offered and stages it for the original entry. Undo and Redo work as they do for other staged changes. Use Save or Save As to write the archive.
 
 **Ignore Once** skips the current save and keeps watching. **Stop Watching** keeps the temporary copy and ends the watch. If the original document has closed, its source changed, or a different replacement is already staged, **Save Copy…** writes a checked copy to a new filename and leaves the editor file in place. This also applies to an entry inside a nested archive or an archive that does not support replacement. Temporary-copy recovery still applies when the archive or app closes.
+
+If an editor saves a document package, use Save As in the editor to keep the package outside ArcForge.
 
 Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 

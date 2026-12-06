@@ -157,6 +157,10 @@ impl InputStamp {
         self.identity == other.identity
     }
 
+    pub(super) fn size(self) -> u64 {
+        self.len
+    }
+
     pub(super) fn review_identity(self) -> (u64, [u8; 16]) {
         #[cfg(windows)]
         return self.identity.parts();

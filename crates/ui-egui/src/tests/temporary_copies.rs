@@ -165,11 +165,79 @@ fn first_name(workspace: &ArchiveWorkspace) -> String {
 
 fn sample_editor(workspace: &mut ArchiveWorkspace, now: &mut Instant) {
     *now += Duration::from_secs(1);
-    workspace.temporary.editors.sample(*now);
+    if let Some(reason) = workspace.temporary.editors.sample(*now) {
+        workspace.error = Some(reason);
+    }
 }
 
 fn show_editor_offer(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     workspace.service_native_picker(&NoNativeParent, context);
+}
+
+#[test]
+fn an_editor_document_package_is_preserved_and_explained() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let document = path.join("data");
+    fs::write(&document, b"saved document bundle").unwrap();
+
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    let error = workspace.error.as_deref().unwrap();
+    assert!(error.contains("document package") && error.contains("Use Save As in the editor"));
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .replaced
+            .is_empty()
+    );
+    assert_eq!(fs::read(document).unwrap(), b"saved document bundle");
+}
+
+#[test]
+fn a_directly_recreated_editor_file_does_not_stage_during_a_paused_write() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    let moved = path.with_extension("backup");
+    fs::rename(&path, &moved).unwrap();
+    fs::write(&path, b"partial").unwrap();
+    for _ in 0..4 {
+        sample_editor(&mut workspace, &mut now);
+    }
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(!workspace.toolbar_state().dirty);
+
+    // The editor completes the save while the review is still open.
+    fs::write(&path, b"finished in-place save").unwrap();
+    settle(&mut workspace, &context);
+    assert!(!workspace.toolbar_state().dirty);
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    let updated = &workspace.document.as_ref().unwrap().edits.files().replaced[&0].source;
+    assert_eq!(fs::read(updated).unwrap(), b"finished in-place save");
 }
 
 #[test]

@@ -4,6 +4,7 @@
 //! file when it saves, so an older ArcForge does not drop what a newer one
 //! wrote. A value this version cannot read falls back to its default.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -42,6 +43,7 @@ const FAVORITE_PLACES: &str = "favorite_places";
 const PANE_SIZES: &str = "pane_sizes";
 const DESKTOP_TOOLBAR: &str = "desktop_toolbar";
 const DESKTOP_TOOLBAR_VISIBLE: &str = "desktop_toolbar_visible";
+const PREFERRED_EDITORS: &str = "preferred_editors";
 
 /// Settings written by this ArcForge version. Missing versions are the
 /// original schema and migrate in memory; future versions retain their value.
@@ -678,6 +680,42 @@ impl Settings {
             .insert(LARGE_LIST_ICONS.into(), Value::from(value));
     }
 
+    /// Application identifiers chosen by the user for filename extensions.
+    /// The desktop resolves them against its registered handlers at launch.
+    pub fn preferred_editors(&self) -> BTreeMap<String, String> {
+        self.values
+            .get(PREFERRED_EDITORS)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(extension, id)| {
+                let id = id.as_str().filter(|id| !id.is_empty())?;
+                (!extension.is_empty()).then(|| (extension.clone(), id.to_owned()))
+            })
+            .collect()
+    }
+
+    /// Change one association without discarding choices made in another window.
+    pub fn set_preferred_editor(&mut self, extension: &str, id: Option<&str>) {
+        let mut editors = self
+            .values
+            .remove(PREFERRED_EDITORS)
+            .and_then(|value| match value {
+                Value::Object(editors) => Some(editors),
+                _ => None,
+            })
+            .unwrap_or_default();
+        if let Some(id) = id.filter(|id| !id.is_empty()) {
+            editors.insert(extension.to_owned(), Value::from(id));
+        } else {
+            editors.remove(extension);
+        }
+        if !editors.is_empty() {
+            self.values
+                .insert(PREFERRED_EDITORS.into(), Value::Object(editors));
+        }
+    }
+
     /// Remove only settings ArcForge currently owns. Keys written by a newer
     /// version or another tool stay intact.
     pub fn reset_owned(&mut self) {
@@ -700,6 +738,7 @@ impl Settings {
             PANE_SIZES,
             DESKTOP_TOOLBAR,
             DESKTOP_TOOLBAR_VISIBLE,
+            PREFERRED_EDITORS,
         ] {
             self.values.remove(key);
         }

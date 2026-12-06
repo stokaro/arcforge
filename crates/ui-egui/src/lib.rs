@@ -857,6 +857,7 @@ pub struct ArchiveWorkspace {
     /// The platform's applications for Open With, when the shell supplies
     /// them.
     open_with: Option<open_with::OpenWith>,
+    preferred_editors: std::collections::BTreeMap<String, String>,
     /// Open With > Other… for this entry, waiting for the window to prepare
     /// the platform's chooser.
     open_with_chooser: Option<open_with::PendingChooser>,
@@ -1174,6 +1175,7 @@ impl ArchiveWorkspace {
             temporary: temporary_copies::TemporaryWork::default(),
             document_token: 0,
             open_with: None,
+            preferred_editors: std::collections::BTreeMap::new(),
             open_with_chooser: None,
             open_with_context: None,
             help: help::Help::default(),
@@ -4661,7 +4663,7 @@ impl ArchiveWorkspace {
     }
 
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
-        self.open_file_in(entry, open_file::OpenTarget::DefaultApp, context);
+        self.open_file_in(entry, open_file::OpenTarget::PreferredEditor, context);
     }
 
     /// Open `entry` from a temporary copy in the default app, a chosen
@@ -4703,6 +4705,24 @@ impl ArchiveWorkspace {
                 open_file::Handoff::DefaultApp,
                 "Preparing a temporary copy for the default app…".to_owned(),
             ),
+            open_file::OpenTarget::PreferredEditor => {
+                let preferred = document
+                    .entry(entry)
+                    .and_then(|entry| self.preferred_editor(&entry.name.display));
+                match (preferred, self.open_with.as_ref()) {
+                    (Some(id), Some(open_with)) => (
+                        open_file::Handoff::PreferredEditor(
+                            open_with.provider.clone(),
+                            id.to_owned(),
+                        ),
+                        "Preparing a temporary copy for the preferred editor…".to_owned(),
+                    ),
+                    _ => (
+                        open_file::Handoff::DefaultApp,
+                        "Preparing a temporary copy for the default app…".to_owned(),
+                    ),
+                }
+            }
             open_file::OpenTarget::Application(application) => {
                 let Some(open_with) = &self.open_with else {
                     return;

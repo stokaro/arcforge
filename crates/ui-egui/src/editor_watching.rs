@@ -81,7 +81,7 @@ pub(super) struct Probe {
 
 pub(super) struct Observation {
     path: PathBuf,
-    version: Option<EditorVersion>,
+    version: Result<Option<EditorVersion>, ArchiveError>,
 }
 
 impl Probe {
@@ -90,9 +90,7 @@ impl Probe {
         // replace it during a probe. Any of these restarts settling.
         let version = self
             .copy
-            .observe_after(self.previous.as_ref(), &self.cancel)
-            .ok()
-            .flatten();
+            .observe_after(self.previous.as_ref(), &self.cancel);
         Observation {
             path: self.path,
             version,
@@ -109,16 +107,18 @@ struct Watch {
     offered: Option<EditorVersion>,
     pending: Option<EditorVersion>,
     last_staged: Option<PathBuf>,
+    package_reported: bool,
 }
 
 impl Watch {
     fn observe(&mut self, version: Option<EditorVersion>) {
+        let stable = self
+            .observed
+            .as_ref()
+            .zip(version.as_ref())
+            .is_some_and(|(earlier, current)| earlier.same_version(current));
         self.pending = version.as_ref().and_then(|current| {
-            let settled = self
-                .observed
-                .as_ref()
-                .is_some_and(|previous| previous.same_version(current));
-            if !settled
+            if !stable
                 || self
                     .offered
                     .as_ref()
@@ -150,9 +150,9 @@ pub(crate) struct EditorWatches {
 
 impl EditorWatches {
     #[cfg(test)]
-    pub(crate) fn sample(&mut self, now: Instant) {
+    pub(crate) fn sample(&mut self, now: Instant) -> Option<String> {
         let probe = self.probe(now).expect("a scheduled editor copy");
-        self.observe(probe.observe());
+        self.observe(probe.observe())
     }
 
     pub(super) fn add(&mut self, copy: &TemporaryCopy, name: String) {
@@ -171,6 +171,7 @@ impl EditorWatches {
             offered: None,
             pending: None,
             last_staged: None,
+            package_reported: false,
         });
     }
 
@@ -214,14 +215,25 @@ impl EditorWatches {
         Some(probe)
     }
 
-    pub(super) fn observe(&mut self, observation: Observation) {
-        if let Some(watch) = self
+    pub(super) fn observe(&mut self, observation: Observation) -> Option<String> {
+        let watch = self
             .watches
             .iter_mut()
-            .find(|watch| watch.path == observation.path)
-        {
-            watch.observe(observation.version);
+            .find(|watch| watch.path == observation.path)?;
+        match observation.version {
+            Ok(version) => {
+                watch.package_reported = false;
+                watch.observe(version);
+            }
+            Err(ArchiveError::Unsupported(reason)) => {
+                watch.observe(None);
+                if !std::mem::replace(&mut watch.package_reported, true) {
+                    return Some(reason);
+                }
+            }
+            Err(_) => watch.observe(None),
         }
+        None
     }
 
     pub(super) fn next_offer(
@@ -387,14 +399,19 @@ impl EditorOffer {
         let (question, detail, primary, key, kind) = match self.problem {
             Some(problem) => (
                 format!("Keep the changes to {}?", self.label),
-                format!("{problem} You can save the edited file separately. Ignore Once keeps the copy and watches for the next save."),
+                format!(
+                    "{problem} You can save the edited file separately. Ignore Once keeps the copy and watches for the next save."
+                ),
                 "Save Copy…",
                 's',
                 AlertKind::Warning,
             ),
             None => (
                 format!("Update the archive with changes to {}?", self.label),
-                "Finish saving in the other app before updating. ArcForge stages this change for your next archive save.".to_owned(),
+                format!(
+                    "The edited file is {}. Finish saving in the other app before updating. ArcForge stages this change for your next archive save.",
+                    crate::format_bytes(self.replacement.version.size())
+                ),
                 "Update Archive",
                 'u',
                 AlertKind::Question,

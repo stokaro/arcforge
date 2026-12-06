@@ -38,6 +38,7 @@ pub enum MenuCommand {
     Workspace(WorkspaceCommand),
     OpenFolder(String),
     OpenItem(EntryId),
+    OpenInDefaultApp(EntryId),
     /// Open With: the entry in an application the platform listed.
     OpenWith {
         entry: EntryId,
@@ -45,6 +46,10 @@ pub enum MenuCommand {
     },
     /// Open With > Other…: the platform's application chooser.
     OpenWithOther(EntryId),
+    SetPreferredEditor {
+        entry: EntryId,
+        application: Option<super::open_with::Application>,
+    },
     /// Show the inspector for the selection, or for the archive when
     /// nothing is selected.
     ShowInfo,
@@ -330,10 +335,17 @@ impl ArchiveWorkspace {
     /// Put each Open With submenu's current list in `menu`.
     pub(super) fn refresh_open_with(&mut self, menu: &mut ContextMenu) {
         for line in &mut menu.entries {
-            if let MenuEntry::Submenu { entries, .. } = line
-                && let Some(entry) = super::open_with::submenu_entry(entries)
-                && let Some(fresh) = self.open_with_entries(entry)
-            {
+            let MenuEntry::Submenu { entries, .. } = line else {
+                continue;
+            };
+            let fresh = if let Some(entry) = super::open_with::submenu_entry(entries) {
+                self.open_with_entries(entry)
+            } else if let Some(entry) = super::open_with::preferred_submenu_entry(entries) {
+                self.preferred_editor_entries(entry)
+            } else {
+                None
+            };
+            if let Some(fresh) = fresh {
                 *entries = fresh;
             }
         }
@@ -363,6 +375,19 @@ impl ArchiveWorkspace {
         let listing = open_with.listing(&name, &context);
         let chooser = cfg!(target_os = "macos") || open_with.provider.has_chooser();
         Some(super::open_with::entries(entry, &listing, chooser))
+    }
+
+    fn preferred_editor_entries(&mut self, entry: EntryId) -> Option<Vec<MenuEntry>> {
+        let name = &self.document.as_ref()?.entry(entry)?.name.display;
+        let preferred = self
+            .preferred_editors
+            .get(&super::open_with::preferred_key(name)?)
+            .map(String::as_str);
+        let context = self.open_with_context.as_ref()?;
+        let listing = self.open_with.as_mut()?.listing(name, context);
+        Some(super::open_with::preferred_entries(
+            entry, &listing, preferred,
+        ))
     }
 
     /// The item the user chose in the menu from [`Self::take_context_menu`],
@@ -530,6 +555,9 @@ impl ArchiveWorkspace {
             MenuCommand::Workspace(command) => self.dispatch_command(command, context),
             MenuCommand::OpenFolder(path) => self.navigate(Some(path), context),
             MenuCommand::OpenItem(entry) => self.open_file(entry, context),
+            MenuCommand::OpenInDefaultApp(entry) => {
+                self.open_file_in(entry, super::open_file::OpenTarget::DefaultApp, context)
+            }
             MenuCommand::OpenWith { entry, application } => self.open_file_in(
                 entry,
                 super::open_file::OpenTarget::Application(application),
@@ -537,6 +565,9 @@ impl ArchiveWorkspace {
             ),
             MenuCommand::OpenWithOther(entry) => {
                 self.open_file_in(entry, super::open_file::OpenTarget::Chooser, context)
+            }
+            MenuCommand::SetPreferredEditor { entry, application } => {
+                self.set_preferred_editor(entry, application, context);
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
@@ -983,12 +1014,25 @@ impl ArchiveWorkspace {
                         .snapshot
                         .check_entry(EntryAccess::Extract, entry.id)
                         .is_ok();
+                let preferred = self.preferred_editor(&entry.name.display);
                 entries.push(item(
-                    "Open in Default App",
+                    if preferred.is_some() {
+                        "Open in Preferred Editor"
+                    } else {
+                        "Open in Default App"
+                    },
                     can_open,
                     None,
                     MenuCommand::OpenItem(entry.id),
                 ));
+                if preferred.is_some() {
+                    entries.push(item(
+                        "Open in Default App",
+                        can_open,
+                        None,
+                        MenuCommand::OpenInDefaultApp(entry.id),
+                    ));
+                }
                 // Finder and Explorer put Open With right below Open.
                 if self.open_with.is_some() {
                     entries.push(MenuEntry::Submenu {
@@ -1002,6 +1046,17 @@ impl ArchiveWorkspace {
                             false,
                         ),
                     });
+                    if super::open_with::preferred_key(&entry.name.display).is_some() {
+                        entries.push(MenuEntry::Submenu {
+                            title: platform_case("Preferred Editor"),
+                            enabled: can_open,
+                            entries: super::open_with::preferred_entries(
+                                entry.id,
+                                &super::open_with::Listing::Looking,
+                                preferred,
+                            ),
+                        });
+                    }
                 }
                 entries.push(item(
                     "Preview",
