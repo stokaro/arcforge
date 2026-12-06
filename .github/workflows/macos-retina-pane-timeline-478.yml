@@ -1,8 +1,8 @@
-name: Correlate macOS Retina pane, Metal, and compositor timelines
+name: Locate macOS Retina backpressure inside the Metal queue
 
 on:
   push:
-    branches: [probe/macos-retina-pane-timeline-478]
+    branches: [probe/macos-metal-hal-timeline-478]
 
 permissions:
   actions: read
@@ -64,7 +64,15 @@ jobs:
           mkdir "$build"
           git archive "$PRODUCT_SOURCE" | tar -xf - -C "$build"
           cp scripts/macos_frame_timeline.rs "$build/scripts/"
-          python3 -B scripts/prepare_macos_frame_timeline.py "$build"
+          hal=$(cargo metadata --locked --format-version 1 --filter-platform "$TARGET" \
+            --manifest-path "$build/Cargo.toml" | jq -er '
+              [.packages[] | select(.name == "wgpu-hal" and .version == "30.0.2"
+                and (.source | startswith("registry+"))) | .manifest_path]
+              | if length == 1 then .[0] else error("Expected the pinned Metal backend") end')
+          cp "$build/Cargo.lock" "$RUNNER_TEMP/original-Cargo.lock"
+          python3 -B scripts/prepare_macos_frame_timeline.py "$build" "$(dirname "$hal")"
+          cargo update --offline -p wgpu-hal --manifest-path "$build/Cargo.toml"
+          python3 -B scripts/check_macos_probe_lock.py "$RUNNER_TEMP/original-Cargo.lock" "$build/Cargo.lock"
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
           cargo build --locked --release --target "$TARGET" -p arcforge --manifest-path "$build/Cargo.toml"
           traced="$RUNNER_TEMP/traced/ArcForge.app"
@@ -137,7 +145,7 @@ jobs:
               echo "$trial: the heartbeat stopped before writing its sample" >> "$out/trials.txt"
             fi
           done
-          python3 -B scripts/summarize_macos_frame_timeline.py "$out" --require-event-loop
+          python3 -B scripts/summarize_macos_frame_timeline.py "$out" --require-event-loop --require-metal-hal
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

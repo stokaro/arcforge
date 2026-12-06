@@ -161,9 +161,10 @@ pub(super) fn mark(label: &'static str, widths: Option<[f32; 2]>) {
 
 pub(super) fn flush(component: &str) {
     TRACE.with_borrow_mut(|trace| {
-        if let Some(trace) = trace.take()
-            && let Err(error) = trace.write(component)
-        {
+        let Some(trace) = trace.take() else {
+            return;
+        };
+        if let Err(error) = trace.write(component) {
             eprintln!("ArcForge timeline {component}: {error}");
         }
     });

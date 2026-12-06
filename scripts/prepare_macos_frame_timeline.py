@@ -1,5 +1,6 @@
 """Insert scoped timing probes into a disposable build tree."""
 from pathlib import Path
+import shutil
 import sys
 
 MODULE = """
@@ -23,7 +24,7 @@ def mark(line, label, root):
             indentation + f'if {root} {{ frame_timeline::mark("{label}", None); }}\n' + line)
 
 
-def instrument(root, path, replacements):
+def instrument(root, path, replacements, module=MODULE):
     file = root / path
     text = file.read_text()
     for before, after in replacements:
@@ -31,10 +32,10 @@ def instrument(root, path, replacements):
         if hits != 1:
             raise ValueError(f"{path}: expected one timing boundary, found {hits}: {before!r}")
         text = text.replace(before, after)
-    file.write_text(text + MODULE)
+    file.write_text(text + module)
 
 
-def main(root):
+def main(root, hal_source):
     instrument(root, "apps/arcforge/src/main.rs", [
         (
             "    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {\n",
@@ -175,10 +176,73 @@ def main(root):
             "    pub fn destroy(&mut self) {\n",
             '    pub fn destroy(&mut self) {\n'
             '        #[cfg(target_os = "macos")]\n'
-            '        frame_timeline::flush("metal");\n',
+            '        {\n'
+            '            frame_timeline::flush("metal");\n'
+            '            wgpu::hal::metal::flush_arcforge_frame_timeline();\n'
+            '        }\n',
         ),
     ])
+    instrument_hal(root, hal_source)
+
+
+def instrument_hal(root, source):
+    # Keep the downloaded, checksummed dependency intact. The patch is to the
+    # copy beside the exported app tree, outside the shipped workspace.
+    hal = root.parent / "traced-wgpu-hal"
+    shutil.copytree(source, hal)
+    shutil.copyfile(root / "scripts/macos_frame_timeline.rs", hal / "arcforge_frame_timeline.rs")
+    manifest = root / "Cargo.toml"
+    text = manifest.read_text()
+    patch_table = "[patch.crates-io]\n"
+    if text.count(patch_table) != 1 or "wgpu-hal = {" in text:
+        raise ValueError("The exported workspace already has a wgpu-hal override")
+    manifest.write_text(text.replace(patch_table, patch_table + 'wgpu-hal = { path = "../traced-wgpu-hal" }\n'))
+    instrument(hal, "src/metal/mod.rs", [
+        (
+            '            let command_buffer = self.shared.raw.commandBuffer().unwrap();\n'
+            '            command_buffer.setLabel(Some(ns_string!("(wgpu internal) Present")));\n',
+            '            let command_buffer = {\n'
+            + span('                self.shared.raw.commandBuffer().unwrap()\n', "hal_present_make_command_buffer")
+            + '            };\n'
+            '            command_buffer.setLabel(Some(ns_string!("(wgpu internal) Present")));\n',
+        ),
+        (
+            '            command_buffer.commit();\n\n            if texture.present_with_transaction {\n'
+            '                command_buffer.waitUntilScheduled();\n                texture.drawable.present();\n',
+            '            {\n'
+            + span('                command_buffer.commit();\n', "hal_present_commit")
+            + '            }\n'
+            '            if texture.present_with_transaction {\n'
+            '                {\n'
+            + span('                    command_buffer.waitUntilScheduled();\n', "hal_present_wait_scheduled")
+            + '                }\n'
+            '                {\n'
+            + span('                    texture.drawable.present();\n', "hal_drawable_present")
+            + '                }\n',
+        ),
+    ], module="""
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+mod frame_timeline {
+    use std::{eprintln, format, thread_local, vec::Vec};
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/arcforge_frame_timeline.rs"));
+}
+
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub fn flush_arcforge_frame_timeline() {
+    frame_timeline::flush("metal-hal");
+}
+""")
+    instrument(hal, "src/metal/surface.rs", [
+        (
+            '            render_layer\n                .nextDrawable()\n',
+            '            #[cfg(target_os = "macos")]\n'
+            '            let _timeline = super::frame_timeline::span(true, "hal_next_drawable");\n'
+            '            render_layer\n                .nextDrawable()\n',
+        ),
+    ], module="")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

@@ -8,6 +8,10 @@ import sys
 EVENT_LOOP_PHASES = (
     "repaint_enqueued", "repaint_received", "redraw_requested", "native_redraw_delivered",
 )
+METAL_HAL_PHASES = (
+    "hal_present_make_command_buffer", "hal_present_commit", "hal_present_wait_scheduled",
+    "hal_drawable_present", "hal_next_drawable",
+)
 
 
 def milliseconds(seconds):
@@ -28,12 +32,14 @@ def map_to_unix(report):
     return convert, milliseconds(drift)
 
 
-def read_trace(folder, require_event_loop=False):
+def read_trace(folder, require_event_loop=False, require_metal_hal=False):
     events = []
     calibrations = {}
     components = ["appkit", "workspace", "eframe", "metal"]
     if require_event_loop or (folder / "event-loop.tsv").is_file():
         components.append("event-loop")
+    if require_metal_hal or (folder / "metal-hal.tsv").is_file():
+        components.append("metal-hal")
     for component in components:
         with (folder / f"{component}.tsv").open() as file:
             calibration = dict(line.rstrip().split("=", 1) for line in (next(file), next(file), next(file)))
@@ -54,6 +60,8 @@ def read_trace(folder, require_event_loop=False):
     required_phases = ("redraw", "metal_present", "laid_out_widths", "appkit_toggle_files", "appkit_toggle_inspector")
     if require_event_loop:
         required_phases += EVENT_LOOP_PHASES
+    if require_metal_hal:
+        required_phases += METAL_HAL_PHASES
     if any(not any(event["phase"] == phase for event in events) for phase in required_phases):
         raise ValueError("The traced run omitted a required render or pane phase")
     return sorted(events, key=lambda event: event["start"]), calibrations
@@ -135,7 +143,7 @@ def transition_sample(step, frames, to_unix, ticks, events):
     return sample
 
 
-def main(root, require_event_loop=False):
+def main(root, require_event_loop=False, require_metal_hal=False):
     results = {}
     for folder in sorted(root.glob("trial-*")):
         report_path = folder / "motion.json"
@@ -147,7 +155,9 @@ def main(root, require_event_loop=False):
             to_unix, drift = map_to_unix(report)
             ticks = json.loads((folder / "heartbeat.json").read_text())["ticks"]
             traced = folder.name.endswith("-traced")
-            events, calibrations = read_trace(folder, require_event_loop) if traced else ([], {})
+            events, calibrations = (
+                read_trace(folder, require_event_loop, require_metal_hal) if traced else ([], {})
+            )
             holds = [transition_sample(step, report["frames"], to_unix, ticks, events)
                      for step in report["transitions"]]
             results[folder.name] = {
@@ -173,4 +183,4 @@ def main(root, require_event_loop=False):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), "--require-event-loop" in sys.argv[2:])
+    main(Path(sys.argv[1]), "--require-event-loop" in sys.argv[2:], "--require-metal-hal" in sys.argv[2:])
