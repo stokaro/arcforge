@@ -10,11 +10,17 @@
 //!
 //! A solid archive is therefore decoded once from its start for a whole
 //! selection, as RAR itself extracts it. Members between the wanted ones are
-//! decoded and discarded in a solid archive and skipped without reading in
-//! a non-solid one. An entry asked for out of archive order, or asked for
-//! again, starts a new producer from the start: correct, and as fast as the
-//! format allows, which for a solid archive means decoding the members
-//! before it again.
+//! decoded and discarded in a solid archive, counted as they are decoded,
+//! and skipped without reading in a non-solid one. An entry asked for out
+//! of archive order, or asked for again, starts a new producer from the
+//! start: correct, and as fast as the format allows, which for a solid
+//! archive means decoding the members before it again.
+//!
+//! A producer that is no longer wanted is canceled and left to end by
+//! itself, never waited for: it may be blocked in a read of the archive
+//! that nothing here can wake. It ends at its next write or check and then
+//! drops its handle of the archive and its decoder state; it holds no
+//! temporary file.
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -88,12 +94,42 @@ impl Write for ChannelWriter {
     }
 }
 
+/// Where rars writes a member of a solid archive that it decodes only for
+/// the history of the members after it: the bytes are counted as they are
+/// decoded, so a wait for a later entry shows them advancing, and dropped.
+struct Discarded {
+    decoded: Arc<AtomicU64>,
+    /// A test's stall, which the first write waits in.
+    #[cfg(test)]
+    stall: Option<Arc<test_hooks::Stall>>,
+}
+
+impl Write for Discarded {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        #[cfg(test)]
+        if let Some(stall) = self.stall.take() {
+            stall.hold();
+        }
+        self.decoded
+            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// One controlled extraction on its own thread.
 struct Producer {
     receiver: Option<Receiver<Message>>,
     /// Observes the caller's token; cancelling it stops this producer only.
     own: ReadCancellation,
+    /// Never joined; see the module's notes.
     thread: Option<JoinHandle<()>>,
+    /// A test's stall, which takes the thread when this producer drops.
+    #[cfg(test)]
+    stall: Option<Arc<test_hooks::Stall>>,
     /// The last member index whose bytes or verdict arrived.
     position: Option<usize>,
     /// The members this producer will deliver.
@@ -104,8 +140,8 @@ struct Producer {
 }
 
 impl Producer {
-    /// `discarded` counts, by their recorded size, the members rars decodes
-    /// only for the history of the wanted ones.
+    /// `discarded` counts the bytes of the members rars decodes only for
+    /// the history of the wanted ones, as it decodes them.
     fn spawn(
         session: &RarSession,
         wanted: BTreeSet<usize>,
@@ -125,6 +161,10 @@ impl Producer {
         let token = own.clone();
         let set = wanted.clone();
         let (sender, receiver) = mpsc::sync_channel(CHANNEL_CHUNKS);
+        #[cfg(test)]
+        let stall = test_hooks::stall_for(&session.path);
+        #[cfg(test)]
+        let mut first_stall = stall.clone();
         let thread = thread::Builder::new()
             .name("rar-extract".into())
             .spawn(move || {
@@ -213,17 +253,16 @@ impl Producer {
                             buffer: Vec::new(),
                             sender: sender.clone(),
                         })))
+                    } else if solid && has_data(member) {
+                        // rars decodes it for the history of the members
+                        // after it, as it would to skip it, into a writer
+                        // that counts its bytes.
+                        Ok(ExtractionDecision::Extract(Box::new(Discarded {
+                            decoded: Arc::clone(&discarded),
+                            #[cfg(test)]
+                            stall: first_stall.take(),
+                        })))
                     } else {
-                        if solid && has_data(member) {
-                            // rars decodes it for the history of the members
-                            // after it.
-                            let size = member.meta.unpacked_size;
-                            let _ = discarded.try_update(
-                                Ordering::Relaxed,
-                                Ordering::Relaxed,
-                                |total| Some(total.saturating_add(size)),
-                            );
-                        }
                         Ok(ExtractionDecision::Skip)
                     }
                 });
@@ -238,6 +277,8 @@ impl Producer {
             receiver: Some(receiver),
             own,
             thread: Some(thread),
+            #[cfg(test)]
+            stall,
             position: None,
             wanted,
             ended: false,
@@ -282,9 +323,16 @@ impl Drop for Producer {
         // Dropping the receiver fails the producer's next send, so a writer
         // blocked on a full channel returns at once.
         self.receiver.take();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        // The thread is not joined: a canceled read returns now, and the
+        // thread ends at its next write or check, even when it is blocked
+        // in a read of the archive.
+        let thread = self.thread.take();
+        #[cfg(test)]
+        if let Some(stall) = &self.stall {
+            stall.left_running(thread);
+            return;
         }
+        drop(thread);
     }
 }
 
@@ -378,7 +426,7 @@ impl<'a> RarEntries<'a> {
             .as_ref()
             .is_none_or(|producer| !producer.can_deliver(index))
         {
-            // Stop the old producer before the new one reads the source.
+            // Cancel the old producer before the new one reads the source.
             self.producer = None;
             let mut wanted: BTreeSet<usize> = if self.pending.contains(&index) {
                 self.pending.range(index..).copied().collect()
@@ -771,7 +819,10 @@ impl EntryStream for RarEntries<'_> {
 #[cfg(test)]
 pub(in crate::archive) mod test_hooks {
     use std::cell::Cell;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Condvar, Mutex, PoisonError};
+    use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
     thread_local! {
@@ -789,6 +840,80 @@ pub(in crate::archive) mod test_hooks {
     impl Drop for ProducerAhead {
         fn drop(&mut self) {
             AHEAD.set(false);
+        }
+    }
+
+    /// The next producer of the archive at a path stops in its first write
+    /// of a member it decodes only for the history, as in a read of a
+    /// stalled share, and stays there without looking at Cancel until the
+    /// test releases it. When it drops, its thread is kept here.
+    #[derive(Default)]
+    pub(in crate::archive) struct Stall {
+        state: Mutex<StallState>,
+        changed: Condvar,
+    }
+
+    #[derive(Default)]
+    struct StallState {
+        stalled: bool,
+        released: bool,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    static STALLS: Mutex<Vec<(PathBuf, Arc<Stall>)>> = Mutex::new(Vec::new());
+
+    /// Stall the next producer of the archive at `path`.
+    pub(in crate::archive) fn stall_producer(path: &Path) -> Arc<Stall> {
+        let stall = Arc::new(Stall::default());
+        let mut stalls = STALLS.lock().unwrap_or_else(PoisonError::into_inner);
+        stalls.retain(|(armed, _)| armed != path);
+        stalls.push((path.to_path_buf(), Arc::clone(&stall)));
+        stall
+    }
+
+    pub(super) fn stall_for(path: &Path) -> Option<Arc<Stall>> {
+        let mut stalls = STALLS.lock().unwrap_or_else(PoisonError::into_inner);
+        let index = stalls.iter().position(|(armed, _)| armed == path)?;
+        Some(stalls.swap_remove(index).1)
+    }
+
+    impl Stall {
+        fn state(&self) -> std::sync::MutexGuard<'_, StallState> {
+            self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        pub(super) fn hold(&self) {
+            let mut state = self.state();
+            state.stalled = true;
+            self.changed.notify_all();
+            drop(
+                self.changed
+                    .wait_while(state, |state| !state.released)
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
+        }
+
+        pub(super) fn left_running(&self, thread: Option<JoinHandle<()>>) {
+            self.state().thread = thread;
+        }
+
+        /// Wait up to `limit` for the producer to stop; whether it did.
+        pub(in crate::archive) fn wait_stalled(&self, limit: Duration) -> bool {
+            let (state, _) = self
+                .changed
+                .wait_timeout_while(self.state(), limit, |state| !state.stalled)
+                .unwrap_or_else(PoisonError::into_inner);
+            state.stalled
+        }
+
+        pub(in crate::archive) fn release(&self) {
+            self.state().released = true;
+            self.changed.notify_all();
+        }
+
+        /// The producer's thread, once the producer dropped.
+        pub(in crate::archive) fn take_thread(&self) -> Option<JoinHandle<()>> {
+            self.state().thread.take()
         }
     }
 

@@ -1600,8 +1600,19 @@ fn apple_double_name(member: &Member) -> bool {
         && leaf.starts_with(b"._")
 }
 
-/// How far a listing is: source bytes read and members found.
-pub(super) type ListProgress<'a> = &'a mut dyn FnMut(u64, u64);
+/// How far a listing is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Listed {
+    /// Bytes of the source file read: compressed bytes of a compressed TAR.
+    pub source: u64,
+    /// Bytes of the TAR passed: the decoded bytes of a compressed TAR.
+    pub tar: u64,
+    /// Members found.
+    pub members: u64,
+}
+
+/// Where a listing reports how far it is.
+pub(super) type ListProgress<'a> = &'a mut dyn FnMut(Listed);
 
 /// A listing reports after a member once the source has advanced this many
 /// bytes since the last report (one read of the decoder), or once it has
@@ -1616,7 +1627,8 @@ const REPORT_MEMBERS: u64 = 1024;
 ///
 /// A member's data is passed in the input's skip steps, with a report after
 /// each, so that one huge member of a compressed TAR, decoded to be passed,
-/// shows the source advancing and stops between steps when canceled.
+/// shows the source and the decoded bytes advancing and stops between steps
+/// when canceled.
 ///
 /// Damage, a header or a decoder failure, ends the listing with the members
 /// read before it, as tar lists them, and records where and why. Damage
@@ -1693,7 +1705,11 @@ pub(super) fn list(
                 if left > 0 {
                     let at = input.source_position();
                     reported = (at, members.len() as u64);
-                    progress(at, members.len() as u64);
+                    progress(Listed {
+                        source: at,
+                        tar: input.position(),
+                        members: members.len() as u64,
+                    });
                 }
             }
             Ok(())
@@ -1715,7 +1731,11 @@ pub(super) fn list(
             || found.saturating_sub(reported.1) >= REPORT_MEMBERS
         {
             reported = (at, found);
-            progress(at, found);
+            progress(Listed {
+                source: at,
+                tar: input.position(),
+                members: found,
+            });
         }
     }
     if to_end && damage.is_none() {
@@ -1731,7 +1751,11 @@ pub(super) fn list(
         }
     }
     members.seal()?;
-    progress(input.source_position(), members.len() as u64);
+    progress(Listed {
+        source: input.source_position(),
+        tar: input.position(),
+        members: members.len() as u64,
+    });
     let (end, end_offset) = match &damage {
         Some(damage) if walker.end.is_none() => (End::Missing, damage.offset),
         _ => (walker.end.unwrap_or(End::Missing), walker.end_offset),

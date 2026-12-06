@@ -2891,11 +2891,11 @@ fn decoding_the_members_before_an_entry_reports_progress_and_can_be_canceled() {
         .unwrap()
         .id;
 
-    // Before any byte of b.zip arrives, the stream reports the members it
-    // decodes to reach it, and a cancellation then stops it. The second
-    // round starts waiting for b.zip only once the producer has counted
-    // those members, as on a loaded machine, where the report was once
-    // never made.
+    // Before any byte of b.zip arrives, the stream reports the bytes of the
+    // members it decodes to reach it, as they are decoded, and a
+    // cancellation then stops it. The second round starts waiting for b.zip
+    // only once the producer has decoded some of those members, as on a
+    // loaded machine, where the report was once never made.
     for ahead in [false, true] {
         let _ahead = ahead.then(crate::archive::rar::stream_test_hooks::producer_ahead);
         let cancel = CancellationToken::new();
@@ -2913,9 +2913,16 @@ fn decoding_the_members_before_an_entry_reports_progress_and_can_be_canceled() {
             matches!(result, Err(ArchiveError::Cancelled)),
             "ahead {ahead}: {result:?}"
         );
-        assert_eq!(seen, SOLID_PREFIX as u64, "ahead {ahead}");
+        assert!(
+            seen > 0 && seen <= SOLID_PREFIX as u64,
+            "ahead {ahead}: {seen}"
+        );
         assert!(sink.is_empty(), "ahead {ahead}");
-        assert_eq!(stream.totals().bytes_discarded, SOLID_PREFIX as u64);
+        let discarded = stream.totals().bytes_discarded;
+        assert!(
+            discarded >= seen && discarded <= SOLID_PREFIX as u64,
+            "ahead {ahead}: {discarded}"
+        );
         drop(stream);
         eprintln!(
             "solid prefix canceled after {:?} (ahead {ahead})",
@@ -2934,6 +2941,151 @@ fn decoding_the_members_before_an_entry_reports_progress_and_can_be_canceled() {
         "{:?}",
         budget.usage()
     );
+}
+
+/// Opening an entry of a solid RAR as an archive, as `--inner` does,
+/// reports the members decoded before it apart from the entry's bytes, and
+/// before them (#564).
+#[test]
+fn opening_an_entry_of_a_solid_rar_reports_the_members_decoded_before_it() {
+    let prefix = 4 << 20;
+    let folder = Folder::new();
+    let path = solid_rar(&folder, prefix);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let wanted = entry(&parent, "b.zip");
+    let size = parent.entries[wanted as usize].size;
+    let samples: Arc<std::sync::Mutex<Vec<OpenProgress>>> = Arc::default();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.progress = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::every_report(move |sample| samples.lock().unwrap().push(sample))
+    };
+    let child = builtin_registry()
+        .open_nested(&parent, wanted, &request)
+        .unwrap();
+    assert_eq!(child.entries.len(), 1);
+    let samples = samples.lock().unwrap();
+    let copying: Vec<OpenProgress> = samples
+        .iter()
+        .copied()
+        .filter(|sample| sample.phase == OpenPhase::Copying)
+        .collect();
+    assert_decoded_before_the_entry(&copying, prefix as u64, size);
+}
+
+/// What a copy of an entry after `prefix` decoded bytes of a solid block
+/// reports: the decoded bytes, while nothing of the entry is written yet,
+/// then the entry's `size` bytes with the whole prefix decoded.
+fn assert_decoded_before_the_entry(copying: &[OpenProgress], prefix: u64, size: u64) {
+    let first_written = copying
+        .iter()
+        .position(|sample| sample.bytes > 0)
+        .unwrap_or_else(|| panic!("the copy wrote nothing: {copying:?}"));
+    let before = &copying[..first_written];
+    assert!(
+        before
+            .iter()
+            .any(|sample| sample.decoded_bytes > 0 && sample.decoded_bytes <= prefix),
+        "{copying:?}"
+    );
+    assert!(
+        before
+            .windows(2)
+            .all(|pair| pair[0].decoded_bytes <= pair[1].decoded_bytes),
+        "{before:?}"
+    );
+    assert!(
+        copying
+            .iter()
+            .all(|sample| sample.total_bytes == Some(size) && sample.total_decoded_bytes.is_none()),
+        "{copying:?}"
+    );
+    let last = copying.last().unwrap();
+    assert_eq!((last.bytes, last.decoded_bytes), (size, prefix), "{last:?}");
+}
+
+/// Cancel while the RAR producer is blocked in a call that does not look
+/// at Cancel, as in a read of a share that stopped answering, returns at
+/// once: the producer is left to end by itself. It ends when the block is
+/// released, and then lets the archive go (#564).
+#[test]
+fn a_canceled_rar_read_returns_while_its_producer_is_blocked() {
+    use crate::archive::rar::stream_test_hooks::stall_producer;
+    use std::sync::mpsc;
+    let folder = Folder::new();
+    let path = solid_rar(&folder, 1 << 20);
+    let parent = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let wanted = entry(&parent, "b.zip");
+    let stall = stall_producer(&path);
+    let cancel = CancellationToken::new();
+    let (returned, after_return) = mpsc::channel::<()>();
+    // Cancel once the producer is blocked. A producer joined on drop would
+    // hold the read until the block ends: release it after ten seconds so
+    // that the test then fails rather than hangs.
+    let canceler = {
+        let stall = Arc::clone(&stall);
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            assert!(stall.wait_stalled(Duration::from_secs(60)), "no stall");
+            let canceled = Instant::now();
+            cancel.cancel();
+            if after_return.recv_timeout(Duration::from_secs(10)).is_err() {
+                stall.release();
+            }
+            canceled
+        })
+    };
+    let mut stream = begin_stream(&parent, &StreamLimits::user_started(), &cancel).unwrap();
+    stream
+        .preflight_entries(&mut std::iter::once(wanted))
+        .unwrap();
+    let result = stream.copy_entry(wanted, &mut Vec::new(), &mut |_| {});
+    drop(stream);
+    let back = Instant::now();
+    let _ = returned.send(());
+    let canceled = canceler.join().unwrap();
+    assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
+    let waited = back.duration_since(canceled);
+    eprintln!("canceled RAR read returned after {waited:?}");
+    assert!(waited < Duration::from_millis(100), "{waited:?}");
+    let producer = stall.take_thread().expect("the producer was left running");
+    assert!(!producer.is_finished(), "the producer ended while blocked");
+    // The blocked producer still holds its handle of the archive, after
+    // the document let go of its own.
+    drop(parent);
+    #[cfg(target_os = "linux")]
+    assert!(open_handles(&path) > 0);
+    stall.release();
+    let (ended, end) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = ended.send(producer.join());
+    });
+    end.recv_timeout(Duration::from_secs(30))
+        .expect("the producer did not end after its block")
+        .expect("the producer panicked");
+    #[cfg(target_os = "linux")]
+    assert_eq!(open_handles(&path), 0, "the producer kept the archive open");
+}
+
+/// How many of this process's open files are `path`, from the list Linux
+/// keeps in /proc.
+#[cfg(target_os = "linux")]
+fn open_handles(path: &Path) -> usize {
+    let path = fs::canonicalize(path).unwrap();
+    fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|link| fs::read_link(link.ok()?.path()).ok())
+        .filter(|target| *target == path)
+        .count()
 }
 
 /// Run `work` on a thread and fail if it has not returned within ten

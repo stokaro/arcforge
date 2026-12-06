@@ -55,7 +55,10 @@ Opening is work the user started, so it has no entry, metadata, read or
 time limit (`ArchiveLimits::user_started()`). It reports through the shared
 open progress, as ZIP and RAR do: while the headers are read, the members
 found and how far into the file the reading has come (compressed bytes for
-a compressed TAR); then the names, while the listing is built. The same
+a compressed TAR, and apart from them the TAR bytes decoded, which have no
+total: “3.0 MiB of 10.0 MiB · 45.0 MiB decoded”,
+[#564](https://github.com/stokaro/arcforge/issues/564)); then the names,
+while the listing is built. The same
 pass over the members computes the archive's revision, so no pass without
 reports follows the names ([#563](https://github.com/stokaro/arcforge/issues/563)). A report
 follows every 64 KiB of the file or 1,024 members, and the status shows at
@@ -128,7 +131,10 @@ Preview, Hash, Test and Extract read members through one session. In a raw
 TAR each member is a seek away. In a compressed TAR the stream is decoded
 from its start to the member; members asked for in archive order are read in
 one pass, and extraction stops after the last selected member, before the
-rest of the stream.
+rest of the stream. The decoded bytes passed to reach a member are reported
+in 1 MiB steps, before any byte of the member: as decoded bytes of the
+member's offset in a preview, and as bytes decoded and discarded in an
+extraction, a test or the copy of a member opened as an archive (#564).
 
 A TAR records no checksum of a member's data, so a preview is not reported
 as CRC-checked and extraction reports members unverified. Test reads every

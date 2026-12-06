@@ -21,8 +21,9 @@ use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
 use super::super::{
     AppleDoubleContent, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveStream, CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy,
-    FormatDetail, ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview,
-    SkipReason, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
+    FormatDetail, OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties,
+    Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry, WorkProgressSink,
 };
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
@@ -238,16 +239,20 @@ impl Reader {
     }
 
     /// Position the input at `member`'s first header record, check that the
-    /// records are the ones listed, and leave it at the content.
+    /// records are the ones listed, and leave it at the content. A
+    /// compressed TAR decodes the bytes before the content to pass them;
+    /// `passed` hears how many, after every skip step and once at the
+    /// content, so a caller can report them and the work done for them.
     fn seek_member(
         &mut self,
         session: &TarSession,
         member: &Member,
+        passed: &mut dyn FnMut(u64),
     ) -> Result<&mut dyn TarInput, ArchiveError> {
-        let input: &mut dyn TarInput = match self {
+        let (input, decoded_from): (&mut dyn TarInput, _) = match self {
             Self::Raw(input) => {
                 input.seek_to(member.header_offset)?;
-                input
+                (input, None)
             }
             Self::Pipe {
                 format,
@@ -267,11 +272,18 @@ impl Reader {
                     *pipe = Some(PipeInput::spawn(session.reopen()?, *format, &next)?);
                 }
                 let pipe = pipe.as_mut().expect("started above");
-                let gap = member.header_offset - pipe.position();
-                if pipe.skip(gap)? != gap {
-                    return Err(ArchiveError::SourceChanged);
+                let from = pipe.position();
+                let gap = member.header_offset - from;
+                let mut left = gap;
+                while left > 0 {
+                    let step = left.min(pipe.skip_step());
+                    if pipe.skip(step)? != step {
+                        return Err(ArchiveError::SourceChanged);
+                    }
+                    left -= step;
+                    passed(gap - left);
                 }
-                pipe
+                (pipe, Some(from))
             }
         };
         let mut left = member.data_offset - member.header_offset;
@@ -291,6 +303,9 @@ impl Reader {
         let map = member.content_offset() - member.data_offset;
         if input.skip(map)? != map {
             return Err(ArchiveError::SourceChanged);
+        }
+        if let Some(from) = decoded_from {
+            passed(input.position() - from);
         }
         Ok(input)
     }
@@ -476,9 +491,23 @@ impl ArchiveSession for TarSession {
     fn preview(
         &self,
         entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_progress(entry, policy, limits, cancel, &OpenProgressSink::default())
+    }
+
+    /// The bytes read, as Copying of the member's size; for a compressed
+    /// TAR, apart from them, the bytes decoded to reach the member, of the
+    /// member's offset in the TAR.
+    fn preview_with_progress(
+        &self,
+        entry: EntryId,
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<Vec<u8>, ArchiveError> {
         let Some(member) = self.content_member(entry)? else {
             return Err(ArchiveError::Unsupported(
@@ -502,10 +531,21 @@ impl ArchiveSession for TarSession {
             memory: limits.decoder_memory,
             recorded_size: self.recorded_size(),
         })?;
-        let input = reader.seek_member(self, &member)?;
+        // A preview decodes from the start of the stream.
+        let to_reach = self.outer.is_some().then(|| member.content_offset());
+        let copying = |read: usize, decoded: u64| {
+            OpenProgress::bytes(OpenPhase::Copying, read as u64, Some(member.size))
+                .decoded(decoded, to_reach)
+        };
+        let mut decoded = 0;
+        let input = reader.seek_member(self, &member, &mut |passed| {
+            decoded = passed;
+            progress.report(copying(0, passed));
+        })?;
         let mut bytes = Vec::with_capacity(member.size as usize);
         parse::copy_content(input, &member, &self.listing.maps, &mut |chunk| {
             bytes.extend_from_slice(chunk);
+            progress.report(copying(bytes.len(), decoded));
             Ok(())
         })?;
         cancel.check()?;
@@ -635,22 +675,37 @@ impl TarEntries<'_> {
             return Err(error.clone());
         }
         let before = self.totals.bytes_written;
+        let entry_size = if content { member.size } else { 0 };
         let mut counting = Counting {
             sink,
             written: 0,
             limit: self.limits.max_entry_bytes,
             limit_name: "per-entry streamed output bytes",
         };
+        // A compressed TAR decodes what comes before the member to pass it,
+        // like the members before an entry in a solid archive.
+        let discarded_before = self.totals.bytes_discarded;
+        let mut discarded = 0;
         let result = (|| {
-            let input = self.reader.seek_member(session, &member)?;
+            let input = self.reader.seek_member(session, &member, &mut |passed| {
+                discarded = passed;
+                progress(StreamProgress {
+                    entry_id: entry,
+                    bytes_discarded: discarded_before + passed,
+                    entry_bytes_written: 0,
+                    total_bytes_written: before,
+                    entry_size,
+                });
+            })?;
             if !content {
                 return Ok(0);
             }
+            let discarded = discarded_before + discarded;
             parse::copy_content(input, &member, &session.listing.maps, &mut |chunk| {
                 counting.write(chunk)?;
                 progress(StreamProgress {
                     entry_id: entry,
-                    bytes_discarded: 0,
+                    bytes_discarded: discarded,
                     entry_bytes_written: counting.written,
                     total_bytes_written: before + counting.written,
                     entry_size: member.size,
@@ -658,6 +713,7 @@ impl TarEntries<'_> {
                 Ok(())
             })
         })();
+        self.totals.bytes_discarded = discarded_before + discarded;
         self.totals.bytes_written += counting.written;
         self.totals.bytes_read = self.reader.bytes_read();
         match result {

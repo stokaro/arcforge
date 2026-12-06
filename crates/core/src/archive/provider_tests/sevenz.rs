@@ -427,6 +427,98 @@ fn a_7z_opens_inside_a_zip_and_a_zip_inside_a_solid_7z() {
     );
 }
 
+/// Opening an entry of a solid 7z as an archive, as `--inner` does,
+/// reports the members decoded before it in its block apart from the
+/// entry's bytes, and before them; a preview of it does too, of the sizes
+/// the header records for those members (#564).
+#[test]
+fn an_entry_of_a_solid_block_reports_the_members_decoded_before_it() {
+    use std::sync::{Arc, Mutex};
+    let padding = vec![b'p'; 4 << 20];
+    let prefix = padding.len() as u64;
+    let zip = zip_fixture(&[EntryFixture::stored(b"a.txt", b"alpha\n")], b"");
+    let size = zip.bytes.len() as u64;
+    let outer = sevenz_of(&[("padding.bin", &padding), ("inner.zip", &zip.bytes)]);
+    let file = TempArchive::new(&outer);
+    let parent = file.open();
+    let samples: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::every_report(move |sample| samples.lock().unwrap().push(sample))
+    };
+    let copying = || -> Vec<OpenProgress> {
+        std::mem::take(&mut *samples.lock().unwrap())
+            .into_iter()
+            .filter(|sample| sample.phase == OpenPhase::Copying)
+            .collect()
+    };
+    let before_the_entry = |reports: &[OpenProgress]| -> usize {
+        let first_written = reports
+            .iter()
+            .position(|sample| sample.bytes > 0)
+            .unwrap_or_else(|| panic!("nothing of the entry: {reports:?}"));
+        let before = &reports[..first_written];
+        assert!(
+            before
+                .windows(2)
+                .all(|pair| pair[0].decoded_bytes <= pair[1].decoded_bytes),
+            "{before:?}"
+        );
+        assert_eq!(
+            before.last().map(|sample| sample.decoded_bytes),
+            Some(prefix)
+        );
+        let last = reports.last().unwrap();
+        assert_eq!((last.bytes, last.decoded_bytes), (size, prefix), "{last:?}");
+        assert!(
+            reports
+                .iter()
+                .all(|sample| sample.total_bytes == Some(size))
+        );
+        first_written
+    };
+
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.progress = sink.clone();
+    let child = builtin_registry()
+        .open_nested(&parent, 1, &request)
+        .unwrap();
+    assert_eq!(child.entries[0].name.display, "a.txt");
+    let reports = copying();
+    // The block decodes in 64 KiB chunks, each reported.
+    assert!(before_the_entry(&reports) >= 16, "{reports:?}");
+    assert!(
+        reports
+            .iter()
+            .all(|sample| sample.total_decoded_bytes.is_none())
+    );
+
+    // A preview's size limit holds the prefix too.
+    let preview_limits = ArchiveLimits {
+        max_preview_bytes: 2 * prefix,
+        ..ArchiveLimits::user_started()
+    };
+    let payload = preview_entry_payload_with_progress(
+        &parent,
+        1,
+        &preview_limits,
+        &CancellationToken::new(),
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(payload.bytes.as_slice(), zip.bytes.as_slice());
+    let reports = copying();
+    assert!(before_the_entry(&reports) >= 16, "{reports:?}");
+    assert!(
+        reports
+            .iter()
+            .all(|sample| sample.total_decoded_bytes == Some(prefix))
+    );
+}
+
 /// A failed 7z attempt is charged what it read, not one pass of its file,
 /// so under a script's read limit the rest of the budget is left (#458):
 /// a stored 7z of 2 MiB whose header is damaged reads its start header

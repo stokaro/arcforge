@@ -184,11 +184,22 @@ fn a_huge_compressed_member_reports_the_source_while_it_is_passed() {
     )
     .unwrap();
     let mut reports = Vec::new();
-    let listing = parse::list(&mut input, unlimited(), true, &mut |bytes, members| {
-        reports.push((bytes, members));
+    let mut decoded = Vec::new();
+    let listing = parse::list(&mut input, unlimited(), true, &mut |at| {
+        reports.push((at.source, at.members));
+        decoded.push(at.tar);
     })
     .unwrap();
     assert_eq!(listing.members.len(), 2);
+    // The decoded position moves with the source, apart from it.
+    assert!(
+        decoded.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{decoded:?}"
+    );
+    assert_eq!(
+        decoded.last().copied(),
+        Some(super::super::input::TarInput::position(&input))
+    );
     // While the first member is passed nothing is complete, and the
     // compressed position moves through it.
     let during: Vec<u64> = reports
@@ -241,6 +252,155 @@ fn opening_a_huge_compressed_member_shows_reading_before_the_member_ends() {
         "{first:?}"
     );
     assert_eq!(first.total_bytes, Some(bytes.len() as u64));
+}
+
+/// A compressed TAR's open reports the TAR it decodes apart from the
+/// compressed bytes it reads, with no total, as the stream does not record
+/// its decoded size before its end (#564).
+#[test]
+fn opening_a_compressed_tar_reports_decoded_bytes_apart_from_the_file() {
+    let tar = one_huge_member(8 * 1024 * 1024);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&tar).unwrap();
+    let bytes = encoder.finish().unwrap();
+    let folder = Folder::new();
+    let path = folder.write("huge.tar.gz", &bytes);
+    let samples: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::every_report(move |sample| samples.lock().unwrap().push(sample))
+    };
+    open_archive_with_progress(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    let samples = samples.lock().unwrap();
+    let reading: Vec<&OpenProgress> = samples
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Reading)
+        .collect();
+    // Inside the huge member the decoded bytes go on in 1 MiB steps, far
+    // past the few compressed bytes they come from.
+    let inside: Vec<&&OpenProgress> = reading
+        .iter()
+        .filter(|sample| sample.entries == 0 && sample.decoded_bytes > 0)
+        .collect();
+    assert!(inside.len() >= 4, "{reading:?}");
+    assert!(
+        inside
+            .iter()
+            .any(|sample| sample.decoded_bytes > sample.bytes),
+        "{inside:?}"
+    );
+    assert!(
+        reading
+            .windows(2)
+            .all(|pair| pair[0].decoded_bytes <= pair[1].decoded_bytes),
+        "{reading:?}"
+    );
+    assert!(
+        reading
+            .iter()
+            .all(|sample| sample.total_decoded_bytes.is_none())
+    );
+    let last = reading.last().unwrap();
+    assert_eq!(last.bytes, bytes.len() as u64);
+    assert_eq!(last.decoded_bytes, tar.len() as u64);
+}
+
+/// A preview of the last member of a compressed TAR decodes everything
+/// before it, and says so as it goes, before any byte of the member, of
+/// the member's offset in the TAR (#564). An extraction of it reports the
+/// same bytes as decoded to reach it.
+#[test]
+fn reaching_the_last_member_of_a_compressed_tar_reports_the_bytes_decoded() {
+    use super::super::super::{
+        StreamLimits, begin_stream, open_archive, preview_entry_payload_with_progress,
+    };
+    let tar = one_huge_member(8 * 1024 * 1024);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&tar).unwrap();
+    let folder = Folder::new();
+    let path = folder.write("late.tar.gz", &encoder.finish().unwrap());
+    let cancel = CancellationToken::new();
+    let snapshot = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &cancel,
+    )
+    .unwrap();
+    let after = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == "after.txt")
+        .unwrap()
+        .id;
+    let contents = b"after the huge member\n";
+    // The member's own header and the huge member before it.
+    let offset = (512 + 8 * 1024 * 1024 + 512) as u64;
+    let samples: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::every_report(move |sample| samples.lock().unwrap().push(sample))
+    };
+    let payload = preview_entry_payload_with_progress(
+        &snapshot,
+        after,
+        &ArchiveLimits::user_started(),
+        &cancel,
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(payload.bytes.as_slice(), contents);
+    let samples = samples.lock().unwrap();
+    assert!(
+        samples
+            .iter()
+            .all(|sample| sample.phase == OpenPhase::Copying
+                && sample.total_bytes == Some(contents.len() as u64)
+                && sample.total_decoded_bytes == Some(offset))
+    );
+    let first_read = samples
+        .iter()
+        .position(|sample| sample.bytes > 0)
+        .expect("the member was read");
+    let before = &samples[..first_read];
+    assert!(before.len() >= 8, "{before:?}");
+    assert!(before[0].decoded_bytes > 0 && before[0].decoded_bytes < offset);
+    assert!(
+        before
+            .windows(2)
+            .all(|pair| pair[0].decoded_bytes < pair[1].decoded_bytes),
+        "{before:?}"
+    );
+    assert_eq!(before.last().unwrap().decoded_bytes, offset);
+    let last = samples.last().unwrap();
+    assert_eq!(
+        (last.bytes, last.decoded_bytes),
+        (contents.len() as u64, offset)
+    );
+
+    let mut stream = begin_stream(&snapshot, &StreamLimits::user_started(), &cancel).unwrap();
+    let mut reports = Vec::new();
+    let mut sink = Vec::new();
+    stream
+        .copy_entry(after, &mut sink, &mut |report| reports.push(report))
+        .unwrap();
+    assert_eq!(sink, contents);
+    let first_written = reports
+        .iter()
+        .position(|report| report.entry_bytes_written > 0)
+        .unwrap();
+    assert!(first_written >= 8, "{reports:?}");
+    assert!(reports[0].bytes_discarded > 0);
+    assert_eq!(reports.last().unwrap().bytes_discarded, offset);
+    assert_eq!(stream.finish().unwrap().bytes_discarded, offset);
 }
 
 #[test]
@@ -303,8 +463,8 @@ fn a_listing_of_many_small_members_reports_as_members_are_found() {
     )
     .unwrap();
     let mut reports = Vec::new();
-    parse::list(&mut input, unlimited(), true, &mut |_, members| {
-        reports.push(members);
+    parse::list(&mut input, unlimited(), true, &mut |at| {
+        reports.push(at.members);
     })
     .unwrap();
     // At least one report for each thousand members, not one for each few
@@ -327,7 +487,7 @@ fn list_on_thread(
     let mut input = PipeInput::spawn_reader(reader, StreamFormat::Gzip, budget, None).unwrap();
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let result = parse::list(&mut input, unlimited(), true, &mut |_, _| {}).map(|_| ());
+        let result = parse::list(&mut input, unlimited(), true, &mut |_| {}).map(|_| ());
         let ended = Instant::now();
         drop(input);
         let _ = sender.send((result, ended));
@@ -425,11 +585,14 @@ fn measure_throttled(scenario: &str, bytes: Vec<u8>, chunk: usize, delay: Durati
         None,
     )
     .unwrap();
-    let result = parse::list(&mut input, unlimited(), true, &mut |bytes, entries| {
-        sink.report(OpenProgress {
-            entries,
-            ..OpenProgress::bytes(OpenPhase::Reading, bytes, Some(total))
-        });
+    let result = parse::list(&mut input, unlimited(), true, &mut |at| {
+        sink.report(
+            OpenProgress {
+                entries: at.members,
+                ..OpenProgress::bytes(OpenPhase::Reading, at.source, Some(total))
+            }
+            .decoded(at.tar, None),
+        );
     })
     .map(|listing| listing.members.len());
     let outcome = match &result {

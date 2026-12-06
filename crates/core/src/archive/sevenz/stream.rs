@@ -13,7 +13,8 @@ use super::super::source::SourceWindow;
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, DecoderMemory,
     DownloadMark, EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
-    ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
+    OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties, StreamLimits,
+    StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::{
     Binding, BlockLayout, BudgetReader, Filter, Method, Session, SourceStamp, invalid, kind,
@@ -26,6 +27,17 @@ const CHUNK_BYTES: usize = 64 * 1024;
 const FILTER_LOOKAHEAD: u64 = 16;
 
 impl Session {
+    /// The bytes of the entries before `index` in its solid block
+    /// `layout`, which a read of it decodes first.
+    fn prefix_bytes(&self, layout: &BlockLayout, index: usize) -> u64 {
+        self.archive
+            .files
+            .get(layout.first_entry..index)
+            .unwrap_or_default()
+            .iter()
+            .fold(0_u64, |total, file| total.saturating_add(file.size))
+    }
+
     fn open_reader(
         &self,
         binding: Binding<'_>,
@@ -174,13 +186,7 @@ impl ArchiveSession for Session {
         // A solid entry decodes every entry before it in its block, and a
         // BCJ filter reads a little ahead. The preview's size limit holds
         // all of it.
-        let prefix = self
-            .archive
-            .files
-            .get(layout.first_entry..index)
-            .unwrap_or_default()
-            .iter()
-            .fold(0_u64, |total, file| total.saturating_add(file.size));
+        let prefix = self.prefix_bytes(layout, index);
         let lookahead = match layout.decoder.as_ref().ok().and_then(|spec| spec.filter) {
             Some(Filter::X86 | Filter::Arm64) => FILTER_LOOKAHEAD,
             _ => 0,
@@ -218,9 +224,22 @@ impl ArchiveSession for Session {
     fn preview(
         &self,
         id: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_progress(id, policy, limits, cancel, &OpenProgressSink::default())
+    }
+
+    /// The entry's bytes, as Copying of its size, and apart from them the
+    /// entries before it in its solid block, decoded of their sizes.
+    fn preview_with_progress(
+        &self,
+        id: EntryId,
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<Vec<u8>, ArchiveError> {
         self.check_entry(EntryAccess::Preview, id)?;
         // A preview reads the header again; work the user did not start
@@ -230,7 +249,9 @@ impl ArchiveSession for Session {
                 "snapshot exceeds operation metadata limits".into(),
             ));
         }
-        let (_, record) = self.entry(id)?;
+        let (index, record) = self.entry(id)?;
+        let to_reach = self.archive.stream_map.file_block_index[index]
+            .map(|block| self.prefix_bytes(&self.blocks[block], index));
         let preview_limits = StreamLimits {
             max_entries: 1,
             max_entry_bytes: limits.max_preview_bytes,
@@ -254,7 +275,16 @@ impl ArchiveSession for Session {
         bytes
             .try_reserve_exact(count)
             .map_err(|_| ArchiveError::LimitExceeded("7z preview allocation".into()))?;
-        entries.copy_entry(id, &mut bytes, &mut |_| {})?;
+        entries.copy_entry(id, &mut bytes, &mut |at| {
+            progress.report(
+                OpenProgress::bytes(
+                    OpenPhase::Copying,
+                    at.entry_bytes_written,
+                    Some(record.size),
+                )
+                .decoded(at.bytes_discarded, to_reach),
+            );
+        })?;
         Box::new(entries).finish()?;
         Ok(bytes)
     }

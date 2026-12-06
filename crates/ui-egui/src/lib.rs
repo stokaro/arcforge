@@ -12576,7 +12576,26 @@ fn size_ratio(size: u64, compressed_size: u64) -> String {
 }
 
 /// The status line of an open: what it is doing, and how far it has come.
+/// Bytes decoded, such as the TAR inside a `.tar.gz` or the files before an
+/// entry in a solid archive, are shown apart from the file's bytes, with no
+/// percentage: their total is rarely known before the end.
 fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String {
+    use arcforge_core::archive::OpenPhase;
+    let line = open_phase_status(sample);
+    if sample.decoded_bytes == 0 {
+        return line;
+    }
+    let decoded = bytes_progress(
+        sample.decoded_bytes,
+        sample.total_decoded_bytes.unwrap_or(0),
+    );
+    match sample.phase {
+        OpenPhase::Copying => format!("{line} · {decoded} decoded to reach it"),
+        _ => format!("{line} · {decoded} decoded"),
+    }
+}
+
+fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
     use arcforge_core::archive::OpenPhase;
     let entries = match sample.total_entries {
         Some(total) => format!("{} of {total} entries", sample.entries),

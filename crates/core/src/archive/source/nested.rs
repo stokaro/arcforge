@@ -21,7 +21,8 @@ use super::super::registry::{
 };
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, EntryId,
-    EntryKind, FilenamePolicy, OpenProgressSink, UnsupportedLayout,
+    EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, StreamProgress,
+    UnsupportedLayout,
 };
 use super::detect::{Confidence, Route};
 use super::{
@@ -1055,14 +1056,23 @@ pub fn open_nested(
     };
     let limit = request.spool_limit();
     let expected = record.container.size;
-    let mut writer =
-        SpoolWriter::create(budget, &name, expected, limit)?.with_progress(&request.progress);
+    let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
     let limits = budget.stream_limits(limit, request.limits.decoder_memory);
     let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
     let warning = keep_download_mark(stream.as_ref(), &writer);
+    // The stream reports the bytes written of the declared size, and apart
+    // from them what it decodes only to reach the entry: the members before
+    // it in a solid block or a compressed TAR, which can take far longer
+    // than the copy itself.
+    let mut copying = |at: StreamProgress| {
+        request.progress.report(
+            OpenProgress::bytes(OpenPhase::Copying, at.entry_bytes_written, expected)
+                .decoded(at.bytes_discarded, None),
+        );
+    };
     let copied = stream
         .preflight_entries(&mut std::iter::once(entry))
-        .and_then(|()| stream.copy_entry(entry, &mut writer, &mut |_| {}));
+        .and_then(|()| stream.copy_entry(entry, &mut writer, &mut copying));
     // What the stream read, and decoded only to reach the entry, counts
     // whether or not the copy and the stream's last check succeed.
     let used = stream.totals();

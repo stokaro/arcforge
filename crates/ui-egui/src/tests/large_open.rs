@@ -221,6 +221,98 @@ fn a_private_copy_shows_how_far_it_has_come() {
     assert!(status.contains(" of "), "{status}");
 }
 
+/// Bytes decoded, such as the TAR in a `.tar.gz` or the files before an
+/// entry of a solid archive, show apart from the file's bytes, with their
+/// total only where the archive records it and never as a percentage
+/// (#564).
+#[test]
+fn decoded_bytes_show_apart_from_the_files_bytes() {
+    use arcforge_core::archive::{OpenPhase, OpenProgress};
+    let listing = OpenProgress {
+        entries: 1200,
+        ..OpenProgress::bytes(OpenPhase::Reading, 3 * 1024 * 1024, Some(10 * 1024 * 1024))
+    }
+    .decoded(45 * 1024 * 1024, None);
+    let status = open_progress_status(&listing);
+    assert!(reports_open_progress(&status), "{status}");
+    assert_eq!(
+        status,
+        "Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB · 45.0 MiB decoded"
+    );
+    let copying = OpenProgress::bytes(OpenPhase::Copying, 0, Some(12 * 1024 * 1024))
+        .decoded(180 * 1024 * 1024, None);
+    assert_eq!(
+        open_progress_status(&copying),
+        "Copying the archive to a private file… 0 B of 12.0 MiB · 180.0 MiB decoded to reach it"
+    );
+    let known = open_progress_status(&copying.decoded(180 * 1024 * 1024, Some(256 * 1024 * 1024)));
+    assert!(
+        known.ends_with(" · 180.0 MiB of 256.0 MiB decoded to reach it"),
+        "{known}"
+    );
+    assert!(!status.contains('%') && !known.contains('%'));
+}
+
+/// Opening a `.tar.gz` shows the TAR decoded apart from the compressed
+/// bytes read, while the huge member in it is passed.
+#[test]
+fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
+    use std::io::Write as _;
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("huge.tar.gz");
+    // Stored, so that the compressed bytes are as many as the decoded.
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+    encoder
+        .write_all(&ustar(&[
+            ("huge.bin", &vec![0x5a; 32 << 20]),
+            ("after.txt", b"after\n"),
+        ]))
+        .unwrap();
+    fs::write(&path, encoder.finish().unwrap()).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    let statuses = statuses_until_done(&mut workspace, Duration::from_secs(600));
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.entries.len(),
+        2
+    );
+    let decoded: Vec<&String> = statuses
+        .iter()
+        .filter(|status| {
+            status.starts_with("Reading archive metadata… ") && status.ends_with(" decoded")
+        })
+        .collect();
+    assert!(!decoded.is_empty(), "{statuses:?}");
+    assert!(decoded.iter().all(|status| !status.contains('%')));
+}
+
+/// A TAR of `members`, each a file with a ustar header.
+fn ustar(members: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut tar = Vec::new();
+    for (name, data) in members {
+        let mut header = [0_u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..107].copy_from_slice(b"0000644");
+        header[108..115].copy_from_slice(b"0000000");
+        header[116..123].copy_from_slice(b"0000000");
+        header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        header[136..147].copy_from_slice(b"00000000000");
+        header[148..156].copy_from_slice(b"        ");
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+        header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        tar.extend_from_slice(&header);
+        tar.extend_from_slice(data);
+        tar.resize(tar.len().next_multiple_of(512), 0);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    tar
+}
+
 /// A password's key derivation reads nothing; the status says what it is
 /// and how far it has come, and never 100% before the next phase.
 #[test]
