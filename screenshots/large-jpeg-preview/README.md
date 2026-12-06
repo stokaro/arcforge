@@ -32,6 +32,25 @@ The Compressed row's longer value is truncated in this compact workspace.
 The [replay report](plasma-x64/replay.json) records the focused window,
 matching pixel counts, and that the archive stayed byte-identical.
 
+## macOS 26 ARM64
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47653758395)
+built the same product commit for Apple Silicon with
+`cargo build --locked -p arcforge --target aarch64-apple-darwin`.
+The [original window frame](macos-arm64/01-large-jpeg.png) shows the
+8000 × 6000, 848,723-byte JPEG in Inspector. The debug application ran on
+macOS 26.7.2 at 1× with a 1280 × 800 point window in light appearance. See
+the [build record](macos-arm64/build.json), [display](macos-arm64/display.json),
+and [replay report](macos-arm64/replay.json).
+
+The [Quartz driver](https://github.com/stokaro/arcforge/blob/77a52cc84b011093bf1cc84ba524eafdb757aee2/scripts/probe_macos_large_jpeg.swift)
+uses Accessibility to locate the archive row and Quartz to click it.
+It verifies the original color in the rendered Inspector, keeps the window
+focused, and reads the ZIP again to check that it stayed byte-identical.
+The Windows/macOS fixture contains the synthetic baseline gradient used in
+the standalone memory probe. ImageMagick generated it at quality 83 with
+2 × 2 chroma sampling. The target in this scene is the built-in Inspector.
+
 ## Decoder memory
 
 A standalone Rust release probe on macOS ARM64 read synthetic 8000 × 6000
