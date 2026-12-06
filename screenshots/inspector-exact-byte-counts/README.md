@@ -36,3 +36,26 @@ driver gained the Wayland geometry parser. The [package versions](plasma-x64/ver
 identify the desktop. The [replay](plasma-x64/replay.json) records the focused
 client size, native window decoration, rendered image, and unchanged ZIP.
 [Plasma replay and original frame](https://github.com/stokaro/arcforge/actions/runs/47676585379)
+
+## One-line rows and collapsed metadata
+
+When both byte counts fit on single lines, they use the same nominal
+height as adjacent properties. The test uses four display scales.
+The native harness also checks whether the entire collapsed metadata
+header fits below the grid.
+
+[CI scene 70](https://github.com/stokaro/arcforge/actions/runs/47682925602)
+selected `readings.csv` in the synthetic `Field Notes.rar` fixture at
+`115521ea5af0ac3357ee1f6f80d7de1ca4507c4d`. All four captures show
+the verified preview above 11 properties and the collapsed header.
+Size and Compressed each fit on one line. The runs used light
+appearance, 1× app zoom, and 1× display scale.
+
+| Platform | Original frame | Client area |
+| --- | --- | --- |
+| macOS 15.8.2 ARM64 | [AppKit window](single-line/macos-arm64.png) | 1280 × 800 |
+| Windows Server 2025 x64 | [Composed window](single-line/windows-x64.png) | 960 × 640 |
+| Windows 11 ARM64 | [Composed window](single-line/windows-arm64.png) | 960 × 640 |
+| Ubuntu 24.04 x64 with Openbox on X11 | [Client area](single-line/linux-x64.png) | 1280 × 800 |
+
+[Scene measurements](single-line/measurements.json)
