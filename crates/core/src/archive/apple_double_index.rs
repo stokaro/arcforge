@@ -299,19 +299,21 @@ impl AppleDoubleIndex {
 /// What the document knows about its members' bytes: the snapshot's index
 /// of names, and the contents read, which every snapshot of the document
 /// shares, as the bytes do not depend on how names are read.
+///
+/// A clone, such as the snapshot that projects staged renames, builds its
+/// own index from its own names and shares the contents: an index never
+/// passes from one set of names to another.
 #[derive(Debug, Default)]
 pub(crate) struct AppleDoubleState {
     index: OnceLock<AppleDoubleIndex>,
     contents: Arc<Mutex<HashMap<EntryId, AppleDoubleContent>>>,
 }
 
-impl AppleDoubleState {
-    /// A state for a new snapshot of the same document as `other`, which
-    /// keeps the contents read and builds its names again.
-    pub(crate) fn sharing_contents(other: &Self) -> Self {
+impl Clone for AppleDoubleState {
+    fn clone(&self) -> Self {
         Self {
             index: OnceLock::new(),
-            contents: Arc::clone(&other.contents),
+            contents: Arc::clone(&self.contents),
         }
     }
 }

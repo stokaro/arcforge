@@ -255,7 +255,7 @@ pub struct ArchiveSnapshot {
     /// Which members are AppleDouble files, built when first asked, and
     /// what reading them found.
     #[serde(skip)]
-    apple_double_state: Arc<apple_double_index::AppleDoubleState>,
+    apple_double_state: apple_double_index::AppleDoubleState,
 }
 
 #[derive(Clone, Debug)]
@@ -306,7 +306,7 @@ impl ArchiveSnapshot {
             path,
             session,
             origin: None,
-            apple_double_state: Arc::default(),
+            apple_double_state: apple_double_index::AppleDoubleState::default(),
         }
     }
 
@@ -353,9 +353,7 @@ impl ArchiveSnapshot {
         self.origin.clone_from(&other.origin);
         if Arc::ptr_eq(&self.session, &other.session) {
             // The same bytes: what reading the members found still holds.
-            self.apple_double_state = Arc::new(
-                apple_double_index::AppleDoubleState::sharing_contents(&other.apple_double_state),
-            );
+            self.apple_double_state = other.apple_double_state.clone();
         }
         self
     }

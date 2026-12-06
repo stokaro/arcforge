@@ -2,8 +2,10 @@
 //! names that propose a member, bytes that decide, and one extraction
 //! policy for all of them.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
@@ -1141,4 +1143,70 @@ fn ditto_members_inspect_to_their_values() {
             ("12", "0000000c")
         );
     }
+}
+
+/// A staged rename changes which members are AppleDouble files: the
+/// snapshot with the staged names builds its own index, and the archive's
+/// own snapshot keeps the index of its stored names, in either order.
+#[test]
+fn staged_names_decide_which_members_are_metadata() {
+    use crate::archive::{Renames, Utf8Conversions, project_names};
+    let folder = Folder::new();
+    let sources = write_items(&folder, false);
+    let (_, snapshot) = create(&folder, Kind::Zip, &sources, None);
+    let snapshot = Arc::new(snapshot);
+    let a = id(&snapshot, "Notes/a.txt");
+    let member = id(&snapshot, "Notes/._a.txt");
+    let removed = BTreeSet::new();
+    let utf8 = Utf8Conversions::new();
+    let mut renamed = Renames::new();
+    renamed.insert(member, Arc::from("Notes/keep-me.bin"));
+    let edits = crate::archive::ArchiveEdits {
+        removed: &removed,
+        renamed: &renamed,
+        utf8: &utf8,
+        archive_comment: None,
+        new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+        files: &crate::archive::NO_STAGED_FILES,
+    };
+    let cancel = CancellationToken::new();
+
+    // The stored names build the index first, as the Kind column does.
+    assert_eq!(snapshot.apple_double(member), None);
+    assert!(snapshot.apple_double_member(member).is_some());
+    let projected = project_names(&snapshot, edits, &cancel).unwrap();
+    assert_eq!(projected.apple_double_member(member), None);
+    assert!(projected.apple_double_describing(a).is_empty());
+    for choice in [AppleDoubleChoice::Apply, AppleDoubleChoice::Skip] {
+        if choice == AppleDoubleChoice::Apply && !cfg!(target_os = "macos") {
+            continue;
+        }
+        let output = folder.path(&format!("renamed-{choice:?}"));
+        let report = extract(
+            &projected,
+            ExtractionSelection::All,
+            &output,
+            &choosing(choice),
+        )
+        .unwrap();
+        assert!(
+            report
+                .apple_double
+                .iter()
+                .all(|outcome| outcome.path != "Notes/keep-me.bin"),
+            "{:?}",
+            report.apple_double
+        );
+        let written = fs::read(output.join("Notes/keep-me.bin"))
+            .unwrap_or_else(|_| panic!("keep-me.bin is written: {:?}", names(&output)));
+        assert_eq!(written, file_member());
+    }
+
+    // The staged names build the index first; the stored names still
+    // make the member metadata, as after Undo.
+    let fresh = Arc::new(open(Path::new(snapshot.path())));
+    let projected = project_names(&fresh, edits, &cancel).unwrap();
+    assert_eq!(projected.apple_double_member(member), None);
+    assert!(fresh.apple_double_member(member).is_some());
+    assert_eq!(fresh.apple_double_describing(a), [member]);
 }
