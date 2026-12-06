@@ -220,11 +220,11 @@ pub enum Scene {
     /// The same TAR with nothing selected: its format and compression in
     /// the Info tab.
     TarInfo,
-    /// File > macOS Metadata in TAR… in front of that TAR (#494): the
+    /// File > macOS Metadata in Archives… in front of that TAR (#494): the
     /// system's default choice is active and the default button, with one
     /// button for each other choice the system offers. The observer
     /// cancels it, so the choice stays.
-    TarMetadata,
+    MacMetadata,
     /// New Archive for the Station Log folder as a RAR 5 set of 100 MB
     /// volumes: Recovery… in its review asks for a recovery record (#83).
     /// The observer cancels, which goes back to the review.
@@ -349,7 +349,7 @@ impl Scene {
         Self::VolumeSetInfo,
         Self::TarEntry,
         Self::TarInfo,
-        Self::TarMetadata,
+        Self::MacMetadata,
         Self::NewRarRecoveryRecord,
         Self::NewRarRecoveryVolumes,
         Self::RebuildVolumesCheck,
@@ -460,7 +460,7 @@ impl Scene {
             Self::VolumeSetInfo => "85-volume-set-info",
             Self::TarEntry => "87-compressed-tar-entry",
             Self::TarInfo => "88-compressed-tar-info",
-            Self::TarMetadata => "100-tar-metadata-choice",
+            Self::MacMetadata => "100-macos-metadata-choice",
             Self::NewRarRecoveryRecord => "89-new-rar-recovery-record",
             Self::NewRarRecoveryVolumes => "90-new-rar-recovery-volumes",
             Self::RebuildVolumesCheck => "91-rebuild-volumes-check",
@@ -507,7 +507,7 @@ impl Scene {
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
-                | Self::TarMetadata
+                | Self::MacMetadata
                 | Self::AddReview
                 | Self::AddPickedReview
                 | Self::SaveReview
@@ -599,8 +599,8 @@ pub enum ReadyScene {
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
-    /// Scene 100: the macOS Metadata in TAR alert.
-    TarMetadata {
+    /// Scene 100: the macOS Metadata in Archives alert.
+    MacMetadata {
         snapshot_id: String,
         alert: ReadyInputAlert,
     },
@@ -1215,7 +1215,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_save_review_alert())
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
-            .or_else(|| self.capture_tar_metadata_alert())
+            .or_else(|| self.capture_mac_metadata_alert())
             .or_else(|| self.capture_reset_settings_alert())
             .or_else(|| self.recovery_alert())
             .or_else(|| {
@@ -1768,8 +1768,8 @@ impl ArchiveWorkspace {
             Scene::WriteLimits => {
                 return self.prepare_write_limits_capture(context, saved_copy);
             }
-            Scene::TarMetadata => {
-                return self.prepare_tar_metadata_capture(context, saved_copy);
+            Scene::MacMetadata => {
+                return self.prepare_mac_metadata_capture(context, saved_copy);
             }
             Scene::BeforeAddReview | Scene::AddReview | Scene::AddCancelled => {
                 return self.prepare_add_capture(scene, context, saved_copy);
@@ -2206,21 +2206,23 @@ impl ArchiveWorkspace {
         Ok(Some(ReadyScene::WriteLimits(alert.into())))
     }
 
-    /// Scene 100: macOS Metadata in TAR… over scene 88's TAR, which stays
+    /// Scene 100: macOS Metadata in Archives… over scene 88's TAR, which stays
     /// open and unchanged behind the alert.
-    fn prepare_tar_metadata_capture(
+    fn prepare_mac_metadata_capture(
         &mut self,
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        use crate::preferences::tar_metadata_name;
+        use crate::preferences::mac_metadata_name;
         use arcforge_core::archive::AppleDoubleChoice;
 
         if self.current.is_some() {
             return Ok(None);
         }
         if let Some(error) = &self.error {
-            return Err(format!("macOS Metadata in TAR capture failed: {error}"));
+            return Err(format!(
+                "macOS Metadata in Archives capture failed: {error}"
+            ));
         }
         let fixture = saved_copy.with_file_name(rar::TAR_FIXTURE);
         let Some(document) = self
@@ -2228,16 +2230,18 @@ impl ArchiveWorkspace {
             .as_ref()
             .filter(|document| document.snapshot.path() == fixture && !document.edits.is_dirty())
         else {
-            return Err("macOS Metadata in TAR must open over scene 88's unchanged TAR".into());
+            return Err(
+                "macOS Metadata in Archives must open over scene 88's unchanged TAR".into(),
+            );
         };
         if context.global_style().visuals.dark_mode {
             return Ok(None);
         }
-        if self.tar_metadata_dialog.is_none() {
-            self.dispatch_command(WorkspaceCommand::TarMetadata, context);
+        if self.mac_metadata_dialog.is_none() {
+            self.dispatch_command(WorkspaceCommand::MacMetadata, context);
             return Ok(None);
         }
-        let Some(alert) = self.capture_tar_metadata_alert() else {
+        let Some(alert) = self.capture_mac_metadata_alert() else {
             return Ok(None);
         };
         let current = AppleDoubleChoice::default();
@@ -2248,25 +2252,25 @@ impl ArchiveWorkspace {
                     .copied()
                     .filter(|choice| *choice != current),
             )
-            .map(tar_metadata_name)
+            .map(mac_metadata_name)
             .collect();
         let labels: Vec<String> = alert
             .actions
             .iter()
             .map(|action| action.label.to_string())
             .collect();
-        if self.tar_apple_double != current
-            || alert.question != crate::new_archive::platform_case("macOS Metadata in TAR")
+        if self.apple_double_choice != current
+            || alert.question != crate::new_archive::platform_case("macOS Metadata in Archives")
             || !alert
                 .detail
-                .contains(&format!("Active · {} · ", tar_metadata_name(current)))
+                .contains(&format!("Active · {} · ", mac_metadata_name(current)))
             || labels != expected
         {
             return Err(
-                "macOS Metadata in TAR capture has the wrong active choice or actions".into(),
+                "macOS Metadata in Archives capture has the wrong active choice or actions".into(),
             );
         }
-        Ok(Some(ReadyScene::TarMetadata {
+        Ok(Some(ReadyScene::MacMetadata {
             snapshot_id: document.snapshot.id.clone(),
             alert: alert.into(),
         }))

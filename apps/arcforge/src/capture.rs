@@ -920,7 +920,7 @@ impl Session {
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
                     // Apply to Files, Cancel, Keep as ._ Files, Leave Out:
                     // Cancel keeps the choice.
-                    Scene::TarMetadata => AlertAnswer::Button(1),
+                    Scene::MacMetadata => AlertAnswer::Button(1),
                     // A report: OK comes first and is the default.
                     Scene::RepairResult => AlertAnswer::Button(0),
                     _ => AlertAnswer::Button(1),
@@ -1490,11 +1490,11 @@ fn scene_metadata(
                 });
             }
         }
-        ReadyScene::TarMetadata { snapshot_id, alert } => {
+        ReadyScene::MacMetadata { snapshot_id, alert } => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("Field Notes.tar.gz");
             value["snapshot_id"] = json!(snapshot_id);
-            value["tar_metadata"] = json!({
+            value["mac_metadata"] = json!({
                 "question": alert.question,
                 "detail": alert.detail,
                 "details": alert.details,
@@ -1969,14 +1969,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tar_metadata_alert_serializes_the_open_snapshot() {
+    fn mac_metadata_alert_serializes_the_open_snapshot() {
         use arcforge_ui_egui::native_capture::ReadyInputAlert;
 
         let context = egui::Context::default();
-        let ready = ReadyScene::TarMetadata {
+        let ready = ReadyScene::MacMetadata {
             snapshot_id: "open-tar-snapshot".into(),
             alert: ReadyInputAlert {
-                question: "macOS Metadata in TAR".into(),
+                question: "macOS Metadata in Archives".into(),
                 detail: String::new(),
                 details: None,
                 actions: vec!["Leave Out".into(), "Keep as ._ Files".into()],
@@ -1984,7 +1984,7 @@ mod tests {
                 default_button: "Leave Out".into(),
             },
         };
-        let metadata = scene_metadata(Scene::TarMetadata, &ready, &context, None);
+        let metadata = scene_metadata(Scene::MacMetadata, &ready, &context, None);
         let encoded = serde_json::to_vec(&metadata).unwrap();
         let recorded: Value = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(recorded["snapshot_id"], "open-tar-snapshot");

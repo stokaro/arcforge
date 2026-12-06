@@ -360,7 +360,7 @@ enum Action {
     FilesSearch,
     PreviousPane,
     NextPane,
-    TarMetadata,
+    MacMetadata,
 }
 
 impl Action {
@@ -451,7 +451,7 @@ impl Action {
             82 => Self::FilesSearch,
             83 => Self::PreviousPane,
             84 => Self::NextPane,
-            85 => Self::TarMetadata,
+            85 => Self::MacMetadata,
             _ => return None,
         })
     }
@@ -462,7 +462,7 @@ impl Action {
             Self::NewArchive | Self::Open | Self::Settings => state.can_open,
             Self::OpenByPath => state.can_open_by_path,
             Self::ZipWriteLimits => state.can_choose_write_limits,
-            Self::TarMetadata => state.can_choose_tar_metadata,
+            Self::MacMetadata => state.can_choose_mac_metadata,
             Self::Close => state.can_close,
             Self::ExtractAll => state.can_extract_all,
             Self::ExtractSelected => state.can_extract_selected,
@@ -554,7 +554,7 @@ impl Action {
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
             Self::ZipWriteLimits => Command::ZipWriteLimits,
-            Self::TarMetadata => Command::TarMetadata,
+            Self::MacMetadata => Command::MacMetadata,
             Self::Close => Command::CloseArchive,
             Self::Delete => Command::DeleteSelected,
             Self::Rename => Command::RenameSelected,
@@ -1628,7 +1628,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
     target.add_menu_item(&file, "ZIP Write Limits…", "", Action::ZipWriteLimits);
     // What extracting a TAR from macOS tar does with its `._` members.
-    target.add_menu_item(&file, "macOS Metadata in TAR…", "", Action::TarMetadata);
+    target.add_menu_item(
+        &file,
+        "macOS Metadata in Archives…",
+        "",
+        Action::MacMetadata,
+    );
     // The document Rename… and Move To… of the macOS File menu, for the
     // archive file; Edit > Rename… renames entries.
     target.add_menu_item(&file, "Rename…", "", Action::RenameArchive);

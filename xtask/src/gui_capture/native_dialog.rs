@@ -151,9 +151,9 @@ fn capture_checked(
     } else if cfg!(windows) && scene == "64-write-limits" {
         // The Windows helper checks the sentence-case buttons (#502).
         command.arg("-WriteLimits");
-    } else if cfg!(windows) && scene == "100-tar-metadata-choice" {
+    } else if cfg!(windows) && scene == "100-macos-metadata-choice" {
         // And the two choices Windows offers, in sentence case (#494).
-        command.arg("-TarMetadata");
+        command.arg("-MacMetadata");
     }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
@@ -309,7 +309,7 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["zip_write_limits"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    if let Some(actions) = observed["tar_metadata"]["actions"].as_array() {
+    if let Some(actions) = observed["mac_metadata"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
     if let Some(actions) = observed["save_review"]["actions"].as_array() {
@@ -360,7 +360,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["add_review"]["question"] == title
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
-                || value["tar_metadata"]["question"] == title
+                || value["mac_metadata"]["question"] == title
                 || value["new_archive_review"]["question"] == title
                 || value["appledouble_review"]["question"] == title
                 || value["temporary_alert"]["question"] == title
@@ -666,10 +666,10 @@ mod tests {
     }
 
     #[test]
-    fn tar_metadata_alert_lists_its_choices_then_cancel() {
+    fn mac_metadata_alert_lists_its_choices_then_cancel() {
         let observed = json!({
-            "tar_metadata": {
-                "question": "macOS Metadata in TAR",
+            "mac_metadata": {
+                "question": "macOS Metadata in Archives",
                 "actions": ["Leave Out", "Keep as ._ Files"],
             }
         });
@@ -678,14 +678,14 @@ mod tests {
             ["Leave Out", "Keep as ._ Files", "Cancel"]
         );
         assert_eq!(
-            alert_title(&observed, "macOS Metadata in TAR"),
+            alert_title(&observed, "macOS Metadata in Archives"),
             cfg!(target_os = "linux")
         );
         // Windows reports two sentence-case choices, which the helper
-        // checks with -TarMetadata (#494).
+        // checks with -MacMetadata (#494).
         let observed = json!({
-            "tar_metadata": {
-                "question": "macOS metadata in TAR",
+            "mac_metadata": {
+                "question": "macOS metadata in archives",
                 "actions": ["Leave out", "Keep as ._ files"],
             }
         });

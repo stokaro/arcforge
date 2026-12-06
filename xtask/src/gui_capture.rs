@@ -128,7 +128,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("88-compressed-tar-info", None),
     // Scene 100 asks for the macOS metadata choice in front of scene 88's
     // TAR and is canceled.
-    ("100-tar-metadata-choice", None),
+    ("100-macos-metadata-choice", None),
     // Scenes 89 and 90 keep scene 88's TAR open behind New Archive; scene
     // 91 closes it, and scene 92 opens its RAR in the empty window.
     ("89-new-rar-recovery-record", None),
@@ -155,7 +155,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
             | "64-write-limits"
-            | "100-tar-metadata-choice"
+            | "100-macos-metadata-choice"
             | "82-open-as-alert"
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
@@ -1467,7 +1467,7 @@ fn capture(
                 reject_save_staging(directory)?;
                 recorded["tar_fixture_unchanged_and_staging_removed"] = json!(true);
             }
-            if *scene == "100-tar-metadata-choice" {
+            if *scene == "100-macos-metadata-choice" {
                 // The choice is asked in front of scene 88's TAR and
                 // canceled; asking reads and writes no archive.
                 let tar = read_json(&clients.join("88-compressed-tar-info.json"))?;
@@ -2912,7 +2912,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "90-new-rar-recovery-volumes"
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
-        | "100-tar-metadata-choice" => "button 1",
+        | "100-macos-metadata-choice" => "button 1",
         // The repair's report puts OK first, as its default button.
         "92-repair-result" | "98-appledouble-review" => "button 0",
         _ => return Ok(()),
@@ -2953,8 +2953,8 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "64-write-limits" {
         return validate_write_limits_state(value);
     }
-    if scene == "100-tar-metadata-choice" {
-        return validate_tar_metadata_state(value);
+    if scene == "100-macos-metadata-choice" {
+        return validate_mac_metadata_state(value);
     }
     if scene.contains("-new-archive-") {
         return validate_new_archive_state(value, scene);
@@ -3018,12 +3018,12 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Scene 100: File > macOS Metadata in TAR… in front of scene 88's TAR
+/// Scene 100: File > macOS Metadata in Archives… in front of scene 88's TAR
 /// (#494). The system's default choice is active, named first and the
 /// default button; macOS offers all three choices, Windows and Linux,
 /// which cannot apply the metadata, two.
-fn validate_tar_metadata_state(value: &Value) -> Result<()> {
-    let alert = &value["tar_metadata"];
+fn validate_mac_metadata_state(value: &Value) -> Result<()> {
+    let alert = &value["mac_metadata"];
     let macos = value["os"] == "macos";
     let actions: &[&str] = if macos {
         &["Apply to Files", "Keep as ._ Files", "Leave Out"]
@@ -3032,22 +3032,22 @@ fn validate_tar_metadata_state(value: &Value) -> Result<()> {
     };
     let active = format!("Active · {} · ", case_of(value, actions[0]));
     if value["snapshot_id"].as_str().is_none_or(str::is_empty) {
-        return Err("macOS Metadata in TAR did not record the open archive snapshot".into());
+        return Err("macOS Metadata in Archives did not record the open archive snapshot".into());
     }
     if value["archive_open"] != true
         || value["archive_name"] != TAR_FIXTURE
-        || alert["question"] != case_of(value, "macOS Metadata in TAR")
+        || alert["question"] != case_of(value, "macOS Metadata in Archives")
         || alert["actions"] != cased(value, actions)
         || alert["default_button"] != case_of(value, actions[0])
         || !alert["detail"].as_str().is_some_and(|detail| {
             detail.starts_with(
-                "A TAR made by macOS tar holds the metadata of its files and folders in ._ files (AppleDouble).",
+                "An archive made on a Mac can hold the metadata of its files and folders in ._ files (AppleDouble), beside each item or in a __MACOSX folder.",
             ) && detail.contains(&active)
                 && detail.contains("Applies to Extract.")
         })
     {
         return Err(
-            "macOS Metadata in TAR did not present the system's choices with its default active"
+            "macOS Metadata in Archives did not present the system's choices with its default active"
                 .into(),
         );
     }
@@ -5288,7 +5288,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "64-write-limits"
             | "76-rar-save-review"
             | "98-appledouble-review"
-            | "100-tar-metadata-choice"
+            | "100-macos-metadata-choice"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -5835,10 +5835,10 @@ mod tests {
     }
 
     #[test]
-    fn tar_metadata_capture_requires_the_system_choices_with_its_default_first() {
+    fn mac_metadata_capture_requires_the_system_choices_with_its_default_first() {
         let detail = |active: &str, other: &[&str]| {
             let mut detail = format!(
-                "A TAR made by macOS tar holds the metadata of its files and folders in ._ files (AppleDouble).\n\nActive · {active} · neither applied nor written."
+                "An archive made on a Mac can hold the metadata of its files and folders in ._ files (AppleDouble), beside each item or in a __MACOSX folder.\n\nActive · {active} · neither applied nor written."
             );
             for name in other {
                 detail.push_str(&format!("\n\n{name} · effect."));
@@ -5851,66 +5851,66 @@ mod tests {
             "archive_open": true,
             "archive_name": TAR_FIXTURE,
             "snapshot_id": "tar-snapshot",
-            "tar_metadata": {
-                "question": "macOS Metadata in TAR",
+            "mac_metadata": {
+                "question": "macOS Metadata in Archives",
                 "detail": detail("Apply to Files", &["Keep as ._ Files", "Leave Out"]),
                 "details": null,
                 "actions": ["Apply to Files", "Keep as ._ Files", "Leave Out"],
                 "default_button": "Apply to Files",
             },
         });
-        assert!(alert_scene("100-tar-metadata-choice"));
-        assert_eq!(expected_theme("100-tar-metadata-choice"), "light");
-        assert!(validate_alert_state(&scene, "100-tar-metadata-choice").is_ok());
+        assert!(alert_scene("100-macos-metadata-choice"));
+        assert_eq!(expected_theme("100-macos-metadata-choice"), "light");
+        assert!(validate_alert_state(&scene, "100-macos-metadata-choice").is_ok());
         assert_eq!(
-            mac_sheet_flag("100-tar-metadata-choice"),
+            mac_sheet_flag("100-macos-metadata-choice"),
             Some("--sheet-region")
         );
         // Cancel, AppKit's second button, keeps the choice.
         let sheet = |answer: &str| json!({"default_button": "Apply to Files", "answer": answer});
-        assert!(validate_sheet_buttons(&sheet("button 1"), "100-tar-metadata-choice").is_ok());
-        assert!(validate_sheet_buttons(&sheet("button 0"), "100-tar-metadata-choice").is_err());
+        assert!(validate_sheet_buttons(&sheet("button 1"), "100-macos-metadata-choice").is_ok());
+        assert!(validate_sheet_buttons(&sheet("button 0"), "100-macos-metadata-choice").is_err());
         for (pointer, invalid) in [
             ("/archive_open", json!(false)),
             ("/archive_name", json!("workspace-demo.zip")),
             ("/snapshot_id", Value::Null),
             ("/snapshot_id", json!("")),
-            ("/tar_metadata/question", json!("TAR Metadata")),
-            ("/tar_metadata/default_button", json!("Leave Out")),
+            ("/mac_metadata/question", json!("Archive Metadata")),
+            ("/mac_metadata/default_button", json!("Leave Out")),
             (
-                "/tar_metadata/actions",
+                "/mac_metadata/actions",
                 json!(["Keep as ._ Files", "Leave Out"]),
             ),
             (
-                "/tar_metadata/detail",
+                "/mac_metadata/detail",
                 json!(detail("Leave Out", &["Apply to Files"])),
             ),
         ] {
             let mut changed = scene.clone();
             *changed.pointer_mut(pointer).unwrap() = invalid;
-            assert!(validate_tar_metadata_state(&changed).is_err(), "{pointer}");
+            assert!(validate_mac_metadata_state(&changed).is_err(), "{pointer}");
         }
 
         // Windows and Linux cannot apply the metadata: two choices, Leave
         // Out first; Windows writes them in sentence case.
         scene["os"] = json!("linux");
-        assert!(validate_tar_metadata_state(&scene).is_err());
-        scene["tar_metadata"] = json!({
-            "question": "macOS Metadata in TAR",
+        assert!(validate_mac_metadata_state(&scene).is_err());
+        scene["mac_metadata"] = json!({
+            "question": "macOS Metadata in Archives",
             "detail": detail("Leave Out", &["Keep as ._ Files"]),
             "actions": ["Leave Out", "Keep as ._ Files"],
             "default_button": "Leave Out",
         });
-        assert!(validate_tar_metadata_state(&scene).is_ok());
+        assert!(validate_mac_metadata_state(&scene).is_ok());
         scene["os"] = json!("windows");
-        assert!(validate_tar_metadata_state(&scene).is_err());
-        scene["tar_metadata"] = json!({
-            "question": "macOS metadata in TAR",
+        assert!(validate_mac_metadata_state(&scene).is_err());
+        scene["mac_metadata"] = json!({
+            "question": "macOS metadata in archives",
             "detail": detail("Leave out", &["Keep as ._ files"]),
             "actions": ["Leave out", "Keep as ._ files"],
             "default_button": "Leave out",
         });
-        assert!(validate_tar_metadata_state(&scene).is_ok());
+        assert!(validate_mac_metadata_state(&scene).is_ok());
     }
 
     /// Every New Archive alert is an AppKit sheet whose window-ID
@@ -8589,7 +8589,7 @@ mod tests {
             .position(|name| *name == "88-compressed-tar-info")
             .unwrap();
         // The macOS metadata choice is asked in front of the TAR first.
-        assert_eq!(names[tar + 1], "100-tar-metadata-choice");
+        assert_eq!(names[tar + 1], "100-macos-metadata-choice");
         assert_eq!(
             names[tar + 2..tar + 6],
             [
