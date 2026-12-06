@@ -11905,17 +11905,17 @@ impl InspectorCardLayout {
                     // Metadata such as paths can still elide on one line.
                     if matches!(name.as_ref(), "Size" | "Compressed") {
                         let value_width = content_width - text_width(name.as_ref(), &body) - gap;
-                        let wrapped_height = ui
-                            .painter()
-                            .layout(
-                                value.clone(),
-                                body.clone(),
-                                egui::Color32::WHITE,
-                                value_width,
-                            )
-                            .size()
-                            .y;
-                        (wrapped_height - line_height).max(0.0)
+                        let wrapped = ui.painter().layout(
+                            value.clone(),
+                            body.clone(),
+                            egui::Color32::WHITE,
+                            value_width,
+                        );
+                        if wrapped.rows.len() > 1 {
+                            (wrapped.size().y - line_height).max(0.0)
+                        } else {
+                            0.0
+                        }
                     } else {
                         0.0
                     }
