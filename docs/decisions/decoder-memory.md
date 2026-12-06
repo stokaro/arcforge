@@ -97,6 +97,9 @@ checked before anything is allocated for it:
   window can hold, because rars allocates only that. A dictionary past
   RAR 7's 64 GiB is refused for its entry as unsupported, as UnRAR reads
   such a file as an unknown version.
+- A message that names a need and a bound that round to the same amount
+  adds their bytes: a 4224 MiB RAR 7 window over 4,109 MiB of data needs
+  "4 GiB (4,308,598,784 bytes)", more than "4 GiB (4,294,967,296 bytes)".
 
 ## Where the decoders allocate
 

@@ -1068,32 +1068,27 @@ impl fmt::Display for ArchiveError {
                 free_space::size_label(*reserve),
             ),
             Self::MemoryNeeded { needed, limit } => {
-                let needed = free_space::size_label(*needed);
+                let (needed, bound) = memory::memory_labels(*needed, limit.bytes());
                 match limit {
-                    MemoryLimit::Background { bytes } => write!(
+                    MemoryLimit::Background { .. } => write!(
                         f,
-                        "decoding needs {needed} of memory, more than the {} that work in the background may take; work you start, such as extracting or testing, can take it",
-                        free_space::size_label(*bytes)
+                        "decoding needs {needed} of memory, more than the {bound} that work in the background may take; work you start, such as extracting or testing, can take it"
                     ),
-                    MemoryLimit::Available { bytes } => write!(
+                    MemoryLimit::Available { .. } => write!(
                         f,
-                        "decoding needs {needed} of memory, and {} is available now",
-                        free_space::size_label(*bytes)
+                        "decoding needs {needed} of memory, and {bound} is available now"
                     ),
-                    MemoryLimit::Unmeasured { bytes } => write!(
+                    MemoryLimit::Unmeasured { .. } => write!(
                         f,
-                        "decoding needs {needed} of memory, and the memory available could not be measured; without that, work takes no more than {}",
-                        free_space::size_label(*bytes)
+                        "decoding needs {needed} of memory, and the memory available could not be measured; without that, work takes no more than {bound}"
                     ),
-                    MemoryLimit::Allowed { bytes } => write!(
+                    MemoryLimit::Allowed { .. } => write!(
                         f,
-                        "decoding needs {needed} of memory, more than the {} allowed",
-                        free_space::size_label(*bytes)
+                        "decoding needs {needed} of memory, more than the {bound} allowed"
                     ),
-                    MemoryLimit::Unasked { bytes } => write!(
+                    MemoryLimit::Unasked { .. } => write!(
                         f,
-                        "decoding needs {needed} of memory, more than the {} taken without asking, as RAR reads a larger dictionary only when allowed",
-                        free_space::size_label(*bytes)
+                        "decoding needs {needed} of memory, more than the {bound} taken without asking, as RAR reads a larger dictionary only when allowed"
                     ),
                 }
             }

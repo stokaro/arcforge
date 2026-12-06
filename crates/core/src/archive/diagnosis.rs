@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::memory::memory_label;
+use super::memory::{memory_label, memory_labels};
 use super::{ArchiveError, Interpretation, MemoryLimit, PasswordEvidence, UnsupportedLayout};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
@@ -264,26 +264,22 @@ impl OpenFailure {
                 }
             }
             Self::MemoryNeeded { needed, limit } => {
-                let needed = memory_label(*needed);
+                let (needed, bound) = memory_labels(*needed, limit.bytes());
                 match limit {
-                    MemoryLimit::Available { bytes } => format!(
-                        "Decoding it needs {needed} of memory for its dictionary, window or header, and {} is available now. ArcForge can go on; the computer may then move memory to disk and slow down.",
-                        memory_label(*bytes)
+                    MemoryLimit::Available { .. } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, and {bound} is available now. ArcForge can go on; the computer may then move memory to disk and slow down."
                     ),
                     MemoryLimit::Unmeasured { .. } => format!(
                         "Decoding it needs {needed} of memory for its dictionary, window or header, and ArcForge could not measure the memory available. ArcForge can go on; if that much is not free, the computer may move memory to disk and slow down."
                     ),
-                    MemoryLimit::Allowed { bytes } => format!(
-                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} allowed.",
-                        memory_label(*bytes)
+                    MemoryLimit::Allowed { .. } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {bound} allowed."
                     ),
-                    MemoryLimit::Background { bytes } => format!(
-                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} that work in the background takes. Open it to read it.",
-                        memory_label(*bytes)
+                    MemoryLimit::Background { .. } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {bound} that work in the background takes. Open it to read it."
                     ),
-                    MemoryLimit::Unasked { bytes } => format!(
-                        "Decoding it needs {needed} of memory for its dictionary. Like RAR, ArcForge takes more than {} for a dictionary only when you allow it.",
-                        memory_label(*bytes)
+                    MemoryLimit::Unasked { .. } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary. Like RAR, ArcForge takes more than {bound} for a dictionary only when you allow it."
                     ),
                 }
             }

@@ -262,7 +262,8 @@ fn a_rar_window_over_4_gib_needs_the_memory_option() {
             detail["limit"]["bytes"].as_u64().unwrap() < NEEDED,
             "{detail}"
         );
-        assert!(text.contains("decoding needs 5 GiB of memory"), "{text}");
+        // The bytes follow when what is available reads as 5 GiB too.
+        assert!(text.contains("decoding needs 5 GiB"), "{text}");
         assert!(text.contains("--max-memory-bytes 5368709120"), "{text}");
     } else {
         assert_eq!(
