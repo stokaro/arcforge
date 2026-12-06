@@ -49,9 +49,11 @@ process loaded the same profile and restored the expected order.
 [GNOME run](https://github.com/stokaro/arcforge/actions/runs/47555615403) ·
 [Plasma run](https://github.com/stokaro/arcforge/actions/runs/47555615428)
 
-## Known gap
+## Status text in the Pinned frames
 
 In the GNOME and Plasma Pinned frames, the new Birch row's status reads
 "Checkin": "Checking…" is cut off at the pane's right edge, while row names
-fade there. [#555](https://github.com/stokaro/arcforge/issues/555) tracks the
-fix. The order checks are not affected.
+fade there. This was [#555](https://github.com/stokaro/arcforge/issues/555),
+fixed by [#557](https://github.com/stokaro/arcforge/pull/557) after these
+captures were taken; its own gallery shows the fixed status. The order checks
+are not affected.
