@@ -510,7 +510,8 @@ fn extract_has_no_size_limit_unless_a_flag_sets_one() {
 }
 
 /// A Zstandard frame of the corpus whose header declares a 2 GiB window,
-/// as `zstd --long=31` writes from a pipe, with no content size.
+/// as `zstd --long=31` writes from a pipe, with no content size. Decoding
+/// it takes the window, 256 KiB for two blocks and 2 MiB of tables.
 fn zstd_with_2_gib_window() -> Vec<u8> {
     let mut bytes = corpus("zstd/checksum.zst");
     // The frame header: a checksum, no content size, then the window
@@ -537,7 +538,7 @@ fn a_window_past_the_memory_option_is_refused_with_the_amount() {
         "{text}"
     );
     assert!(
-        text.contains("To decode it, give --max-memory-bytes 2147483648 or more."),
+        text.contains("To decode it, give --max-memory-bytes 2149842945 or more."),
         "{text}"
     );
 
@@ -548,7 +549,7 @@ fn a_window_past_the_memory_option_is_refused_with_the_amount() {
     assert_eq!(value["data"]["error"]["kind"], "memory_needed");
     assert_eq!(
         value["data"]["error"]["detail"],
-        json!({"needed": 2_147_483_648_u64, "limit": {"kind": "allowed", "bytes": 1_048_576}})
+        json!({"needed": 2_149_842_945_u64, "limit": {"kind": "allowed", "bytes": 1_048_576}})
     );
     assert!(!destination.exists());
 

@@ -366,7 +366,8 @@ fn mc_extract_names_the_memory_a_decoder_needs_and_the_option() {
         .unwrap();
     let mut bytes = fixture_bytes(line.split(' ').nth(3).unwrap());
     // A 2 GiB window and no content size, as zstd --long=31 writes from a
-    // pipe.
+    // pipe. ruzstd takes the window, 256 KiB for two blocks and 2 MiB of
+    // tables for it.
     bytes[5] = 21 << 3;
     fs::write(source.join("long.txt.zst"), bytes).unwrap();
     let target = source.join("destination");
@@ -392,7 +393,7 @@ fn mc_extract_names_the_memory_a_decoder_needs_and_the_option() {
     );
     assert!(
         report.contains(
-            "To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2147483648 or more."
+            "To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2149842945 or more."
         ),
         "{report}"
     );

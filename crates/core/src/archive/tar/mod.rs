@@ -671,6 +671,7 @@ fn finish_open(
         // The bytes that recognized the layout, then those the stream's
         // facts and the listing read.
         opened_read: head.len() as u64 + read,
+        outer_memory: Mutex::new(None),
     };
     session.edit_blocker = rewrite::editing_blocker(&session);
     let mut disabled = Vec::new();

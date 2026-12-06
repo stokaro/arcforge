@@ -17,7 +17,9 @@ use crc32fast::Hasher;
 use same_file::Handle;
 
 use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
-use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
+use super::super::stream::{
+    DecodeBudget, Decoded, StreamFacts, StreamFailure, StreamFormat, declared_memory,
+};
 use super::super::{
     AppleDoubleContent, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveStream, CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy,
@@ -95,6 +97,10 @@ pub(super) struct TarSession {
     /// Bytes of the file the open read: the headers of a raw TAR, and all
     /// of a compressed TAR's stream, as compressed bytes.
     pub opened_read: u64,
+    /// The most memory a part of the compressed stream declares, once an
+    /// extraction or a test has walked them ([`declared_memory`]):
+    /// `Some(None)` when the walk could not follow the stream.
+    pub outer_memory: Mutex<Option<Option<u64>>>,
 }
 
 impl TarSession {
@@ -135,6 +141,51 @@ impl TarSession {
 
     /// A new handle on the source, checked to be the file that was opened.
     /// The decoded TAR's size where its stream records it.
+    /// The most memory decoding the compressed stream around the TAR takes
+    /// under `limits`: from the walk over every member, lzip member, XZ
+    /// block or Zstandard frame, done once, or, where the walk cannot
+    /// follow the stream, the first one's from the facts. `None` for a raw
+    /// TAR.
+    fn outer_memory(
+        &self,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        started: Instant,
+    ) -> Result<Option<u64>, ArchiveError> {
+        let Some(outer) = &self.outer else {
+            return Ok(None);
+        };
+        let budget = DecodeBudget {
+            max_output: u64::MAX,
+            output_limit: "decoded TAR bytes",
+            max_input: limits.max_read_bytes,
+            input_limit: "entry input bytes",
+            deadline: limits.deadline(started),
+            time_limit: "extraction time",
+            cancel,
+            memory: limits.decoder_memory,
+            recorded_size: outer.facts.size,
+        };
+        let mut cached = self
+            .outer_memory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let declared = match *cached {
+            Some(declared) => declared,
+            None => {
+                let mut file = self.reopen()?;
+                let declared = declared_memory(outer.format, &mut file, &budget);
+                self.check_unchanged(&file)?;
+                let declared = declared?;
+                *cached = Some(declared);
+                declared
+            }
+        };
+        Ok(declared
+            .map(|declared| budget.memory_for(outer.format, declared))
+            .or(outer.facts.decoder_memory))
+    }
+
     pub(super) fn recorded_size(&self) -> Option<u64> {
         self.outer.as_ref().and_then(|outer| outer.facts.size)
     }
@@ -789,6 +840,16 @@ impl EntryStream for TarEntries<'_> {
                 return Err(ArchiveError::LimitExceeded(
                     "cumulative streamed output bytes".into(),
                 ));
+            }
+            // The compressed stream's memory, every part of it, checked
+            // before the caller creates anything, as the decoder checks
+            // each part when it starts.
+            if count > 0
+                && let Some(needed) =
+                    self.session
+                        .outer_memory(&self.limits, &self.cancel, self.started)?
+            {
+                self.limits.decoder_memory.check(needed)?;
             }
             Ok(())
         })();
