@@ -1303,7 +1303,9 @@ These limits remain:
 - Cycle checks in the structures the work walks, such as the B-tree of a Finder `.DS_Store` in the cleanup review: a node seen twice ends the walk instead of repeating it forever.
 - Background work the user is not waiting for keeps its short budget: the automatic preview, folder scans in the sidebar and format detection. Nothing shows its progress or offers to stop it.
 - A ZIP create or save keeps a write profile the user chose. The default, No Limits, has no entry, size, read or time limit. Standard refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `arcforge-cli` chooses one with `--zip-write-limits`, and a limit flag changes one value of it.
-- Previews keep their size limits, which bound what is held in memory to show one entry.
+- Previews keep their size limits, which bound what is held in memory to show one entry. [#545](https://github.com/stokaro/arcforge/issues/545) owns previews beyond them; until then Extract, Open in Default App, Open With and `arcforge-cli export-entry` give the whole file without a size limit.
+
+[Size and work limits](reference/limits.md) lists every remaining threshold on the work a user starts, with its source, scope, what the user sees and why it stays. [#544](https://github.com/stokaro/arcforge/issues/544) researches progress and Cancel for the work that still has neither.
 
 The memory of a listing grows with its entries. Measured on an Apple M3 Pro with 36 GB (macOS 27.2, release build) with store-only ZIP64 archives written for the test, one-byte entries named like `d0123/f0123456.txt`; the desktop figures come from the worker's open job and the first frames (the million-entry rows from the open job alone), peak memory is the process's peak footprint, and times vary with other work on the machine:
 
