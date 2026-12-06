@@ -37,6 +37,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive column keyboard menu](column-keyboard-menu/README.md) | Openbox X11 at 2.4× app zoom, keyboard focus, scroll to Method, and retained file selection |
 | [Archive column settings](archive-column-settings/README.md) | Outline sorting, folders first, manual divider drag, and restored width on a real desktop |
 | [Linux compact View popup](linux-compact-menu/README.md) | Scrollbar, arrow-key navigation, and Settings command dispatch at 2.4× app zoom on GNOME Wayland |
+| [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, Settings, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
