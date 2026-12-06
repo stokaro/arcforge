@@ -117,6 +117,13 @@ fn status(sample: &OpenProgress) -> String {
         }
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
+        OpenPhase::Preparing if sample.total_entries == Some(sample.entries) => {
+            "Finalizing the list…".into()
+        }
+        OpenPhase::Preparing => match sample.entries_percent() {
+            Some(percent) => format!("Preparing the list… {entries} ({percent}%)"),
+            None => format!("Preparing the list… {entries}"),
+        },
         OpenPhase::Copying => format!("Copying the archive to a private file… {bytes}"),
         OpenPhase::Password => match sample.steps_percent() {
             Some(percent) => format!("Checking the password… {percent}%"),
@@ -204,6 +211,18 @@ mod tests {
             )),
             "Checking the password… 99%"
         );
+    }
+
+    #[test]
+    fn preparation_shows_a_percentage_only_while_a_known_count_advances() {
+        let preparing =
+            |done, total| status(&OpenProgress::entries(OpenPhase::Preparing, done, total));
+        assert_eq!(
+            preparing(5, Some(10)),
+            "Preparing the list… 5 of 10 entries (50%)"
+        );
+        assert_eq!(preparing(5, None), "Preparing the list… 5 entries");
+        assert_eq!(preparing(10, Some(10)), "Finalizing the list…");
     }
 
     #[test]

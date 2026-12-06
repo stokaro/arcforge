@@ -805,6 +805,8 @@ pub struct ArchiveWorkspace {
     /// Scene 105's open, held after a report of its search.
     #[cfg(feature = "native-capture")]
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
+    #[cfg(feature = "native-capture")]
+    capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
     /// Scene 80 has opened the self-extracting RAR.
     #[cfg(feature = "native-capture")]
     capture_sfx_open_requested: bool,
@@ -1128,6 +1130,8 @@ impl ArchiveWorkspace {
             capture_favorites_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_search_hold: None,
+            #[cfg(feature = "native-capture")]
+            capture_preparation_hold: None,
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -5159,11 +5163,9 @@ impl ArchiveWorkspace {
                 return;
             }
             jobs::JobProgress::Open(sample) => {
-                self.status = open_progress_status(&sample);
-                return;
-            }
-            jobs::JobProgress::PreparingList(entries) => {
-                self.status = format!("Preparing the list of {entries} entries…");
+                if !self.status.starts_with("Cancellation requested") {
+                    self.status = open_progress_status(&sample);
+                }
                 return;
             }
             jobs::JobProgress::Recovery(sample) => {
@@ -12577,6 +12579,13 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
         }
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
+        OpenPhase::Preparing if sample.total_entries == Some(sample.entries) => {
+            "Finalizing the list…".into()
+        }
+        OpenPhase::Preparing => match sample.entries_percent() {
+            Some(percent) => format!("Preparing the list… {entries} ({percent}%)"),
+            None => format!("Preparing the list… {entries}"),
+        },
         OpenPhase::Copying => format!("Copying the archive to a private file… {}", bytes()),
         OpenPhase::Password => match sample.steps_percent() {
             Some(percent) => format!("Checking the password… {percent}%"),

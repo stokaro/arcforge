@@ -1656,6 +1656,16 @@ fn scene_metadata(
                 "scan_total_bytes": open.scan_total,
             });
         }
+        ReadyScene::ListPreparation(preparation) => {
+            value["archive_open"] = json!(false);
+            value["opening_archive"] = json!(preparation.archive_name);
+            value["open_running"] = json!(true);
+            value["workspace_status"] = json!(preparation.status);
+            value["list_preparation"] = json!({
+                "prepared": preparation.prepared,
+                "total": preparation.total,
+            });
+        }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("workspace-demo.zip");
@@ -2027,6 +2037,39 @@ mod tests {
         let recorded: Value = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(recorded["snapshot_id"], "open-tar-snapshot");
         assert_eq!(recorded["archive_name"], "Field Notes.tar.gz");
+    }
+
+    #[test]
+    fn list_preparation_serializes_a_running_open_without_a_document() {
+        use arcforge_ui_egui::native_capture::ReadyPreparation;
+
+        let ready = ReadyScene::ListPreparation(ReadyPreparation {
+            archive_name: "Large listing.zip".into(),
+            status: "Preparing the list… 1024 of 40000 entries (2%)".into(),
+            prepared: 1024,
+            total: 40_000,
+        });
+        let metadata = scene_metadata(
+            Scene::ListPreparation,
+            &ready,
+            &egui::Context::default(),
+            None,
+        );
+        let encoded = serde_json::to_vec(&metadata).unwrap();
+        let recorded: Value = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(recorded["scene"], "106-list-preparation");
+        assert_eq!(recorded["archive_open"], false);
+        assert!(recorded["snapshot_id"].is_null());
+        assert_eq!(recorded["open_running"], true);
+        assert_eq!(recorded["opening_archive"], "Large listing.zip");
+        assert_eq!(
+            recorded["list_preparation"],
+            json!({"prepared":1024, "total":40000})
+        );
+        assert_eq!(
+            recorded["workspace_status"],
+            "Preparing the list… 1024 of 40000 entries (2%)"
+        );
     }
 
     #[test]
