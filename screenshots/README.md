@@ -89,6 +89,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
+| [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
