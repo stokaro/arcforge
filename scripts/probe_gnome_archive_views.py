@@ -88,6 +88,11 @@ def replay(application, output, source, appearance):
     env.pop("DISPLAY", None)
     trace = output / "wayland-client.log"
     desktop = pyatspi.Registry.getDesktop(0)
+    # wl-copy can briefly take keyboard focus on GNOME. Clear it before
+    # ArcForge starts, then require a new, distinct payload for each view.
+    subprocess.run(["wl-copy", "--clear"], check=True, timeout=4)
+    wait("cleared system clipboard", lambda: clipboard() is None)
+    last_copied = None
     click((5, 150), clicks=0)
 
     with trace.open("xb") as log:
@@ -174,8 +179,6 @@ def replay(application, output, source, appearance):
                 wait(f"the selected {label} entry", lambda: selected(row_name, role))
                 capture(output, f"{slug}-selection")
 
-                subprocess.run(["wl-copy", "--clear"], check=True, timeout=4)
-                wait("cleared system clipboard", lambda: clipboard() is None)
                 key("space")
                 preview = wait(f"the detached {label} Preview", lambda: focused(preview_title))
                 assert preview["surface"] != workspace["surface"]
@@ -184,10 +187,14 @@ def replay(application, output, source, appearance):
                 capture(output, f"{slug}-preview-selection")
                 assert focused(preview_title), "Preview lost focus before copying its selection"
                 key("ctrl+c")
-                observed = wait(f"the changed {label} clipboard", clipboard)
+                observed = wait(f"the changed {label} clipboard", lambda: (
+                    value if (value := clipboard()) != last_copied else None
+                ))
                 selection["clipboard_bytes"] = len(observed)
                 selection["clipboard_sha256"] = hashlib.sha256(observed).hexdigest()
                 assert observed == payload, f"{label} copied different bytes"
+                last_copied = observed
+                wait("focus on the detached preview before Escape", lambda: focused(preview_title))
                 key("Escape")
                 wait(f"focus restored after {label} Preview", lambda: (
                     focused(ARCHIVE) == workspace and window(preview_title) is None
