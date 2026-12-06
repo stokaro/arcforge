@@ -898,6 +898,7 @@ impl Session {
                     | Scene::NewStreamReview
                     | Scene::AppleDoubleReview
                     | Scene::AppleDoubleReport
+                    | Scene::EditorUpdate
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
@@ -1815,6 +1816,17 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(failure.status);
             value["workspace_error"] = json!(failure.error);
+        }
+        ReadyScene::EditorUpdate { snapshot_id, alert } => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(snapshot_id);
+            value["editor_update"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
+                "actions": alert.actions,
+                "kind": alert.kind,
+                "default_button": alert.default_button,
+            });
         }
         ReadyScene::TemporaryAlert(alert) => {
             value["archive_open"] = json!(true);

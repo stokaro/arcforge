@@ -159,6 +159,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("103-appledouble-file", None),
     ("104-appledouble-orphan", None),
     ("106-list-preparation", None),
+    ("109-editor-handoff", Some("Documents/Guide.txt")),
+    ("110-editor-update", None),
+    ("111-editor-saved-copy", Some("Documents/Guide.txt")),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -205,6 +208,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "81-wrong-password-retry"
             | "83-changed-copy-question"
             | "84-recovery-alert"
+            | "110-editor-update"
             | "89-new-rar-recovery-record"
             | "90-new-rar-recovery-volumes"
             | "91-rebuild-volumes-check"
@@ -1572,6 +1576,27 @@ fn capture(
                     "volume_fixtures_unchanged_and_nothing_rebuilt"
                 }] = json!(true);
             }
+            if *scene == "109-editor-handoff" {
+                let reader = cfg!(target_os = "linux").then(|| directory.join("opened-guide.txt"));
+                write_editor_save(&temporary, &observed, reader.as_deref())?;
+            }
+            if *scene == "110-editor-update" {
+                let handoff = read_json(&clients.join("109-editor-handoff.json"))?;
+                if handoff["snapshot_id"] != observed["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                {
+                    return Err("the editor alert lost the original archive snapshot".into());
+                }
+            }
+            if *scene == "111-editor-saved-copy" {
+                let handoff = read_json(&clients.join("109-editor-handoff.json"))?;
+                if handoff["snapshot_id"] == observed["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                {
+                    return Err("Save As did not preserve the source archive".into());
+                }
+                evidence["editor_saved_copy"] = verify_editor_save(root, directory, &fixture)?;
+            }
             if *scene == "104-appledouble-orphan" {
                 // Add this only now so it cannot change the earlier Files captures.
                 let path = directory.join(PREPARATION_FIXTURE);
@@ -2449,7 +2474,7 @@ fn validate_scene(
                 .into(),
         );
     }
-    if scene == "10-open-in-default-app"
+    if matches!(scene, "10-open-in-default-app" | "109-editor-handoff")
         && (value["system_open_succeeded"] != true
             || !value["opened_copy_bytes"]
                 .as_u64()
@@ -2763,9 +2788,24 @@ fn configure_capture_file_handler(command: &mut Command, directory: &Path) -> Re
         .replace('\n', "\\n")
         .replace('\r', "\\r");
     fs::write(
+        directory.join("capture-xdg/read-copy.sh"),
+        r#"#!/bin/sh
+set -eu
+case "${1##*/}" in
+    Handbook.txt) output=opened-handbook.txt ;;
+    Guide.txt) output=opened-guide.txt ;;
+    *) exit 2 ;;
+esac
+stage="$output.$$"
+trap 'rm -f -- "$stage"' 0
+cp -- "$1" "$stage"
+mv -f -- "$stage" "$output"
+"#,
+    )?;
+    fs::write(
         applications.join("arcforge-capture-reader.desktop"),
         format!(
-            "[Desktop Entry]\nType=Application\nName=ArcForge Capture Reader\nExec=/usr/bin/cp -- %f opened-handbook.txt\nPath={working_directory}\nMimeType=text/plain;\nNoDisplay=true\n"
+            "[Desktop Entry]\nType=Application\nName=ArcForge Capture Reader\nExec=/bin/sh ./capture-xdg/read-copy.sh %f\nPath={working_directory}\nMimeType=text/plain;\nNoDisplay=true\n"
         ),
     )?;
     fs::write(
@@ -2991,6 +3031,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         )
         .into());
     }
+    if scene == "110-editor-update" && alert["default_button"] != "Update Archive" {
+        return Err("the editor sheet must default to Update Archive".into());
+    }
     if scene == "99-appledouble-report" && alert["default_button"] != "Done" {
         return Err("the extraction report sheet must default to Done".into());
     }
@@ -3007,7 +3050,10 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "94-separate-streams-review"
         | "100-macos-metadata-choice" => "button 1",
         // The reports and AppleDouble review put their default first.
-        "92-repair-result" | "98-appledouble-review" | "99-appledouble-report" => "button 0",
+        "92-repair-result"
+        | "98-appledouble-review"
+        | "99-appledouble-report"
+        | "110-editor-update" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -3084,6 +3130,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if temporary_scene(scene) {
         return validate_temporary_alert_state(value, scene);
+    }
+    if scene == "110-editor-update" {
+        return validate_editor_update(value);
     }
     if scene == "76-rar-save-review" {
         return validate_rar_edit_state(value, scene);
@@ -4390,6 +4439,26 @@ fn validate_password_state(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
+fn validate_editor_update(value: &Value) -> Result<()> {
+    let update = &value["editor_update"];
+    if value["archive_open"] == true
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && update["question"] == "Update the archive with changes to “Guide.txt”?"
+        && update["detail"].as_str().is_some_and(|detail| {
+            detail.ends_with("ArcForge stages this change for your next archive save.")
+        })
+        && update["actions"] == json!(["Update Archive", "Stop Watching", "Ignore Once"])
+        && update["default_button"] == "Update Archive"
+        && update["kind"] == "question"
+    {
+        Ok(())
+    } else {
+        Err("the native editor prompt did not offer to stage the pending file".into())
+    }
+}
+
 /// Scene 83 changes one of scene 10's copies of Handbook.txt, as another
 /// app would, and quits: the alert asks whether to keep the changes, and
 /// the unchanged copy is already gone. Scene 84 leaves a session folder
@@ -5235,6 +5304,75 @@ fn agenda_cli_json(command: &mut Command, kind: &str) -> Result<Value> {
     Ok(result)
 }
 
+fn write_editor_save(temporary: &Path, observed: &Value, reader: Option<&Path>) -> Result<()> {
+    let copies = temporary_open_copies(temporary)?;
+    let mut guide = copies
+        .iter()
+        .map(|directory| directory.join("entry/Documents/Guide.txt"))
+        .filter(|path| {
+            fs::symlink_metadata(path).is_ok_and(|metadata| {
+                metadata.file_type().is_file()
+                    && Some(metadata.len()) == observed["opened_copy_bytes"].as_u64()
+            })
+        });
+    let path = guide.next().ok_or("no verified Guide.txt was handed off")?;
+    if guide.next().is_some() {
+        return Err("the editor handoff produced more than one matching Guide.txt".into());
+    }
+    if let Some(marker) = reader {
+        let expected = fs::read(&path)?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fs::read(marker).as_deref().ok() != Some(expected.as_slice()) {
+            if Instant::now() >= deadline {
+                return Err("the Linux desktop handler did not read the unedited Guide.txt".into());
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    // This write happens in the driver process, outside the application.
+    let mut editor = OpenOptions::new().append(true).open(path)?;
+    editor.write_all(COPY_EDIT)?;
+    editor.sync_all()?;
+    Ok(())
+}
+
+fn verify_editor_save(root: &Path, directory: &Path, fixture: &Path) -> Result<Value> {
+    let saved = directory.join("workspace-editor-saved.zip");
+    let mut verify = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    verify
+        .current_dir(root)
+        .arg("-c")
+        .arg(
+            r#"
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as saved:
+    target = 'Documents/Guide.txt'
+    names = source.namelist()
+    if names.count(target) != 1 or names != saved.namelist():
+        raise SystemExit('the saved archive does not have the same entries')
+    if saved.comment != source.comment or saved.testzip() is not None:
+        raise SystemExit('the saved archive failed comment or CRC verification')
+    for before, after in zip(source.infolist(), saved.infolist()):
+        suffix = sys.argv[3].encode() if before.filename == target else b""
+        if saved.read(after) != source.read(before) + suffix:
+            raise SystemExit(f'unexpected saved bytes for {before.filename}')
+"#,
+        )
+        .arg(fixture)
+        .arg(&saved)
+        .arg(std::str::from_utf8(COPY_EDIT)?);
+    crate::run(&mut verify)?;
+    Ok(json!({
+        "file": "workspace-editor-saved.zip",
+        "sha256": file_sha256(&saved)?,
+        "updated_entry": "Documents/Guide.txt",
+        "archive_unchanged": true,
+        "verified_independently_with": "Python zipfile",
+    }))
+}
+
 fn verify_saved_copy(
     root: &Path,
     directory: &Path,
@@ -5471,6 +5609,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "81-wrong-password-retry"
             | "83-changed-copy-question"
             | "84-recovery-alert"
+            | "110-editor-update"
             | "07-save-panel"
             | "14-listing-save-panel"
             | "19-filename-group-preview"
@@ -7303,6 +7442,69 @@ mod tests {
         let mut failure = asked.clone();
         failure["open_failure"] = json!({"question": "“locked.rar” is encrypted."});
         assert!(validate_alert_state(&failure, "74-encrypted-open-alert").is_err());
+    }
+
+    #[test]
+    fn editor_capture_writes_the_handed_off_archive_path_only_once() {
+        let temp =
+            std::env::temp_dir().join(format!("arcforge-editor-capture-{}", std::process::id()));
+        let owner = temp.join("arcforge-1/session-dummy/copy-dummy");
+        let file = owner.join("entry/Documents/Guide.txt");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, b"Guide").unwrap();
+        let sibling = owner.join("Guide.txt");
+        fs::write(&sibling, b"Guide").unwrap();
+        let observed = json!({"opened_copy_bytes": 5});
+        write_editor_save(&temp, &observed, None).unwrap();
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            [b"Guide".as_slice(), COPY_EDIT].concat()
+        );
+        assert_eq!(fs::read(&sibling).unwrap(), b"Guide");
+        assert!(write_editor_save(&temp, &observed, None).is_err());
+        fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
+    fn editor_capture_requires_the_real_update_choice_and_preserves_scene_order() {
+        let scene = "110-editor-update";
+        let names: Vec<_> = SCENES.iter().map(|(name, _)| *name).collect();
+        let position = names.iter().position(|name| *name == scene).unwrap();
+        assert_eq!(
+            &names[position - 1..=position + 1],
+            ["109-editor-handoff", scene, "111-editor-saved-copy"]
+        );
+        assert!(alert_scene(scene));
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet"));
+        let ready = json!({
+            "archive_open": true,
+            "snapshot_id": "original",
+            "editor_update": {
+                "question": "Update the archive with changes to “Guide.txt”?",
+                "detail": "ArcForge stages this change for your next archive save.",
+                "actions": ["Update Archive", "Stop Watching", "Ignore Once"],
+                "default_button": "Update Archive",
+                "kind": "question",
+            }
+        });
+        validate_alert_state(&ready, scene).unwrap();
+        let mut wrong = ready;
+        wrong["editor_update"]["question"] = json!("Keep the changes to “Guide.txt”?");
+        assert!(validate_alert_state(&wrong, scene).is_err());
+        assert!(
+            validate_sheet_buttons(
+                &json!({"default_button": "Update Archive", "answer": "button 0"}),
+                scene
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_sheet_buttons(
+                &json!({"default_button": "Update Archive", "answer": "button 1"}),
+                scene
+            )
+            .is_err()
+        );
     }
 
     fn temporary_alert_scenes() -> [(&'static str, Value); 2] {

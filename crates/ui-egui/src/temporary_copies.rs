@@ -1518,6 +1518,27 @@ impl TemporaryWork {
         })
     }
 
+    /// The actual editor update prompt, once the platform is presenting it.
+    pub(super) fn shown_editor_alert(
+        &self,
+        appearance: arcforge_core::settings::Appearance,
+    ) -> Option<NativeAlert> {
+        if let Some(OnScreen::Alert {
+            prompt: Prompt::Editor(offer),
+            ..
+        }) = &self.on_screen
+        {
+            Some(offer.alert(appearance))
+        } else {
+            None
+        }
+    }
+
+    /// Avoid interpreting the capture driver's cleanup as another editor save.
+    pub(super) fn stop_capture_editor_watch(&mut self, path: &Path) {
+        self.editors.stop(path);
+    }
+
     /// Quitting has started and waits for the copies.
     pub(super) fn quitting(&self) -> bool {
         self.exit != Exit::Idle

@@ -25,7 +25,7 @@ pub use preparation::ReadyPreparation;
 pub use rar::ReadyOpenStatus;
 pub use recovery::ReadyRecovery;
 pub use storage::{MetadataLayout, ReadyAppleDoubleReport, ReadyMetadataView, ReadySplitZip};
-pub use temporary::{CopyEdit, ReadyTemporaryAlert};
+pub use temporary::{CopyEdit, EditorCaptureCopy, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -221,6 +221,12 @@ pub enum Scene {
     ArchiveSearchStatus,
     /// A large ZIP is being indexed and has published an intermediate count.
     ListPreparation,
+    /// Hand a verified copy to the default editor before the driver writes it.
+    EditorHandoff,
+    /// The ordinary native question prompted by the external edit.
+    EditorUpdate,
+    /// Save As persisted the approved version, which the inspector previews.
+    EditorSavedCopy,
     /// A self-extracting RAR, the Field Notes archive after a program, in
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
@@ -399,6 +405,9 @@ impl Scene {
         Self::AppleDoubleFile,
         Self::AppleDoubleOrphan,
         Self::ListPreparation,
+        Self::EditorHandoff,
+        Self::EditorUpdate,
+        Self::EditorSavedCopy,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -504,6 +513,9 @@ impl Scene {
             Self::FilesSidebarArchives => "79-files-sidebar-archives",
             Self::ArchiveSearchStatus => "105-archive-search-status",
             Self::ListPreparation => "106-list-preparation",
+            Self::EditorHandoff => "109-editor-handoff",
+            Self::EditorUpdate => "110-editor-update",
+            Self::EditorSavedCopy => "111-editor-saved-copy",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -527,7 +539,9 @@ impl Scene {
             | Self::ZoomedWorkspace
             | Self::RestoredWorkspace
             | Self::EntryMenu
-            | Self::RenameEditor => ORIGINAL_ENTRY,
+            | Self::RenameEditor
+            | Self::EditorHandoff
+            | Self::EditorSavedCopy => ORIGINAL_ENTRY,
             Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
             Self::Image => REMOVED_ENTRY,
             _ => "",
@@ -578,6 +592,7 @@ impl Scene {
                 | Self::EncryptedOpenPassword
                 | Self::WrongPasswordRetry
                 | Self::RarSaveReview
+                | Self::EditorUpdate
                 | Self::ChangedCopyQuestion
                 | Self::RecoveryAlert
                 | Self::NewRarRecoveryRecord
@@ -654,6 +669,10 @@ pub enum ReadyScene {
     MetadataView(ReadyMetadataView),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
+    EditorUpdate {
+        snapshot_id: String,
+        alert: ReadyInputAlert,
+    },
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
@@ -1282,6 +1301,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
             .or_else(|| self.capture_mac_metadata_alert())
+            .or_else(|| self.temporary.shown_editor_alert(self.appearance))
             .or_else(|| self.capture_reset_settings_alert())
             .or_else(|| self.recovery_alert())
             .or_else(|| {
@@ -1726,6 +1746,23 @@ impl ArchiveWorkspace {
         }
         match scene {
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
+            Scene::EditorHandoff
+                if self.document.as_ref().is_none_or(|document| {
+                    document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE)
+                }) =>
+            {
+                if let Some(error) = &self.error {
+                    return Err(error.clone());
+                }
+                if self.current.is_none() {
+                    self.open(saved_copy.with_file_name(DEMO_FIXTURE), context);
+                }
+                return Ok(None);
+            }
+            Scene::EditorUpdate => return self.prepare_editor_update_capture(),
+            Scene::EditorSavedCopy if !self.save_editor_capture(context, saved_copy)? => {
+                return Ok(None);
+            }
             Scene::ArchiveSearchStatus => {
                 return self.prepare_search_status_capture(context, saved_copy);
             }
@@ -2034,6 +2071,8 @@ impl ArchiveWorkspace {
             | Scene::RestoredWorkspace
             | Scene::EntryMenu
             | Scene::OpenFile
+            | Scene::EditorHandoff
+            | Scene::EditorSavedCopy
                 if preview.text_rows.is_some() && !self.preview_hex =>
             {
                 None
@@ -2043,7 +2082,9 @@ impl ArchiveWorkspace {
             | Scene::ZoomedWorkspace
             | Scene::RestoredWorkspace
             | Scene::EntryMenu
-            | Scene::OpenFile => {
+            | Scene::OpenFile
+            | Scene::EditorHandoff
+            | Scene::EditorSavedCopy => {
                 return Err("text capture did not produce a text preview".into());
             }
             Scene::Image => {
@@ -2101,7 +2142,33 @@ impl ArchiveWorkspace {
                     .collect()
             })
             .unwrap_or_default();
-        let opened_copy_bytes = if scene == Scene::OpenFile {
+        if scene == Scene::EditorSavedCopy {
+            let editor = self
+                .capture_editor_copy
+                .as_mut()
+                .ok_or("editor capture lost the handed-off copy")?;
+            self.temporary.stop_capture_editor_watch(editor.path());
+            editor.finish(&preview.preview.bytes)?;
+        }
+        let opened_copy_bytes = if scene == Scene::EditorHandoff {
+            let path = self.temporary.copies().iter().find(|copy| {
+                copy.source() == document.snapshot.path() && copy.path().ends_with("Guide.txt")
+            });
+            let Some(copy) = path else {
+                self.open_file_in(entry.id, super::open_file::OpenTarget::DefaultApp, context);
+                return Ok(None);
+            };
+            if self.capture_editor_copy.is_none() {
+                if !self.status.starts_with("Opened ") {
+                    return Err("editor capture did not complete its system handoff".into());
+                }
+                self.capture_editor_copy = Some(EditorCaptureCopy::record(
+                    copy.path(),
+                    &preview.preview.bytes,
+                )?);
+            }
+            Some(preview.preview.bytes.len())
+        } else if scene == Scene::OpenFile {
             // Repeated opens must create independent copies that survive until
             // application exit. The capture parent observes both on disk.
             if self.temporary.copies().len() < 2 {
