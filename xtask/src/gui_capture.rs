@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{Options, Result};
 
+#[path = "../../tests/support/many_entries.rs"]
+mod many_entries;
 mod native_dialog;
 mod native_menu;
 mod native_workspace;
@@ -149,6 +151,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("102-macos-metadata-narrow-dark", None),
     ("103-appledouble-file", None),
     ("104-appledouble-orphan", None),
+    ("106-list-preparation", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -172,6 +175,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
             | "98-appledouble-review"
+            | "99-appledouble-report"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
@@ -343,6 +347,8 @@ const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
 /// `SEARCH_STUB_BYTES`, so the search for the archive reads more than the
 /// 1 MiB from which it reports what it has read (#563).
 const SEARCH_FIXTURE: &str = "Field Notes Setup.exe";
+const PREPARATION_FIXTURE: &str = "Large listing.zip";
+const PREPARATION_ENTRIES: u32 = 40_000;
 const SEARCH_STUB_BYTES: usize = 3 * 1024 * 1024;
 /// The status line while that search runs, before the bytes it has read.
 const SEARCH_STATUS: &str = "Looking for the archive… ";
@@ -1555,6 +1561,17 @@ fn capture(
                     "volume_fixtures_unchanged_and_nothing_rebuilt"
                 }] = json!(true);
             }
+            if *scene == "104-appledouble-orphan" {
+                // Add this only now so it cannot change the earlier Files captures.
+                let path = directory.join(PREPARATION_FIXTURE);
+                many_entries::write_many_entries(&path, PREPARATION_ENTRIES, 0)?;
+                evidence["list_preparation_fixture"] = json!({
+                    "file": PREPARATION_FIXTURE,
+                    "entries": PREPARATION_ENTRIES,
+                    "generator": "tests/support/many_entries.rs",
+                    "sha256": file_sha256(&path)?,
+                });
+            }
             captured.push(recorded);
             // The application advances only after the exact scene's native
             // window capture attempt has finished and its outcome is recorded.
@@ -1618,6 +1635,12 @@ fn capture(
     evidence["sfx_rar_fixture"]["unchanged_after_capture"] = json!(true);
     verify_program_fixture(directory, SEARCH_FIXTURE, &search_hash)?;
     evidence["search_status_fixture"]["unchanged_after_capture"] = json!(true);
+    if evidence["list_preparation_fixture"]["sha256"]
+        != file_sha256(&directory.join(PREPARATION_FIXTURE))?
+    {
+        return Err("native capture changed the list preparation fixture".into());
+    }
+    evidence["list_preparation_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
@@ -2369,12 +2392,12 @@ fn validate_scene(
         validate_sfx_info_state(value)?;
     } else if scene == "105-archive-search-status" {
         validate_search_status_state(value)?;
+    } else if scene == "106-list-preparation" {
+        validate_list_preparation_state(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if scene == "95-split-zip-info" {
         storage::validate_split_zip_info(value)?;
-    } else if scene == "99-appledouble-report" {
-        storage::validate_apple_double_report(value)?;
     } else if matches!(
         scene,
         "101-macos-metadata-item"
@@ -2955,6 +2978,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         )
         .into());
     }
+    if scene == "99-appledouble-report" && alert["default_button"] != "Done" {
+        return Err("the extraction report sheet must default to Done".into());
+    }
     let answer = match scene {
         "50-save-review" => "expiry",
         "76-rar-save-review" => "escape",
@@ -2967,8 +2993,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
         | "100-macos-metadata-choice" => "button 1",
-        // The repair's report puts OK first, as its default button.
-        "92-repair-result" | "98-appledouble-review" => "button 0",
+        // The reports and AppleDouble review put their default first.
+        "92-repair-result" | "98-appledouble-review" | "99-appledouble-report" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -2994,6 +3020,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "98-appledouble-review" {
         return storage::validate_apple_double_review(value);
+    }
+    if scene == "99-appledouble-report" {
+        return storage::validate_apple_double_report(value);
     }
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
@@ -3821,6 +3850,27 @@ fn validate_search_status_state(value: &Value) -> Result<()> {
             "105-archive-search-status lacks a running search for the archive in the status line: {value}"
         )
         .into())
+    }
+}
+
+fn validate_list_preparation_state(value: &Value) -> Result<()> {
+    let count = &value["list_preparation"];
+    let prepared = count["prepared"].as_u64().unwrap_or(0);
+    let total = u64::from(PREPARATION_ENTRIES);
+    let percentage = prepared.saturating_mul(100) / total;
+    let valid = value["archive_open"] == false
+        && value["snapshot_id"].is_null()
+        && value["opening_archive"] == PREPARATION_FIXTURE
+        && value["open_running"] == true
+        && value["workspace_error"].is_null()
+        && count["total"] == PREPARATION_ENTRIES
+        && (1..total).contains(&prepared)
+        && value["workspace_status"]
+            == format!("Preparing the list… {prepared} of {total} entries ({percentage}%)");
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("106-list-preparation lacks a running open and a list count: {value}").into())
     }
 }
 
@@ -5378,6 +5428,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "64-write-limits"
             | "76-rar-save-review"
             | "98-appledouble-review"
+            | "99-appledouble-report"
             | "100-macos-metadata-choice"
     ) || new_archive_sheet_scene(scene)
     {
@@ -5832,6 +5883,16 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn extraction_report_sheet_defaults_to_done() {
+        let scene = "99-appledouble-report";
+        let sheet =
+            |default: &str, answer: &str| json!({"default_button": default, "answer": answer});
+        assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
+        assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
+        assert!(validate_sheet_buttons(&sheet("Done", "button 1"), scene).is_err());
     }
 
     #[test]
@@ -8191,6 +8252,38 @@ mod tests {
             Some(SFX_STUB_BYTES)
         );
         assert_eq!(&sfx[SFX_STUB_BYTES..], archive.as_slice());
+    }
+
+    #[test]
+    fn list_preparation_requires_a_partial_count_from_a_running_open() {
+        let name = "106-list-preparation";
+        let names: Vec<_> = SCENES.iter().map(|(name, _)| *name).collect();
+        let position = names.iter().position(|scene| *scene == name).unwrap();
+        assert_eq!(names[position - 1], "104-appledouble-orphan");
+        let mut status = scene();
+        status["scene"] = json!(name);
+        status["archive_open"] = json!(false);
+        status["snapshot_id"] = json!(null);
+        status["opening_archive"] = json!(PREPARATION_FIXTURE);
+        status["open_running"] = json!(true);
+        status["workspace_error"] = json!(null);
+        status["workspace_status"] = json!("Preparing the list… 1024 of 40000 entries (2%)");
+        status["list_preparation"] = json!({"prepared":1024, "total":PREPARATION_ENTRIES});
+        assert!(validate_scene(&status, name, None, [1280, 800]).is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/snapshot_id", json!("opened")),
+            ("/open_running", json!(false)),
+            ("/workspace_error", json!("Could not open the file")),
+            ("/workspace_status", json!("Preparing the list…")),
+            ("/list_preparation/prepared", json!(0)),
+            ("/list_preparation/prepared", json!(PREPARATION_ENTRIES)),
+            ("/list_preparation/total", json!(null)),
+        ] {
+            let mut invalid = status.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(validate_scene(&invalid, name, None, [1280, 800]).is_err());
+        }
     }
 
     fn search_status_scene() -> Value {

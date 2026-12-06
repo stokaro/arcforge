@@ -320,7 +320,21 @@ pub(super) fn validate_apple_double_review(value: &Value) -> Result<()> {
 pub(super) fn validate_apple_double_report(value: &Value) -> Result<()> {
     let report = &value["appledouble_report"];
     let expected_permissions = if value["os"] == "windows" { 0 } else { 4 };
-    if report["files_written"] == 3
+    let copy_label = if value["os"] == "windows" {
+        "Copy destination"
+    } else {
+        "Copy Destination"
+    };
+    if report["question"] == "Extraction complete"
+        && report["actions"] == json!([copy_label])
+        && report["default_button"] == "Done"
+        && report["detail"].as_str().is_some_and(|detail| {
+            let Some(summary) = report["summary"].as_str() else {
+                return false;
+            };
+            detail.contains(EXTRACTION_FOLDER) && detail.contains(summary)
+        })
+        && report["files_written"] == 3
         && report["modification_times_restored"] == 4
         && report["permissions_restored"] == expected_permissions
         && report["members"] == 5
@@ -461,6 +475,10 @@ mod tests {
                 "modification_times_restored": 4,
                 "permissions_restored": if os == "windows" { 0 } else { 4 },
                 "members": 5,
+                "question": "Extraction complete",
+                "actions": [if os == "windows" { "Copy destination" } else { "Copy Destination" }],
+                "default_button": "Done",
+                "detail": format!("{EXTRACTION_FOLDER}\n{summary}"),
                 "summary": summary,
             });
             validate_apple_double_review(&ready).unwrap();

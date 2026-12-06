@@ -13,16 +13,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, EntryId,
     FilenameChoice, FilenameDecisionLimits, FilenameDecisionPreview, FilenameDecisionScope,
-    FilenameEncoding, NameState, Utf8ConversionPlan, apply_filename_decision,
+    FilenameEncoding, NameState, OpenProgressSink, Utf8ConversionPlan, apply_filename_decision,
     forget_filename_policy, load_remembered_filename_policy, plan_utf8_conversion_with,
     preview_filename_decision_with_progress, preview_filename_policy_with_progress, reinterpret,
     remember_filename_policy,
 };
 
 use super::appearance::ContrastScroll as _;
+use super::edits::EditHistory;
 use super::jobs::{
-    JobProgress, PreparedDocument, ReportProgress, Task, ViewMode, ViewRow, check_cancel,
-    work_progress,
+    PreparedDocument, ReportProgress, Task, ViewMode, ViewRow, check_cancel, open_progress,
+    preparation_sample, work_progress,
 };
 use super::{ArchiveWorkspace, ExtractionScope, NativePickerPurpose, appearance, encoding_picker};
 
@@ -184,6 +185,7 @@ pub(super) fn load_preferences(
     snapshot: ArchiveSnapshot,
     path: Option<&Path>,
     cancel: &CancellationToken,
+    progress: &OpenProgressSink,
 ) -> Result<PreparedDocument, ArchiveError> {
     let mut preferences = PreferenceState::default();
     let mut snapshot = snapshot;
@@ -196,7 +198,12 @@ pub(super) fn load_preferences(
             preferences.recorded = true;
         }
     }
-    let mut document = PreparedDocument::new(snapshot, cancel)?;
+    let mut document = PreparedDocument::with_edits_progress(
+        Arc::new(snapshot),
+        EditHistory::default(),
+        cancel,
+        progress,
+    )?;
     document.filename_preferences = preferences;
     Ok(document)
 }
@@ -340,8 +347,10 @@ impl FilenameTask {
                     view.selection.folders.clone(),
                     cancel,
                 )?;
-                progress(JobProgress::PreparingList(source.entries.len()));
-                let mut updated = PreparedDocument::with_edits(source, edits, cancel)?;
+                let preparation = open_progress(progress);
+                preparation.report_now(preparation_sample(0, source.entries.len()));
+                let mut updated =
+                    PreparedDocument::with_edits_progress(source, edits, cancel, &preparation)?;
                 updated.filename_preferences = document.filename_preferences.clone();
                 if updated.source.policy != document.source.policy {
                     updated.filename_preferences.active = false;

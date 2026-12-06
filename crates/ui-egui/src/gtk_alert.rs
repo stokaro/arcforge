@@ -223,7 +223,7 @@ fn command(
                 AlertKind::Error => "--icon=error",
             };
             let dismiss = match alert.dismiss {
-                Dismiss::Ok => "--dismiss-role=accept",
+                Dismiss::Ok | Dismiss::Done => "--dismiss-role=accept",
                 Dismiss::Cancel => "--dismiss-role=reject",
             };
             command

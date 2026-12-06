@@ -431,14 +431,15 @@ class X11Capture:
                 or any(argument.startswith(b"--confirm=") for argument in arguments)):
             raise CaptureError("the owned GTK alert is not a password prompt with one field")
 
-    def activate_alert_action(self, window, observed, heading, response, key, method):
+    def activate_alert_action(self, window, observed, heading, response, key, method, default=None):
         if not is_helper(self.backend):
             raise CaptureError("the native mnemonic requires ArcForge's GTK alert")
         with (Path("/proc") / str(self.backend["pid"]) / "cmdline").open("rb") as source:
             command = source.read(8193)
         arguments = command.split(b"\0")
         if (len(command) > 8192 or f"--heading={heading}".encode() not in arguments
-                or f"--response={response}".encode() not in arguments):
+                or f"--response={response}".encode() not in arguments
+                or (default is not None and f"--default={default}".encode() not in arguments)):
             raise CaptureError("the owned GTK alert does not have the requested heading and action")
         self.press(window, observed, "key", "--clearmodifiers", f"alt+{key}")
         return self.wait_for_close(window, CANCEL_SECONDS, method)
@@ -481,7 +482,7 @@ def capture(arguments):
     if sys.platform != "linux" or not os.environ.get("DISPLAY"):
         raise CaptureError("native capture requires Linux X11")
     if ((arguments.open_agenda or arguments.stage_changes or arguments.creation_action
-         or arguments.extract_with_metadata)
+         or arguments.extract_with_metadata or arguments.extraction_report)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
         raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
     if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
@@ -515,6 +516,10 @@ def capture(arguments):
             cancellation = session.activate_alert_action(
                 window, observed, "Review Extraction Metadata",
                 "action-0:suggested:_Extract with Metadata", "e", "GTK Extract with Metadata")
+        elif arguments.extraction_report:
+            cancellation = session.activate_alert_action(
+                window, observed, "Extraction complete", "dismiss:default:_Done",
+                "d", "GTK Done", default="dismiss")
         elif arguments.creation_action:
             heading, response, key, label = CREATION_ACTIONS[arguments.creation_action]
             cancellation = session.activate_alert_action(window, observed, heading, response, key, f"GTK {label}")
@@ -558,19 +563,20 @@ def main():
     completion.add_argument("--open-agenda", action="store_true")
     completion.add_argument("--stage-changes", action="store_true")
     completion.add_argument("--extract-with-metadata", action="store_true")
+    completion.add_argument("--extraction-report", action="store_true")
     completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
     # Observe ArcForge's password prompt and cancel it; nothing is typed.
     completion.add_argument("--password-prompt", action="store_true")
     arguments = parser.parse_args()
     if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action
-            or arguments.extract_with_metadata) and arguments.kind != "message-box":
+            or arguments.extract_with_metadata or arguments.extraction_report) and arguments.kind != "message-box":
         parser.error("expiry observation and native review actions require a native alert")
     if arguments.open_agenda != (arguments.kind == "open-panel"):
         parser.error("the Open action is reserved for the native Add Files picker")
     if arguments.open_agenda and arguments.title != "Add Files":
         parser.error("the Add Files picker title must match exactly")
     if (arguments.stage_changes or arguments.creation_action
-            or arguments.extract_with_metadata) and arguments.title != "ArcForge":
+            or arguments.extract_with_metadata or arguments.extraction_report) and arguments.title != "ArcForge":
         parser.error("native mnemonics require the shipped ArcForge alert")
     if arguments.password_prompt and (arguments.kind != "message-box" or arguments.title != "ArcForge"):
         parser.error("the password prompt is the shipped ArcForge alert")

@@ -21,7 +21,8 @@ fn reports_open_progress(status: &str) -> bool {
         "Reading names… ",
         "Copying the archive to a private file… ",
         "Checking the password…",
-        "Preparing the list of ",
+        "Preparing the list… ",
+        "Finalizing the list…",
     ]
     .iter()
     .any(|start| status.starts_with(start))
@@ -45,7 +46,7 @@ fn statuses_until_done(workspace: &mut ArchiveWorkspace, limit: Duration) -> Vec
 #[test]
 fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
     let fixture = Fixture::new(b"unused.txt");
-    let count = 100_001;
+    let count = 200_000;
     let directory = write_many_entries(&fixture.path, count, 300).unwrap();
     let defaults = ArchiveLimits::default();
     assert!(u64::from(count) > defaults.max_entries);
@@ -67,12 +68,44 @@ fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
             .any(|status| status.starts_with("Reading archive metadata… ")),
         "{statuses:?}"
     );
-    assert!(
-        statuses
-            .iter()
-            .any(|status| status == &format!("Preparing the list of {count} entries…")),
-        "{statuses:?}"
-    );
+    // The latest-progress slot can coalesce reports if the UI is late.
+    // Observe the preparation sink directly for an ordered regression.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = seen.clone();
+        arcforge_core::archive::OpenProgressSink::new(move |sample| {
+            seen.lock().unwrap().push(sample);
+        })
+    };
+    let prepared = jobs::PreparedDocument::with_edits_progress(
+        document.source.clone(),
+        Default::default(),
+        &arcforge_core::archive::CancellationToken::new(),
+        &sink,
+    )
+    .expect("prepare the opened archive");
+    assert_eq!(prepared.snapshot.entries.len(), count as usize);
+    drop(prepared);
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.first().map(|sample| sample.entries), Some(0));
+        assert!(
+            seen.iter()
+                .any(|sample| (1..u64::from(count)).contains(&sample.entries))
+        );
+        assert!(
+            seen.windows(2)
+                .all(|pair| pair[0].entries < pair[1].entries)
+        );
+        assert!(
+            seen.iter()
+                .all(|sample| sample.total_entries == Some(u64::from(count)))
+        );
+        assert_eq!(
+            seen.last().map(|sample| sample.entries),
+            Some(u64::from(count))
+        );
+    }
 
     // Selecting a file starts no automatic preview: it would recheck more
     // than the background budget allows. Asking for it reads it.
@@ -137,6 +170,46 @@ fn stop_ends_an_open_at_once_and_keeps_no_document() {
         .collect();
     left.sort();
     assert_eq!(left, ["fixture.zip", "small.zip"]);
+}
+
+#[test]
+fn list_progress_does_not_replace_the_filename_cancellation_status() {
+    let ticket = Ticket {
+        generation: 1,
+        request: 1,
+    };
+    let mut workspace = ArchiveWorkspace {
+        current: Some(ticket),
+        ..Default::default()
+    };
+    workspace.filename_review.applying = true;
+    workspace.cancel();
+    let cancellation = workspace.status.clone();
+    assert!(cancellation.starts_with("Cancellation requested"));
+    workspace.apply_progress(jobs::ProgressReply {
+        ticket,
+        progress: jobs::JobProgress::Open(jobs::preparation_sample(1024, 10_000)),
+    });
+    assert_eq!(workspace.current, Some(ticket));
+    assert_eq!(workspace.status, cancellation);
+}
+
+#[test]
+fn list_progress_uses_a_percentage_for_the_known_entry_count() {
+    use arcforge_core::archive::{OpenPhase, OpenProgress};
+
+    assert_eq!(
+        open_progress_status(&OpenProgress::entries(OpenPhase::Preparing, 2, Some(4))),
+        "Preparing the list… 2 of 4 entries (50%)"
+    );
+    assert_eq!(
+        open_progress_status(&OpenProgress::entries(OpenPhase::Preparing, 2, None)),
+        "Preparing the list… 2 entries"
+    );
+    assert_eq!(
+        open_progress_status(&OpenProgress::entries(OpenPhase::Preparing, 4, Some(4))),
+        "Finalizing the list…"
+    );
 }
 
 #[test]
@@ -437,7 +510,7 @@ fn measure_desktop_open() {
     }
     let preparing = seen
         .iter()
-        .find(|(_, status)| status.starts_with("Preparing the list of "))
+        .find(|(_, status)| status.starts_with("Preparing the list… "))
         .map_or("none".to_owned(), |(at, _)| millis(total - *at));
     println!(
         "DESKTOP | ZIP64, {count} entries | {} statuses | first progress {first} | longest gap {} before \"{}\" | preparing the list {preparing} | total {} |",
@@ -453,7 +526,7 @@ fn measure_desktop_open() {
     for (stage, prefix) in [
         ("reading", "Reading archive metadata… "),
         ("checking", "Checking entry headers… "),
-        ("preparing the list", "Preparing the list of "),
+        ("preparing the list", "Preparing the list… "),
     ] {
         let mut workspace = ArchiveWorkspace::default();
         let start = Instant::now();
@@ -462,8 +535,11 @@ fn measure_desktop_open() {
             workspace.status.starts_with(prefix) || workspace.current.is_none()
         });
         assert!(workspace.current.is_some(), "the open ended before {stage}");
+        assert!(workspace.document.is_none());
         let stopped = Instant::now();
         workspace.cancel_worker();
+        assert!(workspace.document.is_none());
+        assert!(workspace.current.is_none());
         let acknowledged = stopped.elapsed();
         workspace.open(small.clone(), &context);
         finish_job_with_timeout(&mut workspace, Duration::from_secs(600));

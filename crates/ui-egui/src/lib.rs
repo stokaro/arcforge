@@ -13,6 +13,7 @@ mod edits;
 mod entry_views;
 mod extract_into;
 mod extraction_metadata;
+mod extraction_report;
 mod file_icons;
 mod file_picker;
 mod filename_review;
@@ -429,6 +430,7 @@ struct ExtractionDialog {
     request: Option<ExtractionRequest>,
     metadata_review: Option<extraction_metadata::Review>,
     metadata_review_unavailable: bool,
+    report_presentation: extraction_report::Presentation,
     /// The worker is checking the destination for the conflict list.
     checking: bool,
     /// A check to submit on the next frame, after the extraction found items
@@ -808,6 +810,8 @@ pub struct ArchiveWorkspace {
     /// Scene 105's open, held after a report of its search.
     #[cfg(feature = "native-capture")]
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
+    #[cfg(feature = "native-capture")]
+    capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
     /// Scene 80 has opened the self-extracting RAR.
     #[cfg(feature = "native-capture")]
     capture_sfx_open_requested: bool,
@@ -1132,6 +1136,8 @@ impl ArchiveWorkspace {
             capture_favorites_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_search_hold: None,
+            #[cfg(feature = "native-capture")]
+            capture_preparation_hold: None,
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -2217,6 +2223,7 @@ impl ArchiveWorkspace {
         self.service_mac_metadata(parent, context);
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
+        self.service_extraction_report(parent, context);
         self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
         let window = AlertParent::of(parent);
@@ -4755,6 +4762,7 @@ impl ArchiveWorkspace {
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
             || self.temporary.on_screen()
@@ -4958,6 +4966,7 @@ impl ArchiveWorkspace {
             return;
         }
         self.extraction.open = false;
+        self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
             self.extraction.state = ExtractionState::Editing;
             self.extraction.request = None;
@@ -5195,11 +5204,9 @@ impl ArchiveWorkspace {
                 return;
             }
             jobs::JobProgress::Open(sample) => {
-                self.status = open_progress_status(&sample);
-                return;
-            }
-            jobs::JobProgress::PreparingList(entries) => {
-                self.status = format!("Preparing the list of {entries} entries…");
+                if !self.status.starts_with("Cancellation requested") {
+                    self.status = open_progress_status(&sample);
+                }
                 return;
             }
             jobs::JobProgress::Recovery(sample) => {
@@ -9846,7 +9853,10 @@ impl ArchiveWorkspace {
     }
 
     fn extraction_window(&mut self, context: &egui::Context) {
-        if !self.extraction.open || self.extraction.metadata_review.is_some() {
+        if !self.extraction.open
+            || self.extraction.metadata_review.is_some()
+            || self.extraction_native_report_pending()
+        {
             return;
         }
         if std::mem::take(&mut self.extraction.recheck) {
@@ -10079,27 +10089,22 @@ impl ArchiveWorkspace {
                     });
                 }
                 ExtractionState::Finished(Ok(report)) => {
-                    ui.heading(match report.status {
-                        ExtractionStatus::Completed => "Extraction complete",
-                        ExtractionStatus::Cancelled => "Extraction cancelled",
-                        ExtractionStatus::Failed => "Extraction failed",
-                    });
+                    ui.heading(extraction_report::heading(report.status));
                     ui.add_space(8.0);
                     ui.label(native_path::display(&target));
-                    ui.label(format!("{} · {} · {}", counted(report.files_written, "file", "files"), counted(report.directories_created, "directory", "directories"), format_bytes(report.bytes_written)));
-                    ui.label(format!("{} of {} planned entries completed", report.completed_entries.len(), report.entries_planned));
+                    ui.label(extraction_report::result_counts(report));
+                    ui.label(extraction_report::planned_count(report));
                     if let Some(counts) = extract_into::report_counts(report) {
                         ui.label(counts);
                     }
                     if let Some(line) = extract_into::report_apple_double(report) {
                         ui.label(line);
                     }
+                    let notice = extraction_report::output_notice(report);
                     if report.status == ExtractionStatus::Completed {
-                        ui.small("The source archive is unchanged.");
-                    } else if report.destination_created {
-                        ui.colored_label(ui.visuals().warn_fg_color, "The new directory is retained. It may contain completed files and incomplete output.");
+                        ui.small(notice);
                     } else {
-                        ui.colored_label(ui.visuals().warn_fg_color, "Files written before the stop remain in the folder, and replaced files stay replaced. The file being replaced keeps its old content.");
+                        ui.colored_label(ui.visuals().warn_fg_color, notice);
                     }
                     for warning in &report.warnings {
                         ui.colored_label(ui.visuals().warn_fg_color, sentences(std::slice::from_ref(warning)));
@@ -10115,13 +10120,7 @@ impl ArchiveWorkspace {
                     dialog_actions(ui, |ui| {
                         dismiss = ui.button("Done").clicked();
                         if ui.button("Copy destination").clicked() {
-                            // Text clipboards preserve a Unicode path verbatim.
-                            // Non-Unicode units remain visible as escapes instead
-                            // of silently becoming replacement characters.
-                            context.copy_text(target.to_str().map_or_else(
-                                || native_path::display(&target),
-                                str::to_owned,
-                            ));
+                            context.copy_text(extraction_report::destination_text(&target));
                         }
                     });
                 }
@@ -10130,15 +10129,8 @@ impl ArchiveWorkspace {
                     ui.add_space(8.0);
                     ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
-                    ui.label(if new_folder { "No destination directory was created by this operation." } else { "Nothing was written to the folder." });
-                    ui.small(match error {
-                        ArchiveError::DestinationExists(_) => "Choose another name for the new folder.".to_owned(),
-                        ArchiveError::PathCollision { .. } if self.extraction_defaults.flatten => format!(
-                            "Leaving out the archive's folders gives two files the same name. Choose Keep both or Skip under “{}”, or keep the archive's folders.",
-                            if new_folder { "If names repeat" } else { "If a file exists" }
-                        ),
-                        _ => "For a filename conflict or unresolved name, return to the archive and adjust Filename interpretation.".to_owned(),
-                    });
+                    ui.label(extraction_report::before_writing_notice(new_folder));
+                    ui.small(extraction_report::error_recovery(error, new_folder, self.extraction_defaults.flatten));
                     ui.add_space(10.0);
                     dialog_actions(ui, |ui| {
                         dismiss = ui.button("Return to archive").clicked();
@@ -12632,6 +12624,13 @@ fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
         }
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
+        OpenPhase::Preparing if sample.total_entries == Some(sample.entries) => {
+            "Finalizing the list…".into()
+        }
+        OpenPhase::Preparing => match sample.entries_percent() {
+            Some(percent) => format!("Preparing the list… {entries} ({percent}%)"),
+            None => format!("Preparing the list… {entries}"),
+        },
         OpenPhase::Copying => format!("Copying the archive to a private file… {}", bytes()),
         OpenPhase::Password => match sample.steps_percent() {
             Some(percent) => format!("Checking the password… {percent}%"),

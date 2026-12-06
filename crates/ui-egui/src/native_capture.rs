@@ -10,6 +10,7 @@ mod filename_workflow;
 mod files_sidebar;
 mod new_archive;
 mod passwords;
+mod preparation;
 mod rar;
 mod rar_edit;
 mod recovery;
@@ -17,6 +18,7 @@ mod storage;
 mod temporary;
 
 pub use passwords::ReadyPassword;
+pub use preparation::ReadyPreparation;
 pub use rar::ReadyOpenStatus;
 pub use recovery::ReadyRecovery;
 pub use storage::{MetadataLayout, ReadyAppleDoubleReport, ReadyMetadataView, ReadySplitZip};
@@ -206,6 +208,8 @@ pub enum Scene {
     /// has read, while it reads (#563). The capture holds the open after
     /// that report and lets it finish before scene 80.
     ArchiveSearchStatus,
+    /// A large ZIP is being indexed and has published an intermediate count.
+    ListPreparation,
     /// A self-extracting RAR, the Field Notes archive after a program, in
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
@@ -381,6 +385,7 @@ impl Scene {
         Self::MetadataNarrowDark,
         Self::AppleDoubleFile,
         Self::AppleDoubleOrphan,
+        Self::ListPreparation,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -483,6 +488,7 @@ impl Scene {
             Self::RarSavedCopy => "78-rar-saved-copy",
             Self::FilesSidebarArchives => "79-files-sidebar-archives",
             Self::ArchiveSearchStatus => "105-archive-search-status",
+            Self::ListPreparation => "106-list-preparation",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -533,6 +539,7 @@ impl Scene {
                 | Self::SplitZipMissing
                 | Self::SplitZipDamaged
                 | Self::AppleDoubleReview
+                | Self::AppleDoubleReport
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
@@ -651,6 +658,7 @@ pub enum ReadyScene {
     FilesSidebar(ReadyFilesSidebar),
     /// Scene 105: an open still running, with its status.
     OpenStatus(ReadyOpenStatus),
+    ListPreparation(ReadyPreparation),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -1246,6 +1254,7 @@ impl ArchiveWorkspace {
         self.transition_alert()
             .or_else(|| self.open_failure_alert())
             .or_else(|| self.capture_extraction_metadata_alert())
+            .or_else(|| self.capture_extraction_report_alert())
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_add_alert())
             .or_else(|| self.capture_save_review_alert())
@@ -1662,6 +1671,7 @@ impl ArchiveWorkspace {
     /// undone.
     pub fn finish_native_capture(&mut self) -> Result<bool, String> {
         self.release_search_hold();
+        self.cancel_preparation_hold();
         self.capture_temporary_closed(None)
     }
 
@@ -1688,7 +1698,11 @@ impl ArchiveWorkspace {
         if scene != Scene::ArchiveSearchStatus {
             self.release_search_hold();
         }
+        if scene != Scene::ListPreparation {
+            self.cancel_preparation_hold();
+        }
         match scene {
+            Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
             Scene::ArchiveSearchStatus => {
                 return self.prepare_search_status_capture(context, saved_copy);
             }

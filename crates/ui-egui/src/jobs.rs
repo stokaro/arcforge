@@ -14,7 +14,7 @@ use arcforge_core::archive::{
     EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase, ExtractionPreview,
     ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits,
     InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport,
-    ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders,
+    ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders, OpenPhase,
     OpenProgress, OpenProgressSink, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
     StreamLimits, WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
     check_creation_options, check_staged_files, create_archive_batch, export_listing_with_progress,
@@ -307,6 +307,15 @@ impl PreparedDocument {
         edits: EditHistory,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
+        Self::with_edits_progress(source, edits, cancel, &OpenProgressSink::default())
+    }
+
+    pub(super) fn with_edits_progress(
+        source: Arc<ArchiveSnapshot>,
+        edits: EditHistory,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
         // Index the AppleDouble names here, on the worker: the Kind column
         // and the inspector ask on the interface thread, and the index of
@@ -321,6 +330,13 @@ impl PreparedDocument {
         let mut unresolved_names = 0;
         for (index, entry) in snapshot.entries.iter().enumerate() {
             check_cancel(cancel)?;
+            // Report the entries already indexed for the view. Sample at
+            // the same stride as the archive's entry progress.
+            if index == 1024 {
+                progress.report_now(preparation_sample(index, snapshot.entries.len()));
+            } else if index % 1024 == 0 {
+                progress.report(preparation_sample(index, snapshot.entries.len()));
+            }
             if edits.removed.contains(&entry.id) {
                 search_keys.push(String::new());
                 continue;
@@ -335,6 +351,11 @@ impl PreparedDocument {
             search_keys.push(entry.name.display.to_lowercase());
             folders.add_entry(index, cancel)?;
         }
+        // The index count is complete. There is still a view to finalize.
+        progress.report_now(preparation_sample(
+            snapshot.entries.len(),
+            snapshot.entries.len(),
+        ));
         let mut staged = Vec::new();
         let mut staged_folders = Vec::new();
         for (path, &id) in &edits.files().copied {
@@ -1385,8 +1406,6 @@ pub(super) enum JobProgress {
     SaveReview(Box<super::save_review::Request>),
     /// How far opening or reopening an archive has come.
     Open(OpenProgress),
-    /// The archive is read; its list of this many entries is being prepared.
-    PreparingList(usize),
     /// How far user-started work over the opened archive has come, such
     /// as a filename review or a listing export. `action` names it for
     /// the status line, as in "Exporting the listing".
@@ -1404,8 +1423,12 @@ pub(super) enum JobProgress {
 pub(super) type ReportProgress = Arc<dyn Fn(JobProgress) + Send + Sync>;
 
 /// A sink for an open's progress that reports through the job's channel.
-fn open_progress(progress: &ReportProgress) -> OpenProgressSink {
+pub(super) fn open_progress(progress: &ReportProgress) -> OpenProgressSink {
     open_progress_of(progress, None)
+}
+
+pub(super) fn preparation_sample(done: usize, total: usize) -> OpenProgress {
+    OpenProgress::entries(OpenPhase::Preparing, done as u64, Some(total as u64))
 }
 
 /// The same for the open of `path`, which a capture may hold.
@@ -1424,10 +1447,9 @@ fn open_progress_of(progress: &ReportProgress, path: Option<&std::path::Path>) -
     })
 }
 
-/// Maintainer captures only: an open that waits after a report of the
-/// search for an archive, with the report on screen, until the capture
-/// lets it go (#563). The open's own reports, from its own work, are what
-/// the window shows; the hold only paces them.
+/// Maintainer captures only: pause an open after an intermediate report
+/// from its search or list preparation. The window shows the worker's own
+/// progress while the capture runs.
 #[cfg(feature = "native-capture")]
 pub(crate) mod open_hold {
     use std::path::{Path, PathBuf};
@@ -1446,6 +1468,7 @@ pub(crate) mod open_hold {
     pub(crate) struct Hold {
         state: Mutex<State>,
         changed: Condvar,
+        preparation: bool,
     }
 
     #[derive(Default)]
@@ -1457,7 +1480,19 @@ pub(crate) mod open_hold {
     /// Hold the next open of `path` after its first report of the search
     /// with some bytes scanned.
     pub(crate) fn arm(path: &Path) -> Arc<Hold> {
-        let hold = Arc::new(Hold::default());
+        arm_for(path, false)
+    }
+
+    /// Hold a real intermediate entry count during list preparation.
+    pub(crate) fn arm_preparation(path: &Path) -> Arc<Hold> {
+        arm_for(path, true)
+    }
+
+    fn arm_for(path: &Path, preparation: bool) -> Arc<Hold> {
+        let hold = Arc::new(Hold {
+            preparation,
+            ..Hold::default()
+        });
         let mut armed = ARMED.lock().unwrap_or_else(PoisonError::into_inner);
         armed.retain(|(armed, _)| armed != path);
         armed.push((path.to_path_buf(), Arc::clone(&hold)));
@@ -1489,22 +1524,23 @@ pub(crate) mod open_hold {
         }
 
         pub(super) fn after(&self, sample: &OpenProgress) {
-            if sample.phase != OpenPhase::Detecting {
-                return;
-            }
-            let total = sample.total_bytes.unwrap_or(0);
+            let (done, total) = match sample.phase {
+                OpenPhase::Preparing if self.preparation => (sample.entries, sample.total_entries),
+                OpenPhase::Detecting if !self.preparation => (sample.bytes, sample.total_bytes),
+                _ => return,
+            };
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             if state.released || state.held.is_some() {
                 return;
             }
-            if sample.bytes == 0 {
+            if done == 0 && !self.preparation {
                 // The search's next report passes the sink's 100 ms pace,
                 // so the one held shows bytes scanned rather than none.
                 drop(state);
                 std::thread::sleep(Duration::from_millis(150));
                 return;
             }
-            if sample.bytes >= total {
+            if !(1..total.unwrap_or(0)).contains(&done) {
                 return;
             }
             state.held = Some(*sample);
@@ -1948,11 +1984,12 @@ pub(super) fn execute(
                 }
                 Err(error) => return Err(error),
             };
-            progress(JobProgress::PreparingList(snapshot.entries.len()));
+            open_progress.report_now(preparation_sample(0, snapshot.entries.len()));
             let document = Arc::new(super::filename_review::load_preferences(
                 snapshot,
                 preferences.as_deref(),
                 &request.cancel,
+                &open_progress,
             )?);
             let rows = document.view_rows("", None, *mode, &BTreeSet::new(), &request.cancel)?;
             Ok(Completed::Document {
@@ -2243,8 +2280,14 @@ pub(super) fn execute(
                     None
                 }
             };
-            progress(JobProgress::PreparingList(source.entries.len()));
-            let mut updated = PreparedDocument::with_edits(source, edits, &request.cancel)?;
+            let preparation = open_progress(progress);
+            preparation.report_now(preparation_sample(0, source.entries.len()));
+            let mut updated = PreparedDocument::with_edits_progress(
+                source,
+                edits,
+                &request.cancel,
+                &preparation,
+            )?;
             updated.filename_preferences = document.filename_preferences.clone();
             let updated = Arc::new(updated);
             let mut folder = folder.clone();

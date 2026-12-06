@@ -10,7 +10,7 @@ member. See the [extraction and inspection contract](../../docs/apple-double.md)
 | Scene | macOS 26 ARM64 | Windows Server 2025 x64 | Ubuntu 24.04 X11 x64 |
 | --- | --- | --- | --- |
 | 98. Review extraction metadata | [AppKit sheet](aarch64-apple-darwin/98-appledouble-review.png) | [Win32 dialog](x86_64-pc-windows-msvc/98-appledouble-review.png) | [GTK/libadwaita dialog](x86_64-unknown-linux-gnu/98-appledouble-review.png) |
-| 99. Extraction report | [Workspace](aarch64-apple-darwin/99-appledouble-report.png) | [Workspace](x86_64-pc-windows-msvc/99-appledouble-report.png) | [Client area](x86_64-unknown-linux-gnu/99-appledouble-report.png) |
+| 99. Extraction report | [AppKit sheet](aarch64-apple-darwin/99-appledouble-native-report.png) | [Win32 TaskDialog](x86_64-pc-windows-msvc/99-appledouble-native-report.png) | [GTK/libadwaita dialog](x86_64-unknown-linux-gnu/99-appledouble-native-report.png) |
 | 100. Metadata choice | [AppKit sheet](aarch64-apple-darwin/100-macos-metadata-choice.png) | [Win32 dialog](x86_64-pc-windows-msvc/100-macos-metadata-choice.png) | [GTK/libadwaita dialog](x86_64-unknown-linux-gnu/100-macos-metadata-choice.png) |
 | 101. Metadata for an archive entry | [Workspace](aarch64-apple-darwin/101-macos-metadata-item.png) | [Client area](x86_64-pc-windows-msvc/101-macos-metadata-item.png) | [Client area](x86_64-unknown-linux-gnu/101-macos-metadata-item.png) |
 | 102. Narrow Inspector in dark appearance | [Workspace](aarch64-apple-darwin/102-macos-metadata-narrow-dark.png) | [Client area](x86_64-pc-windows-msvc/102-macos-metadata-narrow-dark.png) | [Client area](x86_64-unknown-linux-gnu/102-macos-metadata-narrow-dark.png) |
@@ -41,10 +41,32 @@ that the ZIP stayed byte-identical.
 
 ## Reproduction and provenance
 
+### Native extraction report
+
+[CI run 47638092603](https://github.com/stokaro/arcforge/actions/runs/47638092603)
+built the clean source commit `6b211c9372a167de4f276c3a93b57d9ce74ff68e` with
+`cargo build --locked -p arcforge --features native-capture --target <target>`.
+The Linux capture also built `arcforge-alert-gtk`. Run the scene sequence with
+`cargo xtask gui-capture --target <target> --directory <new-directory>` on the
+corresponding desktop. The sequence opens the synthetic bsdtar fixture, confirms
+the metadata review, captures the owned system report, and chooses **Done** before
+opening the Finder ZIP. It verifies the extracted file contents and checks that
+the fixture archive keeps its bytes. All three PNGs use the light appearance,
+1× app zoom, and 1× native scale. Their digests match the original manifests.
+
+| Desktop | Dialog size | Source artifact |
+| --- | --- | --- |
+| macOS 26.7.2 (25G332) ARM64, Metal | 260 × 380 px | [AppKit capture](https://github.com/stokaro/arcforge/actions/runs/47638092603/artifacts/15983500499) |
+| Windows Server 2025 (10.0.26100.33828) x64, 96 DPI, Mesa llvmpipe | 352 × 254 px | [Win32 capture](https://github.com/stokaro/arcforge/actions/runs/47638092603/artifacts/15982334378) |
+| Ubuntu 24.04 x64, Xvfb X11 and Openbox, Mesa software OpenGL | 389 × 306 px | [GTK capture](https://github.com/stokaro/arcforge/actions/runs/47638092603/artifacts/15983195955) |
+
+### Earlier workspace captures
+
 [CI run 47626948413](https://github.com/stokaro/arcforge/actions/runs/47626948413)
 built the clean PR merge snapshot `7dc256273e65b5139bcbe56cd4170923697684b3`
 with Rust 1.100.1 and the `native-capture` feature. The application, fixtures,
-and capture code match merged `34db4c7f`.
+and capture code match merged `34db4c7f`. The `evidence.json` records and
+`99-appledouble-report.png` images preserve the earlier in-window report for this snapshot.
 
 Scenes 103 and 104 were retaken for #580 in
 [CI run 47636239150](https://github.com/stokaro/arcforge/actions/runs/47636239150),

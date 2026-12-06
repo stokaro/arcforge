@@ -57,9 +57,10 @@ this change, 16c0170a, has the same code apart from one line of
   (`crates/ui-egui/src/lib.rs:3812-3908`); a reply or progress report with an
   old ticket is ignored (`lib.rs:5082`). The next request waits in the
   channel until the canceled job returns (`jobs.rs:1506-1533`). After the
-  provider returns, the worker sends `PreparingList(n)` once
-  (`jobs.rs:1829`) and builds the document, rows and sort with cancellation
-  checks per entry or row but no further counters.
+  provider returns, the worker reports `Preparing` as it indexes entries
+  for the list. When indexing is complete, the status reads **Finalizing
+  the list…** while the worker builds the remaining view and sorts it.
+  Only the completed document can replace the current one.
 - The CLI shows an open's progress on stderr when it is a terminal, after a
   quiet 300 ms (`apps/arcforge-cli/src/open_progress.rs:11`). Ctrl+C or
   SIGTERM sets the shared flag; after a 2 s grace, or a second signal, the
@@ -100,7 +101,7 @@ detection without the password cannot say where it starts.
 | Single-file stream | **No open progress**: the provider keeps the default `open_with_progress` (`registry.rs:310-320`) | Only the facts are read, not the whole stream (`stream/provider.rs:150-180`) | – | One entry |
 | Nested (CLI `--inner`; the desktop does not open nested archives yet) | Copying: bytes of the declared size (`source/nested.rs:1045-1053`) | **The stream's progress is dropped** (`&mut \|_\| {}` at `nested.rs:1053`), so decoding the members before the entry in a solid block shows 0 bytes; the RAR producer is joined on drop (`rar/stream.rs:286`). **Since #564** the copy reports the stream's progress: the bytes written, and apart from them the bytes decoded to reach the entry in a solid 7z or RAR or a compressed TAR, counted as they are decoded. A RAR producer is canceled and never joined. The members before an entry of a solid RAR volume set are decoded inside rars and still not counted | Detection and a full open of the copy | As the provider |
 | Scan for Entries | Reading: entry offset of the file length and entries found, per entry (`recovery.rs:272-276`) | Inside one streamed entry the data-descriptor search reports nothing (`542-640`). **Since #563** every read reports the furthest offset reached | – | No report and no `finish` (`719-735`). **Since #563** Listing per entry, and a final report of Reading and of Listing |
-| Desktop, after the snapshot | `PreparingList(n)` once (`crates/ui-egui/src/jobs.rs:1829`); `load_preferences` may reinterpret every name (`crates/ui-egui/src/filename_review.rs:183-202`); `PreparedDocument::with_edits`, `view_rows` and `sort_rows` check Cancel per entry or row and report nothing | | | |
+| Desktop, after the snapshot | Preparing reports entries indexed against the snapshot count. Folder totals, visible rows, and sort run under Finalizing, with cancellation checked during the work. A remembered filename policy may reinterpret the names before indexing | | | |
 
 Calls that cancellation cannot interrupt, on every platform: file opens and
 stats (`source/nested.rs:180,206`, `sevenz.rs:225`, ZIP's identity check
@@ -222,8 +223,9 @@ scenario here includes.
 `ArchiveWorkspace` driven headless, as the desktop's own tests drive it, on
 a ZIP64 of 200,000 entries with 300-byte comments. Release builds; macOS /
 Linux. "Statuses" counts the distinct status lines the window would show.
-"Preparing" is the time from the "Preparing the list of …" status to the
-document; nothing moves on screen during it.
+"Preparing" is the time from the first preparation status to the
+document. The baseline and #563 runs showed a single preparation status
+for that entire interval.
 
 | Measure | macOS | Linux | macOS, after #563 | Linux, after #563 |
 | --- | --- | --- | --- | --- |
@@ -240,10 +242,27 @@ document; nothing moves on screen during it.
 done" includes the wait for the canceled job on the one worker, then a
 whole open of a one-entry archive.
 
-After #563 the archive's own stages show a new status at least every
-112 ms on both platforms. The longest wait left on Linux is preparing
-the list once the archive is read, which shows one status and no counter
-(#565).
+After #563 the archive's own stages showed a new status at least every
+112 ms on both platforms. In that Linux run, the longest wait was in list
+preparation, which still showed one status.
+
+The list-indexing follow-up for #565 reran `measure_desktop_open` twice on
+macOS 27.2.1 ARM64 with the release profile. The range records both runs
+with the same fixture while workspace verification was running.
+
+| Measure | macOS ARM64, with counted indexing |
+| --- | --- |
+| Status lines during the open | 31–37 |
+| First progress status | 26–27 ms |
+| Longest time without a new status | 150–200 ms, before the document or before preparation |
+| Preparing the list, after the archive is read | 209–302 ms |
+| Whole open | 2,904–3,319 ms |
+| Stop while reading: Stop shown / next open done | 0 ms / 9–11 ms |
+| Stop while checking: Stop shown / next open done | 0 ms / 15–25 ms |
+| Stop while preparing the list: Stop shown / next open done | 0 ms / 93–116 ms |
+
+Both runs kept the document absent when Stop ended preparation. The
+next one-entry archive opened after the worker returned.
 
 ### What the numbers say
 
@@ -281,7 +300,7 @@ the list once the archive is read, which shows one status and no counter
 ### Stages
 
 An open moves through these stages in order; a stage that has no work is
-skipped. The phase names are those of `OpenPhase`, with two to add.
+skipped. Where present, the phase names are those of `OpenPhase`.
 
 | Stage | Phase | Work | Counters | Totals |
 | --- | --- | --- | --- | --- |
@@ -293,7 +312,7 @@ skipped. The phase names are those of `OpenPhase`, with two to add.
 | Checking | `Checking` | Each entry's own header against the directory | entries | the count |
 | Verifying | `Verifying` | Reading the same directory and headers again | bytes re-read, then entries (#563) | the directory size, then the count |
 | Listing | `Listing` | Names and the core listing | entries | the count |
-| Preparing | `Preparing` (new, desktop) | The document, rows and sort | entries prepared | the count |
+| Preparing | `Preparing` (desktop) | Index entries for the list, then finalize the view | entries indexed during the counted step | the snapshot count |
 | Ready | – | The reply of the current ticket replaces the document | – | – |
 
 ### Counters and units

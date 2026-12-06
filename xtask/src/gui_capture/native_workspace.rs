@@ -23,7 +23,6 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "70-rar-entry-details"
                 | "71-rar-archive-info"
                 | "95-split-zip-info"
-                | "99-appledouble-report"
         )
 }
 

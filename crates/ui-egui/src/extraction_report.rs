@@ -1,0 +1,243 @@
+//! Present a finished extraction through the same owned dialog adapter as
+//! the other archive reports. The in-window form still runs the extraction.
+
+use std::sync::Arc;
+use std::task::{Context as TaskContext, Poll, Waker};
+
+use arcforge_core::archive::{ArchiveError, ExtractionReport, ExtractionStatus, escape_display};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use super::lifecycle::{
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+    present_alert,
+};
+use super::{
+    ArchiveWorkspace, ExtractionState, PickerRepaint, Placement, counted, extract_into,
+    format_bytes, native_path, sentences,
+};
+
+#[derive(Default)]
+pub(super) enum Presentation {
+    #[default]
+    Pending,
+    Showing(NativeAlertFuture, Waker),
+    Fallback,
+}
+
+pub(super) fn heading(status: ExtractionStatus) -> &'static str {
+    match status {
+        ExtractionStatus::Completed => "Extraction complete",
+        ExtractionStatus::Cancelled => "Extraction cancelled",
+        ExtractionStatus::Failed => "Extraction failed",
+    }
+}
+
+pub(super) fn result_counts(report: &ExtractionReport) -> String {
+    format!(
+        "{} · {} · {}",
+        counted(report.files_written, "file", "files"),
+        counted(report.directories_created, "directory", "directories"),
+        format_bytes(report.bytes_written)
+    )
+}
+
+pub(super) fn planned_count(report: &ExtractionReport) -> String {
+    format!(
+        "{} of {} planned entries completed",
+        report.completed_entries.len(),
+        report.entries_planned
+    )
+}
+
+pub(super) fn output_notice(report: &ExtractionReport) -> &'static str {
+    if report.status == ExtractionStatus::Completed {
+        "The source archive is unchanged."
+    } else if report.destination_created {
+        "The new directory is retained. It may contain completed files and incomplete output."
+    } else {
+        "Files written before the stop remain in the folder, and replaced files stay replaced. The file being replaced keeps its old content."
+    }
+}
+
+pub(super) fn before_writing_notice(new_folder: bool) -> &'static str {
+    if new_folder {
+        "No destination directory was created by this operation."
+    } else {
+        "Nothing was written to the folder."
+    }
+}
+
+pub(super) fn error_recovery(error: &ArchiveError, new_folder: bool, flatten: bool) -> String {
+    match error {
+        ArchiveError::DestinationExists(_) => "Choose another name for the new folder.".to_owned(),
+        ArchiveError::PathCollision { .. } if flatten => format!(
+            "Leaving out the archive's folders gives two files the same name. Choose Keep both or Skip under “{}”, or keep the archive's folders.",
+            if new_folder { "If names repeat" } else { "If a file exists" }
+        ),
+        _ => "For a filename conflict or unresolved name, return to the archive and adjust Filename interpretation.".to_owned(),
+    }
+}
+
+pub(super) fn destination_text(target: &std::path::Path) -> String {
+    // Keep Unicode paths verbatim. Escape non-Unicode native units.
+    target
+        .to_str()
+        .map_or_else(|| native_path::display(target), str::to_owned)
+}
+
+impl ArchiveWorkspace {
+    pub(super) fn extraction_native_report_pending(&self) -> bool {
+        self.extraction.open
+            && self.extraction.metadata_review.is_none()
+            && self.native_alerts.is_some()
+            && !matches!(self.extraction.report_presentation, Presentation::Fallback)
+            && matches!(
+                self.extraction.state,
+                ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
+            )
+    }
+
+    fn extraction_report_alert(&self) -> Option<NativeAlert> {
+        let target = native_path::display(&self.extraction.target());
+        let mut alert = NativeAlert {
+            question: String::new(),
+            detail: String::new(),
+            details: None,
+            actions: Vec::new(),
+            loses_data: false,
+            destructive: None,
+            document_close: false,
+            kind: AlertKind::Question,
+            dismiss: Dismiss::Done,
+            appearance: self.appearance,
+            close_requested: None,
+        };
+        match &self.extraction.state {
+            ExtractionState::Finished(Ok(report)) => {
+                alert.question = heading(report.status).into();
+                alert.kind = match report.status {
+                    ExtractionStatus::Completed => AlertKind::Question,
+                    ExtractionStatus::Cancelled => AlertKind::Warning,
+                    ExtractionStatus::Failed => AlertKind::Error,
+                };
+                let mut lines = vec![target, result_counts(report), planned_count(report)];
+                lines.extend(extract_into::report_counts(report));
+                lines.extend(extract_into::report_apple_double(report));
+                lines.push(output_notice(report).into());
+                for warning in &report.warnings {
+                    lines.push(sentences(std::slice::from_ref(warning)));
+                }
+                if let Some(incomplete) = &report.incomplete {
+                    lines.push(format!(
+                        "Incomplete file: {}",
+                        escape_display(&incomplete.path)
+                    ));
+                    lines.push(format!(
+                        "{} bytes written to this file",
+                        incomplete.bytes_written
+                    ));
+                }
+                if let Some(error) = &report.error {
+                    lines.push(native_path::archive_error(error));
+                }
+                alert.detail = lines.join("\n");
+                alert.actions.push(report_action("Copy Destination", 'C'));
+            }
+            ExtractionState::Finished(Err(error)) => {
+                let cancelled = matches!(error, ArchiveError::Cancelled);
+                alert.question = if cancelled {
+                    "Extraction cancelled"
+                } else {
+                    "Could not extract"
+                }
+                .into();
+                alert.kind = if cancelled {
+                    AlertKind::Warning
+                } else {
+                    AlertKind::Error
+                };
+                let new_folder = self.extraction.placement == Placement::NewDirectory;
+                alert.detail = format!(
+                    "{}\n\n{}\n{}",
+                    native_path::archive_error(error),
+                    before_writing_notice(new_folder),
+                    error_recovery(error, new_folder, self.extraction_defaults.flatten)
+                );
+                alert.actions.push(report_action("Edit Destination", 'E'));
+            }
+            ExtractionState::Interrupted(error) => {
+                alert.question = "Extraction worker stopped".into();
+                alert.kind = AlertKind::Error;
+                alert.detail = format!(
+                    "{}\n\nThe final output state is unknown. Inspect this directory for retained files:\n{target}",
+                    escape_display(error)
+                );
+            }
+            _ => return None,
+        }
+        Some(alert)
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_extraction_report_alert(&self) -> Option<NativeAlert> {
+        matches!(
+            self.extraction.report_presentation,
+            Presentation::Showing(..)
+        )
+        .then(|| self.extraction_report_alert())
+        .flatten()
+    }
+
+    pub(super) fn service_extraction_report<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        if !self.extraction_native_report_pending() {
+            return;
+        }
+        if matches!(self.extraction.report_presentation, Presentation::Pending)
+            && let Some(alert) = self.extraction_report_alert()
+        {
+            self.extraction.report_presentation =
+                match present_alert(&mut self.native_alerts, alert, parent) {
+                    Some(future) => Presentation::Showing(
+                        future,
+                        Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                    ),
+                    None => {
+                        context.request_repaint();
+                        Presentation::Fallback
+                    }
+                };
+        }
+        let Presentation::Showing(future, waker) = &mut self.extraction.report_presentation else {
+            return;
+        };
+        let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) else {
+            return;
+        };
+        self.extraction.report_presentation = Presentation::Pending;
+        match (&self.extraction.state, answer) {
+            (ExtractionState::Finished(Ok(_)), NativeAlertAnswer::Action(0)) => {
+                context.copy_text(destination_text(&self.extraction.target()));
+            }
+            (ExtractionState::Finished(Err(_)), NativeAlertAnswer::Action(0)) => {
+                self.extraction.state = ExtractionState::Editing;
+            }
+            (_, NativeAlertAnswer::Unavailable(reason)) => {
+                eprintln!("arcforge: could not show the extraction report: {reason}");
+                self.extraction.report_presentation = Presentation::Fallback;
+            }
+            _ => self.close_extraction_sheet(),
+        }
+        context.request_repaint();
+    }
+}
+
+fn report_action(label: &str, access_key: char) -> AlertAction {
+    AlertAction {
+        label: super::new_archive::platform_case(label).into(),
+        access_key,
+    }
+}
