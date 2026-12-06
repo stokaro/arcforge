@@ -390,3 +390,26 @@ fn problems_past_a_hundred_are_counted() {
         "200 more problems are not listed."
     );
 }
+
+/// A record table longer than the 4,096 records inspection reads says how
+/// many more there are, as a problem, instead of ending without a word.
+#[test]
+fn records_past_the_table_bound_are_counted() {
+    let mut member = vec![0, 5, 22, 7, 0, 2, 0, 0];
+    member.extend([0; 16]);
+    member.extend(5000_u16.to_be_bytes());
+    for _ in 0..5000 {
+        member.extend(100_u32.to_be_bytes());
+        member.extend(0_u32.to_be_bytes());
+        member.extend(0_u32.to_be_bytes());
+    }
+    let inspection = inspect_apple_double(&member, None);
+    assert_eq!(inspection.records.len(), 4096);
+    assert!(
+        inspection
+            .problems
+            .contains(&"Only the first 4,096 of its 5,000 records are shown.".to_owned()),
+        "{:?}",
+        inspection.problems
+    );
+}

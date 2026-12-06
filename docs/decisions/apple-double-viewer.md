@@ -129,7 +129,7 @@ finished stays valid for its file.
 | Reading | Progress, or the solid data decoded before it, and Cancel |
 | Canceled | "Reading was canceled." and Read Metadata |
 | Encrypted, no password | "Encrypted." and Enter Password…, which reads it once the archive is unlocked |
-| Too large (over 32 MiB) | "Larger than 32 MiB, so not read as metadata."; the Hex tab still reads it |
+| Too large (over 32 MiB) | "Larger than 32 MiB, more than macOS metadata takes, so it is an ordinary file."; the Hex tab still reads it |
 | Damaged or not only metadata | Everything readable, the problems, and why extraction treats it as a file |
 | Read failed | "The metadata could not be read.", the reason, and Try Again |
 | Not AppleDouble | "Its data is not AppleDouble, so it is an ordinary file."; Kind and preview from its extension |

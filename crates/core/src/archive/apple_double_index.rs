@@ -83,7 +83,8 @@ pub enum AppleDoubleContent {
     NotRead,
     /// It is encrypted and the archive's password has not been given.
     Locked,
-    /// It is larger than the largest member read as metadata (32 MiB).
+    /// It is larger than the largest member read as metadata (32 MiB),
+    /// more than macOS writes: a resource fork holds at most 16 MiB.
     TooLarge,
     /// It holds only AppleDouble metadata: `summary` says which kinds,
     /// and how large.
@@ -108,7 +109,9 @@ impl AppleDoubleContent {
         match self {
             Self::NotRead => "not read yet",
             Self::Locked => "encrypted; the password is needed to read it",
-            Self::TooLarge => "larger than 32 MiB, so not read as metadata",
+            Self::TooLarge => {
+                "larger than 32 MiB, more than macOS metadata takes, so not read as metadata"
+            }
             Self::Metadata { .. } => "holds only macOS metadata",
             Self::NotAppleDouble => "not AppleDouble data",
             Self::NotMetadata { reason } | Self::Unreadable { reason } => reason,
@@ -603,7 +606,7 @@ pub fn read_apple_double(
     let entry = snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
     if entry.size > format::MAX_BYTES {
         return Err(ArchiveError::LimitExceeded(
-            "an AppleDouble file over 32 MiB is not read as metadata".into(),
+            "an AppleDouble file over 32 MiB, more than macOS metadata takes, is not read as metadata".into(),
         ));
     }
     let mut stream = begin_stream(snapshot, limits, cancel)?;

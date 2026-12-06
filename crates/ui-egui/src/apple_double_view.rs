@@ -777,7 +777,7 @@ impl ArchiveWorkspace {
                 ui.weak("Its data is not AppleDouble, so it is an ordinary file.");
             }
             (_, AppleDoubleContent::TooLarge) => {
-                ui.label("Larger than 32 MiB, so not read as metadata.");
+                ui.label("Larger than 32 MiB, more than macOS metadata takes, so it is an ordinary file.");
                 ui.weak(if self.uses_inspector_tabs() {
                     "The Hex tab shows its bytes."
                 } else {

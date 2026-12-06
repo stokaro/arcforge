@@ -202,7 +202,8 @@ impl AppleDoubleInspection {
 }
 
 /// The largest record table read: far more than RFC 1740's 15 kinds, so a
-/// damaged count does not hide the records.
+/// damaged count does not hide the records. A longer table says how many
+/// records were not shown.
 const MAX_TABLE: usize = 4096;
 const TABLE_START: usize = 26;
 const RECORD_BYTES: usize = 12;
@@ -303,6 +304,13 @@ pub fn inspect_apple_double(member: &[u8], folder: Option<bool>) -> AppleDoubleI
     if count > readable {
         inspection.problem(format!(
             "The record table names {count} records but the member has room for {readable}."
+        ));
+    }
+    if count.min(readable) > MAX_TABLE {
+        inspection.problem(format!(
+            "Only the first {} of its {} records are shown.",
+            super::rar::grouped(MAX_TABLE as u64),
+            super::rar::grouped(count.min(readable) as u64)
         ));
     }
     for index in 0..count.min(readable).min(MAX_TABLE) {

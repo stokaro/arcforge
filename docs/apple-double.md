@@ -274,7 +274,10 @@ section is the same under every extraction choice and never says or implies
 that the metadata is set on a file on disk.
 
 An encrypted member says **Encrypted.** and offers **Enter Password…**. A
-member larger than 32 MiB is not metadata and is not read here. A read runs
+member larger than 32 MiB is not metadata and is not read here: macOS
+metadata takes less, as a resource fork holds at most 16 MiB, so the
+inspector says so and calls it an ordinary file. A record table longer
+than 4,096 records shows the first 4,096 and says how many it has. A read runs
 on its own thread and is canceled when the selection changes or a file
 operation starts; a canceled read keeps nothing and can be started again.
 
