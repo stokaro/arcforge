@@ -75,9 +75,9 @@ use super::super::{
     RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
-    ArchiveFacts, CommentRead, DICTIONARY_LIMIT, MemberKind, RAR_DEFAULT_LEVEL, RarProvider,
-    RarSession, codec_id, dictionary_bytes, map_error, member_crc32, member_kind, method_level,
-    parse_at, size_text,
+    ArchiveFacts, COMMENT_MEMORY, CommentRead, DICTIONARY_LIMIT, MemberKind, RAR_DEFAULT_LEVEL,
+    RarProvider, RarSession, codec_id, dictionary_bytes, map_error, member_crc32, member_kind,
+    method_level, parse_at, size_text,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -586,14 +586,30 @@ impl Plan {
                 &session.archive,
                 password.as_ref().map(ArchivePassword::expose),
                 &token,
-                u64::MAX,
+                COMMENT_MEMORY,
             )
             .map_err(|error| map_error(&error, None))?,
             kept => kept.clone(),
         };
-        // The builder decodes the archive comment and every file comment
-        // into memory, as its writer takes each as one buffer: a save keeps
-        // comments of any size, and holds them while it writes.
+        // The builder decodes every file comment into memory, as its writer
+        // takes each as one buffer; check them against the memory a comment
+        // may hold first.
+        session
+            .archive
+            .member_comments_with_options(with_password(
+                ArchiveReadOptions::new()
+                    .with_cancellation(&token)
+                    .with_max_member_output_bytes(COMMENT_MEMORY)
+                    .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT),
+                password.as_ref(),
+            ))
+            .map_err(|error| match error.root_cause() {
+                rars::Error::MemberOutputLimitExceeded { .. } => ArchiveError::Unsupported(format!(
+                    "a file comment in this archive is larger than {}, the most of one comment ArcForge holds in memory",
+                    size_text(COMMENT_MEMORY)
+                )),
+                _ => rewrite_error(&error),
+            })?;
         // The files of a non-solid archive keep their packed data and have
         // no payload; the others are decoded and packed again.
         let (builder, mut payloads) = session

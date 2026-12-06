@@ -1531,11 +1531,13 @@ while it runs and once more just before it publishes. A RAR edit accepts
 `--zip-write-limits no-limits`, the default, and refuses `standard` and
 `large-archives`, ZIP limits it would not apply. Creation times,
 access times, sub-second modification times and file comments are kept by the
-writer but not compared in the read-back. rars's writer takes the archive
-comment and each file comment as one buffer, so a save holds them in memory
-while it writes; it keeps comments of any size byte for byte. Before
-[#543](https://github.com/stokaro/arcforge/issues/543) a file comment over
-1 MiB turned editing off. A RAR 1.5 to 4 link whose target is larger than
+writer but not compared in the read-back. rars decodes the archive comment
+and each file comment into one buffer and its writer takes them back the same
+way, so a save holds them in memory while it writes, and keeps them byte for
+byte. A comment over 128 MiB is not held: one that size turns editing off as
+a damaged comment does, and a file comment that size makes a save refuse
+before it writes. Before [#543](https://github.com/stokaro/arcforge/issues/543)
+that bound was 1 MiB, below what some writers produce. A RAR 1.5 to 4 link whose target is larger than
 64 KiB still does, because the writer decodes link targets into memory and RAR
 itself writes no such target. Save reports cancellation but not progress yet.
 
@@ -1594,8 +1596,8 @@ password from `--ask-password`, which asks before the save whenever the
 archive needs one, or from `--password-stdin`; it exits 15 without one and
 14 with a wrong one.
 Editing is off for an archive whose comment is damaged, or larger than the
-metadata budget of a background open, which a save would lose (an archive the
-user opens reads a comment of any size), a locked archive, a
+128 MiB a comment may hold in memory (or the metadata budget of a background
+open), which a save would lose, a locked archive, a
 RAR 1.3 archive, which records no CRC32 to check the output against, a
 solid archive with files packed with RAR 7 compression, which a save would
 pack again, an archive with a file packed with a method ArcForge does not
