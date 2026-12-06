@@ -286,7 +286,12 @@ fn a_raw_tar_reports_reading_that_never_goes_back() {
 #[test]
 fn a_listing_of_many_small_members_reports_as_members_are_found() {
     let count = 5000;
-    let bytes = gzip_stored(&many_small_members(count));
+    // Compressed, the 5000 members take less than one decoder read of the
+    // file, so only their count can bring reports before the end.
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&many_small_members(count)).unwrap();
+    let bytes = encoder.finish().unwrap();
+    assert!(bytes.len() < 64 * 1024, "{} compressed bytes", bytes.len());
     let cancel = CancellationToken::new();
     let mut input = PipeInput::spawn_reader(
         io::Cursor::new(bytes),
@@ -358,15 +363,24 @@ fn cancel_ends_a_listing_whose_decoder_waits_on_a_stalled_read() {
 fn a_stalled_read_ends_a_background_listing_at_its_deadline() {
     let bytes = gzip_stored(&one_huge_member(4 * 1024 * 1024));
     let (reader, gate) = StalledReader::new(bytes, 1024 * 1024);
-    let deadline = Instant::now() + Duration::from_millis(300);
+    let deadline = Instant::now() + Duration::from_secs(2);
     let done = list_on_thread(reader, &budget(&CancellationToken::new(), Some(deadline)));
+    // The decoder stalls well before the deadline, so only the reader's
+    // own check can end the listing.
+    assert!(gate.wait_stalled(Duration::from_secs(60)), "no stall");
+    assert!(
+        Instant::now() < deadline,
+        "the stall came after the deadline"
+    );
     let outcome = done.recv_timeout(Duration::from_secs(10));
+    let still_stalled = gate.is_stalled();
     gate.release();
     let (result, _) = outcome.expect("the listing waited past its deadline");
     assert!(
         matches!(&result, Err(ArchiveError::LimitExceeded(limit)) if limit == "test listing time"),
         "{result:?}"
     );
+    assert!(still_stalled);
     assert!(gate.wait_dropped(Duration::from_secs(30)));
 }
 
