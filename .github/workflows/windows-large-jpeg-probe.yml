@@ -21,13 +21,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
           persist-credentials: false
       - name: Build the clean product candidate
         run: |
-          $product = Join-Path $env:RUNNER_TEMP 'candidate'
-          git worktree add --detach $product $env:SOURCE
-          if ($LASTEXITCODE -ne 0) { throw 'Candidate checkout failed.' }
+          $product = Join-Path $env:GITHUB_WORKSPACE 'product'
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'target'
           Push-Location $product
           try {
             if ((git rev-parse HEAD) -ne $env:SOURCE -or (git status --porcelain)) { throw 'Candidate source mismatch.' }
@@ -35,7 +38,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
             cargo build --locked -p arcforge --target $env:TARGET
             if ($LASTEXITCODE -ne 0) { throw 'ArcForge build failed.' }
-            $application = Join-Path $product "target/$env:TARGET/debug/arcforge.exe"
+            $application = Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug/arcforge.exe"
             "ARCFORGE_JPEG_APPLICATION=$application" >> $env:GITHUB_ENV
           } finally {
             Pop-Location
