@@ -1,0 +1,113 @@
+name: Verify macOS Retina pane motion from an empty window
+
+on:
+  push:
+    branches: [probe/macos-retina-empty-motion-478]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      PRODUCT_SOURCE: 1e46f9365e5c6dc2dfc2ca9669affb5ee3812f13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-aarch64-apple-darwin
+          path: ${{ runner.temp }}/package
+          github-token: ${{ github.token }}
+          run-id: 47620050121
+      - name: Verify the packaged main application and build the observer
+        run: |
+          out="$RUNNER_TEMP/empty-motion"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir "$out"
+          (
+            cd "$RUNNER_TEMP/package"
+            shasum -c "$bundle.zip.sha256"
+            ditto -x -k "$bundle.zip" .
+          )
+          app="$RUNNER_TEMP/package/$bundle"
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$app/BUILD-INFO.json"
+          git diff --exit-code "$PRODUCT_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
+          cp "$app/BUILD-INFO.json" "$out/"
+          echo "ARCFORGE_PROBE_APP=$app/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+          clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
+          swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"
+          swiftc -parse-as-library scripts/probe_macos_empty_motion.swift -o "$RUNNER_TEMP/empty-motion-replay"
+      - name: Record composed transitions with both system motion preferences
+        run: |
+          out="$RUNNER_TEMP/empty-motion"
+          control="$RUNNER_TEMP/reduce-motion"
+          original=$("$control" read)
+          printf 'initial=%s\n' "$original" > "$out/preferences.txt"
+          "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
+          screen_pid=$!
+          # shellcheck disable=SC2329
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if ! "$control" "$original" || [[ "$("$control" read)" != "$original" ]]; then
+              echo "The original motion preference could not be restored" >&2
+              status=1
+            else
+              printf 'restored=%s\n' "$original" >> "$out/preferences.txt"
+            fi
+            kill "$screen_pid" 2>/dev/null || true
+            wait "$screen_pid" 2>/dev/null || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          for _ in {1..120}; do
+            if [[ -s "$out/display.json" ]]; then break; fi
+            kill -0 "$screen_pid" 2>/dev/null || { cat "$out/display.log"; exit 1; }
+            sleep 0.1
+          done
+          jq -e '.active == true' "$out/display.json"
+          ARCFORGE_PROBE_DISPLAY_ID="$(jq -er '.display_id' "$out/display.json")"
+          export ARCFORGE_PROBE_DISPLAY_ID
+          status=0
+          for reduced in true false; do
+            if ! "$control" "$reduced" || [[ "$("$control" read)" != "$reduced" ]]; then
+              printf 'failed_to_apply=%s\n' "$reduced" >> "$out/preferences.txt"
+              status=1
+              continue
+            fi
+            printf 'effective=%s\n' "$reduced" >> "$out/preferences.txt"
+            case_dir="$out/reduce-motion-$reduced"
+            if ! "$RUNNER_TEMP/empty-motion-replay" "$ARCFORGE_PROBE_APP" "$case_dir" "$reduced"; then
+              status=1
+              continue
+            fi
+            if ! jq -e --arg sha "$PRODUCT_SOURCE" --argjson reduced "$reduced" \
+              '.sourceCommit == $sha and .scale == 2 and .reduceMotion == $reduced and
+              (.transitions | length == 4 and [.[].opened] == [false, true, false, true])' "$case_dir/motion.json"; then
+              status=1
+            fi
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-retina-empty-window-motion
+          path: |
+            ${{ runner.temp }}/empty-motion/**/*.png
+            ${{ runner.temp }}/empty-motion/**/motion.json
+            ${{ runner.temp }}/empty-motion/*.json
+            ${{ runner.temp }}/empty-motion/*.log
+            ${{ runner.temp }}/empty-motion/*.txt
+          if-no-files-found: warn
+          retention-days: 14
