@@ -1,0 +1,842 @@
+[
+  {
+    "trial": "trial-01-traced",
+    "transitions": 4,
+    "motion_issues": [
+      "Too few intermediate widths for Inspector closed with Reduce Motion false",
+      "Too few intermediate widths for Inspector opened with Reduce Motion false"
+    ],
+    "frame_ids": {
+      "complete": 225,
+      "decoded": 225,
+      "repeated": 186,
+      "unpaired": 0,
+      "same_id_width_updates": 0,
+      "paired_surfaces": 39
+    },
+    "paired_transitions": 4,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 197.026,
+        "hold_ms": 90.517,
+        "max_pixel_buffer_lock_ms": 21.741,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 28,
+          "layout_width_points": 218.438,
+          "composed_width_points": 218.5,
+          "width_difference_points": 0.062,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 19.193,
+          "layout_to_present_call_ms": 33.31,
+          "present_call_to_composed_ms": 100.607,
+          "input_to_composed_ms": 197.026
+        }
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 118.431,
+        "hold_ms": 138.536,
+        "max_pixel_buffer_lock_ms": 52.768,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 45,
+          "layout_width_points": 8.311,
+          "composed_width_points": 8.5,
+          "width_difference_points": 0.189,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 35.279,
+          "layout_to_present_call_ms": 35.688,
+          "present_call_to_composed_ms": 26.824,
+          "input_to_composed_ms": 118.431
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 369.587,
+        "hold_ms": 105.314,
+        "max_pixel_buffer_lock_ms": 53.392,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 64,
+          "layout_width_points": 234.5,
+          "composed_width_points": 234.5,
+          "width_difference_points": 0.0,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 106.693,
+          "layout_to_present_call_ms": 13.656,
+          "present_call_to_composed_ms": 222.453,
+          "input_to_composed_ms": 369.587
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 588.386,
+        "hold_ms": 25.488,
+        "max_pixel_buffer_lock_ms": 39.566,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 73,
+          "layout_width_points": 39.641,
+          "composed_width_points": 39.5,
+          "width_difference_points": -0.141,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 63.164,
+          "layout_to_present_call_ms": 18.401,
+          "present_call_to_composed_ms": 467.018,
+          "input_to_composed_ms": 588.386
+        }
+      }
+    ]
+  },
+  {
+    "trial": "trial-02-control",
+    "transitions": 4,
+    "motion_issues": [
+      "Too few intermediate widths for Inspector opened with Reduce Motion false"
+    ],
+    "frame_ids": null,
+    "paired_transitions": null,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 208.229,
+        "hold_ms": 36.859,
+        "max_pixel_buffer_lock_ms": 20.508,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 128.797,
+        "hold_ms": 107.193,
+        "max_pixel_buffer_lock_ms": 31.072,
+        "repeated_complete_frames": 2,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 112.481,
+        "hold_ms": 79.355,
+        "max_pixel_buffer_lock_ms": 50.276,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 265.621,
+        "hold_ms": 35.417,
+        "max_pixel_buffer_lock_ms": 13.234,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      }
+    ]
+  },
+  {
+    "trial": "trial-03-control",
+    "transitions": 4,
+    "motion_issues": [
+      "Too few intermediate widths for Inspector closed with Reduce Motion false",
+      "Too few intermediate widths for Inspector opened with Reduce Motion false"
+    ],
+    "frame_ids": null,
+    "paired_transitions": null,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 149.798,
+        "hold_ms": 82.791,
+        "max_pixel_buffer_lock_ms": 34.931,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 124.71,
+        "hold_ms": 89.107,
+        "max_pixel_buffer_lock_ms": 12.626,
+        "repeated_complete_frames": 2,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 338.809,
+        "hold_ms": 63.669,
+        "max_pixel_buffer_lock_ms": 29.08,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 418.677,
+        "hold_ms": 164.131,
+        "max_pixel_buffer_lock_ms": 89.865,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      }
+    ]
+  },
+  {
+    "trial": "trial-04-traced",
+    "transitions": 4,
+    "motion_issues": [],
+    "frame_ids": {
+      "complete": 328,
+      "decoded": 328,
+      "repeated": 292,
+      "unpaired": 0,
+      "same_id_width_updates": 0,
+      "paired_surfaces": 36
+    },
+    "paired_transitions": 4,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 158.52,
+        "hold_ms": 67.995,
+        "max_pixel_buffer_lock_ms": 40.957,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 14,
+          "layout_width_points": 205.312,
+          "composed_width_points": 205.5,
+          "width_difference_points": 0.188,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 42.61,
+          "layout_to_present_call_ms": 6.158,
+          "present_call_to_composed_ms": 103.61,
+          "input_to_composed_ms": 158.52
+        }
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 103.348,
+        "hold_ms": 77.875,
+        "max_pixel_buffer_lock_ms": 23.678,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 32,
+          "layout_width_points": 16.611,
+          "composed_width_points": 16.5,
+          "width_difference_points": -0.111,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 45.867,
+          "layout_to_present_call_ms": 9.292,
+          "present_call_to_composed_ms": 29.861,
+          "input_to_composed_ms": 103.348
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 191.933,
+        "hold_ms": 50.598,
+        "max_pixel_buffer_lock_ms": 27.236,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 56,
+          "layout_width_points": 337.266,
+          "composed_width_points": 337.5,
+          "width_difference_points": 0.234,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 45.217,
+          "layout_to_present_call_ms": 20.237,
+          "present_call_to_composed_ms": 98.716,
+          "input_to_composed_ms": 191.933
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 79.807,
+        "hold_ms": 29.5,
+        "max_pixel_buffer_lock_ms": 15.716,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 72,
+          "layout_width_points": 15.781,
+          "composed_width_points": 16,
+          "width_difference_points": 0.219,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 35.155,
+          "layout_to_present_call_ms": 9.087,
+          "present_call_to_composed_ms": 32.25,
+          "input_to_composed_ms": 79.807
+        }
+      }
+    ]
+  },
+  {
+    "trial": "trial-05-control",
+    "transitions": 4,
+    "motion_issues": [],
+    "frame_ids": null,
+    "paired_transitions": null,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 59.817,
+        "hold_ms": 45.493,
+        "max_pixel_buffer_lock_ms": 18.145,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 87.193,
+        "hold_ms": 47.607,
+        "max_pixel_buffer_lock_ms": 19.395,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 173.877,
+        "hold_ms": 41.517,
+        "max_pixel_buffer_lock_ms": 15.807,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 83.561,
+        "hold_ms": 72.861,
+        "max_pixel_buffer_lock_ms": 33.292,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      }
+    ]
+  },
+  {
+    "trial": "trial-06-traced",
+    "transitions": 4,
+    "motion_issues": [
+      "Too few intermediate widths for Inspector opened with Reduce Motion false"
+    ],
+    "frame_ids": {
+      "complete": 289,
+      "decoded": 289,
+      "repeated": 260,
+      "unpaired": 0,
+      "same_id_width_updates": 0,
+      "paired_surfaces": 29
+    },
+    "paired_transitions": 4,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 69.948,
+        "hold_ms": 56.327,
+        "max_pixel_buffer_lock_ms": 23.198,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 13,
+          "layout_width_points": 209.562,
+          "composed_width_points": 209.5,
+          "width_difference_points": -0.062,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 36.97,
+          "layout_to_present_call_ms": 6.076,
+          "present_call_to_composed_ms": 76.627,
+          "input_to_composed_ms": 126.275
+        }
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 117.862,
+        "hold_ms": 87.175,
+        "max_pixel_buffer_lock_ms": 29.962,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 33,
+          "layout_width_points": 34.027,
+          "composed_width_points": 34,
+          "width_difference_points": -0.027,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 63.764,
+          "layout_to_present_call_ms": 12.077,
+          "present_call_to_composed_ms": 40.641,
+          "input_to_composed_ms": 117.862
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 226.497,
+        "hold_ms": 40.007,
+        "max_pixel_buffer_lock_ms": 41.561,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 55,
+          "layout_width_points": 263.682,
+          "composed_width_points": 263.5,
+          "width_difference_points": -0.182,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 93.308,
+          "layout_to_present_call_ms": 12.951,
+          "present_call_to_composed_ms": 114.809,
+          "input_to_composed_ms": 226.497
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 347.606,
+        "hold_ms": 44.642,
+        "max_pixel_buffer_lock_ms": 21.427,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 69,
+          "layout_width_points": 12.156,
+          "composed_width_points": 12,
+          "width_difference_points": -0.156,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 35.18,
+          "layout_to_present_call_ms": 4.25,
+          "present_call_to_composed_ms": 301.017,
+          "input_to_composed_ms": 347.606
+        }
+      }
+    ]
+  },
+  {
+    "trial": "trial-07-traced",
+    "transitions": 4,
+    "motion_issues": [
+      "Too few intermediate widths for Inspector closed with Reduce Motion false",
+      "Too few intermediate widths for Inspector opened with Reduce Motion false"
+    ],
+    "frame_ids": {
+      "complete": 220,
+      "decoded": 220,
+      "repeated": 189,
+      "unpaired": 0,
+      "same_id_width_updates": 0,
+      "paired_surfaces": 31
+    },
+    "paired_transitions": 4,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 144.006,
+        "hold_ms": 123.379,
+        "max_pixel_buffer_lock_ms": 33.35,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 11,
+          "layout_width_points": 214.531,
+          "composed_width_points": 214.5,
+          "width_difference_points": -0.031,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 30.239,
+          "layout_to_present_call_ms": 11.589,
+          "present_call_to_composed_ms": 69.339,
+          "input_to_composed_ms": 144.006
+        }
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 191.067,
+        "hold_ms": 64.025,
+        "max_pixel_buffer_lock_ms": 26.858,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 27,
+          "layout_width_points": 21.46,
+          "composed_width_points": 21.5,
+          "width_difference_points": 0.04,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 51.725,
+          "layout_to_present_call_ms": 18.894,
+          "present_call_to_composed_ms": 99.102,
+          "input_to_composed_ms": 191.067
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 311.138,
+        "hold_ms": 198.676,
+        "max_pixel_buffer_lock_ms": 79.437,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 40,
+          "layout_width_points": 296.625,
+          "composed_width_points": 296.5,
+          "width_difference_points": -0.125,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 73.985,
+          "layout_to_present_call_ms": 4.714,
+          "present_call_to_composed_ms": 219.266,
+          "input_to_composed_ms": 311.138
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 313.391,
+        "hold_ms": 75.304,
+        "max_pixel_buffer_lock_ms": 45.392,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 51,
+          "layout_width_points": 81.125,
+          "composed_width_points": 81,
+          "width_difference_points": -0.125,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 94.659,
+          "layout_to_present_call_ms": 13.998,
+          "present_call_to_composed_ms": 171.56,
+          "input_to_composed_ms": 313.391
+        }
+      }
+    ]
+  },
+  {
+    "trial": "trial-08-control",
+    "transitions": 4,
+    "motion_issues": [
+      "Too few intermediate widths for Inspector closed with Reduce Motion false",
+      "Too few intermediate widths for Inspector opened with Reduce Motion false"
+    ],
+    "frame_ids": null,
+    "paired_transitions": null,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 85.367,
+        "hold_ms": 114.406,
+        "max_pixel_buffer_lock_ms": 35.46,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 108.679,
+        "hold_ms": 117.322,
+        "max_pixel_buffer_lock_ms": 37.08,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 254.326,
+        "hold_ms": 41.523,
+        "max_pixel_buffer_lock_ms": 50.491,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 361.395,
+        "hold_ms": 37.619,
+        "max_pixel_buffer_lock_ms": 13.094,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      }
+    ]
+  },
+  {
+    "trial": "trial-09-traced",
+    "transitions": 4,
+    "motion_issues": [],
+    "frame_ids": {
+      "complete": 235,
+      "decoded": 235,
+      "repeated": 204,
+      "unpaired": 0,
+      "same_id_width_updates": 0,
+      "paired_surfaces": 31
+    },
+    "paired_transitions": 4,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 225.795,
+        "hold_ms": 51.515,
+        "max_pixel_buffer_lock_ms": 46.568,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 12,
+          "layout_width_points": 211.842,
+          "composed_width_points": 212,
+          "width_difference_points": 0.158,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 41.538,
+          "layout_to_present_call_ms": 15.7,
+          "present_call_to_composed_ms": 139.516,
+          "input_to_composed_ms": 225.795
+        }
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 119.812,
+        "hold_ms": 77.071,
+        "max_pixel_buffer_lock_ms": 30.748,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 28,
+          "layout_width_points": 8.868,
+          "composed_width_points": 9,
+          "width_difference_points": 0.132,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 48.567,
+          "layout_to_present_call_ms": 12.376,
+          "present_call_to_composed_ms": 44.834,
+          "input_to_composed_ms": 119.812
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 295.136,
+        "hold_ms": 50.403,
+        "max_pixel_buffer_lock_ms": 14.113,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 45,
+          "layout_width_points": 358.469,
+          "composed_width_points": 358.5,
+          "width_difference_points": 0.031,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 15.657,
+          "layout_to_present_call_ms": 79.365,
+          "present_call_to_composed_ms": 187.819,
+          "input_to_composed_ms": 295.136
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 217.342,
+        "hold_ms": 77.795,
+        "max_pixel_buffer_lock_ms": 16.744,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 55,
+          "layout_width_points": 24.152,
+          "composed_width_points": 24,
+          "width_difference_points": -0.152,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 47.148,
+          "layout_to_present_call_ms": 13.792,
+          "present_call_to_composed_ms": 128.117,
+          "input_to_composed_ms": 217.342
+        }
+      }
+    ]
+  },
+  {
+    "trial": "trial-10-control",
+    "transitions": 4,
+    "motion_issues": [],
+    "frame_ids": null,
+    "paired_transitions": null,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 189.989,
+        "hold_ms": 62.284,
+        "max_pixel_buffer_lock_ms": 22.266,
+        "repeated_complete_frames": 2,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 88.816,
+        "hold_ms": 95.464,
+        "max_pixel_buffer_lock_ms": 33.004,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 150.27,
+        "hold_ms": 57.048,
+        "max_pixel_buffer_lock_ms": 41.617,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 98.08,
+        "hold_ms": 67.887,
+        "max_pixel_buffer_lock_ms": 39.712,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      }
+    ]
+  },
+  {
+    "trial": "trial-11-control",
+    "transitions": 4,
+    "motion_issues": [],
+    "frame_ids": null,
+    "paired_transitions": null,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 84.219,
+        "hold_ms": 42.964,
+        "max_pixel_buffer_lock_ms": 19.814,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 133.553,
+        "hold_ms": 71.755,
+        "max_pixel_buffer_lock_ms": 44.811,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 111.502,
+        "hold_ms": 102.306,
+        "max_pixel_buffer_lock_ms": 49.06,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": null
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 120.848,
+        "hold_ms": 130.447,
+        "max_pixel_buffer_lock_ms": 24.478,
+        "repeated_complete_frames": 2,
+        "first_paired_composed_change": null
+      }
+    ]
+  },
+  {
+    "trial": "trial-12-traced",
+    "transitions": 4,
+    "motion_issues": [
+      "Too few intermediate widths for Inspector closed with Reduce Motion false"
+    ],
+    "frame_ids": {
+      "complete": 294,
+      "decoded": 294,
+      "repeated": 263,
+      "unpaired": 0,
+      "same_id_width_updates": 0,
+      "paired_surfaces": 31
+    },
+    "paired_transitions": 4,
+    "outcomes": [
+      {
+        "pane": "Sidebar",
+        "opened": false,
+        "click_to_first_composed_change_ms": 119.148,
+        "hold_ms": 84.644,
+        "max_pixel_buffer_lock_ms": 14.65,
+        "repeated_complete_frames": 2,
+        "first_paired_composed_change": {
+          "frame_id": 14,
+          "layout_width_points": 216.875,
+          "composed_width_points": 217,
+          "width_difference_points": 0.125,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 20.854,
+          "layout_to_present_call_ms": 7.881,
+          "present_call_to_composed_ms": 56.603,
+          "input_to_composed_ms": 119.148
+        }
+      },
+      {
+        "pane": "Sidebar",
+        "opened": true,
+        "click_to_first_composed_change_ms": 125.203,
+        "hold_ms": 107.935,
+        "max_pixel_buffer_lock_ms": 18.081,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 40,
+          "layout_width_points": 13.074,
+          "composed_width_points": 13,
+          "width_difference_points": -0.074,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 39.98,
+          "layout_to_present_call_ms": 9.132,
+          "present_call_to_composed_ms": 63.675,
+          "input_to_composed_ms": 125.203
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": false,
+        "click_to_first_composed_change_ms": 288.612,
+        "hold_ms": 37.207,
+        "max_pixel_buffer_lock_ms": 19.759,
+        "repeated_complete_frames": 0,
+        "first_paired_composed_change": {
+          "frame_id": 58,
+          "layout_width_points": 345.459,
+          "composed_width_points": 345.5,
+          "width_difference_points": 0.041,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 38.109,
+          "layout_to_present_call_ms": 5.302,
+          "present_call_to_composed_ms": 205.238,
+          "input_to_composed_ms": 288.612
+        }
+      },
+      {
+        "pane": "Inspector",
+        "opened": true,
+        "click_to_first_composed_change_ms": 115.402,
+        "hold_ms": 86.702,
+        "max_pixel_buffer_lock_ms": 35.922,
+        "repeated_complete_frames": 1,
+        "first_paired_composed_change": {
+          "frame_id": 71,
+          "layout_width_points": 22.625,
+          "composed_width_points": 22.5,
+          "width_difference_points": -0.125,
+          "same_surface_as_previous": false,
+          "appkit_to_layout_ms": 46.947,
+          "layout_to_present_call_ms": 11.291,
+          "present_call_to_composed_ms": 51.282,
+          "input_to_composed_ms": 115.402
+        }
+      }
+    ]
+  }
+]
