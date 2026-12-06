@@ -1,0 +1,7 @@
+{
+  "source_commit": "03fd7b5ab1f3725990becfea4e79231a156e4a4e",
+  "target": "x86_64-unknown-linux-gnu",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "profile": "debug",
+  "source_dirty": false
+}

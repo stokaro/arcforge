@@ -1,0 +1,31 @@
+{
+  "source": "03fd7b5ab1f3725990becfea4e79231a156e4a4e",
+  "status": "passed",
+  "desktop": "KDE",
+  "scenes": {
+    "01-baseline": {
+      "entry": "Baseline.jpg",
+      "original_bytes": 281346,
+      "original_dimensions": [
+        3200,
+        2400
+      ],
+      "matching_pixels": 1472
+    }
+  },
+  "window": {
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2,
+    "window_geometry": [
+      900,
+      660
+    ]
+  },
+  "origin": [
+    270,
+    137
+  ],
+  "stage": "Baseline.jpg",
+  "archive_unchanged": true
+}

@@ -1,0 +1,20 @@
+{
+  "source": "03fd7b5ab1f3725990becfea4e79231a156e4a4e",
+  "status": "passed",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "workspace_client": [
+    900,
+    660
+  ],
+  "preview_elapsed_ms": 625,
+  "profile": "release",
+  "archive_unchanged": true,
+  "entry_dimensions": [
+    3200,
+    2400
+  ],
+  "entry_bytes": 281346,
+  "dpi": 96,
+  "crc_status_exposed": true
+}
