@@ -1,0 +1,66 @@
+name: Replay compact archive views on GNOME Wayland
+
+on:
+  push:
+    branches: [probe/gnome-archive-views-473]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 34db4c7f72ee81dd4628eac6da44f26d1c63df7d
+  TARGET: aarch64-unknown-linux-gnu
+
+jobs:
+  gnome-shell:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-aarch64-unknown-linux-gnu
+          path: ${{ runner.temp }}/package
+          github-token: ${{ github.token }}
+          run-id: 47630554224
+      - name: Install an isolated GNOME Wayland desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng fonts-cantarell \
+            libgtk-4-1 libadwaita-1-0 wl-clipboard
+      - name: Replay compact List, Flat List, Columns, and Icons
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out="$RUNNER_TEMP/gnome-archive-views"
+          mkdir "$out"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          (
+            cd "$RUNNER_TEMP/package"
+            sha256sum -c "$bundle.tar.gz.sha256"
+            tar -xzf "$bundle.tar.gz"
+          )
+          app="$RUNNER_TEMP/package/$bundle"
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$app/BUILD-INFO.json"
+          cp "$app/BUILD-INFO.json" "$out/build-info.json"
+          bash scripts/probe_gnome_archive_views.sh "$app/arcforge" "$out" "$SOURCE"
+      - name: Keep the original desktop frames and behavior reports
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gnome-archive-views
+          path: |
+            ${{ runner.temp }}/gnome-archive-views/build-info.json
+            ${{ runner.temp }}/gnome-archive-views/versions.txt
+            ${{ runner.temp }}/gnome-archive-views/wayland-info.txt
+            ${{ runner.temp }}/gnome-archive-views/*.log
+            ${{ runner.temp }}/gnome-archive-views/*/replay.json
+            ${{ runner.temp }}/gnome-archive-views/*/*-selection.png
+            ${{ runner.temp }}/gnome-archive-views/*/failure.png
+            ${{ runner.temp }}/gnome-archive-views/*/wayland-client.log
+          retention-days: 7
