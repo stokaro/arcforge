@@ -18,7 +18,7 @@ use windows_sys::Wdk::Storage::FileSystem::{
 };
 use windows_sys::Wdk::System::SystemServices::{
     FILE_FS_DEVICE_INFORMATION, FILE_FS_FULL_SIZE_INFORMATION, FILE_REMOTE_DEVICE,
-    FILE_REMOTE_DEVICE_VSMB,
+    FILE_REMOTE_DEVICE_VSMB, RtlValidRelativeSecurityDescriptor,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
@@ -47,6 +47,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+use windows_sys::Win32::System::Memory::LocalSize;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 /// Access for an exclusively created replacement. `DELETE` authorizes a
@@ -793,9 +794,22 @@ pub fn file_inheritance(directory: &impl AsHandle) -> io::Result<Vec<u8>> {
     if descriptor.0.is_null() {
         return Err(invalid_acl());
     }
-    // SAFETY: GetSecurityInfo returned this security descriptor. The
-    // LocalMemory guard keeps the allocation live through both ACL reads.
-    let descriptor_size = unsafe { GetSecurityDescriptorLength(descriptor.0) } as usize;
+    // The descriptor may come from another machine, as for a folder on a
+    // share, so its offsets and sizes are checked against the block that
+    // holds it before anything reads through them.
+    // SAFETY: GetSecurityInfo returned the descriptor in a block from
+    // LocalAlloc, which the LocalMemory guard keeps live.
+    let allocated = unsafe { LocalSize(descriptor.0) };
+    let checked = u32::try_from(allocated).map_err(|_| invalid_acl())?;
+    // SAFETY: The block holds `allocated` bytes, and the call reads no more
+    // than the length it is given.
+    if allocated == 0 || !unsafe { RtlValidRelativeSecurityDescriptor(descriptor.0, checked, 0) } {
+        return Err(invalid_acl());
+    }
+    // SAFETY: The descriptor is a valid self-relative descriptor inside the
+    // live block, so its length is defined; it is kept within the block.
+    let descriptor_size =
+        (unsafe { GetSecurityDescriptorLength(descriptor.0) } as usize).min(allocated);
     let mut inherited = Vec::new();
     for (list, acl) in [(0_u8, access), (1, label)] {
         inherited.push(list);
@@ -810,8 +824,9 @@ pub fn file_inheritance(directory: &impl AsHandle) -> io::Result<Vec<u8>> {
             .filter(|&remaining| remaining >= header_size)
             .ok_or_else(invalid_acl)?;
         let mut info = ACL_SIZE_INFORMATION::default();
-        // SAFETY: The nonnull ACL was returned by GetSecurityInfo within the
-        // live descriptor, and info is writable for the requested structure.
+        // SAFETY: The ACL lies inside the descriptor, whose offsets and sizes
+        // were checked against its block, and info is writable for the
+        // requested structure.
         let status = unsafe {
             GetAclInformation(
                 acl,
@@ -827,8 +842,9 @@ pub fn file_inheritance(directory: &impl AsHandle) -> io::Result<Vec<u8>> {
         if !(header_size..=remaining).contains(&used) {
             return Err(invalid_acl());
         }
-        // SAFETY: The initialized ACL entries occupy the bytes after the
-        // header through AclBytesInUse. This range fits in the live descriptor.
+        // SAFETY: The entries occupy the bytes after the header through
+        // AclBytesInUse, which the check above keeps within the descriptor's
+        // length, itself within the live block.
         let entries = unsafe {
             std::slice::from_raw_parts(acl.cast::<u8>().add(header_size), used - header_size)
         };
@@ -858,7 +874,9 @@ fn append_inherited_entries(
             .first_chunk::<HEADER_SIZE>()
             .ok_or_else(invalid_acl)?;
         let length = usize::from(u16::from_le_bytes([low, high]));
-        if length < HEADER_SIZE || !length.is_multiple_of(size_of::<u32>()) {
+        // Windows needs only the older and object entries to be a multiple
+        // of 4 bytes long; callback and label entries may end on 2.
+        if length < HEADER_SIZE {
             return Err(invalid_acl());
         }
         let (entry, rest) = entries.split_at_checked(length).ok_or_else(invalid_acl)?;
@@ -914,6 +932,16 @@ mod file_inheritance_tests {
             inherited,
             [1, 0x40, 8, 0, 1, 0, 0, 0, 0, 0, 8, 0, 3, 0, 0, 0]
         );
+    }
+
+    #[test]
+    fn an_entry_ending_on_two_bytes_is_read_whole() {
+        // A callback entry of 6 bytes, then an ordinary one.
+        let flags = OBJECT_INHERIT_ACE as u8;
+        let entries = [9, flags, 6, 0, 7, 0, 0, flags, 8, 0, 1, 0, 0, 0];
+        let mut inherited = Vec::new();
+        append_inherited_entries(&entries, 2, &mut inherited).unwrap();
+        assert_eq!(inherited, [9, 0, 6, 0, 7, 0, 0, 0, 8, 0, 1, 0, 0, 0]);
     }
 
     #[test]
