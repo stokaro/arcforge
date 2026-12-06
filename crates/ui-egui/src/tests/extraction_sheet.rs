@@ -1210,7 +1210,22 @@ fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
     let list = conflicts(&mut workspace);
     assert_eq!(list.rows.len(), 1);
     assert_eq!(list.item(0).path, "Notes/a.txt");
-    assert_eq!(names(&out), ["Notes"]);
+    let root_names = names(&out);
+    match root_names.as_slice() {
+        [notes] => assert_eq!(notes, "Notes"),
+        #[cfg(windows)]
+        [stage, notes] if stage.starts_with(".arcforge-spool-") => {
+            use std::os::windows::fs::MetadataExt as _;
+
+            // Windows stages on the destination volume while the review is open.
+            const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+            let metadata = fs::symlink_metadata(out.join(stage)).unwrap();
+            assert!(metadata.is_dir());
+            assert_ne!(metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN, 0);
+            assert_eq!(notes, "Notes");
+        }
+        _ => panic!("unexpected entries while reviewing conflicts: {root_names:?}"),
+    }
     assert_eq!(names(&out.join("Notes")), ["a.txt"]);
     let text = frame(&mut workspace);
     assert!(text.contains("Nothing has been written yet"), "{text}");
@@ -1224,6 +1239,7 @@ fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
     assert_eq!(report.kept_both.len(), 1);
     assert!(workspace.extraction.held.is_none());
     assert!(workspace.workspace_idle());
+    assert_eq!(names(&out), ["Notes", "__MACOSX"]);
     assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
     let kept = keep_both_name("a", ".txt");
     assert_eq!(fs::read(out.join("Notes").join(kept)).unwrap(), big);
