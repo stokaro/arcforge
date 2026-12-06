@@ -11,10 +11,9 @@ from zipfile import ZipFile, ZipInfo
 
 import pyatspi
 
-from check_wayland_archive_go import walk
+from check_wayland_archive_go import click, walk
 from check_wayland_detached_preview import clipboard
 from check_wayland_window_captions import capture, key, wait, window_state
-from check_x11_archive_open_scroll import xdotool
 
 
 ARCHIVE = "ArchiveViews.zip"
@@ -49,9 +48,9 @@ def drawn_word(output, appearance, expected):
     return None
 
 
-def click(point, twice=False):
-    xdotool("mousemove", *map(str, point), "sleep", "0.12", "click", "--repeat",
-            "2" if twice else "1", "--delay", "100", "1")
+def pointer_click(point, twice=False):
+    click(point, clicks=2 if twice else 1)
+    click((5, 150), clicks=0)
 
 
 def replay(application, output, source, appearance):
@@ -82,6 +81,7 @@ def replay(application, output, source, appearance):
     env.pop("DISPLAY", None)
     trace = output / "wayland-client.log"
     desktop = pyatspi.Registry.getDesktop(0)
+    click((5, 150), clicks=0)
 
     with trace.open("xb") as log:
         process = subprocess.Popen([application, fixture], env=env, stdout=log, stderr=log)
@@ -131,7 +131,7 @@ def replay(application, output, source, appearance):
                     wait(f"{label} shows the folder at the archive root", lambda: node(FOLDER, role))
                     folder_point = point_for(FOLDER)
                     selection["folder_click"] = {"point": folder_point, "double": label == "Icons"}
-                    click(folder_point, twice=label == "Icons")
+                    pointer_click(folder_point, twice=label == "Icons")
                 wait(f"{label} exposes the entry", lambda: node(row_name, role))
                 entry_point = point_for(row_name)
                 selection["row_label"] = row_name
@@ -140,9 +140,8 @@ def replay(application, output, source, appearance):
                     assert entry_point[0] > folder_point[0], "The child was not drawn to the right of its parent"
 
                 assert not selected(row_name, role), f"{row_name} was selected before its pointer click"
-                click(entry_point)
+                pointer_click(entry_point)
                 wait(f"the selected {label} entry", lambda: selected(row_name, role))
-                xdotool("mousemove", "5", "150")
                 capture(output, f"{slug}-selection")
 
                 subprocess.run(["wl-copy", "--clear"], check=True, timeout=4)
