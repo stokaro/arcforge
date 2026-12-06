@@ -1,6 +1,8 @@
 use super::*;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _, symlink};
 
+use super::large_open::many_entries;
+
 fn private(fixture: &Fixture, name: &str) -> PathBuf {
     let path = fixture.0.join(name);
     fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
@@ -272,4 +274,25 @@ fn mc_extfs_validates_paths_used_by_the_host_and_prints_them_verbatim() {
     let descriptor = path(prepare(&directory, &fixture.path(), &[]));
     assert_eq!(descriptor.parent(), Some(directory.as_path()));
     assert!(descriptor.is_file());
+}
+
+/// A view used to be refused past 100,000 paths or 32 MiB of names (#543).
+/// The user entered the archive and waits for its listing, so the view has
+/// no limit of its own.
+#[test]
+fn mc_extfs_lists_an_archive_of_more_than_100000_paths() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("many.zip");
+    let count = 100_001;
+    many_entries::write_many_entries(&source, count, 0).unwrap();
+    let views = private(&fixture, "views");
+    let descriptor = path(prepare(&views, &source, &[]));
+    let text = listing(&descriptor);
+    let folders = count.div_ceil(1000) as usize;
+    assert_eq!(text.lines().count(), count as usize + folders);
+    let last = many_entries::many_entries_name(count - 1);
+    assert!(
+        text.lines().any(|line| line.ends_with(&format!(" {last}"))),
+        "{last}"
+    );
 }
