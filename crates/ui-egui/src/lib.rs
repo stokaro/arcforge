@@ -7106,12 +7106,26 @@ impl ArchiveWorkspace {
                                 paint_clipped_cell(ui, text_rect, &label, color);
                             }
                             response.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::ListBoxOption,
-                                    enabled,
-                                    selected,
-                                    label.as_str(),
-                                )
+                                if cfg!(target_os = "macos") {
+                                    // AppKit exposes a list option's name through its value.
+                                    // A toggle would replace the name with a Boolean.
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::ListBoxOption,
+                                        enabled,
+                                        label.as_str(),
+                                    )
+                                } else {
+                                    egui::WidgetInfo::selected(
+                                        egui::Role::ListBoxOption,
+                                        enabled,
+                                        selected,
+                                        label.as_str(),
+                                    )
+                                }
+                            });
+                            #[cfg(target_os = "macos")]
+                            ui.ctx().accesskit_node_builder(response.id, |node| {
+                                node.set_selected(selected)
                             });
                             let tip = if let Some(status) = &row.status {
                                 format!(

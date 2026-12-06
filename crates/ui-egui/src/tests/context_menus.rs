@@ -743,7 +743,13 @@ fn keyboard_context_menu_targets_the_focused_files_row() {
             node.role() == egui::accesskit::Role::ListBoxOption
                 && node.label() == Some("Sample Archive")
         })
-        .map(|(id, _)| id)
+        .map(|(id, node)| {
+            if cfg!(target_os = "macos") {
+                assert_eq!(node.is_selected(), Some(true));
+                assert_eq!(node.toggled(), None, "a toggle masks the name in AppKit");
+            }
+            id
+        })
         .collect();
     assert_eq!(archive_ids.len(), 2);
     assert_ne!(archive_ids[0], archive_ids[1]);
