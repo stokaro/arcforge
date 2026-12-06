@@ -327,38 +327,72 @@ fn decoded_bytes_show_apart_from_the_files_bytes() {
 }
 
 /// Opening a `.tar.gz` shows the TAR decoded apart from the compressed
-/// bytes read, while the huge member in it is passed.
+/// bytes read, while the huge member in it is passed. The window keeps
+/// only the latest report and the core sends one at most every 100 ms, so
+/// a fast machine reads the whole stream between two of them: the job's
+/// own reports are checked, where the last of the reading phase always
+/// arrives, and then the status the window makes of them.
 #[test]
 fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
+    use arcforge_core::archive::OpenPhase;
     use std::io::Write as _;
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("huge.tar.gz");
-    // Stored, so that the compressed bytes are as many as the decoded.
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
-    encoder
-        .write_all(&ustar(&[
-            ("huge.bin", &vec![0x5a; 32 << 20]),
-            ("after.txt", b"after\n"),
-        ]))
-        .unwrap();
-    fs::write(&path, encoder.finish().unwrap()).unwrap();
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    workspace.open(path, &context);
-    let statuses = statuses_until_done(&mut workspace, Duration::from_secs(600));
-    assert!(workspace.error.is_none(), "{:?}", workspace.error);
-    assert_eq!(
-        workspace.document.as_ref().unwrap().snapshot.entries.len(),
-        2
-    );
-    let decoded: Vec<&String> = statuses
-        .iter()
-        .filter(|status| {
-            status.starts_with("Reading archive metadata… ") && status.ends_with(" decoded")
+    let tar = ustar(&[
+        ("huge.bin", &vec![0x5a; 4 << 20]),
+        ("after.txt", b"after\n"),
+    ]);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&tar).unwrap();
+    let compressed = encoder.finish().unwrap();
+    assert!(compressed.len() * 100 < tar.len());
+    fs::write(&path, &compressed).unwrap();
+    let request = jobs::Request {
+        ticket: jobs::Ticket {
+            generation: 1,
+            request: 1,
+        },
+        order: Default::default(),
+        cancel: CancellationToken::new(),
+        zip_write_profile: Default::default(),
+        task: jobs::Task::Open {
+            path,
+            policy: FilenamePolicy::default(),
+            preferences: None,
+            how: jobs::OpenAs::Document,
+            mode: ViewMode::Outline,
+            password: None,
+            open_as: None,
+            sidecars: Vec::new(),
+        },
+    };
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let report: jobs::ReportProgress = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |progress| {
+            if let jobs::JobProgress::Open(sample) = progress {
+                seen.lock().unwrap().push(sample);
+            }
         })
-        .collect();
-    assert!(!decoded.is_empty(), "{statuses:?}");
-    assert!(decoded.iter().all(|status| !status.contains('%')));
+    };
+    assert!(jobs::execute(&request, &report).is_ok());
+    let seen = seen.lock().unwrap();
+    let reading = seen
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Reading)
+        .last()
+        .expect("the open reports reading the archive");
+    // The whole TAR was decoded from far fewer bytes of the file, and the
+    // stream records no decoded size, so there is no total.
+    assert_eq!(reading.decoded_bytes, tar.len() as u64, "{reading:?}");
+    assert_eq!(reading.total_decoded_bytes, None);
+    assert_eq!(reading.bytes, compressed.len() as u64);
+    let status = open_progress_status(reading);
+    assert!(
+        status.starts_with("Reading archive metadata… ") && status.ends_with(" decoded"),
+        "{status}"
+    );
+    assert!(!status.contains('%'), "{status}");
 }
 
 /// A TAR of `members`, each a file with a ustar header.
