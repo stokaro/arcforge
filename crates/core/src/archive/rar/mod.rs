@@ -2466,6 +2466,10 @@ impl ArchiveSession for RarSession {
         rewrite::check_comment(self, comment)
     }
 
+    fn archive_comment_limit(&self) -> Option<usize> {
+        Some(rewrite::comment_limit(self))
+    }
+
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
         if capability == ArchiveCapability::Repair {
             let data = self.recovery_data();

@@ -70,8 +70,8 @@ use super::super::source::ReadMeter;
 use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveEdits, ArchiveError, ArchiveLimits, ArchivePassword,
-    CancellationToken, EditReport, EntryId, FilenameChoice, FilenamePolicy,
-    MAX_ARCHIVE_COMMENT_BYTES, PasswordEvidence, Publication, ReviewRewrite, RewriteCommentChange,
+    CancellationToken, EditReport, EntryId, FilenameChoice, FilenamePolicy, MAX_RAR_COMMENT_BYTES,
+    MAX_RAR15_COMMENT_BYTES, PasswordEvidence, Publication, ReviewRewrite, RewriteCommentChange,
     RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
 use super::{
@@ -407,11 +407,55 @@ pub(super) fn check_rename(
     session.stored_name(member, name).map(|_| ())
 }
 
+/// The most bytes a new archive comment of `session` may have: the 256 KB
+/// official RAR writes, or less where the comment block a save writes
+/// holds less. An existing longer comment is kept as it is.
+pub(super) fn comment_limit(session: &RarSession) -> usize {
+    match writes_rar15_comment_block(&session.archive) {
+        true => MAX_RAR15_COMMENT_BYTES,
+        false => MAX_RAR_COMMENT_BYTES,
+    }
+}
+
+/// Whether a save of `archive` writes its comment as the RAR 1.5 and 2.0
+/// comment block, with a 16-bit size, rather than as a comment record. rars
+/// keeps the version a RAR 1.5 to 4 archive needs, from its files, its
+/// records and its extended times, and writes that block below RAR 2.9
+/// (`preservation_version` and `uses_old_style_archive_comment` in rars).
+/// A comment, recovery or producer record, encrypted headers or extended
+/// times all need RAR 2.9 or later.
+fn writes_rar15_comment_block(archive: &Archive) -> bool {
+    let Archive::Rar15To40(archive) = archive else {
+        return false;
+    };
+    let needs_rar29 = archive.main.has_encrypted_headers()
+        || archive.files().any(|file| file.has_ext_time())
+        || archive.new_subs().any(|sub| {
+            matches!(
+                sub.kind,
+                rars::rar15_40::NewSubKind::ArchiveComment
+                    | rars::rar15_40::NewSubKind::RecoveryRecord
+            )
+        });
+    let version = archive
+        .files()
+        .map(|file| file.unp_ver)
+        .chain(archive.new_subs().map(|sub| sub.file.unp_ver))
+        .max()
+        .unwrap_or(15);
+    !needs_rar29 && version < 29
+}
+
 pub(super) fn check_comment(session: &RarSession, comment: &str) -> Result<(), ArchiveError> {
     session.check_editable()?;
-    if comment.len() > MAX_ARCHIVE_COMMENT_BYTES {
+    let limit = comment_limit(session);
+    if comment.len() > limit {
+        let holds = match limit {
+            MAX_RAR15_COMMENT_BYTES => "the most a RAR 1.5 or 2.0 comment block holds",
+            _ => "the 256 KB official RAR writes",
+        };
         return Err(ArchiveError::LimitExceeded(format!(
-            "archive comment longer than {MAX_ARCHIVE_COMMENT_BYTES} bytes of UTF-8"
+            "archive comment longer than {limit} bytes of UTF-8, {holds}"
         )));
     }
     if comment.contains('\0') {

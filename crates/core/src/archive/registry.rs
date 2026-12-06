@@ -494,6 +494,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::EditComment))
     }
 
+    /// The most bytes of UTF-8 a new comment of this archive may have, for
+    /// a format whose comment can be edited; [`Self::check_archive_comment`]
+    /// refuses a longer one.
+    fn archive_comment_limit(&self) -> Option<usize> {
+        None
+    }
+
     /// Damage after the last entry the listing holds, which a test of the
     /// whole archive reports: the entries before it were read.
     fn damage(&self) -> Option<String> {
@@ -1458,6 +1465,14 @@ impl ArchiveSnapshot {
     /// Whether any entry is an AppleDouble member.
     pub fn has_apple_double(&self) -> bool {
         self.session.has_apple_double()
+    }
+
+    /// The most bytes of UTF-8 a new archive comment may have here: 65,535
+    /// for ZIP, the 256 KB official RAR writes for RAR 5 and RAR 2.9 to 4,
+    /// and what the comment block holds for RAR 1.5 and 2.0. `None` where
+    /// the comment cannot be edited.
+    pub fn archive_comment_limit(&self) -> Option<usize> {
+        self.session.archive_comment_limit()
     }
 
     /// Give this document's session the password the user typed for its

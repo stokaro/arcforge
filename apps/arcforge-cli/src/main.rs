@@ -1811,7 +1811,8 @@ fn read_checksum_file(
     })
 }
 
-/// Read a comment file without loading more than the end record can hold.
+/// Read a comment file without loading more than any archive's comment can
+/// hold. The archive's own limit is checked when the comment is staged.
 fn read_comment_file(path: &Path) -> Result<String, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -1823,7 +1824,7 @@ fn read_comment_file(path: &Path) -> Result<String, String> {
         .map_err(|error| format!("could not read --text-file: {error}"))?;
     if bytes.len() > MAX_ARCHIVE_COMMENT_BYTES {
         return Err(format!(
-            "--text-file is longer than the {MAX_ARCHIVE_COMMENT_BYTES} bytes an archive comment can hold"
+            "--text-file is longer than the {MAX_ARCHIVE_COMMENT_BYTES} bytes any archive comment can hold"
         ));
     }
     String::from_utf8(bytes).map_err(|_| "--text-file must contain UTF-8 text".into())
