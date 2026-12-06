@@ -539,6 +539,7 @@ impl Scene {
                 | Self::SplitZipMissing
                 | Self::SplitZipDamaged
                 | Self::AppleDoubleReview
+                | Self::AppleDoubleReport
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
@@ -1253,6 +1254,7 @@ impl ArchiveWorkspace {
         self.transition_alert()
             .or_else(|| self.open_failure_alert())
             .or_else(|| self.capture_extraction_metadata_alert())
+            .or_else(|| self.capture_extraction_report_alert())
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_add_alert())
             .or_else(|| self.capture_save_review_alert())

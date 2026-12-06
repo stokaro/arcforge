@@ -1058,3 +1058,48 @@ fn apple_double_members_kept_as_files_are_written() {
         ["._a.txt", "._b.txt", "._c.txt", "a.txt", "b.txt", "c.txt"]
     );
 }
+
+#[test]
+fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let target = folder(&fixture);
+    workspace.extraction = ExtractionDialog {
+        open: true,
+        destination: target.clone(),
+        placement: Placement::NewDirectory,
+        state: ExtractionState::Finished(Ok(Box::new(extraction_report(
+            ExtractionStatus::Completed,
+        )))),
+        ..Default::default()
+    };
+
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = alerts.clone();
+    let completion = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let answer = completion.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert);
+        answer_from_callback(|callback| {
+            *answer.borrow_mut() = Some(callback);
+            Ok(())
+        })
+    }));
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+
+    let alerts = alerts.borrow();
+    assert_eq!(alerts.len(), 1);
+    let alert = &alerts[0];
+    assert_eq!(alert.question, "Extraction complete");
+    assert!(alert.detail.contains(&native_path::display(&target)));
+    assert!(alert.detail.contains("The source archive is unchanged."));
+    assert!(
+        alert.actions[0]
+            .label
+            .eq_ignore_ascii_case("Copy destination")
+    );
+    assert_eq!(alert.default_label(), "Done");
+    assert!(!workspace.workspace_idle());
+}

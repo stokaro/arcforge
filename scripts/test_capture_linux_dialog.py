@@ -172,6 +172,24 @@ class ZenityCancellationTests(unittest.TestCase):
                     press.assert_not_called()
                     wait.assert_not_called()
 
+    def test_report_done_checks_the_default_response_before_sending_input(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        for default in (b"action-0", b"dismiss"):
+            command = b"--heading=Extraction complete\0--response=dismiss:default:_Done\0--default=" + default + b"\0"
+            with self.subTest(default=default), patch.object(Path, "open", return_value=io.BytesIO(command)), \
+                    patch.object(self.session, "press") as press, patch.object(self.session, "wait_for_close") as wait:
+                def done():
+                    self.session.activate_alert_action(self.window, {}, "Extraction complete",
+                                                       "dismiss:default:_Done", "d", "GTK Done", default="dismiss")
+                if default == b"dismiss":
+                    done()
+                    press.assert_called_once_with(self.window, {}, "key", "--clearmodifiers", "alt+d")
+                    wait.assert_called_once_with(self.window, capture.CANCEL_SECONDS, "GTK Done")
+                else:
+                    with self.assertRaises(capture.CaptureError):
+                        done()
+                    press.assert_not_called()
+
     def test_password_prompt_requires_the_gtk_alert_with_one_password_field(self):
         for executable, command, valid in (
             ("/build/arcforge-alert-gtk",
