@@ -15,8 +15,9 @@ use super::super::{ArchiveError, CancellationToken};
 use super::{MAX_DECODER_MEMORY, StreamFailure, StreamFormat, lzw};
 
 const CHUNK: usize = 64 * 1024;
-/// The longest gzip name or comment the header facts keep.
-const MAX_HEADER_TEXT: usize = 1024;
+/// The most of a gzip file name or comment that Info shows. The whole text
+/// stays in the file, and a save copies all of it.
+const SHOWN_HEADER_TEXT: usize = 1024;
 
 /// The limits one decode runs under. Each limit's name is the text of the
 /// [`StreamFailure::Limit`] it produces.
@@ -58,11 +59,13 @@ pub struct Decoded {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct StreamFacts {
     pub format: StreamFormat,
-    /// The name a gzip header stores, read as ISO 8859-1. Shown; never used
-    /// to choose an output path.
+    /// The name a gzip header stores, read as ISO 8859-1, its first 1,024
+    /// bytes and an ellipsis when it is longer. Shown; never used to choose
+    /// an output path.
     pub stored_name: Option<String>,
     /// A gzip header's modification time in seconds since 1970.
     pub stored_modified: Option<i64>,
+    /// The gzip comment, shown as the name is.
     pub stored_comment: Option<String>,
     /// What the format checks, in words.
     pub check: Option<&'static str>,
@@ -107,8 +110,8 @@ pub(in crate::archive) struct StreamHeader {
 /// A gzip member's header (RFC 1952).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::archive) struct GzipFields {
-    pub name: Option<Vec<u8>>,
-    pub comment: Option<Vec<u8>>,
+    pub name: Option<HeaderText>,
+    pub comment: Option<HeaderText>,
     pub modified: u32,
     pub extra: Option<Vec<u8>>,
     /// The operating system byte.
@@ -119,13 +122,33 @@ pub(in crate::archive) struct GzipFields {
     pub text: bool,
     /// The header carries a CRC-16 of itself.
     pub header_crc: bool,
-    /// The name and the comment were read whole: neither is longer than
-    /// the 1024 bytes kept of each.
-    pub complete: bool,
-    /// Only the fixed fields were read: the time, the extra flags, the
-    /// operating system and the flags. The header is longer than a facts
-    /// read takes, so its name, comment and extra field are unknown.
-    pub unread: bool,
+}
+
+/// A gzip file name or comment: text ended by a zero byte, of any length
+/// (RFC 1952 sets none). Only where it is and what it holds are kept, so a
+/// header of any length costs a few bytes of memory; a save copies the text
+/// from the file as a stream.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::archive) struct HeaderText {
+    /// Where the text starts in the file.
+    pub offset: u64,
+    /// Its length in bytes, without the zero byte that ends it.
+    pub length: u64,
+    /// Its first bytes, at most [`SHOWN_HEADER_TEXT`], for Info.
+    pub shown: Vec<u8>,
+    /// The CRC-32 of the whole text, which a save checks as it copies it.
+    pub crc32: u32,
+}
+
+impl HeaderText {
+    /// The text as Info shows it: ISO 8859-1, cut after 1,024 bytes.
+    fn display(&self) -> String {
+        let mut text = latin1(&self.shown);
+        if self.length > self.shown.len() as u64 {
+            text.push('…');
+        }
+        text
+    }
 }
 
 /// The reader every codec reads from.
@@ -493,21 +516,34 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
     } else {
         None
     };
-    let mut complete = true;
-    let mut text = |input: &mut Input<'_>| -> Result<Vec<u8>, StreamFailure> {
-        let mut kept = Vec::new();
+    // The text is passed a buffer at a time, so a header of any length
+    // reads in fixed memory; each refill checks Cancel and the deadline.
+    let mut text = |input: &mut Input<'_>| -> Result<HeaderText, StreamFailure> {
+        let mut text = HeaderText {
+            offset: input.position,
+            ..HeaderText::default()
+        };
+        let mut digest = crc32fast::Hasher::new();
         loop {
-            let mut byte = [0];
-            input.read_exact_or_truncated(&mut byte)?;
-            crc.update(&byte);
-            if byte[0] == 0 {
-                return Ok(kept);
+            let bytes = input.available()?;
+            if bytes.is_empty() {
+                return Err(StreamFailure::Truncated);
             }
-            if kept.len() < MAX_HEADER_TEXT {
-                kept.push(byte[0]);
-            } else {
-                complete = false;
+            let end = bytes.iter().position(|&byte| byte == 0);
+            let part = &bytes[..end.unwrap_or(bytes.len())];
+            crc.update(part);
+            digest.update(part);
+            let room = SHOWN_HEADER_TEXT - text.shown.len();
+            text.shown.extend_from_slice(&part[..room.min(part.len())]);
+            text.length += part.len() as u64;
+            let used = part.len();
+            if end.is_some() {
+                crc.update(&[0]);
+                input.consume(used + 1);
+                text.crc32 = digest.finalize();
+                return Ok(text);
             }
+            input.consume(used);
         }
     };
     let name = if flags & 0x08 != 0 {
@@ -538,24 +574,7 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
         xfl: fixed[8],
         text: flags & 0x01 != 0,
         header_crc: flags & 0x02 != 0,
-        complete,
-        unread: false,
     })
-}
-
-/// The whole header of the gzip member that starts `file`, however long
-/// its name, comment and extra field are, under the read budget, the
-/// deadline and cancellation. For a stream already decoded, whose header
-/// is known to end; `read_facts` stops after about 70 KB of it.
-pub(in crate::archive) fn read_gzip_header(
-    file: &mut (impl Read + Seek),
-    budget: &DecodeBudget<'_>,
-) -> Result<GzipFields, StreamFailure> {
-    file.seek(SeekFrom::Start(0))
-        .map_err(|error| StreamFailure::Io {
-            detail: error.to_string(),
-        })?;
-    gzip_header(&mut Input::new(file, *budget))
 }
 
 fn gzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
@@ -1189,12 +1208,15 @@ pub(super) fn plausible_start(format: StreamFormat, prefix: &[u8]) -> bool {
 
 /// Read what the stream's first header and, where the format allows it, its
 /// trailers record. Reads a few KiB, plus each lzip trailer or XZ footer,
-/// index and header for at most `MAX_TRAILERS` of them, and any XZ stream
-/// padding, all under the read budget, the deadline and cancellation.
+/// index and header for at most `MAX_TRAILERS` of them, any XZ stream
+/// padding, and a gzip header whole, however long its name and comment
+/// are, all under the read budget, the deadline and cancellation.
+/// `progress` gets the bytes of a gzip header read so far, as they are read.
 pub fn read_facts(
     format: StreamFormat,
     file: &mut (impl Read + Seek),
     budget: &DecodeBudget<'_>,
+    progress: &mut dyn FnMut(u64),
 ) -> Result<StreamFacts, StreamFailure> {
     let io = |error: io::Error| StreamFailure::Io {
         detail: error.to_string(),
@@ -1218,36 +1240,18 @@ pub fn read_facts(
     match format {
         StreamFormat::Gzip => {
             file.seek(SeekFrom::Start(0)).map_err(io)?;
-            let cap = 2 * MAX_HEADER_TEXT as u64 + 70_000;
-            let mut limited = (&mut *file).take(cap);
-            let mut input = Input::new(&mut limited, *budget);
-            match gzip_header(&mut input) {
-                Ok(header) => {
-                    facts.stored_name = header.name.as_deref().map(latin1);
-                    facts.stored_comment = header.comment.as_deref().map(latin1);
-                    facts.stored_modified =
-                        (header.modified != 0).then_some(i64::from(header.modified));
-                    facts.header.gzip = Some(header);
-                }
-                // RFC 1952 sets no length for the name or the comment. A
-                // header longer than the facts read is shown without them,
-                // and marked unread; decoding reads and checks the whole
-                // header, and a TAR open reads it again once decoded.
-                Err(StreamFailure::Truncated) if length > cap && head.len() >= 10 => {
-                    let modified = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
-                    facts.stored_modified = (modified != 0).then_some(i64::from(modified));
-                    facts.header.gzip = Some(GzipFields {
-                        modified,
-                        xfl: head[8],
-                        os: head[9],
-                        text: head[3] & 0x01 != 0,
-                        header_crc: head[3] & 0x02 != 0,
-                        unread: true,
-                        ..GzipFields::default()
-                    });
-                }
-                Err(failure) => return Err(failure),
-            }
+            // RFC 1952 sets no length for the name or the comment, so the
+            // header is read to its end, reporting as it goes.
+            let mut reporting = Reporting {
+                inner: &mut *file,
+                read: 0,
+                progress,
+            };
+            let header = gzip_header(&mut Input::new(&mut reporting, *budget))?;
+            facts.stored_name = header.name.as_ref().map(HeaderText::display);
+            facts.stored_comment = header.comment.as_ref().map(HeaderText::display);
+            facts.stored_modified = (header.modified != 0).then_some(i64::from(header.modified));
+            facts.header.gzip = Some(header);
             facts.check = Some("CRC-32 and size of each gzip member");
         }
         StreamFormat::Zlib => {
@@ -1325,6 +1329,22 @@ pub fn read_facts(
     }
     file.seek(SeekFrom::Start(0)).map_err(io)?;
     Ok(facts)
+}
+
+/// A reader that reports the bytes read so far after each read.
+struct Reporting<'a, R> {
+    inner: &'a mut R,
+    read: u64,
+    progress: &'a mut dyn FnMut(u64),
+}
+
+impl<R: Read> Read for Reporting<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.inner.read(buffer)?;
+        self.read += count as u64;
+        (self.progress)(self.read);
+        Ok(count)
+    }
 }
 
 /// What an XZ block header records of how the block was compressed.

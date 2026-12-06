@@ -840,8 +840,23 @@ fn write(
         )?),
     };
     let stream = session.outer.as_ref().map(StreamPlan::new);
+    let mut sink = BufWriter::new(SpaceChecked::new(file));
+    // A kept gzip header is written first, its name and comment copied
+    // from the source as they are, at any length.
+    if let Some(stream) = &stream
+        && let Some(gzip) = &stream.kept.gzip
+    {
+        let mut header_source = session.reopen()?;
+        super::super::stream::write_gzip_header(
+            &mut sink,
+            gzip,
+            stream.options.level,
+            &mut header_source,
+            cancel,
+        )?;
+    }
     let mut output = Output::new(
-        BufWriter::new(SpaceChecked::new(file)),
+        sink,
         stream.as_ref().map(|stream| &stream.options),
         stream.as_ref().map(|stream| &stream.kept),
     )?;

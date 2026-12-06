@@ -30,7 +30,7 @@ use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, FilenamePolicy, InputAction, NewArchiveInputs, StagedInput,
 };
-use super::decode::GzipFields;
+use super::decode::{GzipFields, HeaderText};
 use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
 /// The format and level a new stream is written with.
@@ -259,6 +259,9 @@ impl<W: Write> Recorded<W> {
 
 pub(in crate::archive) enum Encoder<W: Write> {
     Gzip(flate2::write::GzEncoder<W>),
+    /// The data and trailer of a gzip member whose header the caller wrote
+    /// with [`write_gzip_header`].
+    GzipBody(Box<GzipBody<W>>),
     Zlib(flate2::write::ZlibEncoder<W>),
     Bzip2(bzip2::write::BzEncoder<W>),
     // The LZMA and Brotli encoders keep kilobytes of state inline; box
@@ -273,6 +276,9 @@ pub(in crate::archive) enum Encoder<W: Write> {
 /// lzip dictionary.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::archive) struct KeptHeader {
+    /// The gzip header, which the caller writes with [`write_gzip_header`]
+    /// before the compressed data: its name and comment are copied from the
+    /// source file, as they can be of any length.
     pub gzip: Option<GzipFields>,
     pub xz_check: Option<u8>,
     pub dictionary: Option<u32>,
@@ -311,22 +317,21 @@ impl<W: Write> Encoder<W> {
             // No name, no time and an "unknown" operating system, as
             // `gzip -n` writes, so the bytes depend only on the data, unless
             // a rewrite keeps the source's header.
-            StreamFormat::Gzip => {
-                let mut builder = flate2::GzBuilder::new().operating_system(255);
-                if let Some(header) = kept.and_then(|kept| kept.gzip.as_ref()) {
-                    builder = builder.mtime(header.modified).operating_system(header.os);
-                    if let Some(name) = &header.name {
-                        builder = builder.filename(name.clone());
-                    }
-                    if let Some(comment) = &header.comment {
-                        builder = builder.comment(comment.clone());
-                    }
-                    if let Some(extra) = &header.extra {
-                        builder = builder.extra(extra.clone());
-                    }
-                }
-                Self::Gzip(builder.write(inner, flate2::Compression::new(level)))
+            StreamFormat::Gzip if kept.is_some_and(|kept| kept.gzip.is_some()) => {
+                Self::GzipBody(Box::new(GzipBody {
+                    encoder: flate2::write::DeflateEncoder::new(
+                        inner,
+                        flate2::Compression::new(level),
+                    ),
+                    crc: crc32fast::Hasher::new(),
+                    size: 0,
+                }))
             }
+            StreamFormat::Gzip => Self::Gzip(
+                flate2::GzBuilder::new()
+                    .operating_system(255)
+                    .write(inner, flate2::Compression::new(level)),
+            ),
             StreamFormat::Zlib => Self::Zlib(flate2::write::ZlibEncoder::new(
                 inner,
                 flate2::Compression::new(level),
@@ -374,6 +379,7 @@ impl<W: Write> Encoder<W> {
     fn writer(&mut self) -> &mut dyn Write {
         match self {
             Self::Gzip(encoder) => encoder,
+            Self::GzipBody(body) => body.as_mut(),
             Self::Zlib(encoder) => encoder,
             Self::Bzip2(encoder) => encoder,
             Self::Xz(encoder) => encoder.as_mut(),
@@ -385,6 +391,7 @@ impl<W: Write> Encoder<W> {
     fn finish(self) -> io::Result<W> {
         match self {
             Self::Gzip(encoder) => encoder.finish(),
+            Self::GzipBody(body) => body.finish(),
             Self::Zlib(encoder) => encoder.finish(),
             Self::Bzip2(encoder) => encoder.finish(),
             Self::Xz(encoder) => (*encoder).finish(),
@@ -392,6 +399,132 @@ impl<W: Write> Encoder<W> {
             Self::Brotli(encoder) => Ok((*encoder).into_inner()),
         }
     }
+}
+
+/// The Deflate data of a gzip member and its trailer: the CRC-32 and the
+/// size modulo 2^32 of what was written.
+pub(in crate::archive) struct GzipBody<W: Write> {
+    encoder: flate2::write::DeflateEncoder<W>,
+    crc: crc32fast::Hasher,
+    size: u32,
+}
+
+impl<W: Write> Write for GzipBody<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = self.encoder.write(bytes)?;
+        self.crc.update(&bytes[..count]);
+        self.size = self.size.wrapping_add(count as u32);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.encoder.flush()
+    }
+}
+
+impl<W: Write> GzipBody<W> {
+    fn finish(self) -> io::Result<W> {
+        let mut inner = self.encoder.finish()?;
+        inner.write_all(&self.crc.finalize().to_le_bytes())?;
+        inner.write_all(&self.size.to_le_bytes())?;
+        Ok(inner)
+    }
+}
+
+/// The extra flags byte flate2 writes for `level`: 2 for the best
+/// compression, 4 for the fastest.
+pub(in crate::archive) const fn gzip_extra_flags(level: u32) -> u8 {
+    match level {
+        9.. => 2,
+        0 | 1 => 4,
+        _ => 0,
+    }
+}
+
+/// Write the header of a gzip member that keeps `fields`, as flate2 writes
+/// one at `level`: the time, the operating system, the extra field, and the
+/// name and comment copied from `source`, where `fields` says they are, a
+/// buffer at a time. The copy checks Cancel between buffers and fails when
+/// a text no longer has the length and CRC-32 the open read, or does not end
+/// where it did.
+pub(in crate::archive) fn write_gzip_header(
+    sink: &mut dyn Write,
+    fields: &GzipFields,
+    level: u32,
+    source: &mut (impl io::Read + io::Seek),
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let mut flags = 0;
+    if fields.extra.is_some() {
+        flags |= 0x04;
+    }
+    if fields.name.is_some() {
+        flags |= 0x08;
+    }
+    if fields.comment.is_some() {
+        flags |= 0x10;
+    }
+    let mut fixed = [
+        0x1f,
+        0x8b,
+        8,
+        flags,
+        0,
+        0,
+        0,
+        0,
+        gzip_extra_flags(level),
+        fields.os,
+    ];
+    fixed[4..8].copy_from_slice(&fields.modified.to_le_bytes());
+    sink.write_all(&fixed)?;
+    if let Some(extra) = &fields.extra {
+        let length = u16::try_from(extra.len())
+            .map_err(|_| ArchiveError::InvalidArchive("gzip extra field over 64 KiB".into()))?;
+        sink.write_all(&length.to_le_bytes())?;
+        sink.write_all(extra)?;
+    }
+    let mut buffer = vec![0; 64 * 1024];
+    for text in [&fields.name, &fields.comment].into_iter().flatten() {
+        copy_header_text(sink, text, source, &mut buffer, cancel)?;
+    }
+    Ok(())
+}
+
+fn copy_header_text(
+    sink: &mut dyn Write,
+    text: &HeaderText,
+    source: &mut (impl io::Read + io::Seek),
+    buffer: &mut [u8],
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    source.seek(io::SeekFrom::Start(text.offset))?;
+    let mut digest = crc32fast::Hasher::new();
+    let mut left = text.length;
+    while left > 0 {
+        cancel.check()?;
+        let take = buffer
+            .len()
+            .min(usize::try_from(left).unwrap_or(usize::MAX));
+        source
+            .read_exact(&mut buffer[..take])
+            .map_err(|_| ArchiveError::SourceChanged)?;
+        if buffer[..take].contains(&0) {
+            return Err(ArchiveError::SourceChanged);
+        }
+        digest.update(&buffer[..take]);
+        sink.write_all(&buffer[..take])?;
+        left -= take as u64;
+    }
+    let mut end = [1];
+    source
+        .read_exact(&mut end)
+        .map_err(|_| ArchiveError::SourceChanged)?;
+    if end != [0] || digest.finalize() != text.crc32 {
+        return Err(ArchiveError::SourceChanged);
+    }
+    sink.write_all(&[0])?;
+    Ok(())
 }
 
 /// A writer that compresses what it is given into a sink, for a TAR

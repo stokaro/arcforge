@@ -27,6 +27,7 @@ No version has been released yet. Development bundles contain the following.
 - Stage renames, deletions, moves between folders, new folders, copies, added files and the archive comment, with Undo and Redo, a staged-changes view and markers on the changed rows.
 - Save in place through a verified replacement, or Save As to a new file. Leaving staged edits asks Save, Don't Save or Cancel.
 - Move, rename or trash the opened archive file from the toolbar's Move menu and the File menu. A move across volumes copies and verifies the file before removing the original.
+- Saving a `.tar.gz` keeps the gzip header's file name and comment whole, at any length, where it cut them to 1,024 bytes and dropped them from a header over about 70 KB. Opening reads a gzip header of any length with progress and Cancel; Info shows the first 1,024 bytes of a long name or comment.
 - New Archive's One ZIP per Input… can make each selected file a compressed file of its own instead of a ZIP: Format… in its options chooses gzip, XZ, Zstandard, bzip2, lzip, Brotli or zlib. A selected folder is listed as skipped, and the files already saved stay if the operation stops. `arcforge-cli create --separate-into DIR --format FORMAT` does the same.
 
 ### Extraction

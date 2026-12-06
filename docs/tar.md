@@ -289,19 +289,20 @@ A compressed TAR must pass its stream's own check while it is copied, and
 it is compressed again in the same format, keeping what the stream's first
 header records where the writer can write it: the gzip header (name, time,
 comment, extra field, operating-system byte, and the level its extra flags
-name), the zlib and bzip2 level, the XZ check type, and the LZMA2 or lzip
+name; the name and comment are copied from the source file as they are, at
+any length), the zlib and bzip2 level, the XZ check type, and the LZMA2 or lzip
 dictionary up to 8 MiB, the largest the writer uses. Every other recorded
 property the save changes is listed in the review before the save, in the
 desktop's save alert and in the CLI's `--dry-run` (text and JSON
 `stream.changes`), and the desktop asks before saving: a gzip text flag
-(FTEXT), a gzip header CRC-16 or a header text over 1024 bytes, several gzip members, bzip2 or XZ streams
+(FTEXT), a gzip header CRC-16, several gzip members, bzip2 or XZ streams
 or Zstandard frames written as one, XZ blocks written as one, Zstandard
 skippable frames, XZ filters other than LZMA2, a larger dictionary, a zlib window under 32 KiB, a
 Zstandard content size, and a Zstandard window other than the writer's
 128 KiB. A header the open could not read is a change too: the save cannot
-keep what it does not know. A gzip header whose name or comment runs past
-the first 70 KB the open reads is read whole once the open has decoded the
-stream, so the save keeps its extra field and time. A first XZ block header in a later stream (after
+keep what it does not know. The open reads a gzip header whole, however
+long its name and comment are, showing progress and stopping at Cancel. A
+first XZ block header in a later stream (after
 an empty one), an XZ index over 1 MiB, and a first Zstandard frame after a
 skippable frame, as pzstd writes, are listed as unknown. XZ, lzip and
 Zstandard do not record their level, so the save uses

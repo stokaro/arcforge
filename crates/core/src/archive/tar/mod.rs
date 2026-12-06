@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 
 use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::source::ReadMeter;
-use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts, read_gzip_header};
+use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts};
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
@@ -398,7 +398,7 @@ pub(super) fn open(
                 count: 0,
                 meter: &meter,
             };
-            let header_budget = || DecodeBudget {
+            let header_budget = DecodeBudget {
                 max_output: 0,
                 output_limit: "stream header output bytes",
                 max_input: limits.max_read_bytes,
@@ -407,7 +407,11 @@ pub(super) fn open(
                 time_limit: "stream header time",
                 cancel,
             };
-            let mut facts = read_facts(format, &mut counted, &header_budget())?;
+            // A gzip header has no set length: a long one reports as it is
+            // read, before any member is found.
+            let facts = read_facts(format, &mut counted, &header_budget, &mut |bytes| {
+                report(bytes, 0);
+            })?;
             let facts_read = counted.count;
             file.rewind()?;
             // Listing a compressed TAR decodes all of it.
@@ -447,18 +451,6 @@ pub(super) fn open(
                 Err(failure) => return Err(failure.into()),
             };
             let read = input.bytes_read();
-            // The facts read stops after about 70 KB of a gzip header, whose
-            // name and comment have no set length. The listing decoded past
-            // the header, so it ends: read it whole, for a save to keep.
-            let mut counted = Counted {
-                file: &mut file,
-                count: facts_read,
-                meter: &meter,
-            };
-            if facts.header.gzip.as_ref().is_some_and(|gzip| gzip.unread) {
-                facts.header.gzip = Some(read_gzip_header(&mut counted, &header_budget())?);
-            }
-            let facts_read = counted.count;
             file.rewind()?;
             (
                 listing,

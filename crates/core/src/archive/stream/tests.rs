@@ -1227,11 +1227,12 @@ fn lzma_accepts_an_end_marker_after_a_declared_size() {
 }
 
 #[test]
-fn a_gzip_header_longer_than_the_facts_read_still_opens() {
+fn a_gzip_header_of_any_length_opens_and_info_shows_its_comment() {
     let corpus = corpus();
     let mut gzip = corpus.get("gzip/no-name.gz").bytes.clone();
     assert_eq!(gzip[3], 0, "no optional header fields");
-    // RFC 1952 sets no length for the comment.
+    // RFC 1952 sets no length for the comment; an open read about 70 KB
+    // of the header before and showed nothing of a longer one.
     gzip[3] = 0x10;
     let mut comment = vec![b'c'; 80_000];
     comment.push(0);
@@ -1243,6 +1244,20 @@ fn a_gzip_header_longer_than_the_facts_read_still_opens() {
     let folder = Folder::new();
     let snapshot = open(&folder.write("long.txt.gz", &gzip)).unwrap();
     assert_eq!(snapshot.entries.len(), 1);
+    let properties = super::super::archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let comment = properties
+        .format_details
+        .iter()
+        .find(|detail| detail.label == "Header comment")
+        .unwrap();
+    // Info shows the first 1,024 bytes, and says there is more.
+    assert_eq!(comment.value, format!("{}…", "c".repeat(1024)));
 }
 
 #[test]

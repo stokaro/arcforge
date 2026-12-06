@@ -16,8 +16,8 @@ use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
     FilenamePolicy, FormatCapabilities, FormatDetail, ModifiedTime, NameProvenance, NameResolution,
-    NameState, ProviderDescriptor, ProviderMetadataProperties, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry,
+    NameState, OpenPhase, OpenProgress, OpenProgressSink, ProviderDescriptor,
+    ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
@@ -135,11 +135,26 @@ impl ArchiveProvider for StreamProvider {
     fn open(
         &self,
         source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&super::super::ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let progress = OpenProgressSink::default();
+        self.open_with_progress(source, policy, limits, cancel, password, &progress)
+    }
+
+    /// Reads the stream's facts. A gzip header has no set length, so a long
+    /// one reports the bytes read as it goes.
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         // Single-file streams are never encrypted.
         _password: Option<&super::super::ArchivePassword>,
+        progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let ProviderSource {
             path,
@@ -176,6 +191,13 @@ impl ArchiveProvider for StreamProvider {
                 deadline: Instant::now().checked_add(limits.operation_timeout),
                 time_limit: "stream header time",
                 cancel,
+            },
+            &mut |bytes| {
+                progress.report(OpenProgress::bytes(
+                    OpenPhase::Reading,
+                    bytes,
+                    Some(stamp.length),
+                ));
             },
         )?;
         let opened_read = counted.count;
@@ -473,6 +495,7 @@ impl ArchiveSession for StreamSession {
                 time_limit: "stream header time",
                 cancel,
             },
+            &mut |_| {},
         )?;
         if facts != self.facts {
             return Err(ArchiveError::SourceChanged);
