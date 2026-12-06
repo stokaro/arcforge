@@ -349,9 +349,9 @@ pub(in crate::archive) struct RarEntries<'a> {
     failure: Option<ArchiveError>,
     /// The entries announced by `preflight_entries`, not yet delivered.
     pending: BTreeSet<usize>,
-    /// The members whose data the caller said it will read without
-    /// announcing them (`will_read`), as Test and Hash do.
-    will_read: BTreeSet<usize>,
+    /// The most that the members whose data the caller said it will read
+    /// without announcing them need (`will_read`), as Test and Hash do.
+    will_need: u64,
     producer: Option<Producer>,
     /// Whether the last entry failed on its own data, so the stream may
     /// go on with others.
@@ -381,7 +381,7 @@ impl<'a> RarEntries<'a> {
             totals: StreamTotals::default(),
             failure: None,
             pending: BTreeSet::new(),
-            will_read: BTreeSet::new(),
+            will_need: 0,
             producer: None,
             resumable: false,
             read_before: session.read.load(Ordering::Relaxed),
@@ -504,16 +504,14 @@ impl<'a> RarEntries<'a> {
         // A hard link or copy reads the file it names.
         let index = self.session.data_index(entry)?;
         // A window past what the work may take stops it, with the amount,
-        // before anything of the entry is decoded. When the caller will read
-        // later files without announcing them, as Test and Hash do, the
-        // amount is the most that this file and those need: in a solid
-        // stream each later file needs more, and a refusal for this file
-        // alone would be followed by another for each of them.
-        let needed = self
-            .will_read
-            .range(index..)
-            .map(|&later| self.session.window_need(later))
-            .fold(self.session.window_need(index), u64::max);
+        // before anything of the entry is decoded. When the caller said
+        // which members it will read without announcing them, as Test and
+        // Hash do, the amount is the most that this file and any of those
+        // need: in a solid stream each later file needs more, and a hard
+        // link or copy may read an earlier file's data, so a refusal for
+        // this file alone would be followed by another. The members read
+        // already passed the same check.
+        let needed = self.session.window_need(index).max(self.will_need);
         super::check_window(needed, self.limits.decoder_memory)?;
         self.ensure_producer(index)?;
         #[cfg(test)]
@@ -765,10 +763,11 @@ impl EntryStream for RarEntries<'_> {
         self.poison(result)
     }
 
-    /// Keeps the members whose data the producer reads for these entries:
-    /// a file it can read, within the stream's bound for one entry.
+    /// Keeps the most that the members whose data the producer reads for
+    /// these entries need: a file it can read, within the stream's bound
+    /// for one entry. Computed once, so each read checks it at no cost.
     fn will_read(&mut self, entries: &mut dyn Iterator<Item = EntryId>) {
-        self.will_read = entries
+        self.will_need = entries
             .filter(|&entry| {
                 self.session
                     .check_readable(entry)
@@ -776,7 +775,9 @@ impl EntryStream for RarEntries<'_> {
             })
             .filter_map(|entry| self.session.data_index(entry).ok())
             .filter(|&index| self.session.members.get(index).is_some_and(has_data))
-            .collect();
+            .map(|index| self.session.window_need(index))
+            .max()
+            .unwrap_or(0);
     }
 
     fn copy_entry(

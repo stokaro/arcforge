@@ -1373,9 +1373,15 @@ fn a_refusal_names_the_most_that_the_whole_work_reads() {
         stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop),
         refused(SECOND)
     );
-    // The entries a test will read, from the one it reads now.
+    // The entries a test will read, whichever it reads first.
     let mut stream = begin_stream(&snapshot, &tight, &cancel).unwrap();
     stream.will_read(&mut [0, 1, 2].into_iter());
+    assert_eq!(
+        stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop),
+        refused(THIRD)
+    );
+    let mut stream = begin_stream(&snapshot, &tight, &cancel).unwrap();
+    stream.will_read(&mut [2, 1].into_iter());
     assert_eq!(
         stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop),
         refused(THIRD)
@@ -1444,6 +1450,57 @@ fn a_refusal_names_the_most_that_the_whole_work_reads() {
             b"delta line\n".repeat(500)
         );
     }
+}
+
+/// A member the producer will not read adds nothing to what a test's
+/// refusal names: here the last file declares 2 GiB, past the stream's
+/// bound for one entry, so a test reads up to the third file and names
+/// what that needs. Without the bound it names the dictionary.
+#[test]
+fn a_refusal_leaves_out_what_the_stream_will_not_read() {
+    let scratch = Scratch::new();
+    let hex: String = include_str!("../../../../../tests/fixtures/rar-v70-solid.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let path = scratch.0.join("past-the-entry-bound.rar");
+    fs::write(
+        &path,
+        with_file_headers(&bytes, |file, size, _| match file {
+            0 => *size = FIRST,
+            3 => *size = 2 * GIB,
+            _ => {}
+        }),
+    )
+    .unwrap();
+    let snapshot = open(&path).unwrap();
+    let cancel = CancellationToken::new();
+    let bounded = StreamLimits {
+        max_entry_bytes: GIB,
+        ..memory(DecoderMemory::Allowed(GIB))
+    };
+    let refusal = |limits: &StreamLimits| {
+        let mut stream = begin_stream(&snapshot, limits, &cancel).unwrap();
+        stream.will_read(&mut [1, 2, 3].into_iter());
+        stream.copy_entry(1, &mut Vec::new(), &mut |_| {}).map(drop)
+    };
+    assert_eq!(
+        refusal(&bounded),
+        Err(ArchiveError::MemoryNeeded {
+            needed: THIRD,
+            limit: MemoryLimit::Allowed { bytes: GIB },
+        })
+    );
+    assert_eq!(
+        refusal(&memory(DecoderMemory::Allowed(GIB))),
+        Err(ArchiveError::MemoryNeeded {
+            needed: 4224 * MIB,
+            limit: MemoryLimit::Allowed { bytes: GIB },
+        })
+    );
 }
 
 pub(super) fn plan(sources: &[PathBuf]) -> super::super::NewArchiveInputs {
