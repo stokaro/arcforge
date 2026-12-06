@@ -1,0 +1,7 @@
+{
+  "source_commit": "13b1b9ce4f269f85bc9663ebb4d2d1ed4da6796c",
+  "target": "x86_64-pc-windows-msvc",
+  "source_dirty": false,
+  "profile": "debug",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+}
