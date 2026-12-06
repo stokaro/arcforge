@@ -46,6 +46,7 @@ def read_trace(folder, require_event_loop=False, require_metal_hal=False):
                     "end": int(event["end_host_ns"]),
                     "widths": (tuple(float(event[key]) for key in ("files_points", "inspector_points"))
                                if event["files_points"] else None),
+                    "frame_id": int(event["frame_id"]) if event.get("frame_id") else None,
                 })
     required_phases = ("redraw", "metal_present", "laid_out_widths", "appkit_toggle_files", "appkit_toggle_inspector")
     if require_event_loop:
@@ -134,7 +135,48 @@ def first_drawable_width_change(drawables, pane, opened, clicked, dispatch, endp
     ), None)
 
 
-def transition_sample(step, frames, ticks, events, drawables=()):
+def pair_composed_frames(frames, events):
+    layouts = [event for event in events if event.get("frame_id") is not None]
+    layout_by_id = {event["frame_id"]: event for event in layouts}
+    if len(layout_by_id) != len(layouts):
+        raise ValueError("The application reused a diagnostic frame ID")
+    present_calls = [event["start"] for event in events if event["phase"] == "metal_present"]
+    layout_times = [event["start"] for event in layouts]
+    redraw_at = span_lookup(events, "redraw")
+    counts = dict(complete=len(frames), decoded=0, repeated=0, unpaired=0)
+    result = []
+    previous_id = 0
+    for frame in frames:
+        frame_id = frame.get("frameId")
+        if frame_id is None:
+            continue
+        counts["decoded"] += 1
+        if frame_id == previous_id:
+            counts["repeated"] += 1
+            continue
+        if frame_id < previous_id or frame_id not in layout_by_id:
+            raise ValueError("A composed image contains an out-of-order or unknown frame ID")
+        previous_id = frame_id
+        event = layout_by_id[frame_id]
+        layout = event["start"]
+        observed = host_ns(frame["presentation"])
+        if not 0 <= observed - layout <= 5_000_000_000:
+            raise ValueError("The layout and composed image host timestamps do not align")
+        index = bisect_right(present_calls, layout)
+        present = present_calls[index] if index < len(present_calls) else None
+        redraw = redraw_at(layout)
+        next_layout = bisect_right(layout_times, layout)
+        if (present is None or redraw is None or not present <= min(observed, redraw["end"])
+                or (next_layout < len(layout_times) and layout_times[next_layout] < present)):
+            counts["unpaired"] += 1
+            continue
+        result.append({"id": frame_id, "layout": layout, "present_call": present, "observed": observed,
+                       "widths": event["widths"], "observed_widths": frame["paneWidths"]})
+    counts["paired"] = len(result)
+    return result, counts
+
+
+def transition_sample(step, frames, ticks, events, drawables=(), composed=()):
     active = [sample for sample in frames if step["inputTime"] <= sample["presentation"]
               and sample["presentation"] <= step["inputTime"] + 1.45]
     pane = 0 if step["pane"] == "Sidebar" else 1
@@ -166,6 +208,19 @@ def transition_sample(step, frames, ticks, events, drawables=()):
                 sample["first_drawable_after_present_return_ms"] = round(
                     (first["onscreen"] - first["present_return"]) / 1e6, 3
                 )
+            direction = 1 if step["opened"] else -1
+            paired = next((row for row in composed
+                           if dispatch <= row["layout"] <= row["present_call"] <= row["observed"] <= endpoint
+                           and (row["widths"][pane] - step["startPoints"]) * direction > 1
+                           and (row["observed_widths"][pane] - step["startPoints"]) * direction > 1), None)
+            if paired is not None:
+                sample["first_paired_composed_change"] = {
+                    "frame_id": paired["id"],
+                    "appkit_to_layout_ms": round((paired["layout"] - dispatch) / 1e6, 3),
+                    "layout_to_present_call_ms": round((paired["present_call"] - paired["layout"]) / 1e6, 3),
+                    "present_call_to_composed_ms": round((paired["observed"] - paired["present_call"]) / 1e6, 3),
+                    "input_to_composed_ms": round((paired["observed"] - clicked) / 1e6, 3),
+                }
             sample["endpoint_presented_ms"] = step["endpointPresentedMs"]
             sample["phases_before_dispatch"] = longest_spans(events, clicked, dispatch)
             sample["present_calls_returned_after_dispatch"] = sum(
@@ -206,6 +261,12 @@ def transition_sample(step, frames, ticks, events, drawables=()):
             for row in drawables
             if start + 2_000_000 < row["onscreen"] < end - 2_000_000
         ]
+    if composed:
+        sample["paired_ids_during_hold"] = [
+            {"frame_id": row["id"], "width": row["widths"][pane], "composed_width": row["observed_widths"][pane],
+             "observed_after_hold_start_ms": round((row["observed"] - start) / 1e6, 3)}
+            for row in composed if start <= row["observed"] <= end
+        ]
     if events:
         overlapping = [event for event in events if event["start"] <= end and event["end"] >= start]
         sample["phase_spans"] = longest_spans(overlapping, start, end)
@@ -221,7 +282,8 @@ def transition_sample(step, frames, ticks, events, drawables=()):
     return sample
 
 
-def main(root, require_event_loop=False, require_metal_hal=False, require_drawables=False):
+def main(root, require_event_loop=False, require_metal_hal=False, require_drawables=False,
+         require_composed_ids=False):
     results = {}
     for folder in sorted(root.glob("trial-*")):
         report_path = folder / "motion.json"
@@ -239,7 +301,9 @@ def main(root, require_event_loop=False, require_metal_hal=False, require_drawab
             events = read_trace(folder, require_event_loop, require_metal_hal) if traced else []
             drawables, counts = (read_drawables(folder, events)
                                  if traced and require_drawables else ([], None))
-            holds = [transition_sample(step, report["frames"], heartbeat["ticks"], events, drawables)
+            composed, composed_counts = (pair_composed_frames(report["frames"], events)
+                                         if traced and require_composed_ids else ([], None))
+            holds = [transition_sample(step, report["frames"], heartbeat["ticks"], events, drawables, composed)
                      for step in report["transitions"]]
             results[folder.name] = {
                 "clock": "macos-host",
@@ -252,6 +316,9 @@ def main(root, require_event_loop=False, require_metal_hal=False, require_drawab
                 "drawable_callbacks": counts,
                 "drawable_coverage": (sum(hold.get("first_paired_drawable_width_change_ms") is not None
                                           for hold in holds) if counts else None),
+                "composed_frame_ids": composed_counts,
+                "composed_id_coverage": (sum("first_paired_composed_change" in hold for hold in holds)
+                                         if composed_counts else None),
             }
         except (OSError, ValueError, KeyError, StopIteration) as error:
             results[folder.name] = {"error": str(error)}
@@ -268,8 +335,13 @@ def main(root, require_event_loop=False, require_metal_hal=False, require_drawab
         and result.get("drawable_coverage") == 4 for name, result in results.items()
     ):
         raise ValueError("No traced replay measures AppKit, Metal present and a displayed width after all four clicks")
+    if require_composed_ids and not any(
+        result.get("trace_coverage") == 4 and result.get("composed_id_coverage") == 4
+        for result in results.values()
+    ):
+        raise ValueError("No traced replay pairs the composed image with its layout after all four clicks")
 
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]), "--require-event-loop" in sys.argv[2:], "--require-metal-hal" in sys.argv[2:],
-         "--require-drawables" in sys.argv[2:])
+         "--require-drawables" in sys.argv[2:], "--require-composed-ids" in sys.argv[2:])

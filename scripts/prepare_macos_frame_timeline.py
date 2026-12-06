@@ -11,6 +11,27 @@ mod frame_timeline {
 }
 """
 
+APP_MARKER = """
+#[cfg(target_os = "macos")]
+fn paint_diagnostic_frame_id(ctx: &eframe::egui::Context, frame_id: u16) {
+    use eframe::egui::{Color32, Id, LayerId, Order, Rect, pos2, vec2};
+
+    let id = u32::from(frame_id);
+    let check = ((id & 0xff) ^ ((id >> 8) * 17) ^ 0x5d) & 0xff;
+    let code = (0xb69 << 20) | (id << 8) | check;
+    let viewport = ctx.viewport_rect();
+    let origin = pos2(viewport.center().x - 48.0, viewport.bottom() - 52.0);
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("diagnostic frame id")));
+    painter.rect_filled(Rect::from_min_size(origin, vec2(96.0, 6.0)), 0, Color32::BLACK);
+    for cell in 0..32 {
+        if code & (1 << (31 - cell)) != 0 {
+            let left = origin + vec2(cell as f32 * 3.0, 0.0);
+            painter.rect_filled(Rect::from_min_size(left, vec2(3.0, 6.0)), 0, Color32::WHITE);
+        }
+    }
+}
+"""
+
 
 def span(line, label, root="true"):
     indentation = line[:len(line) - len(line.lstrip())]
@@ -73,7 +94,9 @@ def main(root, hal_source):
             + '        }\n'
             '        #[cfg(target_os = "macos")]\n'
             '        if root_viewport {\n'
-            '            frame_timeline::mark("laid_out_widths", Some(self.workspace.native_side_pane_widths()));\n'
+            '            if let Some(id) = frame_timeline::laid_out_frame(self.workspace.native_side_pane_widths()) {\n'
+            '                paint_diagnostic_frame_id(ui.ctx(), id);\n'
+            '            }\n'
             '        }\n',
         ),
         (
@@ -83,7 +106,7 @@ def main(root, hal_source):
                    "appkit_after_layout", "root_viewport")
             + "        }\n",
         ),
-    ])
+    ], module=MODULE + APP_MARKER)
     instrument(root, "crates/platform-macos/src/macos.rs", [
         (
             "    fn enqueue(&self, command: Command) {\n",
@@ -230,8 +253,10 @@ def instrument_hal(root, source):
             '        let _timeline = frame_timeline::span(true, "hal_present");\n'
             '        #[cfg(target_os = "macos")]\n'
             '        {\n'
-            '            let _callback = frame_timeline::span(true, "hal_register_drawable_callback");\n'
-            '            drawable_presentations::record_drawable(&texture.drawable);\n'
+            '            if std::env::var_os("ARCFORGE_PROBE_DRAWABLE_CALLBACKS").is_some() {\n'
+            '                let _callback = frame_timeline::span(true, "hal_register_drawable_callback");\n'
+            '                drawable_presentations::record_drawable(&texture.drawable);\n'
+            '            }\n'
             '        }\n'
             '        autoreleasepool(|_| {\n',
         ),

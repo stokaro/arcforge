@@ -16,12 +16,14 @@ struct Entry {
     start_ns: u64,
     end_ns: u64,
     widths: Option<[f32; 2]>,
+    frame_id: Option<u16>,
 }
 
 struct Trace {
     directory: PathBuf,
     entries: Vec<Entry>,
     discarded: usize,
+    frame_id: u16,
 }
 
 thread_local! {
@@ -38,10 +40,17 @@ impl Trace {
             directory,
             entries: Vec::with_capacity(LIMIT),
             discarded: 0,
+            frame_id: 0,
         })
     }
 
-    fn record(&mut self, label: &'static str, start_ns: u64, widths: Option<[f32; 2]>) {
+    fn record(
+        &mut self,
+        label: &'static str,
+        start_ns: u64,
+        widths: Option<[f32; 2]>,
+        frame_id: Option<u16>,
+    ) {
         if self.entries.len() >= LIMIT {
             self.discarded += 1;
             return;
@@ -51,6 +60,7 @@ impl Trace {
             start_ns,
             end_ns: timestamp(),
             widths,
+            frame_id,
         });
     }
 
@@ -61,7 +71,7 @@ impl Trace {
         writeln!(file, "clock=macos-host")?;
         writeln!(
             file,
-            "phase\tstart_host_ns\tend_host_ns\tfiles_points\tinspector_points"
+            "phase\tstart_host_ns\tend_host_ns\tfiles_points\tinspector_points\tframe_id"
         )?;
         for entry in &self.entries {
             write!(
@@ -70,13 +80,17 @@ impl Trace {
                 entry.label, entry.start_ns, entry.end_ns
             )?;
             if let Some([files, inspector]) = entry.widths {
-                writeln!(file, "{files:.3}\t{inspector:.3}")?;
+                write!(file, "{files:.3}\t{inspector:.3}")?;
             } else {
-                writeln!(file, "\t")?;
+                write!(file, "\t")?;
+            }
+            match entry.frame_id {
+                Some(id) => writeln!(file, "\t{id}")?,
+                None => writeln!(file, "\t")?,
             }
         }
         if self.discarded > 0 {
-            writeln!(file, "discarded_events\t0\t{}\t\t", self.discarded)?;
+            writeln!(file, "discarded_events\t0\t{}\t\t\t", self.discarded)?;
             return Err(std::io::Error::other(format!(
                 "{} events exceeded the trace budget",
                 self.discarded
@@ -107,7 +121,7 @@ impl Drop for Scope {
     fn drop(&mut self) {
         TRACE.with_borrow_mut(|trace| {
             if let Some(trace) = trace.as_mut() {
-                trace.record(self.label, self.start_ns, None);
+                trace.record(self.label, self.start_ns, None, None);
             }
         });
     }
@@ -116,9 +130,20 @@ impl Drop for Scope {
 pub(super) fn mark(label: &'static str, widths: Option<[f32; 2]>) {
     TRACE.with_borrow_mut(|trace| {
         if let Some(trace) = trace.as_mut() {
-            trace.record(label, timestamp(), widths);
+            trace.record(label, timestamp(), widths, None);
         }
     });
+}
+
+pub(super) fn laid_out_frame(widths: [f32; 2]) -> Option<u16> {
+    TRACE.with_borrow_mut(|trace| {
+        let trace = trace.as_mut()?;
+        // The encoded value has 12 bits. Never recycle an ID in a replay.
+        trace.frame_id = trace.frame_id.saturating_add(1);
+        let id = (trace.frame_id <= 0x0fff).then_some(trace.frame_id);
+        trace.record("laid_out_widths", timestamp(), Some(widths), id);
+        id
+    })
 }
 
 pub(super) fn host_timestamp() -> Option<u64> {

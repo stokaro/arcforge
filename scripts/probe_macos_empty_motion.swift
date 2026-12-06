@@ -147,6 +147,7 @@ struct MotionFrame: Codable {
     let bufferLockMs: Double
     let analysisCpuMs: Double
     let paneWidths: [Double]
+    let frameId: Int?
 }
 
 struct Transition: Codable {
@@ -167,6 +168,7 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
     private var frames = [MotionFrame]()
     private let scale: Double
     private let expectedSize: CGSize
+    private let readFrameIds = ProcessInfo.processInfo.environment["ARCFORGE_PROBE_FRAME_DIRECTORY"] != nil
 
     init(scale: Double, size: CGSize) {
         self.scale = scale
@@ -201,6 +203,39 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
             let at = stride * row + x * 4
             return (Int(data[at]) + Int(data[at + 1]) + Int(data[at + 2])) / 3
         }
+        func frameId() -> Int? {
+            guard readFrameIds else { return nil }
+            // Read the middle of each cell. A few possible offsets account for
+            // the content layer inset within the window captured by ScreenCaptureKit.
+            let left = Double(width) / 2 - 48 * scale
+            let row = height - Int((49 * scale).rounded())
+            let tolerance = Int((8 * scale).rounded())
+            let offsets = [0] + (1...max(tolerance, 1)).flatMap { [$0, -$0] }
+            for dy in [0, -tolerance / 2, tolerance / 2, -tolerance, tolerance] {
+                guard (0..<height).contains(row + dy) else { continue }
+                for dx in offsets {
+                    var code: UInt32 = 0
+                    for cell in 0..<32 {
+                        let x = Int((left + (Double(cell) + 0.5) * 3 * scale).rounded()) + dx
+                        guard (0..<width).contains(x) else { break }
+                        let level = pixel(x, row: row + dy)
+                        if level > 224 {
+                            code = (code << 1) | 1
+                        } else if level < 32 {
+                            code <<= 1
+                        } else {
+                            break
+                        }
+                        if cell == 11 && code != 0xb69 { break }
+                    }
+                    guard code >> 20 == 0xb69 else { continue }
+                    let id = (code >> 8) & 0x0fff
+                    let check = ((id & 0xff) ^ ((id >> 8) * 17) ^ 0x5d) & 0xff
+                    if id > 0 && code & 0xff == check { return Int(id) }
+                }
+            }
+            return nil
+        }
         func seam(_ range: Range<Int>) -> Int? {
             var best = 7
             var winner: Int?
@@ -221,13 +256,14 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         let left = seam(8..<(width * 44 / 100))
         let right = seam((width * 54 / 100)..<(width - 8))
+        let composedFrameId = frameId()
         CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
         let cpuFinished = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let frame = MotionFrame(presentation: presentation, received: received, bufferLockMs: bufferLockMs,
                                 analysisCpuMs: Double(cpuFinished - cpuStarted) / 1e6, paneWidths: [
             left.map { Double($0 + 1) / scale } ?? 0,
             right.map { Double(width - $0) / scale } ?? 0,
-        ])
+        ], frameId: composedFrameId)
         lock.withLock { frames.append(frame) }
     }
 }

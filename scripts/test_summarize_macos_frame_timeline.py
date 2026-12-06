@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from summarize_macos_frame_timeline import first_drawable_width_change, read_drawables
+from summarize_macos_frame_timeline import first_drawable_width_change, pair_composed_frames, read_drawables
 
 
 def drawable(layout, registered, displayed, width):
@@ -48,6 +48,41 @@ class PresentationTests(unittest.TestCase):
             "registered": 4, "paired": 1, "unpaired": 1, "zero_presented_time": 1,
             "missing_callback": 1,
         })
+
+
+class ComposedFrameTests(unittest.TestCase):
+    def setUp(self):
+        self.events = [
+            {"phase": "redraw", "start": 20, "end": 100},
+            {"phase": "laid_out_widths", "start": 30, "frame_id": 1, "widths": (220, 350)},
+            {"phase": "laid_out_widths", "start": 40, "frame_id": 2, "widths": (220, 250)},
+            {"phase": "metal_present", "start": 60, "end": 85},
+            {"phase": "redraw", "start": 110, "end": 200},
+            {"phase": "laid_out_widths", "start": 150, "frame_id": 3, "widths": (220, 250)},
+            {"phase": "metal_present", "start": 160, "end": 180},
+        ]
+
+    @staticmethod
+    def frame(id_, timestamp):
+        return {"frameId": id_, "presentation": timestamp / 1e9, "paneWidths": [221, 250]}
+
+    def test_pairs_by_decoded_id_when_layout_widths_repeat(self):
+        frames = [self.frame(None, 65), self.frame(2, 90), self.frame(2, 110), self.frame(3, 190)]
+        pairs, counts = pair_composed_frames(frames, self.events)
+        self.assertEqual([(row["id"], row["layout"], row["present_call"], row["observed"]) for row in pairs],
+                         [(2, 40, 60, 90), (3, 150, 160, 190)])
+        self.assertEqual(counts, {"complete": 4, "decoded": 3, "repeated": 1, "unpaired": 0, "paired": 2})
+
+    def test_never_assigns_the_present_of_a_superseding_layout(self):
+        pairs, counts = pair_composed_frames([self.frame(1, 90)], self.events)
+        self.assertEqual(pairs, [])
+        self.assertEqual(counts["unpaired"], 1)
+
+    def test_rejects_an_unknown_id_or_an_impossible_host_timestamp(self):
+        with self.assertRaisesRegex(ValueError, "unknown frame ID"):
+            pair_composed_frames([self.frame(4, 190)], self.events)
+        with self.assertRaisesRegex(ValueError, "host timestamps"):
+            pair_composed_frames([self.frame(3, 149)], self.events)
 
 
 if __name__ == "__main__":
