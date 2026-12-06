@@ -1,4 +1,4 @@
-"""Replay the non-outline archive views against the current GNOME desktop."""
+"""Replay the non-outline archive views on the current Wayland desktop."""
 import csv
 import hashlib
 import json
@@ -80,6 +80,7 @@ def replay(application, output, source, appearance):
     original = fixture.read_bytes()
     result = {
         "source": source, "architecture": platform.machine(), "appearance": appearance,
+        "desktop": os.environ["XDG_CURRENT_DESKTOP"],
         "requested_window": [900, 660], "archive_sha256": hashlib.sha256(original).hexdigest(),
         "views": {}, "status": "failed",
     }

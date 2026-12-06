@@ -1,0 +1,82 @@
+name: Replay compact archive views on Plasma Wayland
+
+on:
+  push:
+    branches: [probe/plasma-archive-views-473]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 379e2cab2f15601b96737b275ad661f69ad26749
+  TARGET: x86_64-unknown-linux-gnu
+  RUSTUP_TOOLCHAIN: 1.100.1-x86_64-unknown-linux-gnu
+
+jobs:
+  plasma-shell:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Install an isolated Plasma Wayland desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick wl-clipboard python3-pil \
+            python3-gi python3-pyatspi at-spi2-core fonts-noto-cjk libegl-mesa0 libgl1-mesa-dri \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl-dev tesseract-ocr tesseract-ocr-eng
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product -> target
+          key: plasma-resolute-x64
+          save-if: false
+      - name: Build the source-pinned ArcForge binary
+        working-directory: product
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --short)"
+          out="$RUNNER_TEMP/plasma-archive-views"
+          mkdir "$out"
+          cargo build --locked -p arcforge --target "$TARGET"
+          jq -n --arg sha "$SOURCE" --arg target "$TARGET" --arg compiler "$(rustc --version)" \
+            '{source_commit:$sha,target:$target,source_dirty:false,profile:"debug",compiler:$compiler}' \
+            > "$out/build-info.json"
+      - name: Replay compact List, Flat List, Columns, and Icons
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out="$RUNNER_TEMP/plasma-archive-views"
+          app="product/target/$TARGET/debug/arcforge"
+          sha256sum "$app" > "$out/binary.sha256"
+          result=0
+          for appearance in light dark; do
+            bash scripts/run_plasma_archive_views.sh "$PWD/$app" "$out/$appearance" "$SOURCE" "$appearance" || result=1
+          done
+          test "$result" = 0
+          sha256sum -c "$out/binary.sha256"
+      - name: Keep the original desktop frames and behavior reports
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: plasma-archive-views
+          path: |
+            ${{ runner.temp }}/plasma-archive-views/build-info.json
+            ${{ runner.temp }}/plasma-archive-views/binary.sha256
+            ${{ runner.temp }}/plasma-archive-views/**/versions.txt
+            ${{ runner.temp }}/plasma-archive-views/**/wayland-info.txt
+            ${{ runner.temp }}/plasma-archive-views/**/*.log
+            ${{ runner.temp }}/plasma-archive-views/**/replay.json
+            ${{ runner.temp }}/plasma-archive-views/**/*-selection.png
+            ${{ runner.temp }}/plasma-archive-views/**/*-name-failure.png
+            ${{ runner.temp }}/plasma-archive-views/**/failure.png
+          retention-days: 7
