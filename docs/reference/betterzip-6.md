@@ -829,7 +829,8 @@ Menu key opens that row's context menu. Escape returns focus to the row.
 Opening the menu preserves the selection in the archive contents. The same
 menu and commands are available by pointer and keyboard.
 [Windows keyboard shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows) ·
-[GNOME Menu key](https://help.gnome.org/gnome-help/keyboard-key-menu.html)
+[GNOME Menu key](https://help.gnome.org/gnome-help/keyboard-key-menu.html) ·
+[Files keyboard replays](../../screenshots/files-keyboard-menu/README.md)
 
 On macOS, the native titlebar backing and AppKit split view use the pane
 widths measured after the workspace lays out both panes in the current
