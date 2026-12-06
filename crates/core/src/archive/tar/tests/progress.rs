@@ -242,6 +242,48 @@ fn opening_a_huge_compressed_member_shows_reading_before_the_member_ends() {
 }
 
 #[test]
+fn a_raw_tar_reports_reading_that_never_goes_back() {
+    // Members passed with seeks: the position runs ahead of the bytes read.
+    let mut raw = Raw::default();
+    for index in 0..3 {
+        raw.file(
+            Magic::Ustar,
+            &format!("part-{index}.bin"),
+            &vec![0x33; 2 << 20],
+        );
+    }
+    let bytes = raw.end();
+    let folder = Folder::new();
+    let path = folder.write("seeked.tar", &bytes);
+    let samples: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::new(move |sample| samples.lock().unwrap().push(sample))
+    };
+    open_archive_with_progress(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    let samples = samples.lock().unwrap();
+    let reading: Vec<u64> = samples
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Reading)
+        .map(|sample| sample.bytes)
+        .collect();
+    assert!(reading.len() >= 2, "{samples:?}");
+    assert!(
+        reading.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{reading:?}"
+    );
+    assert_eq!(reading.last().copied(), Some(bytes.len() as u64));
+}
+
+#[test]
 fn a_listing_of_many_small_members_reports_as_members_are_found() {
     let count = 5000;
     let bytes = gzip_stored(&many_small_members(count));
