@@ -18,7 +18,7 @@ mod temporary;
 
 pub use passwords::ReadyPassword;
 pub use recovery::ReadyRecovery;
-pub use storage::{ReadyAppleDoubleReport, ReadySplitZip};
+pub use storage::{MetadataLayout, ReadyAppleDoubleReport, ReadyMetadataView, ReadySplitZip};
 pub use temporary::{CopyEdit, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
@@ -245,6 +245,19 @@ pub enum Scene {
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
+    /// `Notes/a.txt` of the ZIP Finder's Compress would write, with its
+    /// macOS Metadata section under the property card of the File tab
+    /// (#554).
+    MetadataItem,
+    /// `Notes/Sub/d.txt` and its tags and download source, with the
+    /// inspector at its narrowest width in the dark appearance.
+    MetadataNarrowDark,
+    /// The AppleDouble file `__MACOSX/Notes/._a.txt`: its File tab shows
+    /// the metadata in place of a preview.
+    AppleDoubleFile,
+    /// `__MACOSX/Notes/._lonely.txt`, which describes nothing in the
+    /// archive.
+    AppleDoubleOrphan,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -357,6 +370,10 @@ impl Scene {
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
+        Self::MetadataItem,
+        Self::MetadataNarrowDark,
+        Self::AppleDoubleFile,
+        Self::AppleDoubleOrphan,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -419,6 +436,10 @@ impl Scene {
             Self::SplitZipDamaged => "97-split-zip-damaged",
             Self::AppleDoubleReview => "98-appledouble-review",
             Self::AppleDoubleReport => "99-appledouble-report",
+            Self::MetadataItem => "101-macos-metadata-item",
+            Self::MetadataNarrowDark => "102-macos-metadata-narrow-dark",
+            Self::AppleDoubleFile => "103-appledouble-file",
+            Self::AppleDoubleOrphan => "104-appledouble-orphan",
             Self::OpenFailure => "45-open-failure-alert",
             Self::ScannedInfo => "65-scanned-archive-info",
             Self::TestFailure => "46-test-damaged-alert",
@@ -544,7 +565,10 @@ impl Scene {
     pub fn is_dark(self) -> bool {
         matches!(
             self,
-            Self::DarkStagedChanges | Self::DarkDiscardPrompt | Self::DarkRowMenu
+            Self::DarkStagedChanges
+                | Self::DarkDiscardPrompt
+                | Self::DarkRowMenu
+                | Self::MetadataNarrowDark
         )
     }
 
@@ -594,6 +618,8 @@ pub enum ReadyScene {
     SplitZip(ReadySplitZip),
     AppleDoubleReview(ReadyInputAlert),
     AppleDoubleReport(ReadyAppleDoubleReport),
+    /// Scenes 101 to 104.
+    MetadataView(ReadyMetadataView),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     ScannedInfo(ReadyScannedInfo),
@@ -1754,6 +1780,12 @@ impl ArchiveWorkspace {
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {
                 return self.prepare_apple_double_capture(scene, context, saved_copy);
+            }
+            Scene::MetadataItem
+            | Scene::MetadataNarrowDark
+            | Scene::AppleDoubleFile
+            | Scene::AppleDoubleOrphan => {
+                return self.prepare_metadata_capture(scene, context, saved_copy);
             }
             Scene::ScannedInfo => {
                 return self.prepare_scanned_info_capture(

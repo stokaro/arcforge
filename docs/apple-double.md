@@ -72,7 +72,10 @@ something needs them:
   the same password, integrity checks, read and time limits, Cancel and
   source identity check as the extraction. A solid 7z block or solid RAR is
   decoded once for that pass, up to the last member it needs.
-- The inspector reads the member it shows.
+- The inspector reads the member it shows, and the member of the item it
+  shows: a member of at most 1 MiB that an automatic preview could read
+  within its budget at once, a larger one when Read Metadata is chosen,
+  with progress and Cancel. See [the inspector](#the-inspector).
 - `arcforge-cli info --entry ID` reads the selected members and those that
   describe the selected entries.
 
@@ -197,6 +200,46 @@ Without `--entry`, `info` reads nothing, so a ZIP, 7z or RAR member's
 content is `not_read` until something reads it. The text output of
 `info --entry ID` adds a line for each selected member or described entry.
 
+## The inspector
+
+The inspector shows what a member holds, decoded, in two places
+([decision](decisions/apple-double-viewer.md)):
+
+- On a file or folder that a member describes, a **macOS Metadata** section
+  under the property card names the member, with **Show AppleDouble File**,
+  and lists its metadata. An item with two members lists both and says
+  that extraction applies neither.
+- On the member, the Kind is **macOS metadata (AppleDouble)** once its bytes
+  are verified and **AppleDouble file** before; a member whose bytes are not
+  AppleDouble keeps the kind of its extension and its preview. Its File tab
+  shows **Metadata for “name”** with **Show “name”**, or **No matching
+  item**, or the members that compete with it, then the metadata. The Hex
+  tab and the detached preview show its raw bytes.
+
+The metadata is listed in groups: Finder info, field by field with each
+field's bytes; each extended attribute with its exact name, its form (text,
+property list, binary) and size, and, for names macOS gives a meaning, that
+meaning in words (Finder tags with their colors, where a download came
+from, the quarantine record, the last-opened date); the resource fork; other
+records; and what could not be read. A value opens as text, as a tree of
+its property list (at most 2,000 values shown, all of them copied), or as
+hex rows, 64 KiB of text or 4 KiB of hex to a page with Previous and Next.
+An attribute that extraction never sets says why. A damaged member shows
+everything it holds up to the damage and why it is an ordinary file.
+
+Each value's context menu has **Copy Name**, **Copy Value** (the text, the
+tree as indented text, or hex rows) and **Export Value…**, which writes the
+value's exact bytes to the file the platform's save panel confirms, staged
+beside it and renamed into place, with the free-space reserve extraction
+keeps on its volume. The
+section is the same under every extraction choice and never says or implies
+that the metadata is set on a file on disk.
+
+An encrypted member says **Encrypted.** and offers **Enter Password…**. A
+member larger than 32 MiB is not metadata and is not read here. A read runs
+on its own thread and is canceled when the selection changes or a file
+operation starts; a canceled read keeps nothing and can be started again.
+
 ## Limits
 
 - A folder that has no entry of its own in the archive gets no metadata
@@ -220,4 +263,5 @@ that `ditto` wrote on macOS 27.2.1 (build 26B131) are committed as hex:
 `com.example.note`, `Notes/b.txt` with an 8-byte resource fork,
 `Notes/Sub/d.txt` with `_kMDItemUserTags` and `kMDItemWhereFroms` binary
 property lists, `Notes/Sub` with `com.example.sub` and `Notes` with
-`com.example.folder` and Finder flags; macOS added `com.apple.provenance`.
+`com.example.folder` and Finder info whose last byte is `0x0c`; macOS
+added `com.apple.provenance`.

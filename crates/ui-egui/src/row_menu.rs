@@ -52,6 +52,9 @@ pub enum MenuCommand {
     ToggleAutoSizeColumns,
     ShowChecksum(ChecksumAlgorithm),
     Files(FilesAction),
+    /// Copy Name, Copy Value or Export Value… on the inspector's macOS
+    /// metadata (#554).
+    AppleDouble(super::apple_double_view::ValueCommand),
 }
 
 /// Actions addressed to a row in the Files tree independently of the archive selection.
@@ -538,6 +541,7 @@ impl ArchiveWorkspace {
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
             MenuCommand::Files(action) => self.run_files_action(action, context),
+            MenuCommand::AppleDouble(command) => self.run_apple_double_command(command, context),
             MenuCommand::ToggleColumn(column) if column != super::Column::Name => {
                 self.column_mask ^= column.bit();
                 self.save_archive_columns(context);

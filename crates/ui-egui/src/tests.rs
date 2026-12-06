@@ -9452,6 +9452,7 @@ mod new_folder {
 
 mod add_inputs;
 mod appearance;
+mod apple_double;
 mod context_menus;
 mod copying;
 mod disk_drop;

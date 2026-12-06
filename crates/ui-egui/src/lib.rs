@@ -3,6 +3,7 @@
 mod add_inputs;
 mod alert_process;
 mod appearance;
+mod apple_double_view;
 mod changes;
 mod columns;
 mod comment;
@@ -384,6 +385,10 @@ enum NativePickerPurpose {
     RebuildFolder,
     /// Repair Archive: a new file for the repaired copy of a RAR (#83).
     RepairDestination,
+    /// Export Value… in the inspector's macOS metadata: a new file for a
+    /// value's original bytes (#554); what it writes waits in
+    /// `apple_double_view::AppleDoubleViews::export`.
+    ExportAppleDoubleValue,
 }
 
 #[derive(Default)]
@@ -522,6 +527,14 @@ pub struct ArchiveWorkspace {
     /// The row a click chose while ending the editor; selected once the
     /// typed name is staged.
     select_after_rename: Option<(RowKey, egui::Modifiers)>,
+    /// A row Show AppleDouble File or Show “name” selects once the list
+    /// shows its folder (#554).
+    reveal_after_filter: Option<RowKey>,
+    /// What the inspector read of the document's AppleDouble files (#554).
+    apple_double: apple_double_view::AppleDoubleViews,
+    /// The height of the selected item's macOS metadata section last frame,
+    /// which the File tab keeps room for under the property card.
+    apple_double_section_height: f32,
     /// A command chosen while the inline editor was open; it runs once the
     /// typed name is staged.
     command_after_rename: Option<WorkspaceCommand>,
@@ -576,6 +589,12 @@ pub struct ArchiveWorkspace {
     /// The File tab's preview, property rows and metadata header this frame.
     #[cfg(feature = "native-capture")]
     capture_file_tab: Option<native_capture::InspectorLayout>,
+    /// The macOS metadata section's heading and summary this frame.
+    #[cfg(feature = "native-capture")]
+    capture_apple_double: native_capture::MetadataLayout,
+    /// The inspector width before scene 102 narrowed it.
+    #[cfg(feature = "native-capture")]
+    capture_wide_inspector: Option<f32>,
     #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
@@ -906,6 +925,9 @@ impl ArchiveWorkspace {
             inline_rename: None,
             rename_in_flight: None,
             select_after_rename: None,
+            reveal_after_filter: None,
+            apple_double: apple_double_view::AppleDoubleViews::default(),
+            apple_double_section_height: 0.0,
             command_after_rename: None,
             created_folder: None,
             comment_draft: None,
@@ -941,6 +963,10 @@ impl ArchiveWorkspace {
             capture_filename_disclosure: None,
             #[cfg(feature = "native-capture")]
             capture_file_tab: None,
+            #[cfg(feature = "native-capture")]
+            capture_apple_double: native_capture::MetadataLayout::default(),
+            #[cfg(feature = "native-capture")]
+            capture_wide_inspector: None,
             #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
@@ -2298,6 +2324,9 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::RebuildFolder | NativePickerPurpose::RepairDestination => {
                     self.recovery_panel(&purpose).0
                 }
+                NativePickerPurpose::ExportAppleDoubleValue => {
+                    new_archive::platform_case("Export Value")
+                }
             };
             let recovery_folder = match purpose {
                 NativePickerPurpose::RebuildFolder | NativePickerPurpose::RepairDestination => {
@@ -2426,6 +2455,14 @@ impl ArchiveWorkspace {
                     }
                 }
                 NativePickerPurpose::MoveAs => Save { name: archive_name },
+                NativePickerPurpose::ExportAppleDoubleValue => {
+                    let Some(export) = &self.apple_double.export else {
+                        return;
+                    };
+                    Save {
+                        name: export.name.clone(),
+                    }
+                }
             };
             let request = FilePickerRequest {
                 title,
@@ -2532,6 +2569,12 @@ impl ArchiveWorkspace {
                     (NativePickerPurpose::RepairDestination, chosen) => {
                         self.repair_destination_chosen(chosen, context);
                     }
+                    (NativePickerPurpose::ExportAppleDoubleValue, Some(path)) => {
+                        self.export_apple_double_value(path, context);
+                    }
+                    (NativePickerPurpose::ExportAppleDoubleValue, None) => {
+                        self.apple_double.export = None;
+                    }
                     (_, None)
                     | (
                         NativePickerPurpose::Add(_) | NativePickerPurpose::CreateSources { .. },
@@ -2601,6 +2644,8 @@ impl ArchiveWorkspace {
         {
             self.dispatch_command(command, ui.ctx());
         }
+        self.finish_reveal(ui.ctx());
+        self.poll_apple_double(ui.ctx());
         if let Some(folder) = self.created_folder.take() {
             self.name_created_folder(&folder, ui.ctx());
         }
@@ -8338,6 +8383,7 @@ impl ArchiveWorkspace {
             self.capture_filename_control = None;
             self.capture_filename_disclosure = None;
             self.capture_file_tab = None;
+            self.capture_apple_double = native_capture::MetadataLayout::default();
         }
         let document = self.document.clone();
         let (width, visibility) = side_pane::SidePane::Inspector.show(
@@ -8844,7 +8890,11 @@ impl ArchiveWorkspace {
             let (size, packed) = (own.known_size(), own.known_packed());
             let mut rows = vec![
                 ("Path", bounded_display(path)),
-                ("Kind", entry_kind(entry)),
+                (
+                    "Kind",
+                    apple_double_view::kind(document, entry)
+                        .map_or_else(|| entry_kind(entry), str::to_owned),
+                ),
                 ("Size", total_size(own.size, own.size_unknown)),
                 ("Compressed", compressed_total(own)),
             ];
@@ -8880,14 +8930,21 @@ impl ArchiveWorkspace {
             // preview.
             #[cfg(feature = "native-capture")]
             let mut capture_file_tab = None;
+            // The room the split kept for the metadata section, and the
+            // tab's height it was a share of.
+            let mut section_room: Option<(f32, f32)> = None;
+            // The File tab of an AppleDouble file shows its metadata in
+            // place of a preview; the Hex tab keeps its bytes (#554).
             if let Some(card) = &card
                 && self.selected_preview_entry(document).is_some()
+                && !apple_double_view::replaces_preview(document, entry)
             {
                 ui.add_space(12.0);
                 let prepared = self
                     .preview
                     .as_ref()
                     .is_some_and(|preview| preview.preview.entry_id == entry.id);
+                let section_height = self.apple_double_section_height;
                 let mut preview = |ui: &mut egui::Ui| {
                     self.inspector_file_preview(ui, document, PreviewDisplay::ImageOrText);
                 };
@@ -8900,6 +8957,12 @@ impl ArchiveWorkspace {
                         + ui.spacing().interact_size.y;
                     let floor = file_preview_floor(ui);
                     let available = ui.available_height();
+                    // Room for the item's macOS metadata section, up to
+                    // SECTION_SHARE of the tab, so its heading, source and
+                    // summary show without scrolling (#554).
+                    let section = section_height.min(available * SECTION_SHARE);
+                    section_room = Some((section, available));
+                    let reserve = reserve + section;
                     let split = card.split_preview(available, reserve, rows.len(), floor);
                     property_height = split.row;
                     let height = split.preview;
@@ -8924,6 +8987,20 @@ impl ArchiveWorkspace {
                 card.show(ui, &rows, property_height);
             } else {
                 self.inspector_properties(ui, &rows, property_height);
+            }
+            let section_top = ui.cursor().top();
+            self.apple_double_section(ui, document);
+            let section_height = ui.cursor().top() - section_top;
+            if section_height != self.apple_double_section_height {
+                self.apple_double_section_height = section_height;
+                // Lay the tab out again when the room the split keeps for
+                // the section no longer matches it.
+                if section_room.is_some_and(|(kept, available)| {
+                    (section_height.min(available * SECTION_SHARE) - kept).abs() > 0.5
+                }) {
+                    ui.ctx()
+                        .request_discard("the macOS metadata section changed height");
+                }
             }
             ui.add_space(10.0);
             let issue = matches!(
@@ -9085,6 +9162,7 @@ impl ArchiveWorkspace {
                     "This folder is inferred from entry paths. Extraction includes its descendants.",
                 );
             }
+            self.apple_double_section(ui, document);
         } else {
             inspector_section_heading(ui, "Archive info");
             ui.add_space(22.0);
@@ -11696,6 +11774,9 @@ fn inspector_section_heading(ui: &mut egui::Ui, text: &str) {
 }
 
 const MACOS_PROPERTY_ROW_HEIGHT: f32 = 36.0;
+/// The most of the File tab's height kept for an item's macOS metadata
+/// section; the rest of a long section scrolls.
+const SECTION_SHARE: f32 = 0.3;
 const MACOS_COMPACT_PROPERTY_ROW_HEIGHT: f32 = 28.0;
 /// The shortest property row of the File tab, where the rows give up
 /// height so the preview keeps some. Windows lists properties more densely

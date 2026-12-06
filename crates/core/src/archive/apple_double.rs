@@ -577,6 +577,10 @@ const NOT_APPLIED: &[(&str, &str)] = &[
 ];
 
 /// Why extraction leaves out the extended attribute `name`, when it does.
+pub(crate) fn not_applied_reason(name: &str) -> Option<&'static str> {
+    refused(name)
+}
+
 fn refused(name: &str) -> Option<&'static str> {
     NOT_APPLIED
         .iter()

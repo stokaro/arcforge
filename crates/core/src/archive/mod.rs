@@ -2,6 +2,7 @@
 
 mod apple_double;
 mod apple_double_index;
+mod apple_double_inspect;
 mod capabilities;
 mod checksums;
 mod container;
@@ -57,6 +58,11 @@ pub use apple_double::{
 pub use apple_double_index::{
     AppleDoubleContent, AppleDoubleLayout, AppleDoubleMember, AppleDoubleTarget,
     SEQUESTERED_FOLDER, apple_double_describes, check_apple_double, read_apple_double,
+};
+pub use apple_double_inspect::{
+    AppleDoubleInspection, AttributeView, ByteSpan, FinderField, FinderInfoView, PlistValue,
+    RecordView, ValueView, inspect_apple_double, label_color, plist_date, read_plist, utc_time,
+    write_value as write_apple_double_value,
 };
 pub use capabilities::*;
 pub use checksums::{

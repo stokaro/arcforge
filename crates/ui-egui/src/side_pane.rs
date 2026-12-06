@@ -190,6 +190,12 @@ fn pane_progress(ui: &Ui, id: egui::Id, expanded: bool, duration: f32) -> f32 {
     progress
 }
 
+/// Where a native capture leaves the inspector width its next frame takes.
+#[cfg(feature = "native-capture")]
+pub(super) fn capture_width_id() -> egui::Id {
+    egui::Id::unique("arcforge capture inspector width")
+}
+
 impl SidePane {
     fn name(self) -> &'static str {
         match self {
@@ -363,6 +369,19 @@ impl SidePane {
 
         let scope = ui.scope_id().with((name, "contents"));
         let (_, minimum, maximum) = self.widths(workspace_width);
+        // A native capture sets the inspector's width as a drag to it would.
+        #[cfg(feature = "native-capture")]
+        if matches!(self, Self::Inspector)
+            && fraction == 1.0
+            && let Some(width) = ui.data_mut(|data| data.remove_temp::<f32>(capture_width_id()))
+        {
+            Self::remember_width(
+                ui,
+                panel_id,
+                ui.available_rect_before_wrap(),
+                width.clamp(minimum, maximum),
+            );
+        }
         let preferred = if resumed.is_some() {
             restore_width
         } else if fraction == 1.0 {

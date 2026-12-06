@@ -1058,7 +1058,7 @@ pub(super) fn format_preview_hex(
     Ok(result)
 }
 
-fn write_hex_row(output: &mut String, index: usize, bytes: &[u8]) {
+pub(super) fn write_hex_row(output: &mut String, index: usize, bytes: &[u8]) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     write!(output, "{:08x}  ", index * 16).expect("writing to a String");
     for &byte in bytes {

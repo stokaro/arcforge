@@ -793,7 +793,8 @@ fn ambiguous_members_are_ordinary_files() {
 /// `com.example.note`), `Notes/b.txt` (an 8-byte resource fork),
 /// `Notes/Sub/d.txt` (`_kMDItemUserTags` and `kMDItemWhereFroms` binary
 /// property lists from Python's plistlib), `Notes/Sub` (`com.example.sub`)
-/// and `Notes` (`com.example.folder` and Finder info flags `0x000c`);
+/// and `Notes` (`com.example.folder`, and Finder info whose last byte is
+/// `0x0c`);
 /// macOS added `com.apple.provenance`:
 ///
 /// ```sh
@@ -1062,4 +1063,81 @@ fn the_plan_keeps_kept_members_as_outputs() {
             written: "Notes/._a.txt".into()
         }
     );
+}
+
+/// The inspector's reading of members that macOS wrote (#554): the same
+/// values whichever layout holds them, each with its exact bytes.
+#[test]
+fn ditto_members_inspect_to_their_values() {
+    use crate::archive::{PlistValue, ValueView, inspect_apple_double};
+    for (fixture, prefix) in [(DITTO_BESIDE, ""), (DITTO_SEQUESTERED, "__MACOSX/")] {
+        let folder = Folder::new();
+        let archive = folder.write("ditto.zip", &unhex(fixture));
+        let snapshot = open(&archive);
+        let read = |path: &str| {
+            read_apple_double(
+                &snapshot,
+                id(&snapshot, &format!("{prefix}{path}")),
+                &StreamLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap()
+        };
+        let a = read("Notes/._a.txt");
+        let inspection = inspect_apple_double(&a, Some(false));
+        assert_eq!(inspection.not_metadata, None);
+        let info = inspection.finder_info.unwrap();
+        assert_eq!(info.fields[0].value, "“TEXT”");
+        assert_eq!(info.fields[1].value, "“ttxt”");
+        let note = &inspection.attributes[1];
+        assert_eq!(note.name, "com.example.note");
+        assert_eq!(note.span.of(&a), b"tagged by test");
+        assert_eq!(inspection.attributes[0].name, "com.apple.provenance");
+        assert_eq!(
+            inspection.attributes[0].not_applied,
+            Some("the system manages it")
+        );
+        assert_eq!(inspection.resource_fork, None);
+
+        let b = read("Notes/._b.txt");
+        let fork = inspect_apple_double(&b, Some(false)).resource_fork.unwrap();
+        assert_eq!(fork.of(&b), [1, 2, 3, 4, 5, 6, 7, 8]);
+
+        let d = read("Notes/Sub/._d.txt");
+        let inspection = inspect_apple_double(&d, Some(false));
+        assert!(inspection.finder_info.unwrap().empty);
+        let tags = &inspection.attributes[0];
+        assert_eq!(tags.name, "com.apple.metadata:_kMDItemUserTags");
+        assert_eq!(tags.meaning.as_deref(), Some("Tags: Red (Red), Work"));
+        assert_eq!(
+            tags.value,
+            ValueView::Plist {
+                root: PlistValue::Array(vec![
+                    PlistValue::String("Red\n6".into()),
+                    PlistValue::String("Work".into()),
+                ])
+            }
+        );
+        assert!(tags.span.of(&d).starts_with(b"bplist00"));
+        assert_eq!(
+            inspection.attributes[1].meaning.as_deref(),
+            Some("Where from: https://example.com/d.txt, https://example.com/")
+        );
+
+        let notes = read("._Notes");
+        let inspection = inspect_apple_double(&notes, Some(true));
+        let info = inspection.finder_info.unwrap();
+        assert!(info.folder);
+        assert_eq!(info.fields[0].name, "Window");
+        let put_away = info
+            .fields
+            .iter()
+            .find(|field| field.name == "Put-away folder")
+            .unwrap();
+        assert_eq!(
+            (put_away.value.as_str(), put_away.raw.as_str()),
+            ("12", "0000000c")
+        );
+    }
 }

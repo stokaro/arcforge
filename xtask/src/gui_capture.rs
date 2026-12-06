@@ -138,6 +138,13 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
+    // Scenes 101 to 104 open the Finder ZIP in place of scene 99's TAR;
+    // scene 102 is dark at the inspector's narrowest width, and scene 103
+    // returns to light and the width before.
+    ("101-macos-metadata-item", None),
+    ("102-macos-metadata-narrow-dark", None),
+    ("103-appledouble-file", None),
+    ("104-appledouble-orphan", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -212,7 +219,10 @@ pub(super) fn password_scene(scene: &str) -> bool {
 pub(super) fn expected_theme(scene: &str) -> &'static str {
     if matches!(
         scene,
-        "41-dark-staged-changes" | "42-dark-discard-prompt" | "43-dark-row-menu"
+        "41-dark-staged-changes"
+            | "42-dark-discard-prompt"
+            | "43-dark-row-menu"
+            | "102-macos-metadata-narrow-dark"
     ) {
         "dark"
     } else {
@@ -2329,6 +2339,14 @@ fn validate_scene(
         storage::validate_split_zip_info(value)?;
     } else if scene == "99-appledouble-report" {
         storage::validate_apple_double_report(value)?;
+    } else if matches!(
+        scene,
+        "101-macos-metadata-item"
+            | "102-macos-metadata-narrow-dark"
+            | "103-appledouble-file"
+            | "104-appledouble-orphan"
+    ) {
+        storage::validate_metadata_view(value, scene)?;
     } else if matches!(scene, "87-compressed-tar-entry" | "88-compressed-tar-info") {
         validate_tar_state(value, scene)?;
     } else if scene != "03-empty-window"
