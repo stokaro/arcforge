@@ -72,6 +72,7 @@ Paths below are relative to the repository root.
 | A settings file of 64 KiB | [`settings.rs`](../../crates/core/src/settings.rs) (`MAX_SETTINGS_BYTES`) | Startup | "the settings file is larger than 64 KiB" |
 | Midnight Commander: a view descriptor of 2 MiB, a qualification report of 1 MiB, a qualified executable of 512 MiB, terminal replies of 4,096 bytes | [`midnight_commander`](../../apps/arcforge-cli/src/midnight_commander) | Preparing and opening an MC view | "the prepared view exceeds 2 MiB" and similar |
 | Interprocess answers on Linux of 64 KiB (password dialog, Open Archive by Path draft) | [`alert_process.rs`](../../crates/ui-egui/src/alert_process.rs), [`gtk_alert.rs`](../../crates/ui-egui/src/gtk_alert.rs) | Dialog helpers | "the dialog printed more than an answer" |
+| An AppleDouble `._` file over 32 MiB or with more than 32 records is not read as macOS metadata | [`apple_double.rs`](../../crates/core/src/archive/apple_double.rs) (`MAX_BYTES`, `MAX_RECORDS`) | Recognizing `._` files for extraction and the inspector, in every format | "larger than 32 MiB, so not read as metadata". The file stays an ordinary file: Keep writes it and Hex shows it. A resource fork holds at most 16 MiB and RFC 1740 defines 15 record IDs, so a real metadata file stays under both. |
 
 ## Resource constraints
 
@@ -115,10 +116,11 @@ These bound work the user did not start and is not waiting for. Each has a user-
 | Sidebar folder scans: 512 entries (up to 4,096 with more shown), 1 MiB of metadata, 500 ms | [`filesystem.rs`](../../crates/ui-egui/src/filesystem.rs) | File > Open has no limit; the sidebar offers to scan again |
 | Startup scan of temporary folders: 64 sessions, 4,096 entries, 10 s | [`temporary/scan.rs`](../../crates/core/src/archive/temporary/scan.rs) | The rest is checked at the next start |
 | Open With lists, icons, system fonts, a dropped file's type detection | [`open_with.rs`](../../crates/ui-egui/src/open_with.rs), [`disk_drop.rs`](../../crates/ui-egui/src/disk_drop.rs), [`typography.rs`](../../crates/ui-egui/src/typography.rs), `platform-linux` | Other… in Open With; a dropped file that is not detected is added as it is |
+| The inspector reads an item's macOS metadata on selection only up to 1 MiB, within the automatic preview budget | [`apple_double_view.rs`](../../crates/ui-egui/src/apple_double_view.rs) (`AUTOMATIC_BYTES`) | Read Metadata reads a larger file with user-started limits, progress and Cancel |
 
 ## Display bounds
 
-Names and values over 1,024 characters are shortened in rows and the inspector; 20 diagnostics are shown and the rest are in the CLI's JSON; the macOS path bar shows 64 folders; review pages show 256 rows at a time; previews page through 262,144 rows; long text lines wrap at 200 characters. Nothing is lost: the full value is in the CLI's output or on the next page.
+Names and values over 1,024 characters are shortened in rows and the inspector; 20 diagnostics are shown and the rest are in the CLI's JSON; the macOS path bar shows 64 folders; review pages show 256 rows at a time; previews page through 262,144 rows; long text lines wrap at 200 characters. macOS metadata values page through 64 KiB of text or 4 KiB of hex, and a property list tree shows 2,000 values; the core decodes at most 20,000 property list objects 64 levels deep, and past that the value is not decoded while its original bytes stay available through Hex and Export Value. Nothing is lost: the full value is in the CLI's output or on the next page.
 
 ## Arbitrary restrictions that remain
 
