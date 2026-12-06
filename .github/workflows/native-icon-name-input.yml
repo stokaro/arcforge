@@ -57,7 +57,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         working-directory: product
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+        run: |
+          $env:GITHUB_WORKSPACE = (Get-Location).Path
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Write the synthetic fixture and build record
         env:
           OUTPUT: ${{ runner.temp }}/icon-name-input
