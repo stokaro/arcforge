@@ -21,6 +21,7 @@ use same_file::Handle;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
+use super::apple_double_index::{read_members, unread_members};
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
@@ -31,11 +32,11 @@ use super::placement::{
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
-    AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
-    AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot,
-    CancellationToken, DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink, EntryStream,
-    MetadataOperation, MetadataPolicy, ModifiedTime, NameState, SEQUESTERED_FOLDER, StreamLimits,
-    StreamProgress, StreamedEntry, WorkProgressSink, begin_stream, check_apple_double,
+    AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
+    AppleDoubleOutcome, AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError,
+    ArchiveSnapshot, CancellationToken, DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink,
+    EntryStream, MetadataOperation, MetadataPolicy, ModifiedTime, NameState, SEQUESTERED_FOLDER,
+    StreamLimits, StreamProgress, StreamedEntry, begin_stream,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -148,6 +149,12 @@ struct OutputNode {
 #[serde(rename_all = "snake_case")]
 pub enum ExtractionPhase {
     Checking,
+    /// Reading the AppleDouble members the extraction involves, to learn
+    /// which hold macOS metadata, before anything is planned or written.
+    /// `completed_entries` and `total_entries` count the members, and
+    /// `bytes_written` counts the bytes decoded to read them, with no
+    /// total, since a solid archive decodes the files before them too.
+    ReadingMetadata,
     Extracting,
     Finalizing,
 }
@@ -414,9 +421,38 @@ pub fn plan_extraction(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
+    plan_with_apple_double(
+        snapshot,
+        selection,
+        AppleDoubleChoice::default(),
+        limits,
+        cancel,
+    )
+}
+
+/// [`plan_extraction`] with `apple_double` deciding what AppleDouble
+/// members become.
+pub(crate) fn plan_with_apple_double(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    apple_double: AppleDoubleChoice,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ExtractionPlan, ArchiveError> {
     let started = Instant::now();
-    let layout = Layout::default();
-    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let layout = Layout {
+        apple_double,
+        ..Layout::default()
+    };
+    let (selection, _) = apple_double_selection(
+        snapshot,
+        selection,
+        layout,
+        limits,
+        cancel,
+        started,
+        &mut |_| {},
+    )?;
     let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     let mut stream_limits = limits.stream.clone();
     stream_limits.operation_timeout = stream_limits
@@ -849,8 +885,17 @@ fn prepare_plan(
         // `._` file, which goes on below like any other file. Its name
         // passes the path policy like any other, except for the trailing
         // dot of `._.`, the name for a folder's own metadata, which is
-        // never written.
-        if let Some(of) = snapshot.apple_double(id) {
+        // never written. Keep writes a member whatever its bytes hold, so
+        // a member it has not read is kept by its name.
+        if let Some(of) = snapshot.apple_double(id).or_else(|| {
+            (layout.apple_double == AppleDoubleChoice::Keep)
+                .then(|| snapshot.apple_double_member(id))
+                .flatten()
+                .filter(|member| {
+                    member.content == AppleDoubleContent::NotRead && !folder_metadata(&member.path)
+                })
+                .and_then(|member| member.named_association())
+        }) {
             apple_double.push((id, of));
             if layout.apple_double != AppleDoubleChoice::Keep
                 || folder_metadata(&entry.name.display)
@@ -1145,6 +1190,15 @@ fn drop_metadata_folders(
 /// item is added, even when its row was not selected, such as a folder's
 /// member beside the folder or under `__MACOSX`. Selecting a member alone
 /// never adds the item it describes. Keep and Leave Out keep the selection.
+///
+/// Keep writes each member with its exact bytes whatever they hold, so it
+/// reads only `._.`, a name no file may have: metadata there is left out,
+/// and anything else is refused by the path policy, as it always was.
+///
+/// The members are read in one pass, reported to `progress` as
+/// [`ExtractionPhase::ReadingMetadata`]. With Apply, a member of a
+/// selected item that cannot be read leaves the item without its metadata;
+/// the warnings returned with the selection name each one.
 fn apple_double_selection(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -1152,17 +1206,22 @@ fn apple_double_selection(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
-) -> Result<ExtractionSelection, ArchiveError> {
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<(ExtractionSelection, Vec<String>), ArchiveError> {
     if !snapshot.has_apple_double() {
-        return Ok(selection.clone());
+        return Ok((selection.clone(), Vec::new()));
     }
     check_job(started, limits, cancel)?;
     let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
     let apply = layout.apple_double == AppleDoubleChoice::Apply;
+    let keep = layout.apple_double == AppleDoubleChoice::Keep;
     let mut members = BTreeSet::new();
     for &id in &ids {
         check_job(started, limits, cancel)?;
-        if snapshot.apple_double_member(id).is_some() {
+        if snapshot
+            .apple_double_member(id)
+            .is_some_and(|member| !keep || folder_metadata(&member.path))
+        {
             members.insert(id);
         }
         if apply {
@@ -1173,15 +1232,44 @@ fn apple_double_selection(
     stream_limits.operation_timeout = stream_limits
         .operation_timeout
         .saturating_sub(started.elapsed());
-    check_apple_double(
-        snapshot,
-        members.iter().copied(),
-        &stream_limits,
-        cancel,
-        &WorkProgressSink::default(),
-    )?;
+    let unread = unread_members(snapshot, members.iter().copied());
+    if !unread.is_empty() {
+        read_members(snapshot, &unread, &stream_limits, cancel, &mut |read| {
+            progress(ExtractionProgress {
+                phase: ExtractionPhase::ReadingMetadata,
+                completed_entries: read.done,
+                total_entries: read.total,
+                bytes_written: read.bytes,
+                total_bytes: 0,
+                current_entry: read.current,
+            });
+        })?;
+        progress(ExtractionProgress {
+            phase: ExtractionPhase::Checking,
+            completed_entries: 0,
+            total_entries: 0,
+            bytes_written: 0,
+            total_bytes: 0,
+            current_entry: None,
+        });
+    }
     if !apply || *selection == ExtractionSelection::All {
-        return Ok(selection.clone());
+        return Ok((selection.clone(), Vec::new()));
+    }
+    // A selected item whose metadata cannot be read is extracted without
+    // it, as with Leave Out, and the review and the report say so. A
+    // member the user selected goes on as an ordinary file, as any other.
+    let mut warnings = Vec::new();
+    for &id in &members {
+        if !ids.contains(&id)
+            && let Some(member) = snapshot.apple_double_member(id)
+            && let AppleDoubleContent::Unreadable { reason } = &member.content
+        {
+            warnings.push(format!(
+                "The macOS metadata of {:?} in {:?} is not applied: {reason}.",
+                member.describes, member.path
+            ));
+        }
     }
     let mut ids = ids;
     let mut added = false;
@@ -1194,11 +1282,12 @@ fn apple_double_selection(
             added = true;
         }
     }
-    Ok(if added {
+    let selection = if added {
         ExtractionSelection::ExactEntries(ids.into_iter().collect())
     } else {
         selection.clone()
-    })
+    };
+    Ok((selection, warnings))
 }
 
 fn charge_plan(
@@ -1493,10 +1582,34 @@ pub fn preview_extraction(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ExtractionPreview, ArchiveError> {
+    preview_extraction_with_progress(
+        snapshot,
+        selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        &mut |_| {},
+    )
+}
+
+/// [`preview_extraction`], reporting the work that takes time, reading the
+/// AppleDouble members it involves, to `progress`.
+pub fn preview_extraction_with_progress(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionPreview, ArchiveError> {
     let started = Instant::now();
     check_options(options)?;
     let layout = Layout::from(options);
-    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let (selection, unread_metadata) = apple_double_selection(
+        snapshot, selection, layout, limits, cancel, started, progress,
+    )?;
     let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     let mut stream_limits = limits.stream.clone();
@@ -1598,7 +1711,10 @@ pub fn preview_extraction(
         metadata_policy: options.metadata_policy(snapshot),
         apple_double,
         single_top_level: plan.single_top_level,
-        warnings: homes.take_warnings(),
+        warnings: unread_metadata
+            .into_iter()
+            .chain(homes.take_warnings())
+            .collect(),
     })
 }
 
@@ -2138,7 +2254,15 @@ fn extract_impl(
     });
     check_options(options)?;
     let layout = Layout::from(options);
-    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let (selection, unread_metadata) = apple_double_selection(
+        snapshot,
+        selection,
+        layout,
+        limits,
+        cancel,
+        started,
+        &mut *progress,
+    )?;
     let mut plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     // A link whose file is left out is read where that file is.
@@ -2273,7 +2397,7 @@ fn extract_impl(
             .preserve_metadata
             .then(ExtractionMetadataReport::default),
         metadata_policy: options.metadata_policy(snapshot),
-        warnings: Vec::new(),
+        warnings: unread_metadata,
         apple_double: Vec::new(),
     };
     let mut apple = apple_double::AppleDoubles::new(&plan, matches!(root, Root::New(_)));

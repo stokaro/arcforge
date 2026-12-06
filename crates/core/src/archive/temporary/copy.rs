@@ -12,9 +12,11 @@ use sha2::{Digest as _, Sha256};
 
 use super::session::{Session, write_atomic};
 use super::{HASH_LIMIT, RECORD_FORMAT, hex, now_ms, private};
+use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::{
-    ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId, EntryKind,
-    ExtractionLimits, ExtractionSelection, ExtractionStatus, extract_archive, plan_extraction,
+    AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome,
+    EntryId, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionSelection, ExtractionStatus,
+    extract_archive_with,
 };
 
 pub(super) const RECORD_FILE: &str = "copy.json";
@@ -185,7 +187,18 @@ impl Session {
     ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
         let selection = ExtractionSelection::ExactEntries(vec![entry]);
         let limits = ExtractionLimits::default();
-        let plan = plan_extraction(snapshot, &selection, &limits, cancel)?;
+        // An AppleDouble file opened in another app is that file, its exact
+        // bytes, whatever extraction would do with the metadata it holds.
+        let options = ExtractionOptions {
+            apple_double: if snapshot.apple_double_member(entry).is_some() {
+                AppleDoubleChoice::Keep
+            } else {
+                AppleDoubleChoice::default()
+            },
+            ..ExtractionOptions::default()
+        };
+        let plan =
+            plan_with_apple_double(snapshot, &selection, options.apple_double, &limits, cancel)?;
         let [planned] = plan.entries.as_slice() else {
             return Err(ArchiveError::EntryNotFound(entry));
         };
@@ -205,10 +218,11 @@ impl Session {
         let directory = self.next_copy_name();
         let (parent, folder) = self.create_folder(&directory)?;
         let destination = self.path().join(&directory).join(PAYLOAD_DIR);
-        let outcome = extract_archive(
+        let outcome = extract_archive_with(
             snapshot,
             &selection,
             &destination,
+            &options,
             &limits,
             cancel,
             &mut |_| {},

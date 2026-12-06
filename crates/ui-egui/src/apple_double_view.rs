@@ -18,7 +18,8 @@ use std::time::Duration;
 use arcforge_core::archive::{
     AppleDoubleContent, AppleDoubleInspection, AppleDoubleMember, AppleDoubleTarget, ArchiveEntry,
     ArchiveError, ArchiveSnapshot, ByteSpan, CancellationToken, EntryId, PlistValue, StreamLimits,
-    ValueView, inspect_apple_double, plist_date, read_apple_double, write_apple_double_value,
+    ValueView, apple_double_text, inspect_apple_double, plist_date, read_apple_double,
+    write_apple_double_value,
 };
 
 use super::jobs::{PreparedDocument, PreviewLoad};
@@ -36,6 +37,9 @@ const HEX_PAGE: usize = 4 * 1024;
 /// Property list values drawn in a tree; Copy Value and Export Value…
 /// give all of them.
 const TREE_LIMIT: usize = 2_000;
+/// Bytes of a property list data value drawn in its row; Copy Value gives
+/// all of them.
+const DATA_SHOWN: usize = 32;
 
 /// What reading an AppleDouble file found.
 pub(super) struct Inspected {
@@ -295,7 +299,9 @@ impl AppleDoubleViews {
         self.pages.get(&(member, part)).copied().unwrap_or(0)
     }
 
-    fn copy_hex(&mut self, bytes: Vec<u8>, context: &egui::Context) {
+    /// Copy Value: the text of `part`, or its bytes as hex rows, made on
+    /// a thread of its own, as a value may be large.
+    fn copy_value(&mut self, inspected: Arc<Inspected>, part: Part, context: &egui::Context) {
         let (send, text) = mpsc::channel();
         let cancel = CancellationToken::new();
         let worker_cancel = cancel.clone();
@@ -303,8 +309,21 @@ impl AppleDoubleViews {
         let spawned = std::thread::Builder::new()
             .name("arcforge-apple-double-copy".into())
             .spawn(move || {
-                if let Ok(formatted) = super::jobs::format_preview_hex(&bytes, &worker_cancel)
-                    && send.send(formatted).is_ok()
+                let copied = match part_text(&inspected, part) {
+                    Some(text) => Ok(text),
+                    None => part_span(&inspected.inspection, part).map_or_else(
+                        || Ok(String::new()),
+                        |span| {
+                            super::jobs::format_preview_hex(
+                                span.of(&inspected.bytes),
+                                &worker_cancel,
+                            )
+                        },
+                    ),
+                };
+                if let Ok(copied) = copied
+                    && !worker_cancel.is_cancelled()
+                    && send.send(copied).is_ok()
                 {
                     context.request_repaint();
                 }
@@ -347,7 +366,7 @@ impl AppleDoubleViews {
     }
 }
 
-/// Hex rows a background thread formats for Copy Value.
+/// The text a background thread makes for Copy Value.
 struct PendingCopy {
     text: mpsc::Receiver<String>,
     cancel: CancellationToken,
@@ -758,7 +777,7 @@ impl ArchiveWorkspace {
                 ui.weak("Its data is not AppleDouble, so it is an ordinary file.");
             }
             (_, AppleDoubleContent::TooLarge) => {
-                ui.label("Larger than 32 MiB, so not read as metadata.");
+                ui.label("Larger than 32 MiB, more than macOS metadata takes, so it is an ordinary file.");
                 ui.weak(if self.uses_inspector_tabs() {
                     "The Hex tab shows its bytes."
                 } else {
@@ -1016,16 +1035,25 @@ impl ArchiveWorkspace {
                 text,
                 nul_terminated,
             }) => {
-                self.text_pages(ui, member, part, text);
+                self.text_pages(ui, member, part, apple_double_text(&inspected.bytes, *text));
                 if *nul_terminated {
                     ui.weak("Ends with a NUL byte, which Copy Value leaves out.");
                 }
             }
-            Some(ValueView::XmlPlist { text }) => self.text_pages(ui, member, part, text),
+            Some(ValueView::XmlPlist { text }) => {
+                self.text_pages(ui, member, part, apple_double_text(&inspected.bytes, *text));
+            }
+            Some(ValueView::Shared) => {
+                ui.weak(
+                    "These bytes are also part of an earlier value, which shows what they hold.",
+                );
+                self.hex_pages(ui, member, part, bytes);
+            }
             Some(ValueView::Plist { root }) => {
                 let mut budget = TREE_LIMIT;
                 plist_tree(
                     ui,
+                    &inspected.bytes,
                     root,
                     None,
                     ui.make_persistent_id(("apple_double_plist", member, part)),
@@ -1153,12 +1181,7 @@ impl ArchiveWorkspace {
                 let Some(inspected) = self.apple_double.read(member) else {
                     return;
                 };
-                if let Some(text) = part_text(&inspected.inspection, part) {
-                    context.copy_text(text);
-                } else if let Some(span) = part_span(&inspected.inspection, part) {
-                    let bytes = span.of(&inspected.bytes).to_vec();
-                    self.apple_double.copy_hex(bytes, context);
-                }
+                self.apple_double.copy_value(inspected, part, context);
             }
             ValueCommand::Export { member, part } => {
                 let (Some(inspected), Some(document)) =
@@ -1354,19 +1377,21 @@ fn part_span(inspection: &AppleDoubleInspection, part: Part) -> Option<ByteSpan>
 
 /// The text Copy Value gives for `part`, or `None` for bytes, which are
 /// copied as hex rows.
-fn part_text(inspection: &AppleDoubleInspection, part: Part) -> Option<String> {
+fn part_text(inspected: &Inspected, part: Part) -> Option<String> {
     let Part::Attribute(index) = part else {
         return None;
     };
-    match &inspection.attributes.get(index)?.value {
+    match &inspected.inspection.attributes.get(index)?.value {
         ValueView::Empty => Some(String::new()),
-        ValueView::Text { text, .. } | ValueView::XmlPlist { text } => Some(text.clone()),
+        ValueView::Text { text, .. } | ValueView::XmlPlist { text } => {
+            Some(apple_double_text(&inspected.bytes, *text).to_owned())
+        }
         ValueView::Plist { root } => {
             let mut text = String::new();
-            plist_text(root, None, 0, &mut text);
+            plist_text(&inspected.bytes, root, None, 0, &mut text);
             Some(text)
         }
-        ValueView::Binary { .. } => None,
+        ValueView::Shared | ValueView::Binary { .. } => None,
     }
 }
 
@@ -1389,7 +1414,7 @@ fn export_name(
                 match attribute.value {
                     ValueView::Text { .. } => "txt",
                     ValueView::Plist { .. } | ValueView::XmlPlist { .. } => "plist",
-                    ValueView::Empty | ValueView::Binary { .. } => "bin",
+                    ValueView::Empty | ValueView::Shared | ValueView::Binary { .. } => "bin",
                 },
             ),
             None => ("value".to_owned(), "bin"),
@@ -1487,23 +1512,25 @@ fn page_bounds(text: &str) -> Vec<std::ops::Range<usize>> {
     pages
 }
 
-fn leaf_text(value: &PlistValue) -> Option<String> {
+/// A property list value that holds no others as text, with at most
+/// `data_shown` bytes of a data value; `member` holds those bytes.
+fn leaf_text(member: &[u8], value: &PlistValue, data_shown: usize) -> Option<String> {
     Some(match value {
         PlistValue::Null => "null".to_owned(),
         PlistValue::Bool(value) => value.to_string(),
         PlistValue::Integer(value) => value.to_string(),
         PlistValue::Real(value) => value.to_string(),
         PlistValue::Date(seconds) => plist_date(*seconds),
-        PlistValue::Data(bytes) => {
-            let shown: String = bytes
-                .iter()
-                .take(32)
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
+        PlistValue::Data(span) => {
+            let bytes = span.of(member);
+            let mut shown = String::with_capacity(bytes.len().min(data_shown) * 2);
+            for byte in bytes.iter().take(data_shown) {
+                shown.push_str(&format!("{byte:02x}"));
+            }
             format!(
                 "Data, {}: {shown}{}",
                 super::detailed_size(bytes.len() as u64),
-                if bytes.len() > 32 { "…" } else { "" }
+                if bytes.len() > data_shown { "…" } else { "" }
             )
         }
         PlistValue::String(text) => format!("“{}”", super::escape_display(text)),
@@ -1520,9 +1547,11 @@ fn container_label(value: &PlistValue) -> String {
     }
 }
 
-/// A property list as an indented tree, at most `budget` values.
+/// A property list read from `member` as an indented tree, at most
+/// `budget` values.
 fn plist_tree(
     ui: &mut egui::Ui,
+    member: &[u8],
     value: &PlistValue,
     key: Option<&str>,
     id: egui::Id,
@@ -1532,7 +1561,7 @@ fn plist_tree(
     let prefix = key.map_or_else(String::new, |key| {
         format!("{}: ", super::escape_display(key))
     });
-    if let Some(text) = leaf_text(value) {
+    if let Some(text) = leaf_text(member, value, DATA_SHOWN) {
         ui.add(egui::Label::new(format!("{prefix}{text}")).wrap());
         return;
     }
@@ -1560,6 +1589,7 @@ fn plist_tree(
                 *budget -= 1;
                 plist_tree(
                     ui,
+                    member,
                     child,
                     keyed.then_some(key.as_str()),
                     id.with(index),
@@ -1570,8 +1600,15 @@ fn plist_tree(
         });
 }
 
-/// A property list as indented text, for Copy Value.
-fn plist_text(value: &PlistValue, key: Option<&str>, depth: usize, output: &mut String) {
+/// A property list read from `member` as indented text, for Copy Value:
+/// every value whole, data values as all of their bytes in hex.
+fn plist_text(
+    member: &[u8],
+    value: &PlistValue,
+    key: Option<&str>,
+    depth: usize,
+    output: &mut String,
+) {
     use std::fmt::Write as _;
     let indent = "  ".repeat(depth);
     let prefix = key.map_or_else(String::new, |key| format!("{key}: "));
@@ -1579,13 +1616,13 @@ fn plist_text(value: &PlistValue, key: Option<&str>, depth: usize, output: &mut 
         PlistValue::Array(items) => {
             let _ = writeln!(output, "{indent}{prefix}{}", container_label(value));
             for item in items {
-                plist_text(item, None, depth + 1, output);
+                plist_text(member, item, None, depth + 1, output);
             }
         }
         PlistValue::Dictionary(entries) => {
             let _ = writeln!(output, "{indent}{prefix}{}", container_label(value));
             for (key, item) in entries {
-                plist_text(item, Some(key), depth + 1, output);
+                plist_text(member, item, Some(key), depth + 1, output);
             }
         }
         PlistValue::String(text) => {
@@ -1595,7 +1632,7 @@ fn plist_text(value: &PlistValue, key: Option<&str>, depth: usize, output: &mut 
             let _ = writeln!(
                 output,
                 "{indent}{prefix}{}",
-                leaf_text(leaf).unwrap_or_default()
+                leaf_text(member, leaf, usize::MAX).unwrap_or_default()
             );
         }
     }
@@ -1632,10 +1669,25 @@ mod tests {
             ("count".into(), PlistValue::Integer(2)),
         ]);
         let mut text = String::new();
-        plist_text(&root, None, 0, &mut text);
+        plist_text(&[], &root, None, 0, &mut text);
         assert_eq!(
             text,
             "Dictionary (2)\n  tags: Array (2)\n    Red\n6\n    true\n  count: 2\n"
+        );
+        // A data value is copied whole, not as the bytes its row shows.
+        let member: Vec<u8> = (0..=99).collect();
+        let data = PlistValue::Data(ByteSpan {
+            offset: 10,
+            length: 40,
+        });
+        let mut text = String::new();
+        plist_text(&member, &data, None, 0, &mut text);
+        let hex: String = (10..50_u8).map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(text, format!("Data, 40 bytes: {hex}\n"));
+        assert!(
+            leaf_text(&member, &data, DATA_SHOWN)
+                .unwrap()
+                .ends_with('…')
         );
     }
 }

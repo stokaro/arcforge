@@ -9,7 +9,15 @@
 //! stays the strict test of [`super::apple_double::parse`], reported apart
 //! as [`AppleDoubleInspection::not_metadata`]. No value is invented: bytes
 //! that are not text are shown as bytes.
+//!
+//! What an inspection holds stays proportional to the member: text and
+//! data are byte ranges into it, not copies; bytes that two attributes
+//! share are decoded once; and what decoding produces (property list
+//! objects, their strings, meanings) counts against one budget for the
+//! whole member, so a small crafted file cannot expand without bound.
 
+use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -95,20 +103,23 @@ pub struct AttributeView {
 pub enum ValueView {
     Empty,
     /// UTF-8 text without control characters other than tabs and line
-    /// breaks. `nul_terminated` says it ends with one NUL byte, which is
-    /// not part of `text`.
+    /// breaks, at `text` in the member. `nul_terminated` says it ends with
+    /// one NUL byte, which `text` leaves out.
     Text {
-        text: String,
+        text: ByteSpan,
         nul_terminated: bool,
     },
     /// A binary property list (`bplist00`).
     Plist {
         root: PlistValue,
     },
-    /// An XML property list, shown as its text.
+    /// An XML property list, shown as its text at `text` in the member.
     XmlPlist {
-        text: String,
+        text: ByteSpan,
     },
+    /// Bytes that are also part of an earlier attribute's value, which no
+    /// tool writes: they are shown once, with that attribute.
+    Shared,
     /// Any other bytes; `problem` says why a property list was not read.
     Binary {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,9 +135,16 @@ impl ValueView {
             Self::Text { .. } => "Text",
             Self::Plist { .. } => "Property list",
             Self::XmlPlist { .. } => "XML property list",
+            Self::Shared => "Bytes of another value",
             Self::Binary { .. } => "Binary",
         }
     }
+}
+
+/// The text at `span` in `member`, which [`ValueView::Text`] and
+/// [`ValueView::XmlPlist`] found to be UTF-8.
+pub fn text_of(member: &[u8], span: ByteSpan) -> &str {
+    std::str::from_utf8(span.of(member)).unwrap_or_default()
 }
 
 /// A value of a binary property list.
@@ -139,7 +157,9 @@ pub enum PlistValue {
     Real(f64),
     /// Seconds since 2001-01-01 00:00:00 UTC, as the format stores it.
     Date(f64),
-    Data(Vec<u8>),
+    /// Bytes, by their place in the member (or, from [`read_plist`], in
+    /// the property list).
+    Data(ByteSpan),
     String(String),
     Uid(u64),
     Array(Vec<PlistValue>),
@@ -164,10 +184,26 @@ pub struct AppleDoubleInspection {
     /// when it holds only metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_metadata: Option<String>,
+    /// Problems found past the ones listed, which only a crafted member
+    /// has.
+    #[serde(skip)]
+    more_problems: usize,
+}
+
+impl AppleDoubleInspection {
+    /// Note what could not be read; past [`MAX_PROBLEMS`], only count it.
+    fn problem(&mut self, problem: impl Into<String>) {
+        if self.problems.len() < MAX_PROBLEMS {
+            self.problems.push(problem.into());
+        } else {
+            self.more_problems += 1;
+        }
+    }
 }
 
 /// The largest record table read: far more than RFC 1740's 15 kinds, so a
-/// damaged count does not hide the records.
+/// damaged count does not hide the records. A longer table says how many
+/// records were not shown.
 const MAX_TABLE: usize = 4096;
 const TABLE_START: usize = 26;
 const RECORD_BYTES: usize = 12;
@@ -179,6 +215,42 @@ const ATTR_ENTRY_BYTES: usize = 11;
 /// bound.
 const MAX_PLIST_VALUES: usize = 20_000;
 const MAX_PLIST_DEPTH: usize = 64;
+/// What decoding one member may produce, in bytes: property list objects
+/// and their strings, each time a shared one is shown, and the meanings
+/// read from values. Charges are not given back, so the work is bounded
+/// too. Values past it stay bytes, which Copy Value and Export Value…
+/// still give whole.
+pub const MAX_DECODED_BYTES: usize = 16 * 1024 * 1024;
+/// The most problems listed one by one; the rest are counted.
+const MAX_PROBLEMS: usize = 100;
+
+/// What decoding may still produce for one member.
+struct Budget(Cell<usize>);
+
+impl Budget {
+    fn new(bytes: usize) -> Self {
+        Self(Cell::new(bytes))
+    }
+
+    /// Take `bytes`, or nothing when fewer are left.
+    fn take(&self, bytes: usize) -> bool {
+        let left = self.0.get();
+        if bytes > left {
+            self.0.set(0);
+            false
+        } else {
+            self.0.set(left - bytes);
+            true
+        }
+    }
+}
+
+fn over_budget() -> String {
+    format!(
+        "its values take more than {} to show",
+        super::free_space::size_label(MAX_DECODED_BYTES as u64)
+    )
+}
 
 fn be16(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(
@@ -213,30 +285,32 @@ pub fn inspect_apple_double(member: &[u8], folder: Option<bool>) -> AppleDoubleI
         resource_fork: None,
         problems: Vec::new(),
         not_metadata: format::parse(member).err().map(str::to_owned),
+        more_problems: 0,
     };
     if member.get(..4) != Some(&HEADER[..4]) {
-        inspection
-            .problems
-            .push("It does not start with the AppleDouble header.".into());
+        inspection.problem("It does not start with the AppleDouble header.");
         return inspection;
     }
     if member.get(4..8) != Some(&HEADER[4..]) {
-        inspection
-            .problems
-            .push("It is not AppleDouble version 2, so its records are not read.".into());
+        inspection.problem("It is not AppleDouble version 2, so its records are not read.");
         return inspection;
     }
     let Some(count) = be16(member, 24) else {
-        inspection
-            .problems
-            .push("The record table is missing.".into());
+        inspection.problem("The record table is missing.");
         return inspection;
     };
     let count = usize::from(count);
     let readable = member.len().saturating_sub(TABLE_START) / RECORD_BYTES;
     if count > readable {
-        inspection.problems.push(format!(
+        inspection.problem(format!(
             "The record table names {count} records but the member has room for {readable}."
+        ));
+    }
+    if count.min(readable) > MAX_TABLE {
+        inspection.problem(format!(
+            "Only the first {} of its {} records are shown.",
+            super::rar::grouped(MAX_TABLE as u64),
+            super::rar::grouped(count.min(readable) as u64)
         ));
     }
     for index in 0..count.min(readable).min(MAX_TABLE) {
@@ -253,7 +327,7 @@ pub fn inspect_apple_double(member: &[u8], folder: Option<bool>) -> AppleDoubleI
             .filter(|&(_, end)| end <= member.len())
             .map(|(start, end)| ByteSpan::new(start, end));
         if span.is_none() {
-            inspection.problems.push(format!(
+            inspection.problem(format!(
                 "The {} record lies outside the member.",
                 format::record_label(id)
             ));
@@ -265,15 +339,37 @@ pub fn inspect_apple_double(member: &[u8], folder: Option<bool>) -> AppleDoubleI
         });
     }
     let records = inspection.records.clone();
+    let budget = Budget::new(MAX_DECODED_BYTES);
     for record in &records {
         let Some(span) = record.span else { continue };
         match record.id {
             2 if span.length > 0 => inspection.resource_fork = Some(span),
-            9 => read_finder_record(member, span, folder.unwrap_or(false), &mut inspection),
+            9 => read_finder_record(
+                member,
+                span,
+                folder.unwrap_or(false),
+                &budget,
+                &mut inspection,
+            ),
             _ => {}
         }
     }
+    if inspection.more_problems > 0 {
+        let more = inspection.more_problems;
+        inspection
+            .problems
+            .push(format!("{more} more problems are not listed."));
+    }
     inspection
+}
+
+/// Whether `start..end` overlaps a value in `taken`, whose values do not
+/// overlap each other.
+fn overlaps(taken: &BTreeMap<usize, usize>, start: usize, end: usize) -> bool {
+    taken
+        .range(..end)
+        .next_back()
+        .is_some_and(|(_, &taken_end)| taken_end > start)
 }
 
 /// The Finder info and the extended attributes copyfile stores after it.
@@ -281,14 +377,13 @@ fn read_finder_record(
     member: &[u8],
     span: ByteSpan,
     folder: bool,
+    budget: &Budget,
     inspection: &mut AppleDoubleInspection,
 ) {
     let bytes = span.of(member);
     let start = span.offset as usize;
     if bytes.len() < 32 {
-        inspection
-            .problems
-            .push("The Finder info is shorter than 32 bytes.".into());
+        inspection.problem("The Finder info is shorter than 32 bytes.");
         return;
     }
     let info = &bytes[..32];
@@ -304,21 +399,19 @@ fn read_finder_record(
         return;
     }
     if header + ATTR_HEADER_BYTES > end {
-        inspection
-            .problems
-            .push("The extended attribute header is cut short.".into());
+        inspection.problem("The extended attribute header is cut short.");
         return;
     }
     let count = be16(member, header + ATTR_HEADER_BYTES - 2).unwrap_or(0);
     let mut cursor = header + ATTR_HEADER_BYTES;
+    // The values decoded so far, by start: bytes are decoded once.
+    let mut taken = BTreeMap::new();
     for _ in 0..count {
         let Some(fixed) = member
             .get(cursor..cursor + ATTR_ENTRY_BYTES)
             .filter(|_| cursor + ATTR_ENTRY_BYTES <= end)
         else {
-            inspection
-                .problems
-                .push("An extended attribute entry runs past its header.".into());
+            inspection.problem("An extended attribute entry runs past its header.");
             return;
         };
         let offset = be32(fixed, 0).unwrap_or(u32::MAX) as usize;
@@ -326,9 +419,7 @@ fn read_finder_record(
         let name_start = cursor + ATTR_ENTRY_BYTES;
         let name_end = name_start + usize::from(fixed[10]);
         let Some(raw_name) = member.get(name_start..name_end).filter(|_| name_end <= end) else {
-            inspection
-                .problems
-                .push("An extended attribute name runs past its header.".into());
+            inspection.problem("An extended attribute name runs past its header.");
             return;
         };
         let name = match raw_name {
@@ -338,7 +429,7 @@ fn read_finder_record(
         let name = match std::str::from_utf8(name) {
             Ok(name) if !name.is_empty() => name.to_owned(),
             _ => {
-                inspection.problems.push(format!(
+                inspection.problem(format!(
                     "An extended attribute name is not UTF-8 text: {}.",
                     hex(name)
                 ));
@@ -350,18 +441,28 @@ fn read_finder_record(
             .filter(|&value_end| value_end <= member.len())
         {
             Some(value_end) => {
-                let value = &member[offset..value_end];
+                let span = ByteSpan::new(offset, value_end);
+                let (value, meaning) = if offset < value_end && overlaps(&taken, offset, value_end)
+                {
+                    (ValueView::Shared, None)
+                } else {
+                    if offset < value_end {
+                        taken.insert(offset, value_end);
+                    }
+                    let value = decode_value(member, span, budget);
+                    let meaning = meaning(&name, span.of(member), &value)
+                        .filter(|meaning| budget.take(meaning.len()));
+                    (value, meaning)
+                };
                 inspection.attributes.push(AttributeView {
-                    meaning: meaning(&name, value),
+                    meaning,
                     not_applied: format::not_applied_reason(&name),
-                    value: decode_value(value),
-                    span: ByteSpan::new(offset, value_end),
+                    value,
+                    span,
                     name,
                 });
             }
-            None => inspection
-                .problems
-                .push(format!("The value of {name} lies outside the member.")),
+            None => inspection.problem(format!("The value of {name} lies outside the member.")),
         }
         cursor = (name_end + 3) & !3;
     }
@@ -525,12 +626,14 @@ fn finder_fields(info: &[u8], folder: bool) -> Vec<FinderField> {
     fields
 }
 
-fn decode_value(value: &[u8]) -> ValueView {
+/// The value at `span` in `member`, decoded where its form is known.
+fn decode_value(member: &[u8], span: ByteSpan, budget: &Budget) -> ValueView {
+    let value = span.of(member);
     if value.is_empty() {
         return ValueView::Empty;
     }
     if value.starts_with(b"bplist00") {
-        return match read_plist(value) {
+        return match plist_at(value, span.offset as usize, budget) {
             Ok(root) => ValueView::Plist { root },
             Err(problem) => ValueView::Binary {
                 problem: Some(format!(
@@ -549,14 +652,16 @@ fn decode_value(value: &[u8]) -> ValueView {
             .chars()
             .all(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
     {
-        let trimmed = text.trim_start();
+        let text = ByteSpan {
+            offset: span.offset,
+            length: body.len() as u64,
+        };
+        let trimmed = std::str::from_utf8(body).unwrap_or_default().trim_start();
         if !nul_terminated && trimmed.starts_with("<?xml") && trimmed.contains("<plist") {
-            return ValueView::XmlPlist {
-                text: text.to_owned(),
-            };
+            return ValueView::XmlPlist { text };
         }
         return ValueView::Text {
-            text: text.to_owned(),
+            text,
             nul_terminated,
         };
     }
@@ -614,13 +719,22 @@ fn string_items(root: &PlistValue) -> Option<Vec<&str>> {
 }
 
 /// What the value of a well-known attribute means, when it reads as that
-/// attribute's form.
-fn meaning(name: &str, value: &[u8]) -> Option<String> {
-    let plist = || read_plist(value).ok();
+/// attribute's form: from the property list `decoded` already holds, or
+/// from the bytes of a short text value.
+fn meaning(name: &str, value: &[u8], decoded: &ValueView) -> Option<String> {
+    /// Text values with a meaning are short; a longer one is shown as is.
+    const MEANING_BYTES: usize = 4096;
+    let plist = || match decoded {
+        ValueView::Plist { root } => Some(root),
+        _ => None,
+    };
+    if !matches!(decoded, ValueView::Plist { .. }) && value.len() > MEANING_BYTES {
+        return None;
+    }
     match name {
         "com.apple.metadata:_kMDItemUserTags" => {
             let root = plist()?;
-            let tags: Vec<String> = string_items(&root)?
+            let tags: Vec<String> = string_items(root)?
                 .into_iter()
                 .map(|tag| match tag.rsplit_once('\n') {
                     Some((name, color)) => match color.parse::<u8>() {
@@ -638,7 +752,7 @@ fn meaning(name: &str, value: &[u8]) -> Option<String> {
         }
         "com.apple.metadata:kMDItemWhereFroms" => {
             let root = plist()?;
-            let sources = string_items(&root)?;
+            let sources = string_items(root)?;
             Some(format!("Where from: {}", sources.join(", ")))
         }
         "com.apple.metadata:kMDItemDownloadedDate" => match plist()? {
@@ -677,8 +791,14 @@ fn meaning(name: &str, value: &[u8]) -> Option<String> {
 }
 
 /// Read a binary property list (`bplist00`), every offset and count
-/// checked against its bytes.
+/// checked against its bytes, with the budget of one member.
 pub fn read_plist(data: &[u8]) -> Result<PlistValue, String> {
+    plist_at(data, 0, &Budget::new(MAX_DECODED_BYTES))
+}
+
+/// Read the property list `data`, which starts at `base` in the member,
+/// so its data objects name their place there.
+fn plist_at(data: &[u8], base: usize, budget: &Budget) -> Result<PlistValue, String> {
     if !data.starts_with(b"bplist00") || data.len() < 8 + 32 {
         return Err("it is too short".into());
     }
@@ -710,7 +830,9 @@ pub fn read_plist(data: &[u8]) -> Result<PlistValue, String> {
         ref_size,
         objects,
         table,
-        produced: std::cell::Cell::new(0),
+        produced: Cell::new(0),
+        base,
+        budget,
     };
     let top = usize::try_from(top).map_err(|_| "its top object is missing")?;
     reader.object(top, 0)
@@ -723,7 +845,10 @@ struct PlistReader<'a> {
     ref_size: usize,
     objects: usize,
     table: usize,
-    produced: std::cell::Cell<usize>,
+    produced: Cell<usize>,
+    /// Where `data` starts in the member.
+    base: usize,
+    budget: &'a Budget,
 }
 
 fn uint(bytes: &[u8]) -> u64 {
@@ -787,6 +912,9 @@ impl PlistReader<'_> {
             return Err("it holds too many values to show".into());
         }
         self.produced.set(produced);
+        if !self.budget.take(std::mem::size_of::<PlistValue>()) {
+            return Err(over_budget());
+        }
         let at = self.offset(index)?;
         let marker = self.data[at];
         Ok(match marker >> 4 {
@@ -824,7 +952,13 @@ impl PlistReader<'_> {
             )),
             0x4 => {
                 let (length, start) = self.length(marker, at)?;
-                PlistValue::Data(self.bytes(start, length)?.to_vec())
+                self.bytes(start, length)?;
+                // Kept as a range, but Copy Value gives all of its bytes
+                // each time it is shown.
+                if !self.budget.take(length) {
+                    return Err(over_budget());
+                }
+                PlistValue::Data(ByteSpan::new(self.base + start, self.base + start + length))
             }
             0x5 => {
                 let (length, start) = self.length(marker, at)?;
@@ -832,12 +966,19 @@ impl PlistReader<'_> {
                 if !bytes.is_ascii() {
                     return Err("an ASCII string holds other bytes".into());
                 }
+                if !self.budget.take(length) {
+                    return Err(over_budget());
+                }
                 PlistValue::String(String::from_utf8_lossy(bytes).into_owned())
             }
             0x6 => {
                 let (length, start) = self.length(marker, at)?;
                 let bytes =
                     self.bytes(start, length.checked_mul(2).ok_or("a string is too long")?)?;
+                // UTF-8 takes at most three bytes for each UTF-16 unit.
+                if !self.budget.take(length.saturating_mul(3)) {
+                    return Err(over_budget());
+                }
                 let units: Vec<u16> = bytes
                     .as_chunks::<2>()
                     .0
@@ -885,13 +1026,14 @@ impl PlistReader<'_> {
 
 /// Write `bytes`, a value read from an AppleDouble file, to `destination`,
 /// which the user chose in a save panel that already asked before
-/// replacing a file. The bytes go to a new file beside it first, which
-/// replaces the destination in one rename once it is complete, so a failed
-/// export leaves no partial file and keeps a file it would have replaced.
-/// The volume keeps its free space reserve.
+/// replacing a file. The bytes go to a new file beside it first, with a
+/// short name of its own so that any destination name fits, which replaces
+/// the destination in one rename once it is complete, so a failed export
+/// leaves no partial file and keeps a file it would have replaced. The
+/// volume keeps its free space reserve.
 pub fn write_value(destination: &Path, bytes: &[u8]) -> Result<(), ArchiveError> {
     let invalid = || ArchiveError::InvalidDestination("choose a file name for the value".into());
-    let name = destination.file_name().ok_or_else(invalid)?;
+    destination.file_name().ok_or_else(invalid)?;
     let folder = destination
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty())
@@ -900,10 +1042,7 @@ pub fn write_value(destination: &Path, bytes: &[u8]) -> Result<(), ArchiveError>
     getrandom::fill(&mut random)
         .map_err(|error| ArchiveError::Io(format!("temporary export name: {error}")))?;
     let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    let staged = folder.join(format!(
-        ".{}.arcforge-export-{suffix}",
-        name.to_string_lossy()
-    ));
+    let staged = folder.join(format!(".arcforge-export-{suffix}"));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

@@ -31,8 +31,9 @@ use serde::Serialize;
 
 use super::apple_double::{self as format, AppleDoubleOf, AppleDoubleSummary};
 use super::{
-    ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, NameState,
-    PasswordStatus, StreamLimits, StreamProgress, WorkProgress, WorkProgressSink, begin_stream,
+    ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess, EntryId,
+    EntryKind, NameState, PasswordStatus, StreamLimits, StreamProgress, WorkPhase, WorkProgress,
+    WorkProgressSink, begin_stream,
 };
 
 /// The folder Finder's Compress puts AppleDouble files in, mirroring the
@@ -82,7 +83,8 @@ pub enum AppleDoubleContent {
     NotRead,
     /// It is encrypted and the archive's password has not been given.
     Locked,
-    /// It is larger than the largest member read as metadata (32 MiB).
+    /// It is larger than the largest member read as metadata (32 MiB),
+    /// more than macOS writes: a resource fork holds at most 16 MiB.
     TooLarge,
     /// It holds only AppleDouble metadata: `summary` says which kinds,
     /// and how large.
@@ -107,7 +109,9 @@ impl AppleDoubleContent {
         match self {
             Self::NotRead => "not read yet",
             Self::Locked => "encrypted; the password is needed to read it",
-            Self::TooLarge => "larger than 32 MiB, so not read as metadata",
+            Self::TooLarge => {
+                "larger than 32 MiB, more than macOS metadata takes, so not read as metadata"
+            }
             Self::Metadata { .. } => "holds only macOS metadata",
             Self::NotAppleDouble => "not AppleDouble data",
             Self::NotMetadata { reason } | Self::Unreadable { reason } => reason,
@@ -137,6 +141,12 @@ impl AppleDoubleMember {
         if !matches!(self.content, AppleDoubleContent::Metadata { .. }) {
             return None;
         }
+        self.named_association()
+    }
+
+    /// What the member's name alone associates it with, whatever its bytes
+    /// hold: the one item it describes, if there is one.
+    pub(crate) fn named_association(&self) -> Option<AppleDoubleOf> {
         match self.target {
             AppleDoubleTarget::Entry { entry_id } => Some(AppleDoubleOf::Entry(entry_id)),
             AppleDoubleTarget::Root => Some(AppleDoubleOf::Root),
@@ -299,19 +309,21 @@ impl AppleDoubleIndex {
 /// What the document knows about its members' bytes: the snapshot's index
 /// of names, and the contents read, which every snapshot of the document
 /// shares, as the bytes do not depend on how names are read.
+///
+/// A clone, such as the snapshot that projects staged renames, builds its
+/// own index from its own names and shares the contents: an index never
+/// passes from one set of names to another.
 #[derive(Debug, Default)]
 pub(crate) struct AppleDoubleState {
     index: OnceLock<AppleDoubleIndex>,
     contents: Arc<Mutex<HashMap<EntryId, AppleDoubleContent>>>,
 }
 
-impl AppleDoubleState {
-    /// A state for a new snapshot of the same document as `other`, which
-    /// keeps the contents read and builds its names again.
-    pub(crate) fn sharing_contents(other: &Self) -> Self {
+impl Clone for AppleDoubleState {
+    fn clone(&self) -> Self {
         Self {
             index: OnceLock::new(),
-            contents: Arc::clone(&other.contents),
+            contents: Arc::clone(&self.contents),
         }
     }
 }
@@ -325,18 +337,7 @@ impl ArchiveSnapshot {
 
     fn apple_double_content(&self, id: EntryId) -> AppleDoubleContent {
         if let Some(checked) = self.session.apple_double_checked(id) {
-            return match checked {
-                Some(summary) => AppleDoubleContent::Metadata { summary },
-                None if self
-                    .entry(id)
-                    .is_some_and(|entry| entry.size > format::MAX_BYTES) =>
-                {
-                    AppleDoubleContent::TooLarge
-                }
-                None => AppleDoubleContent::NotMetadata {
-                    reason: "it does not hold only AppleDouble metadata".into(),
-                },
-            };
+            return checked;
         }
         if let Some(content) = self
             .apple_double_state
@@ -405,9 +406,17 @@ impl ArchiveSnapshot {
         self.apple_double_member(entry)?.association()
     }
 
-    /// Whether any entry is named like an AppleDouble file.
+    /// Whether any entry is named like an AppleDouble file. The first
+    /// question builds the index of names, a pass over every entry, so a
+    /// host asks it off its interface thread.
     pub fn has_apple_double(&self) -> bool {
         !self.apple_double_index().is_empty()
+    }
+
+    /// Whether the index of names is built, so that the questions above
+    /// answer without a pass over the entries.
+    pub fn apple_double_indexed(&self) -> bool {
+        self.apple_double_state.index.get().is_some()
     }
 
     /// Record what reading member `id` found, for every snapshot of the
@@ -457,6 +466,37 @@ impl io::Write for Limited {
     }
 }
 
+/// The members among `ids` whose bytes have not been read, sorted.
+pub(crate) fn unread_members(
+    snapshot: &ArchiveSnapshot,
+    ids: impl IntoIterator<Item = EntryId>,
+) -> Vec<EntryId> {
+    let mut wanted: Vec<EntryId> = ids
+        .into_iter()
+        .filter(|&id| {
+            snapshot
+                .apple_double_member(id)
+                .is_some_and(|member| member.content == AppleDoubleContent::NotRead)
+        })
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    wanted
+}
+
+/// How far a pass over AppleDouble members has come.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct MembersRead {
+    /// Members read.
+    pub done: u64,
+    pub total: u64,
+    /// Bytes decoded in the pass: the members' own, and those decoded to
+    /// reach them, such as the files before them in a solid archive.
+    pub bytes: u64,
+    /// The member being read.
+    pub current: Option<EntryId>,
+}
+
 /// Read the members among `ids` whose bytes have not been read, in one pass
 /// over the archive, and keep what each holds for the document. An
 /// encrypted member waits for the password; a damaged one is recorded as
@@ -473,29 +513,116 @@ pub fn check_apple_double(
     progress: &WorkProgressSink,
 ) -> Result<(), ArchiveError> {
     cancel.check()?;
-    let mut wanted: Vec<EntryId> = ids
-        .into_iter()
-        .filter(|&id| {
-            snapshot
-                .apple_double_member(id)
-                .is_some_and(|member| member.content == AppleDoubleContent::NotRead)
-        })
-        .collect();
-    wanted.sort_unstable();
-    wanted.dedup();
+    let wanted = unread_members(snapshot, ids);
     if wanted.is_empty() {
         return Ok(());
     }
     progress.report(WorkProgress::verifying());
-    let mut stream = begin_stream(snapshot, limits, cancel)?;
-    stream.preflight_entries(&mut wanted.iter().copied())?;
-    let checks_data = snapshot.session.preview_checks_data();
+    read_members(snapshot, &wanted, limits, cancel, &mut |read| {
+        progress.step(WorkPhase::Entries, read.done, read.total, read.bytes);
+    })
+}
+
+/// Read `wanted`, members whose bytes have not been read, in one pass, as
+/// [`check_apple_double`] does, reporting each step to `report`.
+pub(crate) fn read_members(
+    snapshot: &ArchiveSnapshot,
+    wanted: &[EntryId],
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    report: &mut dyn FnMut(MembersRead),
+) -> Result<(), ArchiveError> {
+    cancel.check()?;
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let total = wanted.len() as u64;
+    // A member the provider says it cannot read, such as one stored with a
+    // method ArcForge does not decode or one that continues in a volume the
+    // archive was not opened with, is unreadable from its metadata alone.
+    // The stream's preflight would refuse it and, with it, every other
+    // member and the extraction that asked for them.
     let mut found = Vec::with_capacity(wanted.len());
-    for (index, &id) in wanted.iter().enumerate() {
+    let mut readable = Vec::with_capacity(wanted.len());
+    for &id in wanted {
+        match snapshot.check_entry(EntryAccess::Extract, id) {
+            Ok(()) => readable.push(id),
+            Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. }) => {
+                found.push((id, AppleDoubleContent::Locked));
+            }
+            Err(error) => found.push((
+                id,
+                AppleDoubleContent::Unreadable {
+                    reason: format!("it could not be read: {error}"),
+                },
+            )),
+        }
+    }
+    let mut decoded = 0;
+    if !readable.is_empty() {
+        read_readable(
+            snapshot,
+            &readable,
+            (found.len() as u64, total),
+            limits,
+            cancel,
+            &mut decoded,
+            &mut found,
+            report,
+        )?;
+    }
+    report(MembersRead {
+        done: total,
+        total,
+        bytes: decoded,
+        current: None,
+    });
+    for (id, content) in found {
+        snapshot.remember_apple_double(id, content);
+    }
+    Ok(())
+}
+
+/// Read the members in `readable`, which the provider said it can read,
+/// in one stream, adding what each holds to `found`. `(skipped, total)`
+/// places them in the whole pass for its reports.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one private step of read_members"
+)]
+fn read_readable(
+    snapshot: &ArchiveSnapshot,
+    readable: &[EntryId],
+    (skipped, total): (u64, u64),
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    decoded: &mut u64,
+    found: &mut Vec<(EntryId, AppleDoubleContent)>,
+    report: &mut dyn FnMut(MembersRead),
+) -> Result<(), ArchiveError> {
+    let mut stream = begin_stream(snapshot, limits, cancel)?;
+    stream.preflight_entries(&mut readable.iter().copied())?;
+    let checks_data = snapshot.session.preview_checks_data();
+    for (index, &id) in readable.iter().enumerate() {
         cancel.check()?;
-        progress.entry(index, wanted.len());
+        let done = skipped + index as u64;
+        report(MembersRead {
+            done,
+            total,
+            bytes: *decoded,
+            current: Some(id),
+        });
         let mut sink = Limited(Vec::new());
-        let content = match stream.copy_entry(id, &mut sink, &mut |_| {}) {
+        let read = stream.copy_entry(id, &mut sink, &mut |at| {
+            *decoded = (*decoded).max(at.bytes_discarded + at.total_bytes_written);
+            report(MembersRead {
+                done,
+                total,
+                bytes: *decoded,
+                current: Some(id),
+            });
+        });
+        let content = match read {
             Ok(read) if checks_data && !read.crc32_verified => AppleDoubleContent::Unreadable {
                 reason: "its checksum could not be verified".into(),
             },
@@ -512,11 +639,7 @@ pub fn check_apple_double(
         };
         found.push((id, content));
     }
-    stream.finish()?;
-    for (id, content) in found {
-        snapshot.remember_apple_double(id, content);
-    }
-    Ok(())
+    stream.finish().map(drop)
 }
 
 /// Read the complete bytes of member `id` for inspection, through the same
@@ -534,7 +657,7 @@ pub fn read_apple_double(
     let entry = snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
     if entry.size > format::MAX_BYTES {
         return Err(ArchiveError::LimitExceeded(
-            "an AppleDouble file over 32 MiB is not read as metadata".into(),
+            "an AppleDouble file over 32 MiB, more than macOS metadata takes, is not read as metadata".into(),
         ));
     }
     let mut stream = begin_stream(snapshot, limits, cancel)?;

@@ -63,8 +63,8 @@ pub use apple_double_index::{
 };
 pub use apple_double_inspect::{
     AppleDoubleInspection, AttributeView, ByteSpan, FinderField, FinderInfoView, PlistValue,
-    RecordView, ValueView, inspect_apple_double, label_color, plist_date, read_plist, utc_time,
-    write_value as write_apple_double_value,
+    RecordView, ValueView, inspect_apple_double, label_color, plist_date, read_plist,
+    text_of as apple_double_text, utc_time, write_value as write_apple_double_value,
 };
 pub use capabilities::*;
 pub use checksums::{
@@ -255,7 +255,7 @@ pub struct ArchiveSnapshot {
     /// Which members are AppleDouble files, built when first asked, and
     /// what reading them found.
     #[serde(skip)]
-    apple_double_state: Arc<apple_double_index::AppleDoubleState>,
+    apple_double_state: apple_double_index::AppleDoubleState,
 }
 
 #[derive(Clone, Debug)]
@@ -306,7 +306,7 @@ impl ArchiveSnapshot {
             path,
             session,
             origin: None,
-            apple_double_state: Arc::default(),
+            apple_double_state: apple_double_index::AppleDoubleState::default(),
         }
     }
 
@@ -353,9 +353,7 @@ impl ArchiveSnapshot {
         self.origin.clone_from(&other.origin);
         if Arc::ptr_eq(&self.session, &other.session) {
             // The same bytes: what reading the members found still holds.
-            self.apple_double_state = Arc::new(
-                apple_double_index::AppleDoubleState::sharing_contents(&other.apple_double_state),
-            );
+            self.apple_double_state = other.apple_double_state.clone();
         }
         self
     }

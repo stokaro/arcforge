@@ -416,45 +416,31 @@ fn copy_value_gives_the_text_or_the_bytes_and_export_names_the_value() {
     let id = entry_id(workspace.document.as_ref().unwrap(), "._a.txt");
     settle(&mut workspace, &context, id);
     let note = Part::Attribute(1);
-    workspace.run_apple_double_command(
-        ValueCommand::CopyValue {
-            member: id,
-            part: note,
-        },
-        &context,
-    );
-    let output = draw(&context, &mut workspace);
-    assert!(
-        output
-            .platform_output
-            .commands
-            .contains(&egui::OutputCommand::CopyText("tagged by test".into()))
-    );
-    // Bytes are copied as hex rows, formatted off the interface thread.
-    workspace.run_apple_double_command(
-        ValueCommand::CopyValue {
-            member: id,
-            part: Part::FinderInfo,
-        },
-        &context,
-    );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let copied = loop {
-        let output = draw(&context, &mut workspace);
-        if let Some(text) = output
-            .platform_output
-            .commands
-            .iter()
-            .find_map(|command| match command {
-                egui::OutputCommand::CopyText(text) => Some(text.clone()),
-                _ => None,
-            })
-        {
-            break text;
+    // A value is copied off the interface thread, as it may be large.
+    let mut copy = |part| {
+        workspace.run_apple_double_command(ValueCommand::CopyValue { member: id, part }, &context);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let output = draw(&context, &mut workspace);
+            if let Some(text) =
+                output
+                    .platform_output
+                    .commands
+                    .iter()
+                    .find_map(|command| match command {
+                        egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                        _ => None,
+                    })
+            {
+                break text;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(5));
     };
+    assert_eq!(copy(note), "tagged by test");
+    // Bytes are copied as hex rows.
+    let copied = copy(Part::FinderInfo);
     assert!(
         copied.starts_with("00000000  54 45 58 54 74 74 78 74 "),
         "{copied}"
@@ -716,4 +702,168 @@ fn the_metadata_capture_scenes_show_their_section_in_view() {
     );
     assert_eq!(file.layout.no_matching_item, None);
     assert_eq!(file.inspector_width, item.inspector_width);
+}
+
+/// A ZIP that Finder or `ditto --sequesterRsrc` made of one folder holds
+/// its metadata in `__MACOSX`. Once the members are read, that tree writes
+/// nothing unless they are kept as files, so Automatic placement puts the
+/// one folder directly in the chosen folder, as the core's plan does.
+#[test]
+fn a_sequestered_metadata_tree_is_not_an_item_for_placement() {
+    use crate::ExtractionScope;
+    use crate::extract_into::TopLevel;
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, unhex(SEQUESTERED)).unwrap();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    let document = workspace.document.clone().unwrap();
+    let names: Vec<&str> = document
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert!(names.contains(&"__MACOSX/"), "{names:?}");
+    let members: Vec<EntryId> = document
+        .snapshot
+        .entries
+        .iter()
+        .filter(|entry| document.snapshot.apple_double_member(entry.id).is_some())
+        .map(|entry| entry.id)
+        .collect();
+    arcforge_core::archive::check_apple_double(
+        &document.snapshot,
+        members,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &Default::default(),
+    )
+    .unwrap();
+    // The core's plan with the system's choice agrees.
+    let plan = arcforge_core::archive::plan_extraction(
+        &document.snapshot,
+        &arcforge_core::archive::ExtractionSelection::All,
+        &Default::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(plan.single_top_level.as_deref(), Some("Notes"));
+    for choice in [AppleDoubleChoice::Apply, AppleDoubleChoice::Skip] {
+        workspace.apple_double_choice = choice;
+        assert_eq!(
+            workspace.extraction_top_level(ExtractionScope::All),
+            TopLevel::One {
+                name: "Notes".into(),
+                folder: true
+            },
+            "{choice:?}"
+        );
+    }
+    workspace.apple_double_choice = AppleDoubleChoice::Keep;
+    assert_eq!(
+        workspace.extraction_top_level(ExtractionScope::All),
+        TopLevel::Several
+    );
+}
+
+/// The review reads the `._` files it involves as a named phase with the
+/// bytes it has decoded, and the sheet's status says so.
+#[test]
+fn the_review_reports_reading_macos_metadata() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, unhex(SEQUESTERED)).unwrap();
+    let ticket = jobs::Ticket {
+        generation: 1,
+        request: 1,
+    };
+    let request = jobs::Request {
+        ticket,
+        order: Default::default(),
+        cancel: CancellationToken::new(),
+        zip_write_profile: Default::default(),
+        task: jobs::Task::PreviewExtraction {
+            document: fixture.document(),
+            selection: ExtractionSelection::All,
+            folders: BTreeSet::new(),
+            destination: fixture.directory.join("review"),
+            options: ExtractionOptions {
+                apple_double: AppleDoubleChoice::Skip,
+                ..ExtractionOptions::default()
+            },
+        },
+    };
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let report: jobs::ReportProgress = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |progress| {
+            if let jobs::JobProgress::Extraction(sample) = progress {
+                seen.lock().unwrap().push(sample);
+            }
+        })
+    };
+    assert!(jobs::execute(&request, &report).is_ok());
+    let reading: Vec<ExtractionProgress> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|sample| sample.phase == ExtractionPhase::ReadingMetadata)
+        .cloned()
+        .collect();
+    let last = reading.last().expect("the review reports reading metadata");
+    assert!(last.total_entries > 0 && last.completed_entries == last.total_entries);
+    assert!(last.bytes_written > 0);
+
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        current: Some(ticket),
+        extraction: ExtractionDialog {
+            open: true,
+            state: ExtractionState::Running {
+                progress: None,
+                cancel_requested: false,
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    workspace.apply_progress(ProgressReply {
+        ticket,
+        progress: jobs::JobProgress::Extraction(ExtractionProgress {
+            bytes_written: 2048,
+            ..reading[0].clone()
+        }),
+    });
+    assert!(
+        workspace.status.starts_with(&format!(
+            "Reading macOS metadata… 0 of {} ._ files",
+            last.total_entries
+        )),
+        "{}",
+        workspace.status
+    );
+}
+
+/// The worker indexes the AppleDouble names of a document it prepares,
+/// with staged renames too, so the first row drawn does not.
+#[test]
+fn the_worker_indexes_apple_double_names() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace) = workspace_for(
+        &[(b"a.txt", b"alpha"), (b"._a.txt", &finder_member())],
+        &context,
+    );
+    let document = workspace.document.clone().unwrap();
+    assert!(document.snapshot.apple_double_indexed());
+    let id = entry_id(&document, "._a.txt");
+    reveal(&mut workspace, &context, "._a.txt");
+    workspace.begin_inline_rename(&context);
+    workspace.inline_rename.as_mut().expect("the editor").text = "keep-me.bin".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    let renamed = workspace.document.clone().unwrap();
+    assert!(!Arc::ptr_eq(&renamed, &document), "{:?}", workspace.error);
+    assert!(renamed.snapshot.apple_double_indexed());
+    assert_eq!(renamed.snapshot.apple_double_member(id), None);
 }

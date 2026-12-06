@@ -20,9 +20,9 @@ use arcforge_core::archive::{
     check_creation_options, check_staged_files, create_archive_batch, export_listing_with_progress,
     extract_archive_with, plan_copy, plan_create_batch, plan_inputs, plan_move,
     plan_new_archive_inputs, plan_new_folder, plan_portable_cleanup_with_progress,
-    plan_rename_with_edits, preview_entry_payload, preview_extraction, project_names, reinterpret,
-    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    validate_archive_comment,
+    plan_rename_with_edits, preview_entry_payload, preview_extraction_with_progress, project_names,
+    reinterpret, revalidate_archive_with_progress, save_archive_reviewed_with_progress,
+    test_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -308,6 +308,10 @@ impl PreparedDocument {
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
+        // Index the AppleDouble names here, on the worker: the Kind column
+        // and the inspector ask on the interface thread, and the index of
+        // a projection with staged names is its own.
+        snapshot.has_apple_double();
         // Every folder of the names: their number and size have no limit,
         // and the list grows with the listing (see `FolderList`).
         let mut folders = FolderListBuilder::new(&snapshot);
@@ -1706,7 +1710,10 @@ impl Drop for Worker {
     }
 }
 
-fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, ArchiveError> {
+pub(super) fn execute(
+    request: &Request,
+    progress: &ReportProgress,
+) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
@@ -2434,13 +2441,14 @@ fn execute(request: &Request, progress: &ReportProgress) -> Result<Completed, Ar
             options,
         } => {
             let selection = exact_selection(document, selection, folders, &request.cancel)?;
-            preview_extraction(
+            preview_extraction_with_progress(
                 &document.snapshot,
                 &selection,
                 destination,
                 options,
                 &ExtractionLimits::default(),
                 &request.cancel,
+                &mut |sample| progress(JobProgress::Extraction(sample)),
             )
             .map(|preview| Completed::ExtractionPreview(Box::new(preview)))
         }

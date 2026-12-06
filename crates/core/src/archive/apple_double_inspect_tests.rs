@@ -88,13 +88,14 @@ fn every_part_is_read_with_its_bytes() {
         ]
     );
     let text = &inspection.attributes[0];
-    assert_eq!(
-        text.value,
-        ValueView::Text {
-            text: "hello".into(),
-            nul_terminated: true
-        }
-    );
+    let ValueView::Text {
+        text: body,
+        nul_terminated: true,
+    } = text.value
+    else {
+        panic!("{:?}", text.value)
+    };
+    assert_eq!(text_of(&member, body), "hello");
     assert_eq!(text.span.of(&member), b"hello\0");
     let tags_view = &inspection.attributes[1];
     assert_eq!(tags_view.meaning.as_deref(), Some("Tags: Red (Red), Work"));
@@ -261,4 +262,160 @@ fn a_value_is_written_whole_or_not_at_all() {
     assert_eq!(fs::read(blocked.join("kept")).unwrap(), b"kept");
     assert_eq!(names(folder.path()), ["blocked", "value.bin"]);
     assert!(write_value(&folder.path().join("missing/value.bin"), b"value").is_err());
+    // A name as long as the file system allows is exported too: the staged
+    // file beside it has a short name of its own.
+    let long = folder.path().join(format!("{}.bin", "v".repeat(251)));
+    write_value(&long, b"long").unwrap();
+    assert_eq!(fs::read(&long).unwrap(), b"long");
+    assert_eq!(names(folder.path()).len(), 3);
+}
+
+/// A member whose `count` attribute entries all name the same `value`, as
+/// no tool writes but a crafted file can.
+fn shared_value_member(count: u16, value: &[u8]) -> Vec<u8> {
+    let entries = usize::from(count) * 16;
+    let attr = 50 + 32 + 2;
+    let data = attr + 36 + entries;
+    let end = data + value.len();
+    let mut member = vec![0, 5, 22, 7, 0, 2, 0, 0];
+    member.extend([0; 16]);
+    member.extend(1_u16.to_be_bytes());
+    member.extend(9_u32.to_be_bytes());
+    member.extend(50_u32.to_be_bytes());
+    member.extend(((end - 50) as u32).to_be_bytes());
+    member.resize(attr, 0);
+    member.extend(b"ATTR");
+    member.extend([0; 4]);
+    member.extend((end as u32).to_be_bytes());
+    member.extend((data as u32).to_be_bytes());
+    member.extend((value.len() as u32).to_be_bytes());
+    member.extend([0; 12]);
+    member.extend(0_u16.to_be_bytes());
+    member.extend(count.to_be_bytes());
+    for _ in 0..count {
+        member.extend((data as u32).to_be_bytes());
+        member.extend((value.len() as u32).to_be_bytes());
+        member.extend(0_u16.to_be_bytes());
+        member.extend([2, b'a', 0, 0, 0, 0]);
+    }
+    assert_eq!(member.len(), data);
+    member.extend_from_slice(value);
+    member
+}
+
+/// A binary property list of an array that refers `count` times to one
+/// object of `length` bytes: an ASCII string, or data with `bytes`.
+fn shared_object_plist(count: u16, length: u16, bytes: bool) -> Vec<u8> {
+    let mut data = b"bplist00".to_vec();
+    data.extend([0xaf, 0x11]);
+    data.extend(count.to_be_bytes());
+    for _ in 0..count {
+        data.extend(1_u16.to_be_bytes());
+    }
+    let string = data.len();
+    data.extend([if bytes { 0x4f } else { 0x5f }, 0x11]);
+    data.extend(length.to_be_bytes());
+    data.resize(data.len() + usize::from(length), b'x');
+    let table = data.len();
+    data.extend(8_u32.to_be_bytes());
+    data.extend((string as u32).to_be_bytes());
+    data.extend([0; 6]);
+    data.extend([4, 2]);
+    data.extend(2_u64.to_be_bytes());
+    data.extend(0_u64.to_be_bytes());
+    data.extend((table as u64).to_be_bytes());
+    data
+}
+
+/// How much an inspection holds, as its JSON form shows it.
+fn held(inspection: &AppleDoubleInspection) -> usize {
+    serde_json::to_vec(inspection).unwrap().len()
+}
+
+/// A small crafted member cannot make inspection hold more than a few
+/// times its own size: text is a range of the member, values that share
+/// bytes are decoded once, and the values a property list repeats count
+/// against one budget. (Before, 8,000 entries naming one 4 KiB text held
+/// 33 MB for a member of 130 KB.)
+#[test]
+fn shared_bytes_do_not_multiply_what_inspection_holds() {
+    let text = vec![b'x'; 4096];
+    let member = shared_value_member(8000, &text);
+    let inspection = inspect_apple_double(&member, None);
+    assert_eq!(inspection.attributes.len(), 8000);
+    assert!(
+        held(&inspection) < 8 * member.len(),
+        "{} bytes held for a member of {}",
+        held(&inspection),
+        member.len()
+    );
+    assert!(matches!(
+        inspection.attributes[0].value,
+        ValueView::Text { .. }
+    ));
+    assert!(
+        inspection.attributes[1..]
+            .iter()
+            .all(|attribute| attribute.value == ValueView::Shared)
+    );
+
+    for data in [false, true] {
+        let plist = shared_object_plist(10_000, 8192, data);
+        let member = build([0; 32], &[("com.example.list", &plist)], b"");
+        let inspection = inspect_apple_double(&member, None);
+        assert!(
+            held(&inspection) < 8 * member.len(),
+            "{}",
+            held(&inspection)
+        );
+        assert!(matches!(
+            &inspection.attributes[0].value,
+            ValueView::Binary { problem: Some(problem) }
+                if problem.contains("more than 16 MiB")
+        ));
+    }
+}
+
+/// Problems are listed up to a hundred; the rest are counted, so a member
+/// of damaged entries does not fill memory with messages.
+#[test]
+fn problems_past_a_hundred_are_counted() {
+    let mut member = vec![0, 5, 22, 7, 0, 2, 0, 0];
+    member.extend([0; 16]);
+    member.extend(300_u16.to_be_bytes());
+    for id in 0..300_u32 {
+        member.extend((100 + id).to_be_bytes());
+        member.extend(u32::MAX.to_be_bytes());
+        member.extend(1_u32.to_be_bytes());
+    }
+    let inspection = inspect_apple_double(&member, None);
+    assert_eq!(inspection.records.len(), 300);
+    assert_eq!(inspection.problems.len(), 101);
+    assert_eq!(
+        inspection.problems.last().unwrap(),
+        "200 more problems are not listed."
+    );
+}
+
+/// A record table longer than the 4,096 records inspection reads says how
+/// many more there are, as a problem, instead of ending without a word.
+#[test]
+fn records_past_the_table_bound_are_counted() {
+    let mut member = vec![0, 5, 22, 7, 0, 2, 0, 0];
+    member.extend([0; 16]);
+    member.extend(5000_u16.to_be_bytes());
+    for _ in 0..5000 {
+        member.extend(100_u32.to_be_bytes());
+        member.extend(0_u32.to_be_bytes());
+        member.extend(0_u32.to_be_bytes());
+    }
+    let inspection = inspect_apple_double(&member, None);
+    assert_eq!(inspection.records.len(), 4096);
+    assert!(
+        inspection
+            .problems
+            .contains(&"Only the first 4,096 of its 5,000 records are shown.".to_owned()),
+        "{:?}",
+        inspection.problems
+    );
 }

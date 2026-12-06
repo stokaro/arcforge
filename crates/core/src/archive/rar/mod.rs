@@ -2296,7 +2296,7 @@ fn host_os_name(family: ArchiveFamily, host: u64) -> &'static str {
 }
 
 /// A count with its thousands grouped, as Info shows exact byte counts.
-fn grouped(count: u64) -> String {
+pub(in crate::archive) fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut text = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
