@@ -37,7 +37,7 @@ def drawn_word(output, appearance, expected):
     # Limit recognition to the archive contents on the fixed nested desktop.
     # This leaves out the Inspector, path bar, and files sidebar.
     left, top = 470, 233
-    for threshold in (60, 65, 75):
+    for threshold in (60, 65, 75, 55, 72):
         png = subprocess.check_output([
             "convert", str(frame), "-crop", f"394x476+{left}+{top}", "+repage",
             "-colorspace", "gray", *adjust, "-resize", "200%", "-threshold", f"{threshold}%", "png:-",
