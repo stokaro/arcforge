@@ -126,7 +126,7 @@ func mouse(_ kind: CGEventType, at point: CGPoint) throws {
     event.post(tap: .cghidEventTap)
 }
 
-func uptime() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+func hostSeconds() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 
 enum Pane: Int, CaseIterable {
     case sidebar, inspector
@@ -158,7 +158,8 @@ struct Transition: Codable {
     let intermediateWidths: [Double]
     let changedFrameIntervalsMs: [Double]
     let oppositeWidthRangePoints: Double
-    let endpointVisibleMs: Double
+    let endpointPresentedMs: Double
+    let endpointDeliveredMs: Double
 }
 
 final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
@@ -175,7 +176,7 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
     var snapshot: [MotionFrame] { lock.withLock { frames } }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        let received = uptime()
+        let received = hostSeconds()
         let presentation = sample.presentationTimeStamp.seconds
         guard type == .screen, presentation.isFinite,
               let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
@@ -183,9 +184,9 @@ final class MotionObserver: NSObject, SCStreamOutput, @unchecked Sendable {
               let buffer = sample.imageBuffer,
               CVPixelBufferGetWidth(buffer) == Int(expectedSize.width),
               CVPixelBufferGetHeight(buffer) == Int(expectedSize.height) else { return }
-        let lockStarted = uptime()
+        let lockStarted = hostSeconds()
         guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
-        let bufferLockMs = (uptime() - lockStarted) * 1000
+        let bufferLockMs = (hostSeconds() - lockStarted) * 1000
         let cpuStarted = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         guard let data = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else {
             CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
@@ -249,9 +250,9 @@ func waitForStableFrame(_ id: CGWindowID, pid: Int32, display: CGRect, size: CGS
     var lastActivation = -Double.infinity
     for _ in 0..<40 {
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
-            if uptime() - lastActivation > 0.5 {
+            if hostSeconds() - lastActivation > 0.5 {
                 _ = NSRunningApplication(processIdentifier: pid)?.activate()
-                lastActivation = uptime()
+                lastActivation = hostSeconds()
             }
             consecutive = 0
         } else if let frame = visibleFrame(id, ownedBy: pid), matches(frame.size, size), display.contains(frame) {
@@ -315,20 +316,23 @@ func sampleTransition(_ pane: Pane, opened: Bool, initial: [Double], point: CGPo
     try require(near(before.paneWidths[index], opened ? 0 : initial[index]),
                 "\(pane.control) did not start at the expected width: \(before.paneWidths)")
 
+    try mouse(.mouseMoved, at: point)
+    try await Task.sleep(for: .milliseconds(90))
     var hit: AXUIElement?
     var hitPid: pid_t = 0
     try require(AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success &&
                 hit != nil && AXUIElementGetPid(hit!, &hitPid) == .success && hitPid == pid,
                 "The verified ArcForge toolbar did not own the pointer location")
-    try mouse(.mouseMoved, at: point)
-    try await Task.sleep(for: .milliseconds(90))
     try mouse(.leftMouseDown, at: point)
     pause(0.06)
-    let start = uptime()
+    let start = hostSeconds()
     try mouse(.leftMouseUp, at: point)
     try await Task.sleep(for: .milliseconds(1450))
 
-    let frames = observer.snapshot.filter { $0.received >= start }
+    let delivered = observer.snapshot.filter { $0.received >= start }
+    try require(delivered.allSatisfy { $0.presentation <= $0.received + 0.02 && $0.received - $0.presentation < 30 },
+                "The stream timestamps did not match the host clock")
+    let frames = delivered.filter { $0.presentation >= start }
     guard let final = frames.last, near(final.paneWidths[index], target) else {
         throw ProbeError(description: "\(pane.control) did not reach \(target) points; last widths \(frames.last?.paneWidths ?? [])")
     }
@@ -354,7 +358,8 @@ func sampleTransition(_ pane: Pane, opened: Bool, initial: [Double], point: CGPo
                       startPoints: before.paneWidths[index], endPoints: final.paneWidths[index],
                       intermediateWidths: intermediate, changedFrameIntervalsMs: intervals,
                       oppositeWidthRangePoints: maximum - minimum,
-                      endpointVisibleMs: (endpoint.received - start) * 1000)
+                      endpointPresentedMs: (endpoint.presentation - start) * 1000,
+                      endpointDeliveredMs: (endpoint.received - start) * 1000)
 }
 
 struct MotionReport: Codable {
