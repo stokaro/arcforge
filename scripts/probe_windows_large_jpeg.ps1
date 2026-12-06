@@ -192,9 +192,9 @@ public static class PreviewDesktop
 }
 '@
 
-function Wait-For([string]$Description, [scriptblock]$Probe) {
+function Wait-For([string]$Description, [scriptblock]$Probe, [int]$Seconds = 15) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 15) {
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         try {
             $observed = & $Probe
             if ($observed) { return $observed }
@@ -245,13 +245,16 @@ try {
     $row = Wait-For 'the visible Baseline.jpg row' { Find-Control $workspace 'Baseline.jpg' }
     $bounds = $row.Current.BoundingRectangle
     if ($row.Current.IsOffscreen -or $bounds.IsEmpty) { throw 'Baseline.jpg is outside the viewport.' }
+    $previewClock = [Diagnostics.Stopwatch]::StartNew()
     [PreviewDesktop]::Click($workspace, [int]($bounds.Left + $bounds.Width / 2),
         [int]($bounds.Top + $bounds.Height / 2))
     $null = Wait-For 'one selected entry' { Find-Control $workspace '1 selected' }
     $png = Join-Path $Output '01-large-jpeg.png'
     $marker = Wait-For 'the rendered gold endpoint in Inspector' {
         [PreviewDesktop]::CapturePage($workspace, $png, 224, 199, 74, 60)
-    }
+    } 60
+    $report.preview_elapsed_ms = $previewClock.ElapsedMilliseconds
+    $report.profile = 'release'
     $frame = [PreviewDesktop]::Frame($workspace)
     if ($marker.X -lt $frame.Right - 305) { throw 'The scene did not find the JPEG within Inspector.' }
     if ((Get-FileHash -LiteralPath $fixture).Hash -ne $hash) { throw 'Preview changed the ZIP bytes.' }

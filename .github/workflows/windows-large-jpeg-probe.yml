@@ -14,7 +14,7 @@ env:
 jobs:
   replay:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -36,9 +36,13 @@ jobs:
             if ((git rev-parse HEAD) -ne $env:SOURCE -or (git status --porcelain)) { throw 'Candidate source mismatch.' }
             rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
             if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
-            cargo build --locked -p arcforge --target $env:TARGET
+            cargo build --locked --release -p arcforge --target $env:TARGET
             if ($LASTEXITCODE -ne 0) { throw 'ArcForge build failed.' }
-            $application = Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug/arcforge.exe"
+            $release = Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/release/arcforge.exe"
+            $captureDir = Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug"
+            New-Item -ItemType Directory -Force -Path $captureDir | Out-Null
+            $application = Join-Path $captureDir 'arcforge.exe'
+            Copy-Item -LiteralPath $release -Destination $application
             "ARCFORGE_JPEG_APPLICATION=$application" >> $env:GITHUB_ENV
           } finally {
             Pop-Location
