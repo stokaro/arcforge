@@ -14,7 +14,7 @@ def map_to_unix(report):
     origin = first["hostSeconds"]
     span = last["hostSeconds"] - origin
     drift = (last["unixNanoseconds"] - first["unixNanoseconds"]) / 1e9 - span
-    if span <= 0 or abs(drift) > 0.002:
+    if span <= 0 or abs(drift) > 0.002 or max(first["bracketNanoseconds"], last["bracketNanoseconds"]) > 200_000:
         raise ValueError(f"Unstable Unix calibration: drift {drift * 1000:.3f} ms")
 
     def convert(host):
@@ -25,9 +25,17 @@ def map_to_unix(report):
 
 def read_trace(folder):
     events = []
+    calibrations = {}
     for component in ("appkit", "workspace", "eframe", "metal"):
         with (folder / f"{component}.tsv").open() as file:
+            calibration = dict(line.rstrip().split("=", 1) for line in (next(file), next(file), next(file)))
+            calibrations[component] = {key: int(value) for key, value in calibration.items()}
+            if (max(int(calibration[key]) for key in ("clock_start_bracket_ns", "clock_end_bracket_ns")) > 200_000
+                    or abs(int(calibration["clock_wall_drift_ns"])) > 2_000_000):
+                raise ValueError(f"{component}: frame clock calibration outside tolerance")
             for event in csv.DictReader(file, delimiter="\t"):
+                if event["phase"] == "discarded_events":
+                    raise ValueError(f"{component}: the trace exceeded its record budget")
                 events.append({
                     "phase": event["phase"],
                     "start": int(event["start_unix_ns"]),
@@ -38,7 +46,7 @@ def read_trace(folder):
     if any(not any(event["phase"] == phase for event in events) for phase in (
             "redraw", "metal_present", "laid_out_widths", "appkit_toggle_files", "appkit_toggle_inspector")):
         raise ValueError("The traced run omitted a required render or pane phase")
-    return sorted(events, key=lambda event: event["start"])
+    return sorted(events, key=lambda event: event["start"]), calibrations
 
 
 def transition_sample(step, frames, to_unix, ticks, events):
@@ -52,8 +60,22 @@ def transition_sample(step, frames, to_unix, ticks, events):
         if abs(width - last_width) >= 0.5:
             changed.append(index)
             last_width = width
+    sample = {"pane": step["pane"], "opened": step["opened"]}
+    if events:
+        phase = "appkit_toggle_files" if pane == 0 else "appkit_toggle_inspector"
+        clicked = to_unix(step["inputTime"])
+        dispatch = next((event["start"] for event in events if event["phase"] == phase and event["start"] >= clicked), None)
+        if dispatch is not None and dispatch - clicked < 1_450_000_000:
+            sample["click_to_appkit_ms"] = round((dispatch - clicked) / 1e6, 3)
+            endpoint = to_unix(step["inputTime"] + step["endpointPresentedMs"] / 1000)
+            sample["endpoint_presented_ms"] = step["endpointPresentedMs"]
+            sample["present_calls_returned_after_dispatch"] = sum(
+                event["phase"] == "metal_present" and dispatch <= event["end"] <= endpoint + 20_000_000
+                for event in events
+            )
+
     if len(changed) < 2:
-        return None
+        return sample
 
     gap, before, after = max(
         (active[j]["presentation"] - active[i]["presentation"], i, j)
@@ -62,16 +84,14 @@ def transition_sample(step, frames, to_unix, ticks, events):
     start = to_unix(active[before]["presentation"])
     end = to_unix(active[after]["presentation"])
     enclosed_ticks = [delay / 1e6 for arrived, delay in ticks if arrived >= start and arrived - delay <= end]
-    sample = {
-        "pane": step["pane"],
-        "opened": step["opened"],
+    sample.update({
         "hold_ms": milliseconds(gap),
         "repeated_complete_frames": after - before - 1,
         "max_pixel_buffer_lock_ms": round(max(p["bufferLockMs"] for p in active[before:after + 1]), 3),
         "longest_external_tick_ms": round(max(enclosed_ticks, default=0), 3),
         "first_width": active[before]["paneWidths"][pane],
         "last_width": active[after]["paneWidths"][pane],
-    }
+    })
     if events:
         overlapping = [event for event in events if event["start"] <= end and event["end"] >= start]
         sample["phase_spans"] = [
@@ -80,15 +100,10 @@ def transition_sample(step, frames, to_unix, ticks, events):
             for event in sorted(overlapping, key=lambda event: event["end"] - event["start"], reverse=True)[:12]
         ]
         sample["redraw_starts_inside"] = sum(event["phase"] == "redraw" and start <= event["start"] <= end for event in events)
-        sample["presentations_inside"] = sum(event["phase"] == "metal_present" and start <= event["end"] <= end for event in events)
+        sample["present_calls_returned_inside"] = sum(event["phase"] == "metal_present" and start <= event["end"] <= end for event in events)
         sample["layout_widths_inside"] = [
             event["widths"][pane] for event in overlapping if event["widths"] is not None
         ]
-        phase = "appkit_toggle_files" if pane == 0 else "appkit_toggle_inspector"
-        clicked = to_unix(step["inputTime"])
-        dispatch = next((event["start"] for event in events if event["phase"] == phase and event["start"] >= clicked), None)
-        if dispatch is not None and dispatch - clicked < 1_450_000_000:
-            sample["click_to_appkit_ms"] = round((dispatch - clicked) / 1e6, 3)
     return sample
 
 
@@ -103,23 +118,30 @@ def main(root):
         try:
             to_unix, drift = map_to_unix(report)
             ticks = json.loads((folder / "heartbeat.json").read_text())["ticks"]
-            events = read_trace(folder) if folder.name.endswith("-traced") else []
+            traced = folder.name.endswith("-traced")
+            events, calibrations = read_trace(folder) if traced else ([], {})
+            holds = [transition_sample(step, report["frames"], to_unix, ticks, events)
+                     for step in report["transitions"]]
             results[folder.name] = {
                 "clock_drift_ms": drift,
                 "complete_transitions": len(report["transitions"]),
                 "issues": report["issues"],
-                "holds": [
-                    transition_sample(step, report["frames"], to_unix, ticks, events)
-                    for step in report["transitions"]
-                ],
+                "holds": holds,
+                "trace_calibrations": calibrations,
+                "trace_coverage": (sum("click_to_appkit_ms" in hold and
+                                       hold["present_calls_returned_after_dispatch"] > 0 for hold in holds)
+                                   if traced else None),
             }
-        except (OSError, ValueError, KeyError) as error:
+        except (OSError, ValueError, KeyError, StopIteration) as error:
             results[folder.name] = {"error": str(error)}
 
     (root / "timeline-summary.json").write_text(json.dumps(results, indent=2) + "\n")
-    for mode in ("control", "traced"):
-        if not any(name.endswith(mode) and result.get("complete_transitions") == 4 for name, result in results.items()):
-            raise ValueError(f"No complete comparable {mode} replay")
+    if not any(name.endswith("control") and result.get("complete_transitions") == 4
+               for name, result in results.items()):
+        raise ValueError("No complete comparable control replay")
+    if not any(name.endswith("traced") and result.get("trace_coverage") == 4
+               for name, result in results.items()):
+        raise ValueError("No replay aligns every input with AppKit and the Metal present call")
 
 
 if __name__ == "__main__":

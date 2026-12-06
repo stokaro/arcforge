@@ -131,7 +131,9 @@ jobs:
               echo "$trial: the replay did not finish" >> "$out/trials.txt"
             fi
             kill -TERM "$heartbeat" 2>/dev/null || true
-            wait "$heartbeat"
+            if ! wait "$heartbeat"; then
+              echo "$trial: the heartbeat stopped before writing its sample" >> "$out/trials.txt"
+            fi
           done
           python3 -B scripts/summarize_macos_frame_timeline.py "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

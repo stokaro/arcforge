@@ -18,6 +18,7 @@ struct Trace {
     directory: PathBuf,
     clock: Instant,
     unix_ns: u64,
+    clock_bracket_ns: u64,
     entries: Vec<Entry>,
     discarded: usize,
 }
@@ -32,9 +33,36 @@ impl Trace {
         if !directory.is_dir() {
             return None;
         }
-        let clock = Instant::now();
-        let unix_ns = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_nanos()).ok()?;
-        Some(Self { directory, clock, unix_ns, entries: Vec::with_capacity(LIMIT), discarded: 0 })
+        let (clock, unix_ns, clock_bracket_ns) = Self::clock_sample()?;
+        Some(Self {
+            directory,
+            clock,
+            unix_ns,
+            clock_bracket_ns,
+            entries: Vec::with_capacity(LIMIT),
+            discarded: 0,
+        })
+    }
+
+    fn clock_sample() -> Option<(Instant, u64, u64)> {
+        (0..12)
+            .filter_map(|_| {
+                let before = Instant::now();
+                let unix_ns = u64::try_from(
+                    SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .ok()?
+                        .as_nanos(),
+                )
+                .ok()?;
+                let elapsed = before.elapsed();
+                Some((
+                    before + elapsed / 2,
+                    unix_ns,
+                    u64::try_from(elapsed.as_nanos()).ok()?,
+                ))
+            })
+            .min_by_key(|sample| sample.2)
     }
 
     fn timestamp(&self) -> u64 {
@@ -46,14 +74,39 @@ impl Trace {
             self.discarded += 1;
             return;
         }
-        self.entries.push(Entry { label, start_ns, end_ns: self.timestamp(), widths });
+        self.entries.push(Entry {
+            label,
+            start_ns,
+            end_ns: self.timestamp(),
+            widths,
+        });
     }
 
     fn write(&self, component: &str) -> std::io::Result<()> {
-        let mut file = BufWriter::new(std::fs::File::create(self.directory.join(format!("{component}.tsv")))?);
-        writeln!(file, "phase\tstart_unix_ns\tend_unix_ns\tfiles_points\tinspector_points")?;
+        let mut file = BufWriter::new(std::fs::File::create(
+            self.directory.join(format!("{component}.tsv")),
+        )?);
+        let (last_clock, last_unix_ns, last_bracket_ns) = Self::clock_sample()
+            .ok_or_else(|| std::io::Error::other("could not calibrate the frame clock"))?;
+        let extrapolated =
+            i128::from(self.unix_ns) + last_clock.duration_since(self.clock).as_nanos() as i128;
+        writeln!(file, "clock_start_bracket_ns={}", self.clock_bracket_ns)?;
+        writeln!(file, "clock_end_bracket_ns={last_bracket_ns}")?;
+        writeln!(
+            file,
+            "clock_wall_drift_ns={}",
+            i128::from(last_unix_ns) - extrapolated
+        )?;
+        writeln!(
+            file,
+            "phase\tstart_unix_ns\tend_unix_ns\tfiles_points\tinspector_points"
+        )?;
         for entry in &self.entries {
-            write!(file, "{}\t{}\t{}\t", entry.label, entry.start_ns, entry.end_ns)?;
+            write!(
+                file,
+                "{}\t{}\t{}\t",
+                entry.label, entry.start_ns, entry.end_ns
+            )?;
             if let Some([files, inspector]) = entry.widths {
                 writeln!(file, "{files:.3}\t{inspector:.3}")?;
             } else {
@@ -61,7 +114,11 @@ impl Trace {
             }
         }
         if self.discarded > 0 {
-            return Err(std::io::Error::other(format!("{} events exceeded the trace budget", self.discarded)));
+            writeln!(file, "discarded_events\t0\t{}\t\t", self.discarded)?;
+            return Err(std::io::Error::other(format!(
+                "{} events exceeded the trace budget",
+                self.discarded
+            )));
         }
         file.flush()
     }
@@ -76,7 +133,12 @@ pub(super) fn span(root: bool, label: &'static str) -> Option<Scope> {
     if !root {
         return None;
     }
-    TRACE.with_borrow(|trace| trace.as_ref().map(|trace| Scope { label, start_ns: trace.timestamp() }))
+    TRACE.with_borrow(|trace| {
+        trace.as_ref().map(|trace| Scope {
+            label,
+            start_ns: trace.timestamp(),
+        })
+    })
 }
 
 impl Drop for Scope {
