@@ -156,7 +156,17 @@ Linux from words a xorshift generator picked (seeds 101, 202 and 303):
 the first two files' RAR 5 coded data and gave them RAR 7 headers with the
 RAR5-compat flag and the 4224 MiB dictionary; the `zz.bin` file block was
 then cut out, leaving every other byte as RAR wrote it. The same archive is
-a fixture of the pinned rars. The RAR 4 volume
+a fixture of the pinned rars. The solid RAR 7
+sample `tests/fixtures/rar-v70-solid.hex` was made by the official RAR 7.23
+for Linux in a scratch container, from text this project wrote: `a.txt`
+(1000 lines of `alpha line`), `b.txt` (900 of `beta line`), `c.txt` (700
+of `gamma line`), `d.txt` (500 of `delta line`) and a sparse 4100 MiB
+`zz.bin`, with `rar a -s -m3 -md4224m -ds -qo- solid7.rar a.txt b.txt c.txt
+d.txt zz.bin`. RAR packed the four text files in one solid stream with RAR 7
+compression and the 4224 MiB dictionary it chose for the large file. As
+`rar d` would pack a solid archive again, the `zz.bin` file block was cut
+out instead, leaving RAR's other bytes as it wrote them; UnRAR 7.23 tests
+the result with `-md4224m`. The RAR 4 volume
 set `tests/fixtures/rar4-stdin-volumes.hex` (three volumes, each as its name
 and then its bytes in hexadecimal) was made by the official RAR 6.24 for
 macOS from standard input: 5000 bytes from Python's `random.Random(84)`

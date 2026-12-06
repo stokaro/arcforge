@@ -190,6 +190,7 @@ pub fn test_archive(
         cancel,
         started,
         stream: None,
+        ids: ids.clone(),
         read: 0,
         written: 0,
     };
@@ -316,6 +317,9 @@ struct TestRun<'a> {
     cancel: &'a CancellationToken,
     started: Instant,
     stream: Option<ArchiveStream<'a>>,
+    /// The entries the test reads, in order, for each new stream's
+    /// `will_read`.
+    ids: Vec<EntryId>,
     read: u64,
     written: u64,
 }
@@ -334,14 +338,17 @@ impl<'a> TestRun<'a> {
         }
     }
 
-    fn stream(&mut self) -> Result<&mut ArchiveStream<'a>, ArchiveError> {
+    /// The current stream, or a new one that knows the test reads `id`
+    /// and the entries after it.
+    fn stream(&mut self, id: EntryId) -> Result<&mut ArchiveStream<'a>, ArchiveError> {
         if self.stream.is_none() {
             let limits = self.remaining();
-            self.stream = Some(self.snapshot.session.begin_stream(
-                &self.snapshot.policy,
-                &limits,
-                self.cancel,
-            )?);
+            let mut stream =
+                self.snapshot
+                    .session
+                    .begin_stream(&self.snapshot.policy, &limits, self.cancel)?;
+            stream.will_read(&mut self.ids.iter().copied().skip_while(|&next| next != id));
+            self.stream = Some(stream);
         }
         Ok(self.stream.as_mut().expect("the stream was just started"))
     }
@@ -422,7 +429,7 @@ impl<'a> TestRun<'a> {
         // about this entry: a limit stops the test, anything else fails it.
         // Giving it to the entry as a verdict would start another stream,
         // and another source check, for every entry left.
-        let stream = match self.stream() {
+        let stream = match self.stream(id) {
             Ok(stream) => stream,
             Err(ArchiveError::LimitExceeded(limit)) => return Err(Stop::Limit(limit)),
             Err(error) => return Err(Stop::Fatal(error)),

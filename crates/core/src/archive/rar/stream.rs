@@ -349,6 +349,9 @@ pub(in crate::archive) struct RarEntries<'a> {
     failure: Option<ArchiveError>,
     /// The entries announced by `preflight_entries`, not yet delivered.
     pending: BTreeSet<usize>,
+    /// The members whose data the caller said it will read without
+    /// announcing them (`will_read`), as Test and Hash do.
+    will_read: BTreeSet<usize>,
     producer: Option<Producer>,
     /// Whether the last entry failed on its own data, so the stream may
     /// go on with others.
@@ -378,6 +381,7 @@ impl<'a> RarEntries<'a> {
             totals: StreamTotals::default(),
             failure: None,
             pending: BTreeSet::new(),
+            will_read: BTreeSet::new(),
             producer: None,
             resumable: false,
             read_before: session.read.load(Ordering::Relaxed),
@@ -500,9 +504,17 @@ impl<'a> RarEntries<'a> {
         // A hard link or copy reads the file it names.
         let index = self.session.data_index(entry)?;
         // A window past what the work may take stops it, with the amount,
-        // before anything of the entry is decoded.
-        self.session
-            .check_memory(index, self.limits.decoder_memory)?;
+        // before anything of the entry is decoded. When the caller will read
+        // later files without announcing them, as Test and Hash do, the
+        // amount is the most that this file and those need: in a solid
+        // stream each later file needs more, and a refusal for this file
+        // alone would be followed by another for each of them.
+        let needed = self
+            .will_read
+            .range(index..)
+            .map(|&later| self.session.window_need(later))
+            .fold(self.session.window_need(index), u64::max);
+        super::check_window(needed, self.limits.decoder_memory)?;
         self.ensure_producer(index)?;
         #[cfg(test)]
         test_hooks::let_the_producer_count_ahead(&self.discarded);
@@ -722,6 +734,9 @@ impl EntryStream for RarEntries<'_> {
     ) -> Result<(), ArchiveError> {
         let result = (|| {
             self.check()?;
+            // The most window an announced file needs, in a solid archive
+            // with the files before it.
+            let mut needed = None;
             for entry in entries {
                 let member = self.session.member(entry)?;
                 // A RAR 5 link has no data: its target is in its header.
@@ -735,16 +750,33 @@ impl EntryStream for RarEntries<'_> {
                 // extraction also writes that file, it links or copies the
                 // written file, so the data is decoded once.
                 let index = self.session.data_index(entry)?;
-                // The window it needs, checked before the caller creates
-                // anything: in a solid archive, with the files before it.
-                self.session
-                    .check_memory(index, self.limits.decoder_memory)?;
+                needed = needed.max(Some(self.session.window_need(index)));
                 self.pending.insert(index);
+            }
+            // Checked once, before the caller creates anything, so a
+            // refusal names what the whole extraction needs: agreeing to it
+            // lets every file be read without asking again.
+            if let Some(needed) = needed {
+                super::check_window(needed, self.limits.decoder_memory)?;
             }
             self.session.check_unchanged()?;
             self.session.reopen().map(drop)
         })();
         self.poison(result)
+    }
+
+    /// Keeps the members whose data the producer reads for these entries:
+    /// a file it can read, within the stream's bound for one entry.
+    fn will_read(&mut self, entries: &mut dyn Iterator<Item = EntryId>) {
+        self.will_read = entries
+            .filter(|&entry| {
+                self.session
+                    .check_readable(entry)
+                    .is_ok_and(|member| member.meta.unpacked_size <= self.limits.max_entry_bytes)
+            })
+            .filter_map(|entry| self.session.data_index(entry).ok())
+            .filter(|&index| self.session.members.get(index).is_some_and(has_data))
+            .collect();
     }
 
     fn copy_entry(

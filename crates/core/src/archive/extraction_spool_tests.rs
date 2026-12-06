@@ -934,6 +934,57 @@ fn a_decoder_over_the_memory_bound_stops_the_read_and_writes_nothing() {
     assert_eq!(stages.listed(), Vec::<String>::new());
 }
 
+/// In a solid RAR each file's window holds the files before it, so each
+/// later file needs more. The held read refuses with the most that a file
+/// the extraction reads needs, and that amount lets the extraction finish
+/// in one decode without another refusal: the desktop asks once (#583).
+#[test]
+fn a_held_read_names_what_the_whole_extraction_needs() {
+    let folder = Folder::new();
+    let path = archive(&folder, Kind::Rar);
+    let output = folder.path("out");
+    let stages = Stages::new(&folder, &output, Placement::NewDirectory);
+    let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
+    let run = |bytes| {
+        let mut limits = ExtractionLimits::default();
+        limits.stream.decoder_memory = DecoderMemory::Allowed(bytes);
+        decodes(|| {
+            extract_archive_with(
+                &open(&path),
+                &ExtractionSelection::All,
+                &output,
+                &options,
+                &limits,
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+        })
+    };
+    // The large file alone fits.
+    let (result, passes) = run(BIG as u64);
+    let Err(ArchiveError::MemoryNeeded {
+        needed,
+        limit: MemoryLimit::Allowed { .. },
+    }) = result
+    else {
+        panic!("{result:?}");
+    };
+    assert!(needed > BIG as u64, "{needed}");
+    assert_eq!(passes, 0);
+    assert!(!output.exists());
+    assert_eq!(stages.listed(), Vec::<String>::new());
+
+    let (result, passes) = run(needed);
+    let report = result.unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(passes, 1);
+    assert_eq!(fs::read(output.join("Notes/a.txt")).unwrap(), big());
+    assert_eq!(
+        fs::read(output.join("zz-after.txt")).unwrap(),
+        b"after the members"
+    );
+}
+
 /// A folder that passes its files access entries the stage does not get
 /// would receive copies, which need room for each file twice. The read lets
 /// its stage go, and the extraction decodes from the start, so each file
