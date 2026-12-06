@@ -1588,12 +1588,20 @@ fn apple_double_name(member: &Member) -> bool {
 /// How far a listing is: source bytes read and members found.
 pub(super) type ListProgress<'a> = &'a mut dyn FnMut(u64, u64);
 
-/// How often a listing reports, in source bytes.
-const REPORT_EVERY: u64 = 4 * 1024 * 1024;
+/// A listing reports after a member once the source has advanced this many
+/// bytes since the last report (one read of the decoder), or once it has
+/// found [`REPORT_MEMBERS`] more members. The sink passes at most one
+/// report every 100 ms, so these two only bound the number of calls.
+const REPORT_EVERY: u64 = 64 * 1024;
+const REPORT_MEMBERS: u64 = 1024;
 
 /// Read every member, skipping their data. `to_end` reads the rest of the
 /// input after the end marker too, to find trailing data, for inputs read
 /// forward anyway.
+///
+/// A member's data is passed in the input's skip steps, with a report after
+/// each, so that one huge member of a compressed TAR, decoded to be passed,
+/// shows the source advancing and stops between steps when canceled.
 ///
 /// Damage, a header or a decoder failure, ends the listing with the members
 /// read before it, as tar lists them, and records where and why. Damage
@@ -1606,7 +1614,7 @@ pub(super) fn list(
 ) -> Result<Listing, ArchiveError> {
     let mut walker = Walker::new(budget);
     let mut members = MemberIndex::new();
-    let mut reported = 0_u64;
+    let mut reported = (0_u64, 0_u64);
     let mut damage = None;
     loop {
         let start = input.position();
@@ -1653,11 +1661,19 @@ pub(super) fn list(
                         apple_double::parse(&data).is_ok()
                     };
             }
-            match input.skip(left) {
-                Ok(skipped) if skipped == left => Ok(()),
-                Ok(_) => Err(truncated(member.header_offset)),
-                Err(error) => Err(error),
+            while left > 0 {
+                let step = left.min(input.skip_step());
+                if input.skip(step)? != step {
+                    return Err(truncated(member.header_offset));
+                }
+                left -= step;
+                if left > 0 {
+                    let at = input.source_position();
+                    reported = (at, members.len() as u64);
+                    progress(at, members.len() as u64);
+                }
             }
+            Ok(())
         })();
         match complete {
             Ok(()) => members.push(member)?,
@@ -1671,9 +1687,12 @@ pub(super) fn list(
             Err(error) => return Err(error),
         }
         let at = input.source_position();
-        if at.saturating_sub(reported) >= REPORT_EVERY {
-            reported = at;
-            progress(at, members.len() as u64);
+        let found = members.len() as u64;
+        if at.saturating_sub(reported.0) >= REPORT_EVERY
+            || found.saturating_sub(reported.1) >= REPORT_MEMBERS
+        {
+            reported = (at, found);
+            progress(at, found);
         }
     }
     if to_end && damage.is_none() {

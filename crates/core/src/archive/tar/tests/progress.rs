@@ -1,0 +1,329 @@
+//! Progress and Cancel while a compressed TAR is listed (#544): a huge
+//! member is passed in steps that report how far the source is, and a
+//! listing whose decoder waits on a stalled read returns when canceled,
+//! without waiting for that read.
+
+use std::io::{self, Read, Write};
+use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::super::super::stream::StreamFormat;
+use super::super::super::{
+    ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy, OpenPhase, OpenProgress,
+    OpenProgressSink, open_archive_with_progress,
+};
+use super::super::input::{PipeInput, ReadBudget};
+use super::super::parse::{self, WalkBudget};
+use super::fixtures::{Folder, Magic, Raw};
+
+/// Gzip without compression, so the compressed file is as large as the TAR
+/// and its position moves with the member being passed.
+pub(super) fn gzip_stored(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// A TAR of one member of `size` bytes and a small one after it.
+pub(super) fn one_huge_member(size: usize) -> Vec<u8> {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "huge.bin", &vec![0x5a; size]);
+    raw.file(Magic::Ustar, "after.txt", b"after the huge member\n");
+    raw.end()
+}
+
+pub(super) fn many_small_members(count: usize) -> Vec<u8> {
+    let mut raw = Raw::default();
+    for index in 0..count {
+        raw.file(
+            Magic::Ustar,
+            &format!("small/file-{index:06}.txt"),
+            format!("{index}\n").as_bytes(),
+        );
+    }
+    raw.end()
+}
+
+pub(super) fn budget(cancel: &CancellationToken, deadline: Option<Instant>) -> ReadBudget {
+    ReadBudget {
+        max_read: u64::MAX,
+        read_limit: "test input bytes".into(),
+        deadline,
+        time_limit: "test listing time".into(),
+        cancel: cancel.clone(),
+    }
+}
+
+pub(super) fn unlimited() -> WalkBudget {
+    WalkBudget {
+        max_metadata: u64::MAX,
+        max_members: u64::MAX,
+    }
+}
+
+/// What a [`StalledReader`] is doing, shared with the test.
+#[derive(Default)]
+pub(super) struct Gate {
+    state: Mutex<GateState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct GateState {
+    /// A read is blocked at the stall point.
+    stalled: bool,
+    released: bool,
+    /// The decoder ended and dropped the reader: no more I/O.
+    dropped: bool,
+}
+
+impl Gate {
+    fn update(&self, change: impl FnOnce(&mut GateState)) {
+        change(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner));
+        self.changed.notify_all();
+    }
+
+    /// Wait up to `limit` for `done`; whether it came.
+    fn wait(&self, limit: Duration, done: impl Fn(&GateState) -> bool) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, limit, |state| !done(state))
+            .unwrap_or_else(PoisonError::into_inner);
+        done(&state)
+    }
+
+    pub(super) fn wait_stalled(&self, limit: Duration) -> bool {
+        self.wait(limit, |state| state.stalled)
+    }
+
+    pub(super) fn wait_dropped(&self, limit: Duration) -> bool {
+        self.wait(limit, |state| state.dropped)
+    }
+
+    pub(super) fn is_stalled(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.stalled && !state.released
+    }
+
+    pub(super) fn release(&self) {
+        self.update(|state| state.released = true);
+    }
+}
+
+/// Compressed bytes that arrive up to `stall_at` and then wait in `read`
+/// until the test releases them, as a read of a stalled network share
+/// does: nothing the reader's caller does wakes it.
+pub(super) struct StalledReader {
+    bytes: Vec<u8>,
+    at: usize,
+    stall_at: usize,
+    gate: Arc<Gate>,
+}
+
+impl StalledReader {
+    pub(super) fn new(bytes: Vec<u8>, stall_at: usize) -> (Self, Arc<Gate>) {
+        let gate = Arc::new(Gate::default());
+        let reader = Self {
+            bytes,
+            at: 0,
+            stall_at,
+            gate: Arc::clone(&gate),
+        };
+        (reader, gate)
+    }
+}
+
+impl Read for StalledReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.at >= self.stall_at {
+            self.gate.update(|state| state.stalled = true);
+            let state = self
+                .gate
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            drop(
+                self.gate
+                    .changed
+                    .wait_while(state, |state| !state.released)
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
+        }
+        let end = if self.at < self.stall_at {
+            self.stall_at
+        } else {
+            self.bytes.len()
+        };
+        let count = buffer.len().min(end - self.at);
+        buffer[..count].copy_from_slice(&self.bytes[self.at..self.at + count]);
+        self.at += count;
+        Ok(count)
+    }
+}
+
+impl Drop for StalledReader {
+    fn drop(&mut self) {
+        self.gate.update(|state| state.dropped = true);
+    }
+}
+
+#[test]
+fn a_huge_compressed_member_reports_the_source_while_it_is_passed() {
+    let bytes = gzip_stored(&one_huge_member(24 * 1024 * 1024));
+    let cancel = CancellationToken::new();
+    let mut input = PipeInput::spawn_reader(
+        io::Cursor::new(bytes.clone()),
+        StreamFormat::Gzip,
+        &budget(&cancel, None),
+        None,
+    )
+    .unwrap();
+    let mut reports = Vec::new();
+    let listing = parse::list(&mut input, unlimited(), true, &mut |bytes, members| {
+        reports.push((bytes, members));
+    })
+    .unwrap();
+    assert_eq!(listing.members.len(), 2);
+    // While the first member is passed nothing is complete, and the
+    // compressed position moves through it.
+    let during: Vec<u64> = reports
+        .iter()
+        .filter(|(_, members)| *members == 0)
+        .map(|(bytes, _)| *bytes)
+        .collect();
+    assert!(
+        during.len() >= 16,
+        "{} reports inside the member",
+        during.len()
+    );
+    assert!(
+        during.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{during:?}"
+    );
+    assert!(during.first() < during.last(), "{during:?}");
+    assert!(*during.last().unwrap() < bytes.len() as u64);
+    assert_eq!(reports.last().copied(), Some((bytes.len() as u64, 2)));
+}
+
+#[test]
+fn opening_a_huge_compressed_member_shows_reading_before_the_member_ends() {
+    let bytes = gzip_stored(&one_huge_member(16 * 1024 * 1024));
+    let folder = Folder::new();
+    let path = folder.write("huge.tar.gz", &bytes);
+    let samples: Arc<Mutex<Vec<OpenProgress>>> = Arc::default();
+    let sink = {
+        let samples = Arc::clone(&samples);
+        OpenProgressSink::new(move |sample| samples.lock().unwrap().push(sample))
+    };
+    let snapshot = open_archive_with_progress(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    )
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    let samples = samples.lock().unwrap();
+    // The first report passes the sink at once: it comes from inside the
+    // huge member, with the compressed bytes read so far of the file.
+    let first = samples.first().copied().expect("the open reported");
+    assert_eq!(first.phase, OpenPhase::Reading, "{samples:?}");
+    assert_eq!(first.entries, 0, "{samples:?}");
+    assert!(
+        first.bytes > 0 && first.bytes < bytes.len() as u64,
+        "{first:?}"
+    );
+    assert_eq!(first.total_bytes, Some(bytes.len() as u64));
+}
+
+#[test]
+fn a_listing_of_many_small_members_reports_as_members_are_found() {
+    let count = 5000;
+    let bytes = gzip_stored(&many_small_members(count));
+    let cancel = CancellationToken::new();
+    let mut input = PipeInput::spawn_reader(
+        io::Cursor::new(bytes),
+        StreamFormat::Gzip,
+        &budget(&cancel, None),
+        None,
+    )
+    .unwrap();
+    let mut reports = Vec::new();
+    parse::list(&mut input, unlimited(), true, &mut |_, members| {
+        reports.push(members);
+    })
+    .unwrap();
+    // At least one report for each thousand members, not one for each few
+    // MiB of a file whose members are tiny.
+    let before_end: Vec<u64> = reports
+        .iter()
+        .copied()
+        .filter(|&members| members < count as u64)
+        .collect();
+    assert!(before_end.len() >= count / 1024, "{reports:?}");
+    assert!(before_end.windows(2).all(|pair| pair[0] <= pair[1]));
+}
+
+/// List `reader`'s compressed TAR on a thread of its own and return the
+/// channel its result and end time arrive on.
+fn list_on_thread(
+    reader: StalledReader,
+    budget: &ReadBudget,
+) -> mpsc::Receiver<(Result<(), ArchiveError>, Instant)> {
+    let mut input = PipeInput::spawn_reader(reader, StreamFormat::Gzip, budget, None).unwrap();
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let result = parse::list(&mut input, unlimited(), true, &mut |_, _| {}).map(|_| ());
+        let ended = Instant::now();
+        drop(input);
+        let _ = sender.send((result, ended));
+    });
+    receiver
+}
+
+#[test]
+fn cancel_ends_a_listing_whose_decoder_waits_on_a_stalled_read() {
+    let bytes = gzip_stored(&one_huge_member(4 * 1024 * 1024));
+    let (reader, gate) = StalledReader::new(bytes, 1024 * 1024);
+    let cancel = CancellationToken::new();
+    let done = list_on_thread(reader, &budget(&cancel, None));
+    assert!(gate.wait_stalled(Duration::from_secs(60)), "no stall");
+    let canceled = Instant::now();
+    cancel.cancel();
+    let outcome = done.recv_timeout(Duration::from_secs(10));
+    let still_stalled = gate.is_stalled();
+    // Let the stalled read return in any case, so the threads end.
+    gate.release();
+    let (result, ended) = outcome.expect("the listing waited for the stalled read");
+    assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
+    // It returned while the read was still blocked in the source...
+    assert!(still_stalled);
+    eprintln!("canceled listing returned after {:?}", ended - canceled);
+    // ...and the decoder, once that read returns, ends and lets the source
+    // go without anyone waiting for it.
+    assert!(
+        gate.wait_dropped(Duration::from_secs(30)),
+        "the decoder kept the source"
+    );
+}
+
+#[test]
+fn a_stalled_read_ends_a_background_listing_at_its_deadline() {
+    let bytes = gzip_stored(&one_huge_member(4 * 1024 * 1024));
+    let (reader, gate) = StalledReader::new(bytes, 1024 * 1024);
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let done = list_on_thread(reader, &budget(&CancellationToken::new(), Some(deadline)));
+    let outcome = done.recv_timeout(Duration::from_secs(10));
+    gate.release();
+    let (result, _) = outcome.expect("the listing waited past its deadline");
+    assert!(
+        matches!(&result, Err(ArchiveError::LimitExceeded(limit)) if limit == "test listing time"),
+        "{result:?}"
+    );
+    assert!(gate.wait_dropped(Duration::from_secs(30)));
+}

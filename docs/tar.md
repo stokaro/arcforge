@@ -55,8 +55,14 @@ Opening is work the user started, so it has no entry, metadata, read or
 time limit (`ArchiveLimits::user_started()`). It reports through the shared
 open progress, as ZIP and RAR do: while the headers are read, the members
 found and how far into the file the reading has come (compressed bytes for
-a compressed TAR); then the names, while the listing is built. Stop cancels
-it between members. A raw TAR is listed from its headers, seeking past each
+a compressed TAR); then the names, while the listing is built. A report
+follows every 64 KiB of the file or 1,024 members, and the status shows at
+most one every 100 ms. Stop cancels it between members. A compressed TAR is
+decoded to pass a member's data, so a large member is passed in steps of
+1 MiB, with a report and a check for Stop after each; while the decoder
+waits for the file, the open checks Stop every 20 ms, so a canceled open
+returns even when a read of the file is blocked, and the decoder ends after
+that read ([decision](decisions/open-progress.md)). A raw TAR is listed from its headers, seeking past each
 member's data, apart from `._` members that start like AppleDouble, which
 are read to check that they hold only macOS metadata
 ([AppleDouble](#macos-metadata-appledouble)). A compressed TAR is decoded once, start to end, keeping only
