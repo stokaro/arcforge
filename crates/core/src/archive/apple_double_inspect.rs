@@ -1026,13 +1026,14 @@ impl PlistReader<'_> {
 
 /// Write `bytes`, a value read from an AppleDouble file, to `destination`,
 /// which the user chose in a save panel that already asked before
-/// replacing a file. The bytes go to a new file beside it first, which
-/// replaces the destination in one rename once it is complete, so a failed
-/// export leaves no partial file and keeps a file it would have replaced.
-/// The volume keeps its free space reserve.
+/// replacing a file. The bytes go to a new file beside it first, with a
+/// short name of its own so that any destination name fits, which replaces
+/// the destination in one rename once it is complete, so a failed export
+/// leaves no partial file and keeps a file it would have replaced. The
+/// volume keeps its free space reserve.
 pub fn write_value(destination: &Path, bytes: &[u8]) -> Result<(), ArchiveError> {
     let invalid = || ArchiveError::InvalidDestination("choose a file name for the value".into());
-    let name = destination.file_name().ok_or_else(invalid)?;
+    destination.file_name().ok_or_else(invalid)?;
     let folder = destination
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty())
@@ -1041,10 +1042,7 @@ pub fn write_value(destination: &Path, bytes: &[u8]) -> Result<(), ArchiveError>
     getrandom::fill(&mut random)
         .map_err(|error| ArchiveError::Io(format!("temporary export name: {error}")))?;
     let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    let staged = folder.join(format!(
-        ".{}.arcforge-export-{suffix}",
-        name.to_string_lossy()
-    ));
+    let staged = folder.join(format!(".arcforge-export-{suffix}"));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

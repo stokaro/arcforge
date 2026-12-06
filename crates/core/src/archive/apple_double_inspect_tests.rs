@@ -262,6 +262,12 @@ fn a_value_is_written_whole_or_not_at_all() {
     assert_eq!(fs::read(blocked.join("kept")).unwrap(), b"kept");
     assert_eq!(names(folder.path()), ["blocked", "value.bin"]);
     assert!(write_value(&folder.path().join("missing/value.bin"), b"value").is_err());
+    // A name as long as the file system allows is exported too: the staged
+    // file beside it has a short name of its own.
+    let long = folder.path().join(format!("{}.bin", "v".repeat(251)));
+    write_value(&long, b"long").unwrap();
+    assert_eq!(fs::read(&long).unwrap(), b"long");
+    assert_eq!(names(folder.path()).len(), 3);
 }
 
 /// A member whose `count` attribute entries all name the same `value`, as
