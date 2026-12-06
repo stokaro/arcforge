@@ -3,20 +3,28 @@
 //!
 //! Work the user starts has no fixed memory bound: a decoder takes what the
 //! data needs, its dictionary, window or decoded header. When that is more
-//! than the physical memory available, the work stops before it decodes or
-//! writes anything, and the desktop asks once, in the platform's alert,
-//! naming the amount. A RAR dictionary over 4 GiB is asked about the same
-//! way even when the memory is there, as RAR reads one only when allowed.
-//! Continue lets decoders take that much for the rest of the run and
-//! repeats the work; a later need of as much or less is not asked about
-//! again. Opening an archive asks in its own open-failure alert with Open
-//! Anyway.
+//! than the physical memory available, or more than 256 MiB when the memory
+//! available cannot be measured, the work stops before it writes anything
+//! and the desktop asks, in the platform's alert, naming the amount. A RAR
+//! dictionary over 4 GiB is asked about the same way even when the memory
+//! is there, as RAR reads one only when allowed. Continue lets the
+//! document's decoders take that much while it stays open and repeats the
+//! work; a later need of as much or less in the same document is not asked
+//! about again, and no other document has the agreement. Opening an
+//! archive asks in its own open-failure alert with Open Anyway, and the
+//! document that opens keeps that agreement.
+//!
+//! Work that stops for memory after it wrote something, as when a later
+//! part of a stream needs more than the walk before it could see, reports
+//! the refusal with the amount and keeps what it wrote, as any failed
+//! extraction does, rather than asking: the alert's promise that nothing
+//! was written would not hold.
 
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
-use arcforge_core::archive::memory::{confirm, memory_label};
-use arcforge_core::archive::{ArchiveError, MemoryLimit, escape_display};
+use arcforge_core::archive::memory::memory_label;
+use arcforge_core::archive::{ArchiveError, ExtractionReport, MemoryLimit, escape_display};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::jobs::{Completed, PreparedDocument};
@@ -38,44 +46,52 @@ pub(super) struct MemoryPrompt {
 
 /// The memory a job's result says it needs and the bound it passed, when
 /// the job stopped for it before writing anything and the user can allow
-/// it: an error, or an extraction that created and wrote nothing, past the
-/// memory available or past what RAR reads without asking.
+/// it: an error, or an extraction that created and wrote nothing, not even
+/// part of a file, past the memory available, past what ArcForge takes
+/// without measuring, or past what RAR reads without asking.
 pub(super) fn needed(result: &Result<Completed, ArchiveError>) -> Option<(u64, MemoryLimit)> {
     let error = match result {
         Err(error) => error,
-        Ok(Completed::Extraction(report))
-            if !report.destination_created && report.files_written == 0 =>
-        {
-            report.error.as_ref()?
-        }
+        Ok(Completed::Extraction(report)) if wrote_nothing(report) => report.error.as_ref()?,
         Ok(_) => return None,
     };
-    match error {
-        ArchiveError::MemoryNeeded {
-            needed,
-            limit: limit @ (MemoryLimit::Available { .. } | MemoryLimit::Unasked { .. }),
-        } => Some((*needed, *limit)),
+    match *error {
+        ArchiveError::MemoryNeeded { needed, limit } if limit.asks() => Some((needed, limit)),
         _ => None,
     }
 }
 
+/// The extraction left the destination as it was.
+fn wrote_nothing(report: &ExtractionReport) -> bool {
+    !report.destination_created
+        && report.files_written == 0
+        && report.links_created == 0
+        && report.directories_created == 0
+        && report.bytes_written == 0
+        && report.incomplete.is_none()
+}
+
 /// What the alert says and its one action, in the platform's
 /// capitalization: title case on macOS and GNOME, sentence case on Windows.
-fn alert(
+pub(super) fn alert(
     needed: u64,
     limit: MemoryLimit,
     appearance: arcforge_core::settings::Appearance,
 ) -> NativeAlert {
     let detail = match limit {
         MemoryLimit::Unasked { bytes } => format!(
-            "Decoding this archive needs {} of memory for its dictionary. Like RAR, ArcForge takes more than {} for a dictionary only when you allow it. Nothing has been decoded or written yet.",
+            "Decoding this archive needs {} of memory for its dictionary. Like RAR, ArcForge takes more than {} for a dictionary only when you allow it. Nothing has been written yet.",
             memory_label(needed),
             memory_label(bytes)
+        ),
+        MemoryLimit::Unmeasured { .. } => format!(
+            "Decoding this archive needs {} of memory for its dictionary, window or header, and ArcForge could not measure the memory available. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been written yet.",
+            memory_label(needed)
         ),
         MemoryLimit::Available { bytes }
         | MemoryLimit::Allowed { bytes }
         | MemoryLimit::Background { bytes } => format!(
-            "Decoding this archive needs {} of memory for its dictionary, window or header, and {} is available now. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been decoded or written yet.",
+            "Decoding this archive needs {} of memory for its dictionary, window or header, and {} is available now. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been written yet.",
             memory_label(needed),
             memory_label(bytes)
         ),
@@ -162,7 +178,9 @@ impl ArchiveWorkspace {
         context.request_repaint();
         match answer {
             NativeAlertAnswer::Action(0) => {
-                confirm(prompt.needed);
+                // The agreement belongs to this document: its edits keep
+                // it, and the next file opened starts without it.
+                prompt.document.agree_memory(Some(prompt.needed));
                 self.error = None;
                 self.resume(&prompt.document, prompt.resume, context);
             }
@@ -173,7 +191,7 @@ impl ArchiveWorkspace {
             }
             NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel => {
                 self.status = format!(
-                    "Nothing was decoded: it needs {} of memory.",
+                    "Nothing was written: decoding needs {} of memory.",
                     memory_label(prompt.needed)
                 );
             }
@@ -208,6 +226,14 @@ mod tests {
             })),
             Some((5 * GIB, unasked))
         );
+        // Memory that could not be measured asks too.
+        assert_eq!(
+            needed(&Err(ArchiveError::MemoryNeeded {
+                needed: 2 * GIB,
+                limit: MemoryLimit::Unmeasured { bytes: GIB / 4 },
+            })),
+            Some((2 * GIB, MemoryLimit::Unmeasured { bytes: GIB / 4 }))
+        );
         // The user's own bound and background work do not ask.
         assert_eq!(
             needed(&Err(ArchiveError::MemoryNeeded {
@@ -239,6 +265,64 @@ mod tests {
         );
         assert_eq!(alert.actions.len(), 1);
         assert_eq!(alert.dismiss, Dismiss::Cancel);
+        let unmeasured = super::alert(
+            3 * GIB / 2,
+            MemoryLimit::Unmeasured { bytes: GIB / 4 },
+            arcforge_core::settings::Appearance::default(),
+        );
+        assert!(
+            unmeasured
+                .detail
+                .contains("could not measure the memory available"),
+            "{}",
+            unmeasured.detail
+        );
+    }
+
+    /// An extraction that stopped for memory after it wrote part of a
+    /// file, as when a later part of a stream needs more, does not ask:
+    /// the alert says nothing has been written.
+    #[test]
+    fn an_extraction_that_wrote_anything_does_not_ask() {
+        let report = |bytes_written, incomplete: bool| {
+            Ok(Completed::Extraction(ExtractionReport {
+                destination: "existing".into(),
+                destination_created: false,
+                status: arcforge_core::archive::ExtractionStatus::Failed,
+                entries_planned: 1,
+                completed_entries: Vec::new(),
+                files_written: 0,
+                links_created: 0,
+                directories_created: 0,
+                directories_merged: 0,
+                replaced: Vec::new(),
+                kept_both: Vec::new(),
+                skipped: Vec::new(),
+                bytes_written,
+                crc32_verified: false,
+                incomplete: incomplete.then(|| arcforge_core::archive::IncompleteExtractionEntry {
+                    entry_id: 0,
+                    path: "long.txt".into(),
+                    bytes_written,
+                    replacing: false,
+                }),
+                error: Some(ArchiveError::MemoryNeeded {
+                    needed: 2 * GIB,
+                    limit: MemoryLimit::Available { bytes: GIB },
+                }),
+                download_mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
+                metadata: None,
+                metadata_policy: None,
+                warnings: Vec::new(),
+                apple_double: Vec::new(),
+            }))
+        };
+        assert_eq!(
+            needed(&report(0, false)),
+            Some((2 * GIB, MemoryLimit::Available { bytes: GIB }))
+        );
+        assert_eq!(needed(&report(4096, false)), None);
+        assert_eq!(needed(&report(0, true)), None);
     }
 
     #[test]

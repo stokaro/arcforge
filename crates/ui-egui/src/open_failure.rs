@@ -22,7 +22,7 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::source::Interpretation;
 use arcforge_core::archive::{
-    ArchiveError, OpenDiagnosis, OpenFailure, UnsupportedLayout, diagnose_open,
+    ArchiveError, ArchivePassword, OpenDiagnosis, OpenFailure, UnsupportedLayout, diagnose_open,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -34,7 +34,7 @@ use super::open_with::Applications;
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
 /// A file that did not open, and why.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(super) struct OpenFailed {
     pub path: PathBuf,
     pub diagnosis: OpenDiagnosis,
@@ -50,6 +50,10 @@ pub(super) struct OpenFailed {
     /// A RAR volume is missing and files named as recovery volumes (.rev)
     /// of its set are beside it, so Rebuild Volumes… may rebuild it.
     pub recovery_volumes_beside: bool,
+    /// The password the open was given, which Open Anyway opens with
+    /// again, and where it came from, to remember it once the file opens.
+    pub password: Option<ArchivePassword>,
+    pub password_source: Option<super::password_prompt::Source>,
 }
 
 impl OpenFailed {
@@ -69,6 +73,8 @@ impl OpenFailed {
             open_as: None,
             reopen: false,
             recovery_volumes_beside,
+            password: None,
+            password_source: None,
         }
     }
 
@@ -95,6 +101,8 @@ impl OpenFailed {
             open_as: None,
             reopen: true,
             recovery_volumes_beside: false,
+            password: None,
+            password_source: None,
         })
     }
 
@@ -157,16 +165,12 @@ impl OpenFailed {
         actions
     }
 
-    /// The memory the open needs, when it is more than is available now
-    /// or than RAR reads without asking: Open Anyway lets decoders take it.
-    fn memory_needed(&self) -> Option<u64> {
+    /// The memory the open needs, when it is more than is available now,
+    /// or than ArcForge takes without measuring it: Open Anyway lets this
+    /// file's decoders take it.
+    pub(super) fn memory_needed(&self) -> Option<u64> {
         match self.diagnosis.failure {
-            OpenFailure::MemoryNeeded {
-                needed,
-                limit:
-                    arcforge_core::archive::MemoryLimit::Available { .. }
-                    | arcforge_core::archive::MemoryLimit::Unasked { .. },
-            } => Some(needed),
+            OpenFailure::MemoryNeeded { needed, limit } if limit.asks() => Some(needed),
             _ => None,
         }
     }
@@ -530,6 +534,9 @@ impl ArchiveWorkspace {
             .password_open
             .take()
             .filter(|attempt| attempt.generation == failed.generation);
+        if failed.memory_needed().is_some() {
+            failed.password_source = attempt.as_ref().map(|attempt| attempt.source);
+        }
         let retry = match failed.diagnosis.failure {
             OpenFailure::PasswordRequired { .. } => Some(None),
             OpenFailure::WrongPassword { evidence } => {
@@ -716,6 +723,7 @@ impl ArchiveWorkspace {
                 password: None,
                 open_as: None,
                 sidecars: Vec::new(),
+                memory: None,
             },
             true,
             &format!("Scanning “{name}” for entries…"),
@@ -825,10 +833,26 @@ impl ArchiveWorkspace {
                         format!("“{name}” was not opened: wait for the current task to finish.");
                     return;
                 }
-                // The user agreed to the amount: decoders of work the user
-                // starts take as much for the rest of the run.
-                arcforge_core::archive::memory::confirm(needed);
-                self.open_document_with(failed.path.clone(), None, failed.open_as.clone(), context);
+                // The user agreed to the amount for this file: its
+                // decoders take as much, as long as it stays open. A
+                // password it was opened with is given again.
+                self.open_document_within(
+                    failed.path.clone(),
+                    failed.password.as_ref().map(ArchivePassword::share),
+                    failed.open_as.clone(),
+                    Some(needed),
+                    context,
+                );
+                if self.current.is_some()
+                    && failed.password.is_some()
+                    && let Some(source) = failed.password_source
+                {
+                    self.password_open = Some(super::password_prompt::OpenAttempt {
+                        path: failed.path.clone(),
+                        generation: self.generation,
+                        source,
+                    });
+                }
             }
             Some(FailureAction::RebuildVolumes) => {
                 // The check writes nothing and replaces no document, so the

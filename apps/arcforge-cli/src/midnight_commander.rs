@@ -52,7 +52,7 @@ pub(super) fn memory_hint(error: &ArchiveError) -> Option<String> {
         return None;
     };
     let amount = match limit {
-        MemoryLimit::Available { .. } => format!("{needed}"),
+        MemoryLimit::Available { .. } | MemoryLimit::Unmeasured { .. } => format!("{needed}"),
         MemoryLimit::Allowed { .. }
         | MemoryLimit::Background { .. }
         | MemoryLimit::Unasked { .. } => format!("{needed} or more"),

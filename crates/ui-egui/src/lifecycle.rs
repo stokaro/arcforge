@@ -751,6 +751,8 @@ impl ArchiveWorkspace {
                 // and such an archive opens by default, from one file.
                 open_as: None,
                 sidecars: Vec::new(),
+                // The same file, with the memory agreed for it.
+                memory: document.agreed_memory(),
             },
             true,
             "Reverting to the version on disk…",

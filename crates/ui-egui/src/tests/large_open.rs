@@ -364,6 +364,7 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
             password: None,
             open_as: None,
             sidecars: Vec::new(),
+            memory: None,
         },
     };
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));

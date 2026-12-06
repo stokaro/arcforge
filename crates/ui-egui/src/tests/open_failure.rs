@@ -1393,6 +1393,8 @@ fn a_file_that_needs_more_memory_than_is_available_offers_open_anyway() {
         open_as: None,
         reopen: false,
         recovery_volumes_beside: false,
+        password: None,
+        password_source: None,
     };
     let available = failed(MemoryLimit::Available { bytes: GIB });
     let actions = available.actions(true, false);
@@ -1411,4 +1413,68 @@ fn a_file_that_needs_more_memory_than_is_available_offers_open_anyway() {
     assert_eq!(alert.kind, crate::lifecycle::AlertKind::Warning);
     let allowed = failed(MemoryLimit::Allowed { bytes: GIB });
     assert_eq!(allowed.actions(true, false), [FailureAction::Reveal]);
+    // Memory that could not be measured is not taken as plenty: the
+    // alert offers Open Anyway as it does when too little is available.
+    let unmeasured = failed(MemoryLimit::Unmeasured {
+        bytes: 256 * 1024 * 1024,
+    });
+    assert_eq!(
+        unmeasured.actions(true, false),
+        [FailureAction::OpenAnyway, FailureAction::Reveal]
+    );
+}
+
+/// Open Anyway opens the file again with the password the failed open was
+/// given, and lets that open's decoders take the amount named; the
+/// agreement goes with the open, not with the process.
+#[test]
+fn open_anyway_keeps_the_password_and_agrees_to_the_amount_for_that_open() {
+    use arcforge_core::archive::{ArchivePassword, MemoryLimit, OpenDiagnosis, OpenFailure};
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let context = egui::Context::default();
+    let (worker, incoming, _outgoing) = Worker::test_channels();
+    let mut workspace = ArchiveWorkspace {
+        worker: Some(worker),
+        generation: 4,
+        ..Default::default()
+    };
+    let failed = crate::open_failure::OpenFailed {
+        path: PathBuf::from("locked.7z"),
+        diagnosis: OpenDiagnosis {
+            failure: OpenFailure::MemoryNeeded {
+                needed: 2 * GIB,
+                limit: MemoryLimit::Available { bytes: GIB },
+            },
+            technical: String::new(),
+        },
+        generation: 4,
+        open_as: None,
+        reopen: false,
+        recovery_volumes_beside: false,
+        password: ArchivePassword::new("secret".into()),
+        password_source: Some(crate::password_prompt::Source::Typed { remember: true }),
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::OpenAnyway), &context);
+    let request = incoming.try_recv().expect("the open is repeated");
+    let Task::Open {
+        path,
+        password,
+        memory,
+        ..
+    } = request.task
+    else {
+        panic!("Open Anyway opens the file again");
+    };
+    assert_eq!(path, PathBuf::from("locked.7z"));
+    assert!(password.is_some_and(|password| password.matches(b"secret")));
+    assert_eq!(memory, Some(2 * GIB));
+    // The typed password is remembered when that open succeeds.
+    let attempt = workspace
+        .password_open
+        .as_ref()
+        .expect("the attempt is kept");
+    assert_eq!(
+        attempt.source,
+        crate::password_prompt::Source::Typed { remember: true }
+    );
 }

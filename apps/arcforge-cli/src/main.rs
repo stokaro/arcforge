@@ -3884,7 +3884,7 @@ pub(crate) fn memory_hint(error: &ArchiveError) -> Option<String> {
         return None;
     };
     Some(match limit {
-        MemoryLimit::Available { .. } => format!(
+        MemoryLimit::Available { .. } | MemoryLimit::Unmeasured { .. } => format!(
             "To decode it anyway, give {MAX_MEMORY_BYTES} {needed}; the system may then page memory to disk."
         ),
         MemoryLimit::Allowed { .. }

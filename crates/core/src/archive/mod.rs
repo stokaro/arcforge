@@ -859,7 +859,7 @@ pub enum ArchiveError {
     /// A decoder needs more memory than the work may take: `needed` bytes
     /// for a dictionary, a window or a decoded header, past `limit`.
     /// Nothing was allocated for it. Work the user starts may go on once
-    /// the user agrees ([`memory::confirm`]) or sets a larger bound.
+    /// the user agrees ([`DecoderMemory::Agreed`]) or sets a larger bound.
     MemoryNeeded {
         needed: u64,
         limit: MemoryLimit,
@@ -1078,6 +1078,11 @@ impl fmt::Display for ArchiveError {
                     MemoryLimit::Available { bytes } => write!(
                         f,
                         "decoding needs {needed} of memory, and {} is available now",
+                        free_space::size_label(*bytes)
+                    ),
+                    MemoryLimit::Unmeasured { bytes } => write!(
+                        f,
+                        "decoding needs {needed} of memory, and the memory available could not be measured; without that, work takes no more than {}",
                         free_space::size_label(*bytes)
                     ),
                     MemoryLimit::Allowed { bytes } => write!(

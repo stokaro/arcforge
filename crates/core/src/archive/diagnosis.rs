@@ -23,25 +23,17 @@ pub enum OpenFailure {
     Empty,
     /// The content is not an archive. `content` names what it is when
     /// ArcForge recognizes it, such as "a PDF document".
-    NotArchive {
-        content: Option<&'static str>,
-    },
+    NotArchive { content: Option<&'static str> },
     /// A ZIP without its end record: the end of the file is missing, which
     /// usually means an incomplete download or copy.
     Incomplete,
     /// An archive format this build does not read.
-    UnsupportedFormat {
-        format: &'static str,
-    },
+    UnsupportedFormat { format: &'static str },
     /// A file of a layout ArcForge recognizes and does not read, such as
     /// a split ZIP, refused rather than read as another layout (#84).
-    UnsupportedLayout {
-        layout: UnsupportedLayout,
-    },
+    UnsupportedLayout { layout: UnsupportedLayout },
     /// A ZIP whose directory is damaged; the first problem found.
-    Damaged {
-        problem: String,
-    },
+    Damaged { problem: String },
     /// An archive in another format ArcForge opens whose headers cannot be
     /// read; the first problem found.
     BrokenArchive {
@@ -49,25 +41,16 @@ pub enum OpenFailure {
         problem: String,
     },
     /// The archive's headers are encrypted and no password was given.
-    PasswordRequired {
-        format: Option<&'static str>,
-    },
+    PasswordRequired { format: Option<&'static str> },
     /// The file could not be read at all.
-    Unreadable {
-        reason: String,
-    },
+    Unreadable { reason: String },
     /// A provider for the format exists but is not available here, such
     /// as an optional helper that is not installed. Not a fault of the file.
-    ProviderUnavailable {
-        provider: String,
-        reason: String,
-    },
+    ProviderUnavailable { provider: String, reason: String },
     /// The provider rejected the given password: its check value did, or
     /// the decrypted headers failed their checksum, which a damaged
     /// archive would also cause.
-    WrongPassword {
-        evidence: PasswordEvidence,
-    },
+    WrongPassword { evidence: PasswordEvidence },
     /// The file can be read in more than one way and none is the default,
     /// such as an image with a ZIP appended (#53). Open As chooses one.
     InterpretationRequired {
@@ -109,17 +92,12 @@ pub enum OpenFailure {
         )]
         native: std::ffi::OsString,
     },
-    /// Anything else, such as a limit, with the reason as given.
     /// Reading the file needs more memory for a decoder, `needed` bytes,
     /// than `limit` gives: the memory available now, or the bound set.
     /// Nothing was decoded; the open can go on once the user allows it.
-    MemoryNeeded {
-        needed: u64,
-        limit: MemoryLimit,
-    },
-    Other {
-        reason: String,
-    },
+    MemoryNeeded { needed: u64, limit: MemoryLimit },
+    /// Anything else, such as a limit, with the reason as given.
+    Other { reason: String },
 }
 
 /// A failure with the technical reason kept for bug reports.
@@ -291,6 +269,9 @@ impl OpenFailure {
                     MemoryLimit::Available { bytes } => format!(
                         "Decoding it needs {needed} of memory for its dictionary, window or header, and {} is available now. ArcForge can go on; the computer may then move memory to disk and slow down.",
                         memory_label(*bytes)
+                    ),
+                    MemoryLimit::Unmeasured { .. } => format!(
+                        "Decoding it needs {needed} of memory for its dictionary, window or header, and ArcForge could not measure the memory available. ArcForge can go on; if that much is not free, the computer may move memory to disk and slow down."
                     ),
                     MemoryLimit::Allowed { bytes } => format!(
                         "Decoding it needs {needed} of memory for its dictionary, window or header, more than the {} allowed.",

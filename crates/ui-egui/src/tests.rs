@@ -4331,6 +4331,47 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
     assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
 }
 
+/// The memory the user agreed to belongs to the document: the open that
+/// asked for it keeps it, and another document starts without it.
+#[test]
+fn agreed_memory_belongs_to_one_document() {
+    use arcforge_core::archive::DecoderMemory;
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let fixture = Fixture::new(b"entry.txt");
+    let request = Request {
+        zip_write_profile: Default::default(),
+        order: columns::Order::default(),
+        ticket: Ticket {
+            generation: 1,
+            request: 1,
+        },
+        cancel: CancellationToken::new(),
+        task: Task::Open {
+            path: fixture.path.clone(),
+            policy: FilenamePolicy::default(),
+            preferences: None,
+            how: crate::jobs::OpenAs::Document,
+            mode: crate::jobs::ViewMode::Outline,
+            password: None,
+            open_as: None,
+            sidecars: Vec::new(),
+            memory: Some(2 * GIB),
+        },
+    };
+    let report: jobs::ReportProgress = Arc::new(|_| {});
+    let Ok(Completed::Document { document, .. }) = jobs::execute(&request, &report) else {
+        panic!("the fixture opens");
+    };
+    assert_eq!(document.decoder_memory(), DecoderMemory::Agreed(2 * GIB));
+    // A smaller amount agreed later does not lower it.
+    document.agree_memory(Some(GIB));
+    assert_eq!(document.agreed_memory(), Some(2 * GIB));
+    assert_eq!(
+        fixture.document().decoder_memory(),
+        DecoderMemory::Available
+    );
+}
+
 fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
     ExtractionReport {
         destination: "new-output".into(),
@@ -4457,6 +4498,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             password: None,
             open_as: None,
             sidecars: Vec::new(),
+            memory: None,
         },
     };
     worker

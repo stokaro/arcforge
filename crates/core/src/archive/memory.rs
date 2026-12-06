@@ -4,18 +4,16 @@
 //! ([decision](../../../../docs/decisions/decoder-memory.md)).
 //!
 //! No fixed number bounds work the user starts. A decoder takes what the
-//! data needs: the declared dictionary or window, or the payload's size
-//! where that is smaller and known, since a window never holds more than
-//! the data decoded so far. That need is checked before anything is
-//! allocated for it, against the physical memory available at the time.
-//! A need past it is refused with [`ArchiveError::MemoryNeeded`], which
-//! names the amount: the desktop asks once and goes on, the command line
-//! takes `--max-memory-bytes`. Background work keeps a fixed bound. A
-//! format can also ask before a large need that fits: RAR reads a
-//! dictionary over 4 GiB only when the user allows it
+//! data needs, as its library allocates it: the declared dictionary or
+//! window, or less where the payload's size is known and smaller. That
+//! need is checked before anything is allocated for it, against the
+//! physical memory available at the time. A need past it is refused with
+//! [`ArchiveError::MemoryNeeded`], which names the amount: the desktop asks
+//! once for the document and goes on, the command line takes
+//! `--max-memory-bytes`. Background work keeps a fixed bound. A format can
+//! also ask before a large need that fits: RAR reads a dictionary over
+//! 4 GiB only when the user allows it
 //! ([`DecoderMemory::check_asking_past`]).
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
@@ -32,9 +30,14 @@ pub enum DecoderMemory {
     /// Work the user did not start: at most this many bytes.
     Background(u64),
     /// Work the user started: what it needs, while that fits in the
-    /// physical memory available when the decoder starts or the user has
-    /// agreed to it ([`confirm`]).
+    /// physical memory available when the decoder starts.
     Available,
+    /// Work the user started on a document whose decoders the user agreed
+    /// may take this many bytes, after a refusal named the amount: a need
+    /// up to it passes whatever is available, a larger one is measured as
+    /// for [`Available`](Self::Available). The desktop keeps the amount
+    /// with the document it was asked for; nothing else sees it.
+    Agreed(u64),
     /// The user's own bound, such as `--max-memory-bytes`: at most this
     /// many bytes, whatever is available.
     Allowed(u64),
@@ -48,6 +51,10 @@ pub enum MemoryLimit {
     Background { bytes: u64 },
     /// The physical memory available when the decoder was to start.
     Available { bytes: u64 },
+    /// The platform did not say how much memory is available, so work the
+    /// user started takes no more than `bytes` without the user's word:
+    /// what it takes unmeasured, or what the user agreed to.
+    Unmeasured { bytes: u64 },
     /// The bound the user set.
     Allowed { bytes: u64 },
     /// The most the format's decoder takes before the user agrees, however
@@ -55,6 +62,18 @@ pub enum MemoryLimit {
     /// when the user allows it, as RAR's `-md` does. Work the user starts
     /// can take more once the user agrees.
     Unasked { bytes: u64 },
+}
+
+impl MemoryLimit {
+    /// Whether the user can let the work go on: the memory available, what
+    /// could not be measured, or what the format reads unasked. A bound the
+    /// user set, or background work's, is not asked about.
+    pub fn asks(self) -> bool {
+        matches!(
+            self,
+            Self::Available { .. } | Self::Unmeasured { .. } | Self::Unasked { .. }
+        )
+    }
 }
 
 impl DecoderMemory {
@@ -67,46 +86,64 @@ impl DecoderMemory {
         }
     }
 
+    /// What work the user started takes without measuring: what background
+    /// work takes, or what the user agreed to when that is more.
+    fn unmeasured(self) -> Option<u64> {
+        match self {
+            Self::Available => Some(BACKGROUND_DECODER_MEMORY),
+            Self::Agreed(bytes) => Some(bytes.max(BACKGROUND_DECODER_MEMORY)),
+            Self::Background(_) | Self::Allowed(_) => None,
+        }
+    }
+
     /// The bound `needed` bytes pass, or `None` when a decoder may take
     /// them. Measures available memory only for a need larger than what
-    /// background work takes and what the user agreed to.
+    /// background work takes and what the user agreed to. When the
+    /// platform does not say what is available, a larger need is refused
+    /// as [`MemoryLimit::Unmeasured`], so the user decides.
     pub(crate) fn limit_for(self, needed: u64) -> Option<MemoryLimit> {
         match self {
             Self::Background(bytes) => {
                 (needed > bytes).then_some(MemoryLimit::Background { bytes })
             }
             Self::Allowed(bytes) => (needed > bytes).then_some(MemoryLimit::Allowed { bytes }),
-            Self::Available if needed > confirmed().max(BACKGROUND_DECODER_MEMORY) => {
-                available_memory()
-                    .filter(|&bytes| needed > bytes)
-                    .map(|bytes| MemoryLimit::Available { bytes })
+            Self::Available | Self::Agreed(_) => {
+                let unmeasured = self.unmeasured().unwrap_or(BACKGROUND_DECODER_MEMORY);
+                if needed <= unmeasured {
+                    return None;
+                }
+                match available_memory() {
+                    Some(bytes) => (needed > bytes).then_some(MemoryLimit::Available { bytes }),
+                    None => Some(MemoryLimit::Unmeasured { bytes: unmeasured }),
+                }
             }
-            Self::Available => None,
         }
     }
 
     /// [`check`](Self::check), and in work the user starts, a need past
-    /// `unasked` bytes only once the user has agreed to it ([`confirm`]),
-    /// however much memory is available. The user's own bound and
-    /// background work are checked as by `check`: `--max-memory-bytes`
-    /// allows a need up to it, as RAR's `-md` does.
+    /// `unasked` bytes only once the user has agreed to that much for the
+    /// document ([`Agreed`](Self::Agreed)), however much memory is
+    /// available. The user's own bound and background work are checked as
+    /// by `check`: `--max-memory-bytes` allows a need up to it, as RAR's
+    /// `-md` does.
     pub fn check_asking_past(self, needed: u64, unasked: u64) -> Result<(), ArchiveError> {
         self.check(needed)?;
-        match past_unasked(self, needed, unasked, confirmed()) {
+        match past_unasked(self, needed, unasked) {
             None => Ok(()),
             Some(limit) => Err(ArchiveError::MemoryNeeded { needed, limit }),
         }
     }
 
     /// The most [`check`](Self::check) passes, for a library that compares
-    /// a declared amount itself. Measures available memory once.
+    /// a declared amount itself. Measures available memory once; when it
+    /// cannot be measured, what is taken unmeasured.
     pub(crate) fn allowance(self) -> u64 {
         match self {
             Self::Background(bytes) | Self::Allowed(bytes) => bytes,
-            Self::Available => available_memory()
-                .unwrap_or(u64::MAX)
-                .max(confirmed())
-                .max(BACKGROUND_DECODER_MEMORY),
+            Self::Available | Self::Agreed(_) => {
+                let unmeasured = self.unmeasured().unwrap_or(BACKGROUND_DECODER_MEMORY);
+                available_memory().map_or(unmeasured, |bytes| bytes.max(unmeasured))
+            }
         }
     }
 
@@ -116,23 +153,25 @@ impl DecoderMemory {
         self.limit_for(needed).unwrap_or(match self {
             Self::Background(bytes) => MemoryLimit::Background { bytes },
             Self::Allowed(bytes) => MemoryLimit::Allowed { bytes },
-            Self::Available => MemoryLimit::Available {
-                bytes: available_memory().unwrap_or(0),
-            },
+            Self::Available | Self::Agreed(_) => {
+                let unmeasured = self.unmeasured().unwrap_or(BACKGROUND_DECODER_MEMORY);
+                available_memory().map_or(MemoryLimit::Unmeasured { bytes: unmeasured }, |bytes| {
+                    MemoryLimit::Available { bytes }
+                })
+            }
         })
     }
 }
 
 /// The bound a need passes in work the user starts that has not agreed to
 /// `needed` bytes, when the format asks past `unasked`.
-fn past_unasked(
-    memory: DecoderMemory,
-    needed: u64,
-    unasked: u64,
-    confirmed: u64,
-) -> Option<MemoryLimit> {
-    (memory == DecoderMemory::Available && needed > unasked && needed > confirmed)
-        .then_some(MemoryLimit::Unasked { bytes: unasked })
+fn past_unasked(memory: DecoderMemory, needed: u64, unasked: u64) -> Option<MemoryLimit> {
+    let agreed = match memory {
+        DecoderMemory::Available => 0,
+        DecoderMemory::Agreed(bytes) => bytes,
+        DecoderMemory::Background(_) | DecoderMemory::Allowed(_) => return None,
+    };
+    (needed > unasked && needed > agreed).then_some(MemoryLimit::Unasked { bytes: unasked })
 }
 
 /// `bytes` as the messages about memory name it, such as "1.5 GiB".
@@ -140,27 +179,12 @@ pub fn memory_label(bytes: u64) -> String {
     super::free_space::size_label(bytes)
 }
 
-/// What the user has agreed decoders may take in this run, past the
-/// memory available when they were asked.
-static CONFIRMED: AtomicU64 = AtomicU64::new(0);
-
-/// Let decoders of work the user starts take up to `bytes` for the rest
-/// of the run, after the user agreed to it: the desktop asks once, names
-/// the amount, and does not ask again for as much or less.
-pub fn confirm(bytes: u64) {
-    CONFIRMED.fetch_max(bytes, Ordering::Relaxed);
-}
-
-fn confirmed() -> u64 {
-    CONFIRMED.load(Ordering::Relaxed)
-}
-
 /// The physical memory this process can take now, as the platform
 /// measures it; `None` where it does not say.
 pub fn available_memory() -> Option<u64> {
     #[cfg(test)]
     if let Some(bytes) = test_memory::get() {
-        return Some(bytes);
+        return bytes;
     }
     arcforge_platform_fs::available_memory()
 }
@@ -171,16 +195,22 @@ pub(crate) mod test_memory {
     use std::cell::Cell;
 
     thread_local! {
-        static AVAILABLE: Cell<Option<u64>> = const { Cell::new(None) };
+        static AVAILABLE: Cell<Option<Option<u64>>> = const { Cell::new(None) };
     }
 
-    pub(crate) fn get() -> Option<u64> {
+    pub(crate) fn get() -> Option<Option<u64>> {
         AVAILABLE.with(Cell::get)
     }
 
     /// Report `bytes` available until the guard is dropped.
     pub(crate) fn set(bytes: u64) -> Reset {
-        AVAILABLE.with(|cell| cell.set(Some(bytes)));
+        AVAILABLE.with(|cell| cell.set(Some(Some(bytes))));
+        Reset
+    }
+
+    /// Report that the platform does not say what is available.
+    pub(crate) fn unmeasured() -> Reset {
+        AVAILABLE.with(|cell| cell.set(Some(None)));
         Reset
     }
 
@@ -198,6 +228,7 @@ mod tests {
     use super::*;
 
     const MIB: u64 = 1024 * 1024;
+    const GIB: u64 = 1024 * MIB;
 
     #[test]
     fn work_the_user_starts_takes_what_is_available_and_names_a_larger_need() {
@@ -219,14 +250,21 @@ mod tests {
         );
     }
 
-    /// The amount agreed to is global to the run, so it stays below what
-    /// the other tests here see available.
     #[test]
-    fn what_the_user_agreed_to_is_not_asked_about_again() {
+    fn what_the_user_agreed_to_passes_for_that_work_only() {
         let _available = test_memory::set(270 * MIB);
-        confirm(300 * MIB);
-        assert_eq!(DecoderMemory::Available.check(300 * MIB), Ok(()));
-        assert!(DecoderMemory::Available.check(301 * MIB).is_err());
+        let agreed = DecoderMemory::Agreed(300 * MIB);
+        assert_eq!(agreed.check(300 * MIB), Ok(()));
+        assert_eq!(agreed.allowance(), 300 * MIB);
+        assert_eq!(
+            agreed.check(301 * MIB),
+            Err(ArchiveError::MemoryNeeded {
+                needed: 301 * MIB,
+                limit: MemoryLimit::Available { bytes: 270 * MIB },
+            })
+        );
+        // Other work, which carries no agreement, asks again.
+        assert!(DecoderMemory::Available.check(300 * MIB).is_err());
         // The user's own bound and background work do not change.
         assert!(DecoderMemory::Allowed(MIB).check(300 * MIB).is_err());
         assert!(DecoderMemory::Background(MIB).check(300 * MIB).is_err());
@@ -237,7 +275,6 @@ mod tests {
     /// own bound allows it, and background work keeps its bound.
     #[test]
     fn a_need_past_what_is_read_unasked_waits_for_the_user() {
-        const GIB: u64 = 1024 * MIB;
         let _available = test_memory::set(u64::MAX);
         let unasked = MemoryLimit::Unasked { bytes: 4 * GIB };
         assert_eq!(
@@ -251,15 +288,18 @@ mod tests {
             DecoderMemory::Available.check_asking_past(4 * GIB, 4 * GIB),
             Ok(())
         );
-        // Agreeing to as much or more lets it go on; less does not. The
-        // run's agreement is global, so the cases use the function itself.
+        // Agreeing to as much or more for the document lets it go on; less
+        // does not.
         assert_eq!(
-            past_unasked(DecoderMemory::Available, 5 * GIB, 4 * GIB, 5 * GIB),
-            None
+            DecoderMemory::Agreed(5 * GIB).check_asking_past(5 * GIB, 4 * GIB),
+            Ok(())
         );
         assert_eq!(
-            past_unasked(DecoderMemory::Available, 5 * GIB, 4 * GIB, 5 * GIB - 1),
-            Some(unasked)
+            DecoderMemory::Agreed(5 * GIB - 1).check_asking_past(5 * GIB, 4 * GIB),
+            Err(ArchiveError::MemoryNeeded {
+                needed: 5 * GIB,
+                limit: unasked,
+            })
         );
         assert_eq!(
             DecoderMemory::Allowed(5 * GIB).check_asking_past(5 * GIB, 4 * GIB),
@@ -291,6 +331,42 @@ mod tests {
                 limit: MemoryLimit::Available { bytes: GIB },
             })
         );
+    }
+
+    /// A platform that does not say what is available takes no more than
+    /// it would unasked: a larger need is refused, named as unmeasured, so
+    /// the desktop asks and the command line needs the option.
+    #[test]
+    fn memory_that_cannot_be_measured_is_not_taken_as_unlimited() {
+        let _unmeasured = test_memory::unmeasured();
+        assert_eq!(
+            DecoderMemory::Available.check(BACKGROUND_DECODER_MEMORY),
+            Ok(())
+        );
+        assert_eq!(
+            DecoderMemory::Available.check(1024 * GIB),
+            Err(ArchiveError::MemoryNeeded {
+                needed: 1024 * GIB,
+                limit: MemoryLimit::Unmeasured {
+                    bytes: BACKGROUND_DECODER_MEMORY
+                },
+            })
+        );
+        assert_eq!(
+            DecoderMemory::Available.allowance(),
+            BACKGROUND_DECODER_MEMORY
+        );
+        assert_eq!(
+            DecoderMemory::Available.refusal(BACKGROUND_DECODER_MEMORY + 1),
+            MemoryLimit::Unmeasured {
+                bytes: BACKGROUND_DECODER_MEMORY
+            }
+        );
+        // What the user agreed to passes unmeasured.
+        assert_eq!(DecoderMemory::Agreed(GIB).check(GIB), Ok(()));
+        assert!(MemoryLimit::Unmeasured { bytes: 0 }.asks());
+        assert!(MemoryLimit::Unasked { bytes: 0 }.asks());
+        assert!(!MemoryLimit::Allowed { bytes: 0 }.asks());
     }
 
     #[test]

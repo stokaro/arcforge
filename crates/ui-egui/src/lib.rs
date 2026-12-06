@@ -3775,6 +3775,19 @@ impl ArchiveWorkspace {
         open_as: Option<String>,
         context: &egui::Context,
     ) {
+        self.open_document_within(path, password, open_as, None, context);
+    }
+
+    /// Open `path`, letting its decoders take the `memory` the user agreed
+    /// to after an open of it stopped and named the amount.
+    fn open_document_within(
+        &mut self,
+        path: PathBuf,
+        password: Option<arcforge_core::archive::ArchivePassword>,
+        open_as: Option<String>,
+        memory: Option<u64>,
+        context: &egui::Context,
+    ) {
         if !self.next_generation() {
             return;
         }
@@ -3804,6 +3817,7 @@ impl ArchiveWorkspace {
                 password,
                 open_as,
                 sidecars,
+                memory,
             },
             true,
             "Reading archive metadata…",
