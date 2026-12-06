@@ -383,18 +383,11 @@ pub(super) fn open(
             )?
             .metered(&meter);
             let mut listing = parse::list(&mut input, walk, false, &mut report)?;
-            // Record padding after the end marker is zeros, at most a few
-            // KiB. Anything else is reported, never read as members.
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);
             if rest > 0 && listing.damage.is_none() {
-                if rest > TRAILING_SCAN {
-                    listing.trailing_data = true;
-                } else {
-                    let mut tail = vec![0; rest as usize];
-                    input.read_exact_at(after, &mut tail)?;
-                    listing.trailing_data |= tail.iter().any(|&byte| byte != 0);
-                }
+                listing.trailing_data |=
+                    !zeros_to_end(&mut input, after, rest, limits.max_read_bytes)?;
             }
             (listing, None, input.bytes_read(), 0)
         }
@@ -516,9 +509,38 @@ impl Seek for Counted<'_> {
     }
 }
 
-/// How many bytes after the end marker of a raw TAR are read to tell
-/// record padding from other data.
-const TRAILING_SCAN: u64 = 1024 * 1024;
+/// The piece of the tail after a raw TAR's end marker read at a time.
+const TRAILING_PIECE: u64 = 1024 * 1024;
+
+/// Whether the `rest` bytes of `input` from `after`, the tail after the end
+/// marker, are all zeros. Record padding is zeros: a few KiB from tar, more
+/// from a tape or a disk image padded to its block. Anything else is
+/// reported, never read as members, and turns editing off, as a save would
+/// lose it. The tail is read in pieces to its end, or to its first byte
+/// that is not zero (#543); a background open whose read budget the tail
+/// would pass takes it for data without reading it.
+fn zeros_to_end(
+    input: &mut FileInput,
+    after: u64,
+    rest: u64,
+    max_read: u64,
+) -> Result<bool, ArchiveError> {
+    if input.bytes_read().saturating_add(rest) > max_read {
+        return Ok(false);
+    }
+    let mut piece = vec![0; rest.min(TRAILING_PIECE) as usize];
+    let mut offset = after;
+    let end = after + rest;
+    while offset < end {
+        let length = (end - offset).min(TRAILING_PIECE) as usize;
+        input.read_exact_at(offset, &mut piece[..length])?;
+        if piece[..length].iter().any(|&byte| byte != 0) {
+            return Ok(false);
+        }
+        offset += length as u64;
+    }
+    Ok(true)
+}
 
 #[allow(clippy::too_many_arguments)]
 fn finish_open(

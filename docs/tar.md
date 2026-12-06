@@ -370,7 +370,8 @@ have the CRC-32 recorded while it was copied.
 
 Editing is turned off, with the reason in Info and a warning, when a save
 could not keep everything: damage, data after the archive's end marker or
-after the compressed stream, a stream ArcForge does not write (Unix
+after the compressed stream (zeros after the end marker are padding, however
+long: an open reads the whole tail to tell), a stream ArcForge does not write (Unix
 compress, LZMA alone), or a stream that records no check of its data
 (Brotli). Adding files
 to a TAR is not offered yet.
