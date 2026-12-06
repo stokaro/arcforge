@@ -1,0 +1,119 @@
+name: Replay live system appearance on Plasma Wayland
+
+on:
+  push:
+    branches: [probe/plasma-live-system-appearance-476]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: d039d900f8b65019459f7d166b0c9ca41d10099f
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Install Linux build inputs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl-dev
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: x86_64-unknown-linux-gnu
+          save-if: false
+      - name: Build ArcForge from clean main
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          cargo build --locked -p arcforge --target "$TARGET"
+          output="$RUNNER_TEMP/appearance-application"
+          mkdir "$output"
+          cp "target/$TARGET/debug/arcforge" "$output/"
+          jq -n --arg sha "$SOURCE" --arg target "$TARGET" --arg rustc "$(rustc --version)" \
+            '{source_commit:$sha,target:$target,source_dirty:false,profile:"debug",compiler:$rustc}' \
+            > "$output/BUILD-INFO.json"
+          (cd "$output" && sha256sum arcforge > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: appearance-application
+          path: ${{ runner.temp }}/appearance-application/
+          if-no-files-found: error
+          retention-days: 7
+  appearance:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    needs: build
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install an isolated Debian Plasma desktop
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git jq kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 libglib2.0-bin wayland-utils xvfb xdotool x11-utils imagemagick \
+            python3-gi python3-pyatspi python3-pil at-spi2-core fonts-dejavu-core \
+            libegl-mesa0 libgl1-mesa-dri libadwaita-1-0 libgtk-4-1 libxkbcommon0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: appearance-application
+          path: ${{ runner.temp }}/application
+      - name: Verify the ArcForge build
+        run: |
+          output="$RUNNER_TEMP/plasma-live-appearance"
+          mkdir "$output"
+          app="$RUNNER_TEMP/application"
+          (
+            cd "$app"
+            sha256sum -c SHA256SUMS
+            chmod 755 arcforge
+          )
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$app/BUILD-INFO.json"
+          cp "$app/BUILD-INFO.json" "$output/application-build.json"
+          sha256sum "$app/arcforge" > "$output/application.sha256"
+          printf 'ARCFORGE_PACKAGE_APPLICATION=%s\n' "$app/arcforge" >> "$GITHUB_ENV"
+      - name: Switch the compositor and client palettes in one archive window
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          output="$RUNNER_TEMP/plasma-live-appearance"
+          export ARCFORGE_PLASMA_REPLAY_DRIVER=probe_plasma_live_appearance.py
+          install -m 755 /usr/bin/kwin_wayland "$RUNNER_TEMP/arcforge-probe-kwin"
+          cmp /usr/bin/kwin_wayland "$RUNNER_TEMP/arcforge-probe-kwin"
+          export ARCFORGE_PLASMA_KWIN="$RUNNER_TEMP/arcforge-probe-kwin"
+          bash scripts/run_plasma_archive_views.sh "$ARCFORGE_PACKAGE_APPLICATION" "$output/live" "$SOURCE" light
+          sha256sum -c "$output/application.sha256"
+      - name: Preserve the captured frames and measurements
+        if: always() && !cancelled()
+        run: |
+          cd "$RUNNER_TEMP"
+          test -d plasma-live-appearance
+          find plasma-live-appearance -type f \
+            \( -name '*.log' -o -name '*.png' -o -name 'application-build.json' \
+               -o -name 'replay.json' -o -name 'versions.txt' -o -name 'wayland-info.txt' \
+               -o -name '*.sha256' \) -print0 \
+            | tar --null -T - -czf "$GITHUB_WORKSPACE/plasma-appearance-evidence.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: plasma-live-system-appearance
+          path: plasma-appearance-evidence.tar.gz
+          retention-days: 7
