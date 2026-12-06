@@ -897,6 +897,7 @@ impl Session {
                     | Scene::NewStreamLevel
                     | Scene::NewStreamReview
                     | Scene::AppleDoubleReview
+                    | Scene::AppleDoubleReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
@@ -1744,6 +1745,10 @@ fn scene_metadata(
                 "permissions_restored": report.permissions_restored,
                 "members": report.members,
                 "summary": report.summary,
+                "question": report.alert.question,
+                "detail": report.alert.detail,
+                "actions": report.alert.actions,
+                "default_button": report.alert.default_button,
             });
         }
         ReadyScene::MetadataView(view) => {

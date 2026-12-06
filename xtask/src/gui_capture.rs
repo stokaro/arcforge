@@ -172,6 +172,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
             | "98-appledouble-review"
+            | "99-appledouble-report"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
@@ -2373,8 +2374,6 @@ fn validate_scene(
         validate_volume_set_info_state(value)?;
     } else if scene == "95-split-zip-info" {
         storage::validate_split_zip_info(value)?;
-    } else if scene == "99-appledouble-report" {
-        storage::validate_apple_double_report(value)?;
     } else if matches!(
         scene,
         "101-macos-metadata-item"
@@ -2955,6 +2954,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         )
         .into());
     }
+    if scene == "99-appledouble-report" && alert["default_button"] != "Done" {
+        return Err("the extraction report sheet must default to Done".into());
+    }
     let answer = match scene {
         "50-save-review" => "expiry",
         "76-rar-save-review" => "escape",
@@ -2967,8 +2969,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
         | "100-macos-metadata-choice" => "button 1",
-        // The repair's report puts OK first, as its default button.
-        "92-repair-result" | "98-appledouble-review" => "button 0",
+        // The reports and AppleDouble review put their default first.
+        "92-repair-result" | "98-appledouble-review" | "99-appledouble-report" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -2994,6 +2996,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "98-appledouble-review" {
         return storage::validate_apple_double_review(value);
+    }
+    if scene == "99-appledouble-report" {
+        return storage::validate_apple_double_report(value);
     }
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
@@ -5378,6 +5383,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "64-write-limits"
             | "76-rar-save-review"
             | "98-appledouble-review"
+            | "99-appledouble-report"
             | "100-macos-metadata-choice"
     ) || new_archive_sheet_scene(scene)
     {
@@ -5832,6 +5838,16 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn extraction_report_sheet_defaults_to_done() {
+        let scene = "99-appledouble-report";
+        let sheet =
+            |default: &str, answer: &str| json!({"default_button": default, "answer": answer});
+        assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
+        assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
+        assert!(validate_sheet_buttons(&sheet("Done", "button 1"), scene).is_err());
     }
 
     #[test]

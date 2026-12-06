@@ -3,8 +3,8 @@ CI-only capture of an ArcForge-owned Windows Save dialog or alert.
 Usage: pwsh -NoProfile -File capture_windows_dialog.ps1 -AppProcessId 1234 `
   -Title 'Exact native dialog title' -Output 'C:\capture\save-panel.png'
 An alert (-Kind message-box) must show exactly the -Buttons labels, separated
-by '|', left to right, ending with Cancel or, for a report, OK (the button
-with the IDCANCEL ID either way); the default is the unsaved-changes alert's
+by '|', left to right, ending with Cancel or, for a report, OK or Done (the
+button with the IDCANCEL ID); the default is the unsaved-changes alert's
 Save|Don't Save|Cancel. With -PasswordPrompt the alert is ArcForge's password
 dialog: one secure edit field, and OK and Cancel with the IDOK and IDCANCEL
 IDs, which the helper cancels without typing anything. With -WriteLimits the
@@ -76,9 +76,9 @@ try {
         }
     }
     $AlertLabels = [string[]]$Buttons.Split('|')
-    if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin @('Cancel', 'OK') -or
+    if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin @('Cancel', 'OK', 'Done') -or
         @($AlertLabels | Where-Object { $_.Length -eq 0 -or $_.Length -gt 64 -or $_ -match '\p{Cc}' }).Count -ne 0) {
-        throw 'Buttons must be 1 to 8 nonempty labels separated by |, ending with Cancel or OK.'
+        throw 'Buttons must be 1 to 8 nonempty labels separated by |, ending with Cancel, OK, or Done.'
     }
     if ($PasswordPrompt -and ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'OK|Cancel' -or
         $WaitForExpiry -or $StageChanges -or $OpenAgenda -or $CreationAction)) {
@@ -823,7 +823,7 @@ namespace ArcForge.Capture
                         }
                         completion = !String.IsNullOrEmpty(actionLabel) ? "TaskDialog " + actionLabel :
                             acceptOpen ? "IFileOpenDialog Open" :
-                            dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" :
+                            dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified " + dialog.ButtonLabels[dialog.ButtonLabels.Length - 1] + " button 2)" :
                             "WM_COMMAND/IDCANCEL (verified native Cancel button)";
                         Console.Error.WriteLine("Native capture stage: " + completion);
                         if (!PostMessageW(dialog.Window, message, new UIntPtr(buttonId), nativeButton))

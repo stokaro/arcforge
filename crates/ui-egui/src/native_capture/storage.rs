@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::{ArchiveWorkspace, ReadyScene, Scene, ViewMode, WorkspaceCommand};
+use super::{ArchiveWorkspace, ReadyInputAlert, ReadyScene, Scene, ViewMode, WorkspaceCommand};
 use crate::Appearance;
 use crate::apple_double_view::{Shown, State};
 use crate::{ExtractionScope, ExtractionState, NativeAlertAnswer};
@@ -37,6 +37,7 @@ pub struct ReadyAppleDoubleReport {
     pub permissions_restored: u64,
     pub members: usize,
     pub summary: String,
+    pub alert: ReadyInputAlert,
 }
 
 /// Where the macOS metadata section's heading and summary were drawn this
@@ -160,9 +161,9 @@ impl ArchiveWorkspace {
                     report.error
                 ));
             }
-            if !self.extraction_sheet_settled(context) {
+            let Some(alert) = self.capture_extraction_report_alert() else {
                 return Ok(None);
-            }
+            };
             let summary = crate::extract_into::report_apple_double(report)
                 .ok_or("the extraction report has no AppleDouble members")?;
             let metadata = report
@@ -176,6 +177,7 @@ impl ArchiveWorkspace {
                     permissions_restored: metadata.permissions_restored,
                     members: report.apple_double.len(),
                     summary,
+                    alert: alert.into(),
                 },
             )));
         }
@@ -211,8 +213,7 @@ impl ArchiveWorkspace {
             return Err(format!("{}: {error}", scene.name()));
         }
         if self.extraction.open {
-            // Scene 99's report closes as its OK button closes it.
-            self.close_extraction_sheet();
+            // Wait for the application to process the native Done response.
             return Ok(None);
         }
         let narrow = scene == Scene::MetadataNarrowDark;

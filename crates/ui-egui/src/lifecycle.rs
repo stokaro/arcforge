@@ -51,6 +51,8 @@ pub enum Dismiss {
     Cancel,
     /// A report: OK closes it, and is the default.
     Ok,
+    /// A report the user is done reading.
+    Done,
 }
 
 impl Dismiss {
@@ -58,13 +60,14 @@ impl Dismiss {
         match self {
             Self::Cancel => CANCEL,
             Self::Ok => "OK",
+            Self::Done => "Done",
         }
     }
 }
 
 /// A document alert described without a toolkit, for a shell that shows it
-/// with the platform's own dialog. Every alert ends with Cancel or OK, which
-/// the shell adds in the platform's place; see `Dismiss` for Escape.
+/// with the platform's own dialog. The shell positions each alert's
+/// dismissal button. See `Dismiss` for Escape.
 #[derive(Clone, Debug)]
 pub struct NativeAlert {
     /// The question, such as "Do you want to save the changes you made to
@@ -923,8 +926,10 @@ pub(super) fn rfd_buttons(alert: &NativeAlert) -> Option<MessageButtons> {
         .collect();
     match (alert.dismiss, labels.as_slice()) {
         (Dismiss::Cancel, []) => None,
-        (Dismiss::Ok, []) => Some(MessageButtons::OkCustom(dismiss)),
-        (Dismiss::Ok, [only]) => Some(MessageButtons::OkCancelCustom(dismiss, only.clone())),
+        (Dismiss::Ok | Dismiss::Done, []) => Some(MessageButtons::OkCustom(dismiss)),
+        (Dismiss::Ok | Dismiss::Done, [only]) => {
+            Some(MessageButtons::OkCancelCustom(dismiss, only.clone()))
+        }
         (Dismiss::Cancel, [only]) => Some(MessageButtons::OkCancelCustom(only.clone(), dismiss)),
         (_, [first, second, ..]) if cfg!(target_os = "macos") => Some(
             MessageButtons::YesNoCancelCustom(first.clone(), dismiss, second.clone()),
