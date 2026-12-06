@@ -20,6 +20,7 @@ mod filename_review;
 mod filesystem;
 mod folder_list;
 pub mod gtk_alert;
+mod held_extraction;
 mod help;
 mod jobs;
 mod kdialog;
@@ -431,6 +432,9 @@ struct ExtractionDialog {
     metadata_review: Option<extraction_metadata::Review>,
     metadata_review_unavailable: bool,
     report_presentation: extraction_report::Presentation,
+    /// The review a job waits on with the decoder of a solid archive open.
+    /// Its answer goes to that job.
+    held: Option<held_extraction::Held>,
     /// The worker is checking the destination for the conflict list.
     checking: bool,
     /// A check to submit on the next frame, after the extraction found items
@@ -3192,6 +3196,12 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return;
         }
+        if self.end_held_extraction(reply.ticket) {
+            // The review was closed, and the sheet says so already.
+            self.current = None;
+            self.blocks_selection = false;
+            return;
+        }
         let extracting = self.extraction_active();
         let canceled_extraction_check = self.extraction.checking
             && matches!(
@@ -3910,6 +3920,12 @@ impl ArchiveWorkspace {
     fn cancel_worker(&mut self) {
         if self.file_job_active() {
             self.cancel();
+            return;
+        }
+        // A job waiting on the review is a file operation too: it ends, and
+        // its result is awaited.
+        if self.extraction.held.is_some() {
+            self.release_held_extraction();
             return;
         }
         if let Some(worker) = &mut self.worker {
@@ -4785,6 +4801,8 @@ impl ArchiveWorkspace {
             && self.add_review.is_none()
             && self.cleanup_review.is_none()
             && self.extraction.metadata_review.is_none()
+            // The job holding its decoder for the review still runs.
+            && self.extraction.held.is_none()
             && self.new_archive.is_none()
             && self.write_limits_dialog.is_none()
             && self.mac_metadata_dialog.is_none()
@@ -4801,6 +4819,13 @@ impl ArchiveWorkspace {
             || self.save_review.is_some()
             || self.modal_archive_alert_pending()
         {
+            true
+        } else if let Some(held) = &self.extraction.held {
+            self.error = Some(if held.waiting() {
+                "Choose what to do with the items that exist, or cancel the extraction.".into()
+            } else {
+                "Wait for the extraction to end.".into()
+            });
             true
         } else if self.filename_review.applying {
             self.error =
@@ -4957,7 +4982,13 @@ impl ArchiveWorkspace {
 
     /// Whether an extraction or its check can start now.
     fn can_run_extraction(&self) -> bool {
-        self.workspace_idle() && !self.blocks_selection && !self.source_changed
+        // A job holding its decoder for the review takes the answer itself.
+        let waiting = self
+            .extraction
+            .held
+            .as_ref()
+            .is_some_and(held_extraction::Held::waiting);
+        (waiting || (self.workspace_idle() && !self.blocks_selection)) && !self.source_changed
     }
 
     /// Close the sheet. A conflict list closed this way is cancelled.
@@ -4968,6 +4999,7 @@ impl ArchiveWorkspace {
         self.extraction.open = false;
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
+            self.release_held_extraction();
             self.extraction.state = ExtractionState::Editing;
             self.extraction.request = None;
             self.status = "Extraction cancelled. Nothing was written.".into();
@@ -5082,6 +5114,11 @@ impl ArchiveWorkspace {
     /// Submit the kept extraction request, or a check of its destination.
     /// Returns whether the worker took it.
     fn run_extraction(&mut self, check: bool, context: &egui::Context) -> bool {
+        // A job waiting on the review goes on with the answer.
+        if self.answer_held_extraction(check) {
+            context.request_repaint();
+            return true;
+        }
         let (Some(document), Some(request)) =
             (self.document.clone(), self.extraction.request.clone())
         else {
@@ -5152,6 +5189,7 @@ impl ArchiveWorkspace {
             extract_into::ConflictStep::Stay => {}
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
             extract_into::ConflictStep::Back => {
+                self.release_held_extraction();
                 self.extraction.state = ExtractionState::Editing;
                 self.extraction.request = None;
             }
@@ -5193,6 +5231,10 @@ impl ArchiveWorkspace {
         let sample = match reply.progress {
             jobs::JobProgress::SaveReview(request) => {
                 self.receive_save_review(reply.ticket, *request);
+                return;
+            }
+            jobs::JobProgress::ExtractionReview(request) => {
+                self.receive_extraction_review(reply.ticket, *request);
                 return;
             }
             jobs::JobProgress::Creation(sample) => {

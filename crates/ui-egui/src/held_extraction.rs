@@ -1,0 +1,191 @@
+//! An extraction that holds its decoder open while the user reviews it.
+//!
+//! When an extraction reads the `._` members of a solid 7z or RAR first,
+//! the core keeps the files it decoded on the way, and its stream, and asks
+//! for the review on the job's thread (#578). The job sends the review here
+//! and waits. The workspace shows it as any extraction review, and the
+//! user's answer goes back to the waiting job instead of starting a new
+//! one, which would decode the archive again. Closing the review without an
+//! answer drops the channel: the job ends with nothing written.
+
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::time::Duration;
+
+use arcforge_core::archive::{ArchiveError, CancellationToken, ExtractionPreview, ReviewAnswer};
+
+use super::jobs::{JobProgress, Ticket, check_cancel};
+use super::{ArchiveWorkspace, ExtractionState};
+
+/// A review a job waits on.
+pub(super) struct Request {
+    preview: ExtractionPreview,
+    answer: SyncSender<ReviewAnswer>,
+}
+
+/// The review the workspace shows for a job that waits on it.
+pub(super) struct Held {
+    ticket: Ticket,
+    /// `None` once the review was closed without an answer: the job is
+    /// ending, and the workspace waits for its result before anything else.
+    answer: Option<SyncSender<ReviewAnswer>>,
+}
+
+impl Held {
+    /// Whether the job still waits for the answer.
+    pub(super) fn waiting(&self) -> bool {
+        self.answer.is_some()
+    }
+}
+
+/// Send `preview` to the workspace and wait for the answer, on the job's
+/// thread. Cancel, or a review closed without an answer, ends the job.
+pub(super) fn review(
+    preview: ExtractionPreview,
+    cancel: &CancellationToken,
+    progress: &(dyn Fn(JobProgress) + Send + Sync),
+) -> Result<ReviewAnswer, ArchiveError> {
+    check_cancel(cancel)?;
+    let (answer, incoming) = mpsc::sync_channel(1);
+    progress(JobProgress::ExtractionReview(Box::new(Request {
+        preview,
+        answer,
+    })));
+    wait(&incoming, cancel)
+}
+
+fn wait(
+    incoming: &Receiver<ReviewAnswer>,
+    cancel: &CancellationToken,
+) -> Result<ReviewAnswer, ArchiveError> {
+    const POLL: Duration = Duration::from_millis(100);
+    loop {
+        check_cancel(cancel)?;
+        match incoming.recv_timeout(POLL) {
+            Ok(answer) => {
+                check_cancel(cancel)?;
+                return Ok(answer);
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err(ArchiveError::Cancelled),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+impl ArchiveWorkspace {
+    /// Show the review a job waits on, as the review of a finished check.
+    pub(super) fn receive_extraction_review(&mut self, ticket: Ticket, request: Request) {
+        // Anything else drops the request, and the job ends.
+        if self.current != Some(ticket)
+            || !self.extraction_active()
+            || self.extraction.request.is_none()
+            || self.extraction.held.is_some()
+        {
+            return;
+        }
+        self.extraction.held = Some(Held {
+            ticket,
+            answer: Some(request.answer),
+        });
+        self.apply_extraction_preview(request.preview);
+    }
+
+    /// Give the waiting job the kept request's options: extract with them,
+    /// or check again when `check`. Returns whether the job took them.
+    pub(super) fn answer_held_extraction(&mut self, check: bool) -> bool {
+        let Some(held) = &self.extraction.held else {
+            return false;
+        };
+        let (Some(document), Some(request), Some(answer)) =
+            (&self.document, &self.extraction.request, &held.answer)
+        else {
+            return false;
+        };
+        if self.current != Some(held.ticket) || !Arc::ptr_eq(document, &request.document) {
+            self.release_held_extraction();
+            return false;
+        }
+        let options = request.options.clone();
+        let checking_metadata = check && options.preserve_metadata;
+        let answer = answer.send(if check {
+            ReviewAnswer::Review(options)
+        } else {
+            ReviewAnswer::Extract(options)
+        });
+        if answer.is_err() {
+            self.release_held_extraction();
+            return false;
+        }
+        // The job is an ordinary running extraction again.
+        self.extraction.held = None;
+        self.status = if checking_metadata {
+            "Preparing the extraction review…"
+        } else if check {
+            "Checking which items already exist…"
+        } else {
+            "Checking extraction names and destination…"
+        }
+        .into();
+        self.error = None;
+        self.extraction.checking = check;
+        self.extraction.state = ExtractionState::Running {
+            progress: None,
+            cancel_requested: false,
+        };
+        true
+    }
+
+    /// Close the held review without an answer: the job ends, canceled,
+    /// with nothing written and its stage removed. The workspace waits for
+    /// its result, as for any canceled file operation.
+    pub(super) fn release_held_extraction(&mut self) {
+        let Some(held) = &mut self.extraction.held else {
+            return;
+        };
+        if held.answer.take().is_none() {
+            return;
+        }
+        if self.current == Some(held.ticket) {
+            if let Some(worker) = &mut self.worker {
+                worker.cancel();
+            }
+        } else {
+            self.extraction.held = None;
+        }
+    }
+
+    /// Whether `ticket`'s result is that of a job whose review was closed,
+    /// which has nothing more to show. Its review is gone in any case.
+    pub(super) fn end_held_extraction(&mut self, ticket: Ticket) -> bool {
+        match &self.extraction.held {
+            Some(held) if held.ticket == ticket => {
+                let released = !held.waiting();
+                self.extraction.held = None;
+                released
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_job_waits_for_the_answer_and_ends_when_the_review_closes() {
+        let cancel = CancellationToken::new();
+        let (answer, incoming) = mpsc::sync_channel(1);
+        let options = arcforge_core::archive::ExtractionOptions::default();
+        answer.send(ReviewAnswer::Extract(options.clone())).unwrap();
+        assert_eq!(
+            wait(&incoming, &cancel).unwrap(),
+            ReviewAnswer::Extract(options)
+        );
+        drop(answer);
+        assert_eq!(wait(&incoming, &cancel), Err(ArchiveError::Cancelled));
+        let (_answer, incoming) = mpsc::sync_channel(1);
+        cancel.cancel();
+        assert_eq!(wait(&incoming, &cancel), Err(ArchiveError::Cancelled));
+    }
+}

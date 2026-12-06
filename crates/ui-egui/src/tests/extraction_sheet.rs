@@ -1103,3 +1103,180 @@ fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
     assert_eq!(alert.default_label(), "Done");
     assert!(!workspace.workspace_idle());
 }
+
+/// A solid RAR in `fixture` whose `._` member comes after a large file,
+/// and an existing folder `out` beside it that holds an older copy of that
+/// file. Returns the large file's data.
+fn solid_rar_with_member(fixture: &mut Fixture) -> (Vec<u8>, PathBuf) {
+    use arcforge_core::archive::rar::RarWriteOptions;
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive_encrypted,
+        plan_new_archive_inputs,
+    };
+    let big: Vec<u8> = (0..2 * 1024 * 1024)
+        .map(|at| b"solid stream text\n"[at % 18])
+        .collect();
+    let items = fixture.directory.join("items");
+    fs::create_dir_all(items.join("Notes")).unwrap();
+    fs::create_dir_all(items.join("__MACOSX/Notes")).unwrap();
+    fs::write(items.join("Notes/a.txt"), &big).unwrap();
+    fs::write(items.join("__MACOSX/Notes/._a.txt"), b"just a file").unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        &[items.join("Notes"), items.join("__MACOSX")],
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    fixture.path = fixture.directory.join("solid.rar");
+    create_archive_encrypted(
+        &inputs,
+        &fixture.path,
+        &CreateOptions {
+            format: CreateFormat::Rar(RarWriteOptions {
+                solid: true,
+                ..RarWriteOptions::default()
+            }),
+            ..CreateOptions::default()
+        },
+        None,
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let out = folder(fixture);
+    fs::create_dir(out.join("Notes")).unwrap();
+    fs::write(out.join("Notes/a.txt"), b"old").unwrap();
+    (big, out)
+}
+
+/// Leave out macOS metadata and extract everything into `out` itself, so
+/// the member is read first and the large file is in the way.
+fn review_into(workspace: &mut ArchiveWorkspace, out: &Path, context: &egui::Context) {
+    workspace.apple_double_choice = AppleDoubleChoice::Skip;
+    workspace.review_extraction_parent(ExtractionScope::All, out.to_path_buf(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    start_default_extraction(workspace, context);
+    until_held(workspace);
+}
+
+/// Run the job until it ends or waits on a review.
+fn until_held(workspace: &mut ArchiveWorkspace) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while workspace.current.is_some() && workspace.extraction.held.is_none() {
+        workspace.poll();
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (big, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    review_into(&mut workspace, &out, &context);
+    // The job holds what it decoded while the list waits for choices.
+    let job = workspace.current.expect("the job waits on the list");
+    assert!(workspace.extraction.held.is_some());
+    assert!(!workspace.workspace_idle());
+    assert!(workspace.can_run_extraction());
+    let list = conflicts(&mut workspace);
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(list.item(0).path, "Notes/a.txt");
+    assert_eq!(names(&out), ["Notes"]);
+    assert_eq!(names(&out.join("Notes")), ["a.txt"]);
+    let text = frame(&mut workspace);
+    assert!(text.contains("Nothing has been written yet"), "{text}");
+
+    conflicts(&mut workspace).apply_to_all(ConflictChoice::KeepBoth);
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    finish_job(&mut workspace);
+    let report = report(&workspace);
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.kept_both.len(), 1);
+    assert!(workspace.extraction.held.is_none());
+    assert!(workspace.workspace_idle());
+    assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+    let kept = keep_both_name("a", ".txt");
+    assert_eq!(fs::read(out.join("Notes").join(kept)).unwrap(), big);
+    assert_eq!(
+        fs::read(out.join("__MACOSX/Notes/._a.txt")).unwrap(),
+        b"just a file"
+    );
+}
+
+#[test]
+fn closing_a_held_conflict_list_ends_its_job_with_nothing_written() {
+    for step in [ConflictStep::Back, ConflictStep::Dismiss] {
+        let mut fixture = Fixture::new(b"unused.txt");
+        let (_, out) = solid_rar_with_member(&mut fixture);
+        let context = egui::Context::default();
+        let mut workspace = open(&fixture);
+        review_into(&mut workspace, &out, &context);
+        assert!(workspace.extraction.held.is_some(), "{step:?}");
+        workspace.apply_conflict_step(step, &context);
+        // Nothing else starts until the job has ended and removed its stage.
+        assert!(!workspace.workspace_idle(), "{step:?}");
+        assert!(!workspace.can_run_extraction(), "{step:?}");
+        finish_job(&mut workspace);
+        assert!(workspace.extraction.held.is_none(), "{step:?}");
+        assert!(workspace.workspace_idle(), "{step:?}");
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert_eq!(names(&out), ["Notes"]);
+        assert_eq!(names(&out.join("Notes")), ["a.txt"]);
+
+        // The next extraction is a job of its own. The member read for the
+        // closed list is known now, so nothing is held for this one.
+        if step == ConflictStep::Back {
+            extract(&mut workspace, &context);
+            assert!(workspace.extraction.held.is_none());
+            conflicts(&mut workspace).apply_to_all(ConflictChoice::Skip);
+            workspace.apply_conflict_step(ConflictStep::Extract, &context);
+            finish_job(&mut workspace);
+            assert_eq!(report(&workspace).skipped.len(), 1);
+            assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+        }
+    }
+}
+
+#[test]
+fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (big, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.apple_double_choice = AppleDoubleChoice::Skip;
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    workspace.start_extraction(&context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    until_held(&mut workspace);
+    let job = workspace.current.expect("the job waits on the list");
+    conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
+    workspace.extract_with_choices(&context);
+    until_held(&mut workspace);
+    assert_eq!(workspace.current, Some(job));
+
+    let copied_name = keep_both_name("a", ".txt");
+    let alert = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .expect("the metadata review")
+        .native_alert(&out, workspace.appearance, false);
+    assert!(alert.detail.contains(&copied_name), "{}", alert.detail);
+    let copied = out.join("Notes").join(copied_name);
+    assert!(!copied.exists());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    finish_job(&mut workspace);
+    assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(copied).unwrap(), big);
+    assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+}
