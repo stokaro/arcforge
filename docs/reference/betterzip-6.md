@@ -1053,6 +1053,12 @@ alert and row menu on macOS 26, Windows and Linux; list text in both
 appearances is [measured against each platform's own
 list](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
 
+On Plasma Wayland, a live Breeze palette change updates the KWin title bar
+and, in Follow System Style, the workspace. An explicit Light choice keeps
+the workspace light through later system changes. The selected file and
+its Inspector preview stay in place.
+[Live Plasma appearance replay](../../screenshots/plasma-live-appearance/README.md)
+
 The dark palette uses the macOS dark system colors: window and sidebar
 backgrounds near (30, 30, 30) to (44, 44, 46), labels at (223, 223, 225),
 secondary labels at (160, 160, 165), and the system green (48, 209, 88) and
