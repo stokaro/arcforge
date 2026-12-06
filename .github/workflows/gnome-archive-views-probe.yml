@@ -61,6 +61,7 @@ jobs:
             ${{ runner.temp }}/gnome-archive-views/*.log
             ${{ runner.temp }}/gnome-archive-views/*/replay.json
             ${{ runner.temp }}/gnome-archive-views/*/*-selection.png
+            ${{ runner.temp }}/gnome-archive-views/*/*-name-failure.png
             ${{ runner.temp }}/gnome-archive-views/*/failure.png
             ${{ runner.temp }}/gnome-archive-views/*/wayland-client.log
           retention-days: 7

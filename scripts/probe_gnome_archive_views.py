@@ -34,17 +34,24 @@ def drawn_word(output, appearance, expected):
     frame = output / "last-frame.png"
     subprocess.run(["import", "-window", "root", str(frame)], check=True, timeout=6)
     adjust = ["-negate"] if appearance == "dark" else []
-    png = subprocess.check_output([
-        "convert", str(frame), "-colorspace", "gray", *adjust, "-resize", "150%", "png:-",
-    ], timeout=6)
-    report = subprocess.run(
-        ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"], input=png,
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=8,
-    )
-    for row in csv.DictReader(report.stdout.decode().splitlines(), delimiter="\t"):
-        if row["text"].casefold() == expected.casefold():
-            return tuple(round((int(row[start]) + int(row[size]) / 2) / 1.5)
-                         for start, size in (("left", "width"), ("top", "height")))
+    # Limit recognition to the archive contents on the fixed nested desktop.
+    # This leaves out the Inspector, path bar, and files sidebar.
+    left, top = 470, 233
+    for threshold in (65, 75):
+        png = subprocess.check_output([
+            "convert", str(frame), "-crop", f"394x476+{left}+{top}", "+repage",
+            "-colorspace", "gray", *adjust, "-resize", "200%", "-threshold", f"{threshold}%", "png:-",
+        ], timeout=6)
+        report = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"], input=png,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=8,
+        )
+        matches = [row for row in csv.DictReader(report.stdout.decode().splitlines(), delimiter="\t")
+                   if row["text"].casefold() == expected.casefold()]
+        if len(matches) == 1:
+            row = matches[0]
+            return (left + round((int(row["left"]) + int(row["width"]) / 2) / 2),
+                    top + round((int(row["top"]) + int(row["height"]) / 2) / 2))
     return None
 
 
@@ -109,6 +116,19 @@ def replay(application, output, source, appearance):
         def point_for(name):
             return wait(f"the painted name {name}", lambda: drawn_word(output, appearance, name))
 
+        def verify_icon_input(point, description, outcome, twice=False):
+            pointer_click(point, twice=twice)
+            try:
+                wait(f"{description} from the name", outcome)
+                return "name"
+            except AssertionError:
+                capture(output, f"{description}-name-failure")
+                # The icon is immediately above its name. Test it separately
+                # so a working icon cannot mask a broken name hit target.
+                pointer_click((point[0], point[1] - 35), twice=twice)
+                wait(f"{description} from the icon", outcome)
+                return "icon-only"
+
         try:
             workspace = wait("initial archive window focus and geometry", lambda: (
                 state if (state := focused(ARCHIVE)) and state["window_geometry"] else None
@@ -131,7 +151,12 @@ def replay(application, output, source, appearance):
                     wait(f"{label} shows the folder at the archive root", lambda: node(FOLDER, role))
                     folder_point = point_for(FOLDER)
                     selection["folder_click"] = {"point": folder_point, "double": label == "Icons"}
-                    pointer_click(folder_point, twice=label == "Icons")
+                    if label == "Icons":
+                        selection["folder_input"] = verify_icon_input(
+                            folder_point, "open-folder", lambda: node(row_name, role), twice=True,
+                        )
+                    else:
+                        pointer_click(folder_point)
                 wait(f"{label} exposes the entry", lambda: node(row_name, role))
                 entry_point = point_for(row_name)
                 selection["row_label"] = row_name
@@ -140,7 +165,12 @@ def replay(application, output, source, appearance):
                     assert entry_point[0] > folder_point[0], "The child was not drawn to the right of its parent"
 
                 assert not selected(row_name, role), f"{row_name} was selected before its pointer click"
-                pointer_click(entry_point)
+                if label == "Icons":
+                    selection["file_input"] = verify_icon_input(
+                        entry_point, "select-file", lambda: selected(row_name, role),
+                    )
+                else:
+                    pointer_click(entry_point)
                 wait(f"the selected {label} entry", lambda: selected(row_name, role))
                 capture(output, f"{slug}-selection")
 
@@ -167,6 +197,8 @@ def replay(application, output, source, appearance):
 
             assert fixture.read_bytes() == original
             result["archive_unchanged"] = True
+            icons = result["views"]["Icons"]
+            assert icons["folder_input"] == icons["file_input"] == "name", icons
             result["status"] = "passed"
         except Exception as error:
             result["reason"] = str(error)
