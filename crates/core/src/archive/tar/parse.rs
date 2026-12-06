@@ -237,12 +237,27 @@ pub(super) struct Member {
     /// name goes in the last, the only one GNU tar reads.
     pub pax_headers: u32,
     pub warnings: Vec<String>,
-    /// For a regular file named `._name` whose data is AppleDouble that
-    /// holds only metadata, what it carries: macOS metadata, when a member
-    /// `name` is beside it. The listing reads such a member as it passes
-    /// its data; anything else in it makes it an ordinary file.
+    /// For a regular file named `._name`, what the listing found in its
+    /// data as it passed it: AppleDouble that holds only metadata, which
+    /// is macOS metadata when a member `name` is beside it, or why it is an
+    /// ordinary file.
     #[serde(default)]
-    pub apple_double: Option<apple_double::AppleDoubleSummary>,
+    pub apple_double: Option<ListedAppleDouble>,
+}
+
+/// What the listing found in a regular file named `._name`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub(super) enum ListedAppleDouble {
+    /// AppleDouble that holds only metadata, and what it carries.
+    Metadata(apple_double::AppleDoubleSummary),
+    /// Its data does not start with the AppleDouble header.
+    NoHeader,
+    /// It starts with the header but is larger than a member read as
+    /// metadata.
+    TooLarge,
+    /// It starts with the header but holds something else too, or is
+    /// damaged: why.
+    NotMetadata(String),
 }
 
 impl Member {
@@ -1634,7 +1649,9 @@ pub(super) fn list(
         let end = member.end_offset();
         let mut left = end - input.position();
         let complete = (|| {
-            if apple_double_name(&member)
+            if apple_double_name(&member) && member.size < HEADER_PEEK {
+                member.apple_double = Some(ListedAppleDouble::NoHeader);
+            } else if apple_double_name(&member)
                 && input.position() == member.data_offset
                 && left >= HEADER_PEEK
             {
@@ -1643,27 +1660,29 @@ pub(super) fn list(
                     return Err(truncated(member.header_offset));
                 }
                 left -= HEADER_PEEK;
-                member.apple_double =
-                    if apple_double::has_header(&peek) && member.size <= apple_double::MAX_BYTES {
-                        // The whole member, to check that it holds nothing
-                        // but metadata.
-                        let mut data = peek.to_vec();
-                        let rest = member.size - HEADER_PEEK;
-                        data.resize(
-                            usize::try_from(member.size)
-                                .map_err(|_| truncated(member.header_offset))?,
-                            0,
-                        );
-                        if input.read_full(&mut data[peek.len()..])? as u64 != rest {
-                            return Err(truncated(member.header_offset));
-                        }
-                        left -= rest;
-                        apple_double::parse(&data)
-                            .ok()
-                            .map(|metadata| metadata.summary())
-                    } else {
-                        None
-                    };
+                member.apple_double = Some(if !apple_double::has_header(&peek) {
+                    ListedAppleDouble::NoHeader
+                } else if member.size > apple_double::MAX_BYTES {
+                    ListedAppleDouble::TooLarge
+                } else {
+                    // The whole member, to check that it holds nothing
+                    // but metadata.
+                    let mut data = peek.to_vec();
+                    let rest = member.size - HEADER_PEEK;
+                    data.resize(
+                        usize::try_from(member.size)
+                            .map_err(|_| truncated(member.header_offset))?,
+                        0,
+                    );
+                    if input.read_full(&mut data[peek.len()..])? as u64 != rest {
+                        return Err(truncated(member.header_offset));
+                    }
+                    left -= rest;
+                    match apple_double::parse(&data) {
+                        Ok(metadata) => ListedAppleDouble::Metadata(metadata.summary()),
+                        Err(reason) => ListedAppleDouble::NotMetadata(reason.to_owned()),
+                    }
+                });
             }
             while left > 0 {
                 let step = left.min(input.skip_step());

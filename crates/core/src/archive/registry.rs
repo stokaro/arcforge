@@ -513,12 +513,11 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
-    /// What `entry`, named like an AppleDouble file (`._name`), carries
-    /// when the provider read it while listing the archive, as a TAR does:
-    /// `Some(None)` when it does not hold only AppleDouble metadata. `None`
-    /// leaves the check to [`super::check_apple_double`], which reads it
-    /// through a stream when something needs it.
-    fn apple_double_checked(&self, _entry: EntryId) -> Option<Option<super::AppleDoubleSummary>> {
+    /// What `entry`, named like an AppleDouble file (`._name`), holds
+    /// when the provider read it while listing the archive, as a TAR does.
+    /// `None` leaves the check to [`super::check_apple_double`], which
+    /// reads it through a stream when something needs it.
+    fn apple_double_checked(&self, _entry: EntryId) -> Option<super::AppleDoubleContent> {
         None
     }
 

@@ -19,7 +19,7 @@ use same_file::Handle;
 use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
 use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
 use super::super::{
-    AppleDoubleSummary, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
+    AppleDoubleContent, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveStream, CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy,
     FormatDetail, ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview,
     SkipReason, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
@@ -27,7 +27,7 @@ use super::super::{
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
-use super::parse::{self, End, Listing, Member, MemberKind};
+use super::parse::{self, End, ListedAppleDouble, Listing, Member, MemberKind};
 
 /// The file as it was opened, to notice a change before reading it again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -81,9 +81,8 @@ pub(super) struct TarSession {
     pub targets: std::collections::HashMap<EntryId, usize>,
     /// Entries with nothing to create, and why.
     pub skips: std::collections::HashMap<EntryId, SkipReason>,
-    /// The members whose data holds only AppleDouble metadata, as the
-    /// listing read them, with what each carries.
-    pub apple_double: std::collections::HashMap<EntryId, AppleDoubleSummary>,
+    /// What the listing found in each regular file named `._name`.
+    pub apple_double: std::collections::HashMap<EntryId, ListedAppleDouble>,
     pub revision: String,
     /// Why a save cannot keep everything the archive holds.
     pub edit_blocker: Option<String>,
@@ -336,8 +335,22 @@ impl ArchiveSession for TarSession {
 
     /// The listing read every `._` member that starts with the AppleDouble
     /// header, so any other answer is no.
-    fn apple_double_checked(&self, entry: EntryId) -> Option<Option<AppleDoubleSummary>> {
-        Some(self.apple_double.get(&entry).cloned())
+    fn apple_double_checked(&self, entry: EntryId) -> Option<AppleDoubleContent> {
+        Some(match self.apple_double.get(&entry) {
+            Some(ListedAppleDouble::Metadata(summary)) => AppleDoubleContent::Metadata {
+                summary: summary.clone(),
+            },
+            Some(ListedAppleDouble::NoHeader) => AppleDoubleContent::NotAppleDouble,
+            Some(ListedAppleDouble::TooLarge) => AppleDoubleContent::TooLarge,
+            Some(ListedAppleDouble::NotMetadata(reason)) => AppleDoubleContent::NotMetadata {
+                reason: reason.clone(),
+            },
+            // The listing did not read its data: a link, or a member stored
+            // in a form whose data the listing passes without reading.
+            None => AppleDoubleContent::NotMetadata {
+                reason: "it is not stored as a plain file".into(),
+            },
+        })
     }
 
     /// `tar -r` and `tar -u` append members; extracting writes each over

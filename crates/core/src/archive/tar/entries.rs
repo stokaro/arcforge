@@ -6,14 +6,13 @@ use std::fmt::Write as _;
 
 use super::super::stream::StreamFormat;
 use super::super::{
-    AppleDoubleSummary, ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId,
-    EntryKind, EntryLink, FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail,
-    ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
-    OpenProgressSink, SkipReason,
+    ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind, EntryLink,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance,
+    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, SkipReason,
 };
 use super::TarVariant;
 use super::header::HeaderFormat;
-use super::parse::{Listing, Member, MemberKind, NameSource, Role};
+use super::parse::{ListedAppleDouble, Listing, Member, MemberKind, NameSource, Role};
 use super::pax::Timestamp;
 
 /// What the listing shows, and which member each entry is.
@@ -29,9 +28,8 @@ pub(super) struct Built {
     pub targets: HashMap<EntryId, usize>,
     /// Entries with nothing to create, and why extraction skips them.
     pub skips: HashMap<EntryId, SkipReason>,
-    /// The members whose data the listing found to hold only AppleDouble
-    /// metadata, with what each carries.
-    pub apple_double: HashMap<EntryId, AppleDoubleSummary>,
+    /// What the listing found in each regular file named `._name`.
+    pub apple_double: HashMap<EntryId, ListedAppleDouble>,
     pub warnings: Vec<String>,
     /// Some name is neither UTF-8 nor declared UTF-8.
     pub legacy_names: bool,
@@ -226,8 +224,7 @@ pub(super) fn build(
     // Hard links without data, resolved once every entry is known.
     let mut links: Vec<HardLink> = Vec::new();
     let mut skips = HashMap::new();
-    // Regular files named `._name` whose data holds only AppleDouble
-    // metadata.
+    // What the listing found in each regular file named `._name`.
     let mut apple_double = HashMap::new();
     let mut displays: HashMap<String, EntryId> = HashMap::new();
     let mut folded: HashMap<String, EntryId> = HashMap::new();
@@ -368,11 +365,11 @@ pub(super) fn build(
             name,
         };
         by_name.insert(stored.to_vec(), id);
-        if let Some(summary) = &member.apple_double
+        if let Some(found) = &member.apple_double
             && entry.kind == EntryKind::File
             && entry.link.is_none()
         {
-            apple_double.insert(id, summary.clone());
+            apple_double.insert(id, found.clone());
         }
         entries.push(entry);
         data.push(data_member);

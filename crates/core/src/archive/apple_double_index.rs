@@ -334,18 +334,7 @@ impl ArchiveSnapshot {
 
     fn apple_double_content(&self, id: EntryId) -> AppleDoubleContent {
         if let Some(checked) = self.session.apple_double_checked(id) {
-            return match checked {
-                Some(summary) => AppleDoubleContent::Metadata { summary },
-                None if self
-                    .entry(id)
-                    .is_some_and(|entry| entry.size > format::MAX_BYTES) =>
-                {
-                    AppleDoubleContent::TooLarge
-                }
-                None => AppleDoubleContent::NotMetadata {
-                    reason: "it does not hold only AppleDouble metadata".into(),
-                },
-            };
+            return checked;
         }
         if let Some(content) = self
             .apple_double_state

@@ -411,14 +411,14 @@ fn every_format_associates_the_same_members() {
             );
             // An orphan is inspectable but has nothing to apply to.
             assert_eq!(snapshot.apple_double(lonely.entry_id), None);
+            // A `._` file without the header is not AppleDouble data in
+            // every format, a TAR's listing included.
             let plain = snapshot.apple_double_member(plain.entry_id).unwrap();
-            if !listed {
-                assert_eq!(
-                    plain.content,
-                    AppleDoubleContent::NotAppleDouble,
-                    "{context}"
-                );
-            }
+            assert_eq!(
+                plain.content,
+                AppleDoubleContent::NotAppleDouble,
+                "{context}"
+            );
             assert_eq!(snapshot.apple_double(plain.entry_id), None);
         }
     }
