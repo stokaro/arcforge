@@ -37,7 +37,7 @@ def drawn_word(output, appearance, expected):
     # Limit recognition to the archive contents on the fixed nested desktop.
     # This leaves out the Inspector, path bar, and files sidebar.
     left, top = 470, 233
-    for threshold in (65, 75):
+    for threshold in (60, 65, 75):
         png = subprocess.check_output([
             "convert", str(frame), "-crop", f"394x476+{left}+{top}", "+repage",
             "-colorspace", "gray", *adjust, "-resize", "200%", "-threshold", f"{threshold}%", "png:-",
@@ -175,14 +175,19 @@ def replay(application, output, source, appearance):
                 capture(output, f"{slug}-selection")
 
                 subprocess.run(["wl-copy", "--clear"], check=True, timeout=4)
+                wait("cleared system clipboard", lambda: clipboard() is None)
                 key("space")
                 preview = wait(f"the detached {label} Preview", lambda: focused(preview_title))
                 assert preview["surface"] != workspace["surface"]
                 wait("the UTF-8 preview tab", lambda: node("Text (UTF-8)"))
                 key("ctrl+a")
+                capture(output, f"{slug}-preview-selection")
+                assert focused(preview_title), "Preview lost focus before copying its selection"
                 key("ctrl+c")
-                wait(f"the checked {label} clipboard", lambda: clipboard() == payload)
-                selection["clipboard_bytes"] = len(payload)
+                observed = wait(f"the changed {label} clipboard", clipboard)
+                selection["clipboard_bytes"] = len(observed)
+                selection["clipboard_sha256"] = hashlib.sha256(observed).hexdigest()
+                assert observed == payload, f"{label} copied different bytes"
                 key("Escape")
                 wait(f"focus restored after {label} Preview", lambda: (
                     focused(ARCHIVE) == workspace and window(preview_title) is None
