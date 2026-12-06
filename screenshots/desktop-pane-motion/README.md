@@ -182,3 +182,11 @@ it advanced to 53.5 points. The longest pixel-buffer acquisition in that
 interval took 42.1 ms. The repeated positions establish a hold in the
 captured composition. Whether the app, the hosted renderer, or scheduling
 caused the hold, and whether it is visible on physical Retina, remain open.
+
+### Matching composed frames to the application layout
+
+The [frame identity replay](macos-retina-frame-identity/README.md) connects
+each observed first pane change to the width laid out by the application.
+In the slowest traced Inspector opening, the Metal present call returned
+in 1.1 ms. ScreenCaptureKit still saw the preceding surface for 18 complete
+frames before observing the submitted frame 466 ms after the call returned.
