@@ -9,13 +9,14 @@
 //! Replace, Skip and Keep Both. ArcForge does both: the sheet proposes the
 //! placement, and nothing is written while an existing item has no action.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use arcforge_core::archive::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveEntry,
-    BlockReason, ConflictChoice, ExistingKind, ExtractionOptions, ExtractionPreview,
-    ExtractionReport, OutputAction, Placement, PreviewItem, escape_display,
+    BlockReason, ConflictChoice, EntryId, EntryKind, ExistingKind, ExtractionOptions,
+    ExtractionPreview, ExtractionReport, OutputAction, Placement, PreviewItem, SEQUESTERED_FOLDER,
+    escape_display,
 };
 
 use super::jobs::PreparedDocument;
@@ -117,9 +118,59 @@ pub(super) fn is_output(
             && !entry.name.display.ends_with("/._."))
 }
 
+/// The folders of the `__MACOSX` tree that extraction leaves out, as the
+/// core's plan does: unless `apple_double` keeps the members as files, a
+/// folder there that holds a member read as metadata and no file that is
+/// written is not an output.
+pub(super) fn metadata_folders(
+    document: &PreparedDocument,
+    apple_double: AppleDoubleChoice,
+) -> BTreeSet<EntryId> {
+    if apple_double == AppleDoubleChoice::Keep {
+        return BTreeSet::new();
+    }
+    let sequestered = |path: &str| {
+        path == SEQUESTERED_FOLDER
+            || path
+                .strip_prefix(SEQUESTERED_FOLDER)
+                .is_some_and(|rest| rest.starts_with('/'))
+    };
+    let entries = || {
+        document
+            .snapshot
+            .entries
+            .iter()
+            .filter(|entry| !document.edits.removed.contains(&entry.id))
+            .map(|entry| (entry, entry.name.display.trim_end_matches('/')))
+            .filter(|(_, path)| sequestered(path))
+    };
+    let mut held = BTreeSet::new();
+    let mut written = BTreeSet::new();
+    for (entry, path) in entries() {
+        if document.snapshot.apple_double(entry.id).is_some() {
+            held.insert(path);
+        } else if entry.kind != EntryKind::Directory {
+            written.insert(path);
+        }
+    }
+    let under = |set: &BTreeSet<&str>, folder: &str| {
+        let prefix = format!("{folder}/");
+        set.range(prefix.as_str()..)
+            .next()
+            .is_some_and(|path| path.starts_with(&prefix))
+    };
+    entries()
+        .filter(|(entry, path)| {
+            entry.kind == EntryKind::Directory && under(&held, path) && !under(&written, path)
+        })
+        .map(|(entry, _)| entry.id)
+        .collect()
+}
+
 /// The top-level outputs of the whole archive, or of the selected rows. The
 /// scan ends at the second distinct name. AppleDouble members count as
-/// [`is_output`] says.
+/// [`is_output`] says, and the folders [`metadata_folders`] finds do not
+/// count.
 pub(super) fn top_level<'a>(
     document: &'a PreparedDocument,
     paths: impl IntoIterator<Item = &'a str>,
@@ -148,12 +199,14 @@ pub(super) fn top_level<'a>(
         }
     };
     let single = if all {
+        let metadata = metadata_folders(document, apple_double);
         document
             .snapshot
             .entries
             .iter()
             .filter(|entry| !document.edits.removed.contains(&entry.id))
             .filter(|entry| is_output(document, entry, apple_double))
+            .filter(|entry| !metadata.contains(&entry.id))
             .all(|entry| check(&entry.name.display))
     } else {
         paths.into_iter().all(&mut check)

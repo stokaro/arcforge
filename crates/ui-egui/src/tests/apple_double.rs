@@ -703,3 +703,67 @@ fn the_metadata_capture_scenes_show_their_section_in_view() {
     assert_eq!(file.layout.no_matching_item, None);
     assert_eq!(file.inspector_width, item.inspector_width);
 }
+
+/// A ZIP that Finder or `ditto --sequesterRsrc` made of one folder holds
+/// its metadata in `__MACOSX`. Once the members are read, that tree writes
+/// nothing unless they are kept as files, so Automatic placement puts the
+/// one folder directly in the chosen folder, as the core's plan does.
+#[test]
+fn a_sequestered_metadata_tree_is_not_an_item_for_placement() {
+    use crate::ExtractionScope;
+    use crate::extract_into::TopLevel;
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, unhex(SEQUESTERED)).unwrap();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    let document = workspace.document.clone().unwrap();
+    let names: Vec<&str> = document
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert!(names.contains(&"__MACOSX/"), "{names:?}");
+    let members: Vec<EntryId> = document
+        .snapshot
+        .entries
+        .iter()
+        .filter(|entry| document.snapshot.apple_double_member(entry.id).is_some())
+        .map(|entry| entry.id)
+        .collect();
+    arcforge_core::archive::check_apple_double(
+        &document.snapshot,
+        members,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &Default::default(),
+    )
+    .unwrap();
+    // The core's plan with the system's choice agrees.
+    let plan = arcforge_core::archive::plan_extraction(
+        &document.snapshot,
+        &arcforge_core::archive::ExtractionSelection::All,
+        &Default::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(plan.single_top_level.as_deref(), Some("Notes"));
+    for choice in [AppleDoubleChoice::Apply, AppleDoubleChoice::Skip] {
+        workspace.apple_double_choice = choice;
+        assert_eq!(
+            workspace.extraction_top_level(ExtractionScope::All),
+            TopLevel::One {
+                name: "Notes".into(),
+                folder: true
+            },
+            "{choice:?}"
+        );
+    }
+    workspace.apple_double_choice = AppleDoubleChoice::Keep;
+    assert_eq!(
+        workspace.extraction_top_level(ExtractionScope::All),
+        TopLevel::Several
+    );
+}

@@ -4923,9 +4923,15 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return extract_into::TopLevel::Nothing;
         };
+        let metadata = if scope == ExtractionScope::All {
+            BTreeSet::new()
+        } else {
+            extract_into::metadata_folders(document, self.apple_double_choice)
+        };
         let entries = self
             .selected_entries
             .iter()
+            .filter(|id| !metadata.contains(id))
             .filter_map(|id| document.entry(*id))
             .filter(|entry| extract_into::is_output(document, entry, self.apple_double_choice))
             .map(|entry| entry.name.display.as_str());

@@ -258,6 +258,8 @@ operation starts; a canceled read keeps nothing and can be started again.
   counted.
 - Until its members are read, the desktop counts a ZIP, 7z or RAR member as
   an item when it decides whether **Automatic** placement needs a new folder.
+  Once they are read, a `__MACOSX` folder that holds only metadata is not an
+  item, as it writes nothing, unless Keep as ._ Files is chosen.
 - Creating an archive writes no AppleDouble files, and extraction never
   changes the archive. Removing the files from a ZIP is
   [portable cleanup](zip-browser.md#portable-cleanup), a separate edit.
