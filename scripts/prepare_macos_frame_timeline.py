@@ -17,6 +17,12 @@ def span(line, label, root="true"):
             indentation + f'let _timeline = frame_timeline::span({root}, "{label}");\n' + line)
 
 
+def mark(line, label, root):
+    indentation = line[:len(line) - len(line.lstrip())]
+    return (indentation + '#[cfg(target_os = "macos")]\n' +
+            indentation + f'if {root} {{ frame_timeline::mark("{label}", None); }}\n' + line)
+
+
 def instrument(root, path, replacements):
     file = root / path
     text = file.read_text()
@@ -77,6 +83,11 @@ def main(root):
     ])
     instrument(root, "vendor/eframe/src/native/wgpu_integration.rs", [
         (
+            '                log::trace!("request_repaint_callback: {info:?}");\n',
+            mark('                log::trace!("request_repaint_callback: {info:?}");\n',
+                 "repaint_enqueued", "info.viewport_id == ViewportId::ROOT"),
+        ),
+        (
             "        let mut shared = self.shared.borrow_mut();\n        shared.painter.destroy();\n",
             '        #[cfg(target_os = "macos")]\n'
             '        frame_timeline::flush("eframe");\n'
@@ -108,6 +119,33 @@ def main(root):
         (
             "                window,\n            );\n\n            for action in viewport.actions_requested.drain(..) {\n",
             "                window,\n                )\n            };\n\n            for action in viewport.actions_requested.drain(..) {\n",
+        ),
+    ])
+    root_window = ("self.winit_app.window_id_from_viewport_id(egui::ViewportId::ROOT)"
+                   " == Some(window_id)")
+    instrument(root, "vendor/eframe/src/native/run.rs", [
+        (
+            "    fn exiting(&mut self, event_loop: &ActiveEventLoop) {\n"
+            "        // On Mac, Cmd-Q we get here",
+            "    fn exiting(&mut self, event_loop: &ActiveEventLoop) {\n"
+            '        #[cfg(target_os = "macos")]\n'
+            '        frame_timeline::flush("event-loop");\n'
+            "        // On Mac, Cmd-Q we get here",
+        ),
+        (
+            "                        window.request_redraw();\n",
+            mark("                        window.request_redraw();\n", "redraw_requested",
+                 "self.winit_app.window_id_from_viewport_id(egui::ViewportId::ROOT) == Some(*window_id)"),
+        ),
+        (
+            "                    let current_pass_nr = self\n",
+            mark("                    let current_pass_nr = self\n", "repaint_received",
+                 "viewport_id == egui::ViewportId::ROOT"),
+        ),
+        (
+            "                    self.windows_redraw_deadlines.remove(&window_id);\n",
+            mark("                    self.windows_redraw_deadlines.remove(&window_id);\n",
+                 "native_redraw_delivered", root_window),
         ),
     ])
     instrument(root, "vendor/egui-wgpu/src/winit.rs", [

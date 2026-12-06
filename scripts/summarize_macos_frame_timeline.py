@@ -5,6 +5,11 @@ from pathlib import Path
 import sys
 
 
+EVENT_LOOP_PHASES = (
+    "repaint_enqueued", "repaint_received", "redraw_requested", "native_redraw_delivered",
+)
+
+
 def milliseconds(seconds):
     return round(seconds * 1000, 3)
 
@@ -23,10 +28,13 @@ def map_to_unix(report):
     return convert, milliseconds(drift)
 
 
-def read_trace(folder):
+def read_trace(folder, require_event_loop=False):
     events = []
     calibrations = {}
-    for component in ("appkit", "workspace", "eframe", "metal"):
+    components = ["appkit", "workspace", "eframe", "metal"]
+    if require_event_loop or (folder / "event-loop.tsv").is_file():
+        components.append("event-loop")
+    for component in components:
         with (folder / f"{component}.tsv").open() as file:
             calibration = dict(line.rstrip().split("=", 1) for line in (next(file), next(file), next(file)))
             calibrations[component] = {key: int(value) for key, value in calibration.items()}
@@ -43,10 +51,21 @@ def read_trace(folder):
                     "widths": (tuple(float(event[key]) for key in ("files_points", "inspector_points"))
                                if event["files_points"] else None),
                 })
-    if any(not any(event["phase"] == phase for event in events) for phase in (
-            "redraw", "metal_present", "laid_out_widths", "appkit_toggle_files", "appkit_toggle_inspector")):
+    required_phases = ("redraw", "metal_present", "laid_out_widths", "appkit_toggle_files", "appkit_toggle_inspector")
+    if require_event_loop:
+        required_phases += EVENT_LOOP_PHASES
+    if any(not any(event["phase"] == phase for event in events) for phase in required_phases):
         raise ValueError("The traced run omitted a required render or pane phase")
     return sorted(events, key=lambda event: event["start"]), calibrations
+
+
+def longest_spans(events, start, end):
+    overlapping = [event for event in events if event["start"] <= end and event["end"] >= start]
+    return [
+        {"phase": event["phase"], "ms": round((event["end"] - event["start"]) / 1e6, 3),
+         "start_before_interval_ms": round((start - event["start"]) / 1e6, 3)}
+        for event in sorted(overlapping, key=lambda event: event["end"] - event["start"], reverse=True)[:12]
+    ]
 
 
 def transition_sample(step, frames, to_unix, ticks, events):
@@ -60,7 +79,10 @@ def transition_sample(step, frames, to_unix, ticks, events):
         if abs(width - last_width) >= 0.5:
             changed.append(index)
             last_width = width
-    sample = {"pane": step["pane"], "opened": step["opened"]}
+    sample = {"pane": step["pane"], "opened": step["opened"],
+              "click_to_first_composed_change_ms": (
+                  milliseconds(active[changed[0]]["presentation"] - step["inputTime"]) if changed else None
+              )}
     if events:
         phase = "appkit_toggle_files" if pane == 0 else "appkit_toggle_inspector"
         clicked = to_unix(step["inputTime"])
@@ -69,10 +91,16 @@ def transition_sample(step, frames, to_unix, ticks, events):
             sample["click_to_appkit_ms"] = round((dispatch - clicked) / 1e6, 3)
             endpoint = to_unix(step["inputTime"] + step["endpointPresentedMs"] / 1000)
             sample["endpoint_presented_ms"] = step["endpointPresentedMs"]
+            sample["phases_before_dispatch"] = longest_spans(events, clicked, dispatch)
             sample["present_calls_returned_after_dispatch"] = sum(
                 event["phase"] == "metal_present" and dispatch <= event["end"] <= endpoint + 20_000_000
                 for event in events
             )
+            sample["first_stage_after_dispatch_ms"] = {
+                phase: next((round((event["start"] - dispatch) / 1e6, 3) for event in events
+                             if event["phase"] == phase and dispatch <= event["start"] <= endpoint), None)
+                for phase in (*EVENT_LOOP_PHASES, "redraw", "metal_acquire", "metal_present")
+            }
 
     if len(changed) < 2:
         return sample
@@ -94,20 +122,20 @@ def transition_sample(step, frames, to_unix, ticks, events):
     })
     if events:
         overlapping = [event for event in events if event["start"] <= end and event["end"] >= start]
-        sample["phase_spans"] = [
-            {"phase": event["phase"], "ms": round((event["end"] - event["start"]) / 1e6, 3),
-             "start_before_hold_ms": round((start - event["start"]) / 1e6, 3)}
-            for event in sorted(overlapping, key=lambda event: event["end"] - event["start"], reverse=True)[:12]
-        ]
+        sample["phase_spans"] = longest_spans(overlapping, start, end)
         sample["redraw_starts_inside"] = sum(event["phase"] == "redraw" and start <= event["start"] <= end for event in events)
         sample["present_calls_returned_inside"] = sum(event["phase"] == "metal_present" and start <= event["end"] <= end for event in events)
         sample["layout_widths_inside"] = [
             event["widths"][pane] for event in overlapping if event["widths"] is not None
         ]
+        sample["event_loop_inside_ms"] = {
+            phase: [round((event["start"] - start) / 1e6, 3) for event in overlapping if event["phase"] == phase]
+            for phase in EVENT_LOOP_PHASES
+        }
     return sample
 
 
-def main(root):
+def main(root, require_event_loop=False):
     results = {}
     for folder in sorted(root.glob("trial-*")):
         report_path = folder / "motion.json"
@@ -119,7 +147,7 @@ def main(root):
             to_unix, drift = map_to_unix(report)
             ticks = json.loads((folder / "heartbeat.json").read_text())["ticks"]
             traced = folder.name.endswith("-traced")
-            events, calibrations = read_trace(folder) if traced else ([], {})
+            events, calibrations = read_trace(folder, require_event_loop) if traced else ([], {})
             holds = [transition_sample(step, report["frames"], to_unix, ticks, events)
                      for step in report["transitions"]]
             results[folder.name] = {
@@ -145,4 +173,4 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), "--require-event-loop" in sys.argv[2:])
