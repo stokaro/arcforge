@@ -146,3 +146,41 @@ scrolling. [Shared workspace verification](https://github.com/stokaro/arcforge/i
 | The archive regained focus and reports 14 exported records | [Dark](plasma-nested/dark/05-export-completed.png) |
 
 [Measured results](plasma-nested/results.json)
+
+## Compact application menus on GNOME and Plasma Wayland
+
+The replay used the clean [release-profile packages](https://github.com/stokaro/arcforge/actions/runs/47659551831)
+from main at `ae685e2856078b961948fcae3425125bb2de8340` and the synthetic
+`workspace-demo.zip`. It verified the package checksum and build manifest
+before launch. GNOME Shell 46.0 and Mutter 46.2 ran on Ubuntu 24.04.5
+ARM64. Plasma and KWin 6.6.7 ran on Ubuntu 26.04.1 x64. Both nested
+Wayland sessions reported 1× scale. The replay requested a 900 × 660
+client area and sent 14 app zoom-in steps. The original frames include
+the compositor's window decoration and desktop. The Plasma session kept
+a light window frame in the dark application capture.
+
+In each appearance, the replay selected `README.txt` and opened File,
+Edit, View, Go, and Help by keyboard. Down reached Settings, Search in
+Files, Customize toolbar, and Command availability in their respective
+menus. Go displayed four disabled commands while the file was selected
+at the archive root and the session had no navigation history. Escape
+closed each menu. All four replays retained the file selection and the
+source ZIP bytes.
+
+| Desktop | Light File menu | Dark View menu | Reports |
+| --- | --- | --- | --- |
+| GNOME | [Settings focused](inventory/gnome/light/file-last-command.png) | [Customize toolbar focused](inventory/gnome/dark/view-last-command.png) | [Light](inventory/gnome/light/replay.json), [dark](inventory/gnome/dark/replay.json) |
+| Plasma | [Settings focused](inventory/plasma/light/file-last-command.png) | [Customize toolbar focused](inventory/plasma/dark/view-last-command.png) | [Light](inventory/plasma/light/replay.json), [dark](inventory/plasma/dark/replay.json) |
+
+The observer recorded 22 File, 7 Edit, 17 View, and 7 Help focus stops
+on GNOME. On Plasma it recorded 18, 7, 16, and 7 respectively. Five
+submenu headings still need focus confirmation on this Plasma package:
+Open recent, Extract, Export listing, Update from disk, and Appearance.
+The earlier Plasma replay above covers opening Open recent and Export
+listing on its own package. Enabled Go commands remain outside this
+replay's fixture.
+
+[Replay workflow](https://github.com/stokaro/arcforge/blob/a7cbd8dd4efdf8be54dbd9ce32209e9eb99fdffc/.github/workflows/wayland-compact-menu-inventory.yml)
+· [GNOME original evidence](https://github.com/stokaro/arcforge/actions/runs/47685266381/artifacts/16003060453)
+· [Plasma original evidence](https://github.com/stokaro/arcforge/actions/runs/47685266381/artifacts/16003126299)
+· [Shared workspace verification](https://github.com/stokaro/arcforge/issues/475)
