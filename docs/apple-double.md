@@ -214,7 +214,9 @@ The inspector shows what a member holds, decoded, in two places
   AppleDouble keeps the kind of its extension and its preview. Its File tab
   shows **Metadata for “name”** with **Show “name”**, or **No matching
   item**, or the members that compete with it, then the metadata. The Hex
-  tab and the detached preview show its raw bytes.
+  tab and the detached preview show its raw bytes, and Open and Open With
+  give another app a temporary copy of its exact bytes, whatever the
+  extraction choice.
 
 The metadata is listed in groups: Finder info, field by field with each
 field's bytes; each extended attribute with its exact name, its form (text,

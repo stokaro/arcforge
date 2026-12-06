@@ -414,8 +414,29 @@ pub fn plan_extraction(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
+    plan_with_apple_double(
+        snapshot,
+        selection,
+        AppleDoubleChoice::default(),
+        limits,
+        cancel,
+    )
+}
+
+/// [`plan_extraction`] with `apple_double` deciding what AppleDouble
+/// members become.
+pub(crate) fn plan_with_apple_double(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    apple_double: AppleDoubleChoice,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ExtractionPlan, ArchiveError> {
     let started = Instant::now();
-    let layout = Layout::default();
+    let layout = Layout {
+        apple_double,
+        ..Layout::default()
+    };
     let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
     let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     let mut stream_limits = limits.stream.clone();
