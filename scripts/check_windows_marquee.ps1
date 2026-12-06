@@ -20,7 +20,10 @@ if (-not [IO.File]::Exists($Application) -or [IO.Path]::GetFileName($Application
 $null = New-Item -ItemType Directory -Path $Output
 $PortableHome = Join-Path $Output 'settings'
 $null = New-Item -ItemType Directory -Path $PortableHome
-[IO.File]::WriteAllText((Join-Path $PortableHome 'settings.json'), '{"appearance":"light","window":{"width":880,"height":540}}')
+$Appearance = $env:ARCFORGE_PROBE_APPEARANCE
+if ($Appearance -notin @('light', 'dark')) { throw 'Set the probe appearance to light or dark.' }
+@{ appearance = $Appearance; window = @{ width = 900; height = 540 } } |
+    ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PortableHome 'settings.json') -Encoding utf8
 
 Add-Type -AssemblyName System.Drawing.Common
 Add-Type -AssemblyName UIAutomationClient
@@ -60,6 +63,9 @@ public sealed class ArcForgeMarquee
     const uint GetClientAreaAnimation = 0x1042, SetClientAreaAnimation = 0x1043;
     const uint SendSettingChange = 0x0002;
     const int MotionSampleHeight = 15;
+    // The native 120-DPI workspace reference shows these exact hairline colors.
+    static readonly int Divider = Environment.GetEnvironmentVariable("ARCFORGE_PROBE_APPEARANCE") == "dark"
+        ? unchecked((int)0xff3c3c3c) : unchecked((int)0xffbebebe);
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
@@ -410,7 +416,6 @@ public sealed class ArcForgeMarquee
 
     static int[] ReadPaneWidths(Bitmap bitmap, int row)
     {
-        const int Divider = unchecked((int)0xffbebebe);
         int[] widths = new int[2];
         for (int x = 1; x < bitmap.Width - 1; x++)
         {
@@ -855,6 +860,8 @@ try {
     }
     [ordered]@{
         status = $Report.Status
+        appearance = $Appearance
+        source_fixtures_unchanged = $true
         reason = $Report.Reason
         source_commit = $env:GITHUB_SHA
         os_version = [Environment]::OSVersion.Version.ToString()

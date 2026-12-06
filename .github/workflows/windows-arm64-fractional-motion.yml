@@ -1,0 +1,94 @@
+name: Verify Windows ARM64 pane motion and selection at 125 percent
+
+on:
+  push:
+    branches: [probe/windows-arm64-fractional-motion-478]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      SOURCE: 1e46f9365e5c6dc2dfc2ca9669affb5ee3812f13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the current main package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:SOURCE HEAD -- apps crates xtask Cargo.toml Cargo.lock rust-toolchain.toml vendor scripts/generate_ui_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'The probe changed product source or the fixture.' }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download 47620050121 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Package download failed.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidence = Get-Content -LiteralPath (Join-Path $dist "$bundle.evidence.json") -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The Windows package hash does not match the recorded bundle.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $package = Join-Path $dist $bundle
+          $info = Get-Content -LiteralPath (Join-Path $package 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($info.source_commit -ne $env:SOURCE -or $info.source_dirty -or $info.target -ne $env:TARGET) {
+            throw 'The Windows package does not match the pinned main source.'
+          }
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath $package -Destination $captureDirectory
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Select 125 percent in Windows Display Settings
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'motion-125-scale.json'
+          ./scripts/probe_windows_motion_scale.ps1 -Report $path -Percent 125
+          $result = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          if ($result.status -ne 'observed-target-dpi' -or $result.after_dpi -ne 120) {
+            throw 'Windows did not apply 120 DPI to a new per-monitor window.'
+          }
+          Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
+      - name: Replay real marquee drags and pane transitions in both appearances
+        run: ./scripts/probe_windows_motion_display.ps1
+      - name: Restore and verify the original Windows scale
+        if: always()
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'motion-125-scale.json'
+          if (-not (Test-Path -LiteralPath $path)) { exit 0 }
+          $result = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          if ($result.before_dpi -and $result.before_dpi -ne 120) {
+            $restore = Join-Path $env:RUNNER_TEMP 'motion-125-restored-scale.json'
+            ./scripts/probe_windows_motion_scale.ps1 -Report $restore -Percent ([int]($result.before_dpi * 100 / 96))
+            $verified = Get-Content -Raw -LiteralPath $restore | ConvertFrom-Json
+            if ($verified.after_dpi -ne $result.before_dpi) { throw 'The original DPI was not restored.' }
+          }
+      - name: Upload the native Windows frames and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-arm64-motion-at-125-percent
+          path: |
+            ${{ runner.temp }}/motion-125-windows/**/*.png
+            ${{ runner.temp }}/motion-125-windows/**/marquee.json
+            ${{ runner.temp }}/motion-125-windows/**/*.log
+            ${{ runner.temp }}/motion-125-*.json
+            ${{ runner.temp }}/package/*.evidence.json
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
