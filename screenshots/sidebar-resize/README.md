@@ -705,3 +705,59 @@ three frames. The original input desktop was restored after the replay.
 [13-stage measurements](windows-arm64-reversible-dividers/divider.json) ·
 [Bundle manifest](windows-arm64-reversible-dividers/application-build-info.json) ·
 [Full artifact](https://github.com/stokaro/arcforge/actions/runs/47197445267/artifacts/15769728323)
+
+### Windows 11 ARM64 at 125 percent
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47623773668/job/146000495878)
+used the checksum-verified [development bundle](https://github.com/stokaro/arcforge/actions/runs/47620050121/artifacts/15975298528)
+from clean main `1e46f9365e5c6dc2dfc2ca9669affb5ee3812f13`. The
+[probe source](https://github.com/stokaro/arcforge/tree/21ed87b70feb96f1040828ccd77676ba11292207)
+exercised Windows 11 build 26200. Windows Display Settings selected
+125 percent, and the ArcForge window measured 120 DPI in both appearances.
+The original 1182 × 739 pixel frames include the Windows caption buttons
+and window borders. ArcForge ran on a temporary Win32 input desktop using
+Glow and the pinned software OpenGL driver.
+
+1. Launch the packaged app without an archive and with separate portable
+   preferences per appearance. Start with both panes open.
+2. Drag the Files divider inward, cross the collapse threshold, and reverse
+   direction before releasing. Confirm the pane reopens while the button
+   remains down. Collapse it again and release. Repeat for Inspector.
+3. After each release, click the pane's toolbar toggle and compare the width
+   with the initial frame. The opposite divider must stay still throughout.
+
+Both appearances produced the same measurements. The observer checked the
+primary button state and pointer coordinates during the held stages. All 13
+stages per appearance kept the opposite divider fixed. In the reviewed
+frames the caption and toolbar stay readable, the workspace uses the freed
+width, and the restored panes retain the complete Files footer and empty
+Inspector message.
+
+| Measured stage | Files | Inspector |
+| --- | ---: | ---: |
+| Inward resize while held | 237 px | 380 px |
+| Collapsed before release | 0 px | 0 px |
+| Reversed while still held | 243 px | 398 px |
+| Released after a second collapse | 0 px | 0 px |
+| Reopened from the toolbar | 275 px | 412 px |
+
+| Native frame | Light | Dark |
+| --- | --- | --- |
+| Both panes initially open | [Open](windows-arm64-125-reversible-dividers/light/01-open.png) | [Open](windows-arm64-125-reversible-dividers/dark/01-open.png) |
+| Files collapsed while held | [Closed](windows-arm64-125-reversible-dividers/light/02-files-closed-while-held.png) | [Closed](windows-arm64-125-reversible-dividers/dark/02-files-closed-while-held.png) |
+| Inspector collapsed while held | [Closed](windows-arm64-125-reversible-dividers/light/03-inspector-closed-while-held.png) | [Closed](windows-arm64-125-reversible-dividers/dark/03-inspector-closed-while-held.png) |
+| Files reopened under the same press | [Reversed](windows-arm64-125-reversible-dividers/light/04-files-reversed-while-held.png) | [Reversed](windows-arm64-125-reversible-dividers/dark/04-files-reversed-while-held.png) |
+| Inspector reopened under the same press | [Reversed](windows-arm64-125-reversible-dividers/light/05-inspector-reversed-while-held.png) | [Reversed](windows-arm64-125-reversible-dividers/dark/05-inspector-reversed-while-held.png) |
+| Both original widths restored | [Restored](windows-arm64-125-reversible-dividers/light/06-restored.png) | [Restored](windows-arm64-125-reversible-dividers/dark/06-restored.png) |
+
+Windows restored the original input desktop, display mode (1024 × 768),
+and 96 DPI. [Light measurements](windows-arm64-125-reversible-dividers/light/divider.json) ·
+[Dark measurements](windows-arm64-125-reversible-dividers/dark/divider.json) ·
+[Display mode](windows-arm64-125-reversible-dividers/display.json) ·
+[Applied scale](windows-arm64-125-reversible-dividers/scale.json) ·
+[Restored scale](windows-arm64-125-reversible-dividers/scale-restored.json) ·
+[Bundle evidence](windows-arm64-125-reversible-dividers/package.json) ·
+[Original capture artifact](https://github.com/stokaro/arcforge/actions/runs/47623773668/artifacts/15975939318)
+
+The [loaded archive replay](../desktop-marquee/README.md#windows-11-arm64-at-125-percent)
+covers outside-window marquee release and toolbar animation settings at the same scale.
