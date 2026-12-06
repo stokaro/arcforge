@@ -187,7 +187,35 @@ pub fn available_memory() -> Option<u64> {
         test_memory::count();
         return bytes;
     }
+    #[cfg(feature = "native-capture")]
+    if let Some(bytes) = capture_memory::get() {
+        return Some(bytes);
+    }
     arcforge_platform_fs::available_memory()
+}
+
+/// Maintainer captures only: the memory available that every check in the
+/// process sees, so a capture shows the memory alerts whatever the machine
+/// has. Packages never enable the feature.
+#[cfg(feature = "native-capture")]
+pub mod capture_memory {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// No amount set: the platform measures.
+    const MEASURED: u64 = u64::MAX;
+
+    static AVAILABLE: AtomicU64 = AtomicU64::new(MEASURED);
+
+    /// Report `bytes` available from now on, or with `None`, what the
+    /// platform measures again.
+    pub fn set(bytes: Option<u64>) {
+        AVAILABLE.store(bytes.unwrap_or(MEASURED), Ordering::Relaxed);
+    }
+
+    pub(super) fn get() -> Option<u64> {
+        let bytes = AVAILABLE.load(Ordering::Relaxed);
+        (bytes != MEASURED).then_some(bytes)
+    }
 }
 
 /// Tests set the available memory that checks on this thread see.

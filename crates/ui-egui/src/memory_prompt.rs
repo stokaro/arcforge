@@ -139,6 +139,16 @@ impl ArchiveWorkspace {
         self.memory_prompt.is_some()
     }
 
+    /// The memory alert once it is on screen, for the capture's observers.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_memory_alert(&self) -> Option<NativeAlert> {
+        let prompt = self
+            .memory_prompt
+            .as_ref()
+            .filter(|prompt| prompt.alert.is_some())?;
+        Some(alert(prompt.needed, prompt.limit, self.appearance))
+    }
+
     pub(super) fn service_memory_prompt<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
         &mut self,
         parent: &W,

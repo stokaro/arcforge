@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 default = []
-native-capture = []
+native-capture = ["arcforge-core/native-capture"]
 
 [dependencies]
 arcforge-core.workspace = true

@@ -1714,6 +1714,22 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(failure.status);
         }
+        ReadyScene::MemoryAlert(alert) => {
+            value["archive_open"] = json!(true);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(alert.archive_name);
+            value["snapshot_id"] = json!(alert.snapshot_id);
+            // The key the Windows and Linux observers read the buttons from.
+            value["memory_alert"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
+                "actions": alert.actions,
+                "kind": alert.kind,
+                "dismiss": alert.dismiss,
+            });
+            value["workspace_status"] = json!(alert.status);
+            value["workspace_error"] = json!(alert.error);
+        }
         ReadyScene::ScannedInfo(info) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(info.snapshot_id);
@@ -2042,6 +2058,39 @@ mod tests {
         let recorded: Value = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(recorded["snapshot_id"], "open-tar-snapshot");
         assert_eq!(recorded["archive_name"], "Field Notes.tar.gz");
+    }
+
+    #[test]
+    fn the_memory_alert_records_its_question_and_buttons_for_the_observers() {
+        use arcforge_ui_egui::native_capture::ReadyMemoryAlert;
+
+        let ready = ReadyScene::MemoryAlert(ReadyMemoryAlert {
+            archive_name: "Long Window.zst".into(),
+            snapshot_id: "snapshot".into(),
+            question: "Allow ArcForge to use 514 MiB of memory?".into(),
+            detail: "Decoding this archive needs 514 MiB of memory.".into(),
+            actions: vec!["Continue".into()],
+            kind: "warning",
+            dismiss: "Cancel",
+            status: "“Long Window.zst” could not be tested.".into(),
+            error: Some("decoding needs 514 MiB of memory".into()),
+        });
+        let metadata = scene_metadata(Scene::MemoryAlert, &ready, &egui::Context::default(), None);
+        let encoded = serde_json::to_vec(&metadata).unwrap();
+        let recorded: Value = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(recorded["scene"], "108-memory-alert");
+        assert_eq!(recorded["archive_open"], true);
+        assert_eq!(recorded["archive_name"], "Long Window.zst");
+        assert_eq!(recorded["memory_alert"]["actions"], json!(["Continue"]));
+        assert_eq!(
+            recorded["memory_alert"]["question"],
+            "Allow ArcForge to use 514 MiB of memory?"
+        );
+        assert_eq!(recorded["memory_alert"]["dismiss"], "Cancel");
+        assert_eq!(
+            recorded["workspace_error"],
+            "decoding needs 514 MiB of memory"
+        );
     }
 
     #[test]

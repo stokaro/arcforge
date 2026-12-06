@@ -816,6 +816,8 @@ pub struct ArchiveWorkspace {
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
+    #[cfg(feature = "native-capture")]
+    capture_memory: native_capture::MemoryCapture,
     /// Scene 80 has opened the self-extracting RAR.
     #[cfg(feature = "native-capture")]
     capture_sfx_open_requested: bool,
@@ -1142,6 +1144,8 @@ impl ArchiveWorkspace {
             capture_search_hold: None,
             #[cfg(feature = "native-capture")]
             capture_preparation_hold: None,
+            #[cfg(feature = "native-capture")]
+            capture_memory: Default::default(),
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
             #[cfg(feature = "native-capture")]

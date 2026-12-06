@@ -13,6 +13,7 @@ use crate::{Options, Result};
 
 #[path = "../../tests/support/many_entries.rs"]
 mod many_entries;
+mod memory;
 mod native_dialog;
 mod native_menu;
 mod native_workspace;
@@ -79,8 +80,14 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("86-missing-volume-alert", None),
     ("96-split-zip-missing", None),
     ("97-split-zip-damaged", None),
+    // Scene 107 opens a file that needs more memory than the capture says
+    // is available, from the empty window, and leaves it empty.
+    ("107-memory-open-alert", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
+    // Scene 108 opens that file in place of scene 65's archive and tests
+    // it; scene 46 closes it.
+    ("108-memory-alert", None),
     ("46-test-damaged-alert", None),
     ("47-before-add", None),
     ("64-write-limits", None),
@@ -158,7 +165,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
 const PROCESS_DEADLINE: Duration = Duration::from_secs(300);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
-/// did not open, a test that found damage, a password prompt, a question
+/// did not open, a test that found damage, more memory than is available,
+/// a password prompt, a question
 /// about temporary copies, a setting's choices, or a RAR set's check and a
 /// RAR's repair.
 pub(super) fn alert_scene(scene: &str) -> bool {
@@ -174,6 +182,8 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
+            | "107-memory-open-alert"
+            | "108-memory-alert"
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "48-add-review"
@@ -748,6 +758,7 @@ fn capture(
     fs::create_dir(&storage_directory)?;
     let storage_fixtures = storage::Fixtures::write(&storage_directory)?;
     evidence["split_zip_and_appledouble_fixtures"] = storage_fixtures.evidence();
+    evidence["memory_fixture"] = memory::write_fixture(&storage_directory)?;
     let volume_hashes = write_volume_fixtures(root, directory)?;
     evidence["volume_set_fixture"] = json!({
         "folder": VOLUME_FOLDER,
@@ -1650,6 +1661,8 @@ fn capture(
     }
     evidence["tar_fixture"]["unchanged_after_capture"] = json!(true);
     storage_fixtures.verify_after_capture(&storage_directory)?;
+    memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
+    evidence["memory_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["split_zip_and_appledouble_fixtures"]["inputs_preserved"] = json!(true);
     evidence["split_zip_and_appledouble_fixtures"]["extracted_files_verified"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
@@ -3017,6 +3030,12 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if matches!(scene, "96-split-zip-missing" | "97-split-zip-damaged") {
         return storage::validate_split_zip_failure(value, scene);
+    }
+    if scene == "107-memory-open-alert" {
+        return memory::validate_open_alert(value);
+    }
+    if scene == "108-memory-alert" {
+        return memory::validate_alert(value);
     }
     if scene == "98-appledouble-review" {
         return storage::validate_apple_double_review(value);
@@ -5443,6 +5462,8 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
+            | "107-memory-open-alert"
+            | "108-memory-alert"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
