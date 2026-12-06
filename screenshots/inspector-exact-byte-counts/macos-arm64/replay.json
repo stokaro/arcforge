@@ -1,0 +1,22 @@
+{
+  "architecture" : "arm64",
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "crc_status_exposed" : false,
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "entry_bytes" : 281346,
+  "entry_dimensions" : [
+    3200,
+    2400
+  ],
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "source_commit" : "03fd7b5ab1f3725990becfea4e79231a156e4a4e",
+  "status" : "passed",
+  "workspace_points" : [
+    1280,
+    800
+  ]
+}

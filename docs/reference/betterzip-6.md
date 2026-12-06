@@ -671,9 +671,12 @@ side by side, it places the label above the value. The stacked card reduces
 its side margins as needed to fit whole label words. Values wrap to the
 available width. The File tab accounts for the taller card when sizing a
 prepared preview and keeps the existing preview floor. The ordinary
-Inspector retains its aligned, single-line rows.
+Inspector keeps its labels and values aligned side by side. Size and
+Compressed wrap when needed to show the exact byte counts. The File tab
+reserves room for the added lines before laying out the preview.
 [Compact Inspector captures](../../screenshots/compact-inspector-properties/README.md) ·
 [Whole-word caption captures](../../screenshots/compact-inspector-property-labels/README.md) ·
+[Exact byte count captures](../../screenshots/inspector-exact-byte-counts/README.md) ·
 [Windows responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/responsive-design)
 
 **Compact archive overview.** Archive info and Archive metadata use the
