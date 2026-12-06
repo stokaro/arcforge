@@ -13,10 +13,10 @@ use crate::archive::sevenz::SevenZipWriteOptions;
 use crate::archive::tar::TarWriteOptions;
 use crate::archive::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, AppleDoubleSummary,
-    ArchiveLimits, ArchivePassword, AttributeSize, ConflictChoice, CreateFormat, CreateOptions,
-    ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection, FilenamePolicy,
-    InputLimits, NewArchiveEncryption, Placement, SkipReason, create_archive_encrypted,
-    extract_archive_with, open_archive, plan_new_archive_inputs, preview_extraction,
+    ArchiveLimits, ArchivePassword, AttributeSize, CreateFormat, CreateOptions, ExtractionLimits,
+    ExtractionOptions, ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits,
+    NewArchiveEncryption, SkipReason, create_archive_encrypted, extract_archive_with, open_archive,
+    plan_new_archive_inputs, preview_extraction,
 };
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -654,6 +654,7 @@ fn a_selection_brings_its_members_only_when_they_are_applied() {
 #[cfg(target_os = "macos")]
 #[test]
 fn metadata_follows_the_outputs_after_conflicts_are_resolved() {
+    use crate::archive::{ConflictChoice, Placement};
     for kind in [Kind::Zip, Kind::Rar { solid: true }] {
         let folder = Folder::new();
         let sources = write_items(&folder, true);
