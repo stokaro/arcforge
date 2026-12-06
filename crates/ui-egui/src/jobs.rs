@@ -1019,14 +1019,14 @@ impl PreparedPreview {
     ) -> Result<Self, ArchiveError> {
         check_cancel(cancel)?;
         let pdf = super::preview_pdf::recognizes(&preview.bytes);
-        let decoded = super::preview_image::decode(&preview.bytes, name);
+        let decoded = super::preview_image::decode(&preview.bytes, name, cancel);
         let (image, image_error) = match decoded {
             Some(Ok(image)) => (Some(Arc::new(image)), None),
             Some(Err(error)) => (None, Some(error)),
             None => (None, None),
         };
-        // Pixel decoding is bounded but not preemptible. Discard a cancelled
-        // result before preparing or delivering any UI presentation.
+        // The reduced JPEG decoder checks cancellation during decoding. Other image
+        // decoders may finish their bounded work before we discard the result.
         check_cancel(cancel)?;
         let text = preview.text();
         let text_rows = text
