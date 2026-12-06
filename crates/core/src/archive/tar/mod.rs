@@ -386,7 +386,9 @@ pub(super) fn open(
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);
             if rest > 0 && listing.damage.is_none() {
-                listing.trailing_data |= !zeros_to_end(&mut input, after, rest)?;
+                let entries = listing.members.len() as u64;
+                listing.trailing_data |=
+                    !zeros_to_end(&mut input, (after, rest), entries, &mut report)?;
             }
             (listing, None, input.bytes_read(), 0)
         }
@@ -518,10 +520,17 @@ const TRAILING_PIECE: u64 = 1024 * 1024;
 /// lose it. The tail is read in pieces to its end, or to its first byte
 /// that is not zero (#543), under the open's read budget: a script's read
 /// limit or a background budget the tail passes stops the open there, as
-/// any other read past it does, rather than calling zeros data.
-fn zeros_to_end(input: &mut FileInput, after: u64, rest: u64) -> Result<bool, ArchiveError> {
+/// any other read past it does, rather than calling zeros data. Each read
+/// checks for Cancel, and progress goes on with the `entries` listed.
+fn zeros_to_end(
+    input: &mut FileInput,
+    (after, rest): (u64, u64),
+    entries: u64,
+    report: parse::ListProgress<'_>,
+) -> Result<bool, ArchiveError> {
     let mut piece = vec![0; rest.min(TRAILING_PIECE) as usize];
     let mut offset = after;
+    let mut reported = after;
     let end = after + rest;
     while offset < end {
         let length = (end - offset).min(TRAILING_PIECE) as usize;
@@ -530,9 +539,16 @@ fn zeros_to_end(input: &mut FileInput, after: u64, rest: u64) -> Result<bool, Ar
             return Ok(false);
         }
         offset += length as u64;
+        if offset - reported >= TRAILING_REPORT_EVERY {
+            report(offset, entries);
+            reported = offset;
+        }
     }
     Ok(true)
 }
+
+/// How often the check of a long tail reports progress, in bytes.
+const TRAILING_REPORT_EVERY: u64 = 4 * TRAILING_PIECE;
 
 #[allow(clippy::too_many_arguments)]
 fn finish_open(

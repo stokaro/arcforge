@@ -267,6 +267,63 @@ fn opening_reports_progress_and_stops_when_canceled() {
     );
 }
 
+/// The zeros after the end marker are read to the end of the file (#543):
+/// progress goes on through them, and Cancel stops the check there.
+#[test]
+fn checking_a_long_tail_of_zeros_reports_progress_and_stops_when_canceled() {
+    use super::super::input::{FileInput, ReadBudget};
+
+    let folder = Folder::new();
+    let path = folder.write("tail.bin", b"");
+    let (after, rest) = (512, 16 << 20);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    file.set_len(after + rest).unwrap();
+    let input = |cancel: &CancellationToken| {
+        FileInput::new(
+            file.try_clone().unwrap(),
+            after + rest,
+            ReadBudget {
+                max_read: u64::MAX,
+                read_limit: "read".into(),
+                deadline: None,
+                time_limit: "time".into(),
+                cancel: cancel.clone(),
+            },
+        )
+        .unwrap()
+    };
+
+    let mut reports = Vec::new();
+    let zeros = super::super::zeros_to_end(
+        &mut input(&CancellationToken::new()),
+        (after, rest),
+        7,
+        &mut |bytes, entries| reports.push((bytes, entries)),
+    )
+    .unwrap();
+    assert!(zeros);
+    let step = 4 << 20;
+    assert_eq!(
+        reports,
+        (1..=4)
+            .map(|piece| (after + piece * step, 7))
+            .collect::<Vec<_>>()
+    );
+
+    let cancel = CancellationToken::new();
+    let mut reads = input(&cancel);
+    let error = super::super::zeros_to_end(&mut reads, (after, rest), 7, &mut |_, _| {
+        cancel.cancel();
+    })
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::Cancelled), "{error:?}");
+    assert_eq!(reads.bytes_read(), step);
+}
+
 #[test]
 fn a_spilled_index_lives_in_a_session_folder_and_goes_with_the_document() {
     let _guard = Spilling::at(2048);
