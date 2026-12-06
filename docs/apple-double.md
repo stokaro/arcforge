@@ -129,8 +129,8 @@ decoder open instead:
   are open for exclusive writing and renaming, as a replacement's copy is;
   no other program can rename or delete the folder while it is in use.
   The 256 MiB free-space reserve counts the staged bytes, and the read has
-  the extraction's password, checks, progress and Cancel, with no size or
-  time limit.
+  the extraction's password, checks, progress, Cancel and decoder memory
+  bound, with no size or time limit.
 - The plan is made after the read, from what the members hold, and checked
   before anything visible is written, as before. The review, the report
   and the files written, with their metadata, are the same as with a pass
@@ -150,10 +150,13 @@ decoder open instead:
   in the stage before it is renamed. The extraction then continues from
   the same point of the stream.
 - Cancel at the review, a failure, or an archive that changed on disk
-  removes the stage and leaves the destination as it was. A stage that a
-  run left when it ended is removed with its files by the next run that
-  stages in the same folder: on Unix when its lock is free, on Windows
-  when no program holds it or its files open.
+  removes the stage and leaves the destination as it was. So does a
+  decoder that needs more memory than the extraction may give it, which
+  ends the read before the plan is made; the desktop then asks for the
+  memory, as for any extraction, and starts the extraction again. A stage
+  that a run left when it ended is removed with its files by the next run
+  that stages in the same folder: on Unix when its lock is free, on
+  Windows when no program holds it or its files open.
 - The desktop asks the review in the job that holds the decoder. The list
   of items that already exist and the metadata review answer that job,
   and Extract goes on from the held stream; Back, Cancel and Escape end it
@@ -171,7 +174,10 @@ decoder open instead:
 
 The costs are the decoder's dictionary, held in memory while the review is
 open, and the staged files' space on the destination's volume until they
-are moved into place.
+are moved into place. The memory a decoder takes is checked before it
+starts, during the read, so a review never holds a decoder past the bound;
+the desktop's memory question comes only after a job has ended, and no
+job waits on a review then.
 
 Measured on macOS 27.2.1 (Apple M3 Pro) with release builds of
 `arcforge-cli extract` into a new folder, for a 256 MiB text file followed

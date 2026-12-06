@@ -16,9 +16,9 @@ use crate::archive::apple_double::build;
 use crate::archive::free_space::test_space;
 use crate::archive::rar::RarWriteOptions;
 use crate::archive::{
-    ArchiveLimits, CreateFormat, CreateOptions, FilenamePolicy, InputLimits, StreamLimits,
-    WorkProgressSink, check_apple_double, create_archive_encrypted, open_archive,
-    plan_new_archive_inputs,
+    ArchiveLimits, CreateFormat, CreateOptions, DecoderMemory, FilenamePolicy, InputLimits,
+    MemoryLimit, StreamLimits, WorkProgressSink, check_apple_double, create_archive_encrypted,
+    open_archive, plan_new_archive_inputs,
 };
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -810,6 +810,44 @@ fn changed_options_let_the_held_read_go() {
             member()
         );
     }
+}
+
+/// A decoder that needs more memory than the extraction may give it stops
+/// the read before anything is written, as a pass of its own would, and
+/// leaves no stage: the desktop then asks for the memory and starts the
+/// extraction again.
+#[test]
+fn a_decoder_over_the_memory_bound_stops_the_read_and_writes_nothing() {
+    let folder = Folder::new();
+    let path = archive(&folder, Kind::SevenZip);
+    let output = folder.path("out");
+    let stages = Stages::new(&folder, &output, Placement::NewDirectory);
+    let mut limits = ExtractionLimits::default();
+    limits.stream.decoder_memory = DecoderMemory::Allowed(1024 * 1024);
+    let (result, passes) = decodes(|| {
+        extract_archive_with(
+            &open(&path),
+            &ExtractionSelection::All,
+            &output,
+            &options(AppleDoubleChoice::Skip, Placement::NewDirectory),
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    });
+    assert!(
+        matches!(
+            result,
+            Err(ArchiveError::MemoryNeeded {
+                limit: MemoryLimit::Allowed { bytes: 1_048_576 },
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert_eq!(passes, 0);
+    assert!(!output.exists());
+    assert_eq!(stages.listed(), Vec::<String>::new());
 }
 
 /// A folder that passes its files access entries the stage does not get

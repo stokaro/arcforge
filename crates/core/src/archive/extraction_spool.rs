@@ -661,14 +661,17 @@ pub(super) fn read<'s>(
     }))
 }
 
-/// End a read that failed with `error`. Cancel, a changed source and a
-/// limit end the extraction as they would have in a pass of its own; the
-/// rest let that pass read the members and report what it finds.
+/// End a read that failed with `error`. Cancel, a changed source, a limit
+/// and a decoder that needs more memory than it may take end the
+/// extraction as they would have in a pass of its own, before anything is
+/// written; the rest let that pass read the members and report what it
+/// finds.
 fn given_up<T>(error: ArchiveError) -> Result<Option<T>, ArchiveError> {
     match error {
-        ArchiveError::Cancelled | ArchiveError::SourceChanged | ArchiveError::LimitExceeded(_) => {
-            Err(error)
-        }
+        ArchiveError::Cancelled
+        | ArchiveError::SourceChanged
+        | ArchiveError::LimitExceeded(_)
+        | ArchiveError::MemoryNeeded { .. } => Err(error),
         _ => Ok(None),
     }
 }
