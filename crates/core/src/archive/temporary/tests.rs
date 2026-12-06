@@ -184,6 +184,78 @@ fn an_editor_repeating_an_atomic_save_keeps_the_same_content_version() {
 }
 
 #[test]
+fn editor_completion_is_bound_to_the_exact_owned_version() {
+    use sha2::{Digest as _, Sha256};
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+    let peer = copy.path().with_file_name("other.txt");
+    fs::write(&peer, b"unrelated file beside the live copy").unwrap();
+    let first = Sha256::digest(b"first save").into();
+    assert!(!session.record_editor_save(&peer, first, &cancel).unwrap());
+    assert!(
+        !session
+            .record_editor_save(&archive, first, &cancel)
+            .unwrap()
+    );
+
+    fs::write(copy.path(), b"first save").unwrap();
+    let unchecked = editor.observe(&cancel).unwrap().unwrap();
+    assert!(!unchecked.completed());
+    assert!(
+        session
+            .record_editor_save(copy.path(), first, &cancel)
+            .unwrap()
+    );
+    let completed = editor
+        .observe_after(Some(&unchecked), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(completed.completed());
+    assert!(completed.same_version(&unchecked));
+
+    // A delayed callback from the first save meets a paused second write.
+    fs::write(copy.path(), b"second").unwrap();
+    assert!(
+        !session
+            .record_editor_save(copy.path(), first, &cancel)
+            .unwrap()
+    );
+    assert!(
+        !editor
+            .observe_after(Some(&completed), &cancel)
+            .unwrap()
+            .unwrap()
+            .completed()
+    );
+    assert!(
+        editor
+            .stage_version(&completed, &cancel, &mut |_| {})
+            .unwrap()
+            .is_none()
+    );
+    fs::write(copy.path(), b"second save").unwrap();
+    let second = Sha256::digest(b"second save").into();
+    assert!(
+        session
+            .record_editor_save(copy.path(), second, &cancel)
+            .unwrap()
+    );
+    assert!(
+        !session
+            .record_editor_save(copy.path(), first, &cancel)
+            .unwrap()
+    );
+    assert!(editor.observe(&cancel).unwrap().unwrap().completed());
+}
+
+#[test]
 fn saving_an_editor_copy_refuses_stale_versions_and_existing_destinations() {
     let scratch = Scratch::new();
     let archive = scratch.0.join("notes.zip");
@@ -439,6 +511,7 @@ fn fake_copy(session: &Path, number: u32, source: &Path, bytes: &[u8], edit: Opt
         generation: 1,
         created: 1_700_000_000_000,
         written: observe(&dir, &relative, true).unwrap(),
+        completion_binding: None,
         retained: false,
     };
     fs::write(

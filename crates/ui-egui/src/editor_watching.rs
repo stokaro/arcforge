@@ -28,6 +28,22 @@ struct Target {
 }
 
 impl Target {
+    fn workspace_conflict(
+        &self,
+        token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+        last_staged: Option<&Path>,
+    ) -> Option<&'static str> {
+        let Some(document) = document.filter(|_| token == self.origin.document) else {
+            return Some("The original archive is no longer open in this document.");
+        };
+        if source_changed {
+            return Some("The original archive has changed.");
+        }
+        self.conflict(document, last_staged)
+    }
+
     fn conflict(
         &self,
         document: &PreparedDocument,
@@ -108,6 +124,7 @@ struct Watch {
     pending: Option<EditorVersion>,
     last_staged: Option<PathBuf>,
     package_reported: bool,
+    automatic: bool,
 }
 
 impl Watch {
@@ -156,6 +173,13 @@ impl EditorWatches {
     }
 
     pub(super) fn add(&mut self, copy: &TemporaryCopy, name: String) {
+        for watch in &mut self.watches {
+            if watch.target.origin.document == copy.origin().document
+                && watch.target.entry == copy.entry()
+            {
+                watch.automatic = false;
+            }
+        }
         self.watches.push_back(Watch {
             path: copy.path().to_owned(),
             target: Target {
@@ -172,7 +196,55 @@ impl EditorWatches {
             pending: None,
             last_staged: None,
             package_reported: false,
+            automatic: false,
         });
+    }
+
+    fn watch_for(&self, token: u64, document: &PreparedDocument, entry: EntryId) -> Option<usize> {
+        let mut matches = self.watches.iter().enumerate().filter(|(_, watch)| {
+            watch.target.origin.document == token && watch.target.entry == entry
+        });
+        let (index, watch) = matches.next()?;
+        (matches.next().is_none()
+            && (watch.automatic
+                || watch
+                    .target
+                    .conflict(document, watch.last_staged.as_deref())
+                    .is_none()))
+        .then_some(index)
+    }
+
+    pub(crate) fn automatic(
+        &self,
+        token: u64,
+        document: &PreparedDocument,
+        entry: EntryId,
+    ) -> Option<bool> {
+        self.watch_for(token, document, entry)
+            .map(|index| self.watches[index].automatic)
+    }
+
+    pub(crate) fn set_automatic(
+        &mut self,
+        token: u64,
+        document: &PreparedDocument,
+        entry: EntryId,
+        enabled: bool,
+    ) -> bool {
+        let Some(index) = self.watch_for(token, document, entry) else {
+            return false;
+        };
+        let watch = &mut self.watches[index];
+        if enabled
+            && watch
+                .target
+                .conflict(document, watch.last_staged.as_deref())
+                .is_some()
+        {
+            return false;
+        }
+        watch.automatic = enabled;
+        true
     }
 
     pub(super) fn retain_owned(&mut self, copies: &[TemporaryCopy]) {
@@ -247,23 +319,34 @@ impl EditorWatches {
             return None;
         }
         self.retry_at = None;
+        let eligible = |watch: &Watch| {
+            let version = watch.pending.as_ref()?;
+            let problem = watch.target.workspace_conflict(
+                document_token,
+                document,
+                source_changed,
+                watch.last_staged.as_deref(),
+            );
+            (!watch.automatic || version.completed() || problem.is_some()).then_some(problem)
+        };
         if let Some(offer) = self.failed.take() {
             let newer = self
                 .watches
                 .iter()
-                .any(|watch| watch.path == offer.path && watch.pending.is_some());
+                .any(|watch| watch.path == offer.path && eligible(watch).is_some());
             if !newer {
                 return Some(offer);
             }
         }
-        let watch = self
-            .watches
-            .iter_mut()
-            .find(|watch| watch.pending.is_some())?;
+        let (watch, problem) = self.watches.iter_mut().find_map(|watch| {
+            let problem = eligible(watch)?;
+            Some((watch, problem))
+        })?;
         let copy = copies.iter().find(|copy| copy.path() == watch.path)?;
         let version = watch.pending.take()?;
         watch.offered = Some(version.clone());
-        let mut offer = EditorOffer {
+        let automatic = watch.automatic && version.completed();
+        Some(EditorOffer {
             path: watch.path.clone(),
             label: copy_label(copy),
             replacement: EditorReplacement {
@@ -272,10 +355,9 @@ impl EditorWatches {
                 version,
                 last_staged: watch.last_staged.clone(),
             },
-            problem: None,
-        };
-        offer.problem = offer.conflict(document_token, document, source_changed);
-        Some(offer)
+            problem,
+            automatic,
+        })
     }
 
     pub(super) fn stop(&mut self, path: &Path) {
@@ -354,6 +436,7 @@ impl EditorWatches {
             }
             Err(ArchiveError::Cancelled) => false,
             Err(error) => {
+                offer.automatic = false;
                 offer.problem = Some(match error {
                     ArchiveError::SourceChanged => "The original archive has changed.",
                     _ => "ArcForge could not stage this version of the edited file.",
@@ -371,6 +454,7 @@ pub(super) struct EditorOffer {
     label: String,
     pub(super) replacement: EditorReplacement,
     pub(super) problem: Option<&'static str>,
+    pub(super) automatic: bool,
 }
 
 impl EditorOffer {
@@ -380,19 +464,12 @@ impl EditorOffer {
         document: Option<&PreparedDocument>,
         source_changed: bool,
     ) -> Option<&'static str> {
-        let replacement = &self.replacement;
-        if token != replacement.target.origin.document {
-            return Some("The original archive is no longer open in this document.");
-        }
-        let Some(document) = document else {
-            return Some("The original archive is no longer open in this document.");
-        };
-        if source_changed {
-            return Some("The original archive has changed.");
-        }
-        replacement
-            .target
-            .conflict(document, replacement.last_staged.as_deref())
+        self.replacement.target.workspace_conflict(
+            token,
+            document,
+            source_changed,
+            self.replacement.last_staged.as_deref(),
+        )
     }
 
     pub(super) fn alert(&self, appearance: Appearance) -> NativeAlert {

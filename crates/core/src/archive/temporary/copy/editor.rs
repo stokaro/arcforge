@@ -9,6 +9,7 @@ use jiff::tz::TimeZone;
 use same_file::Handle;
 use sha2::{Digest as _, Sha256};
 
+mod completion;
 use super::{
     HASH_LIMIT, Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos,
     private,
@@ -18,6 +19,8 @@ use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::inputs::{InputStamp, StagedInput};
 use crate::archive::provider::StagingZip;
 use crate::archive::{ArchiveError, CancellationToken, DownloadMark};
+pub(super) use completion::completion_binding;
+pub use completion::record_editor_save;
 
 /// A read-only reference to the copy handed to an editor. The original
 /// `TemporaryCopy` still owns its lifetime and cleanup.
@@ -28,6 +31,7 @@ pub struct EditorCopy {
     original: Written,
     sensitivity: Sensitivity,
     download_mark: Option<DownloadMark>,
+    completion_binding: Option<String>,
 }
 
 /// One version of the file at the exact name handed to the editor.
@@ -36,6 +40,7 @@ pub struct EditorVersion {
     stamp: InputStamp,
     digest: Option<[u8; 32]>,
     original: Option<bool>,
+    completed: bool,
 }
 
 impl EditorVersion {
@@ -61,6 +66,11 @@ impl EditorVersion {
     pub fn size(&self) -> u64 {
         self.stamp.size()
     }
+
+    /// A cooperating editor reported completion for this exact version.
+    pub fn completed(&self) -> bool {
+        self.completed
+    }
 }
 
 impl TemporaryCopy {
@@ -71,6 +81,7 @@ impl TemporaryCopy {
             original: self.details.record.written.clone(),
             sensitivity: self.sensitivity(),
             download_mark: self.details.download_mark.clone(),
+            completion_binding: self.details.record.completion_binding.clone(),
         }
     }
 }
@@ -99,10 +110,11 @@ impl EditorCopy {
         let metadata = file.metadata()?;
         let size = metadata.len();
         let stamp = InputStamp::from_file(&file, &Metadata::from_just_metadata(metadata.clone()))?;
+        let completion = self.completion_digest(stamp, &metadata);
         let cached =
             previous.filter(|old| stamp.change_time.is_some() && same_stamp(stamp, old.stamp));
-        let digest = if let Some(old) = cached {
-            old.digest
+        let digest = if let Some(digest) = cached.and_then(|old| old.digest) {
+            Some(digest)
         } else if size <= HASH_LIMIT {
             let Some(digest) = read_version(&mut file, size, &mut io::sink(), cancel, &mut |_| {})?
             else {
@@ -110,7 +122,7 @@ impl EditorCopy {
             };
             Some(digest)
         } else {
-            None
+            completion
         };
         cancel.check()?;
         let Some(named) = self.open_payload()? else {
@@ -124,6 +136,7 @@ impl EditorCopy {
             stamp,
             digest,
             original,
+            completed: completion.is_some() && completion == digest,
         }))
     }
 
@@ -297,32 +310,40 @@ impl EditorCopy {
     }
 
     fn open_owned_payload(&self) -> io::Result<File> {
-        let mut directory = self.session.dir()?.try_clone()?;
-        let (Some(parent), Some(name)) = (self.payload.parent(), self.payload.file_name()) else {
-            return Err(io::Error::other("the temporary copy has no file name"));
-        };
-        for component in parent.components() {
-            let Component::Normal(name) = component else {
-                return Err(io::Error::other("the temporary copy path is not relative"));
-            };
-            let metadata = directory.symlink_metadata(name)?;
-            if private::is_link(&metadata) || !metadata.is_dir() {
-                return Err(io::Error::other("the temporary copy folder was replaced"));
-            }
-            directory = directory.open_dir_nofollow(name)?;
-        }
-        check_regular(&directory.symlink_metadata(name)?)?;
-        let mut options = OpenOptions::new();
-        options.read(true).follow(FollowSymlinks::No);
-        #[cfg(unix)]
-        cap_std::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            rustix::fs::OFlags::NONBLOCK.bits() as i32,
-        );
-        let file = directory.open_with(name, &options)?;
-        check_regular(&file.metadata()?)?;
-        Ok(file.into_std())
+        open_regular_at(self.session.dir()?.as_ref(), &self.payload)
     }
+}
+
+fn open_regular_at(root: &cap_std::fs::Dir, relative: &Path) -> io::Result<File> {
+    let mut directory = root.try_clone()?;
+    let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
+        return Err(io::Error::other("the temporary copy has no file name"));
+    };
+    for component in parent.components() {
+        let Component::Normal(name) = component else {
+            return Err(io::Error::other("the temporary copy path is not relative"));
+        };
+        directory = open_folder(&directory, name)?;
+    }
+    check_regular(&directory.symlink_metadata(name)?)?;
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    cap_std::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        rustix::fs::OFlags::NONBLOCK.bits() as i32,
+    );
+    let file = directory.open_with(name, &options)?;
+    check_regular(&file.metadata()?)?;
+    Ok(file.into_std())
+}
+
+fn open_folder(root: &cap_std::fs::Dir, name: &std::ffi::OsStr) -> io::Result<cap_std::fs::Dir> {
+    let metadata = root.symlink_metadata(name)?;
+    if private::is_link(&metadata) || !metadata.is_dir() {
+        return Err(io::Error::other("the temporary copy folder was replaced"));
+    }
+    root.open_dir_nofollow(name)
 }
 
 fn check_regular(metadata: &Metadata) -> io::Result<()> {

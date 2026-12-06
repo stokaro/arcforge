@@ -20,7 +20,7 @@ use crate::archive::{
 };
 
 mod editor;
-pub use editor::{EditorCopy, EditorVersion};
+pub use editor::{EditorCopy, EditorVersion, record_editor_save};
 
 pub(super) const RECORD_FILE: &str = "copy.json";
 pub(super) const PAYLOAD_DIR: &str = "entry";
@@ -92,6 +92,9 @@ pub(super) struct CopyRecord {
     /// Milliseconds since the Unix epoch.
     pub created: u64,
     pub written: Written,
+    /// Binds an editor save notice to this exact private payload path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_binding: Option<String>,
     /// Left on disk when its session ended, because it had changed.
     #[serde(default)]
     pub retained: bool,
@@ -307,6 +310,9 @@ impl Session {
             .into_std();
         let download_mark =
             DownloadMark::read(&payload, &self.path().join(directory).join(relative))?;
+        let session = self.path().file_name().expect("a session directory name");
+        let completion_binding =
+            editor::completion_binding(&Path::new(session).join(directory).join(relative));
         let record = CopyRecord {
             format: RECORD_FORMAT,
             sensitive,
@@ -318,6 +324,7 @@ impl Session {
             generation: origin.generation,
             created: now_ms(),
             written,
+            completion_binding: Some(completion_binding),
             retained: false,
         };
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;

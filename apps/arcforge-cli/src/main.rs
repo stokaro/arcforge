@@ -45,6 +45,7 @@ const HELP: &str = "ArcForge command-line interface
 Usage: arcforge-cli <command> [arguments]
 
   version                    Show application version
+  editor-saved FILE SHA256   Signal a completed save of an ArcForge editor copy
   commands                   List commands and implementation status
   doctor                     Report compiled capabilities (no system probes)
   formats [--markdown]       Report each tracked format's operations, providers and issues
@@ -447,6 +448,28 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     }
     if matches!(name, "check-volumes" | "rebuild-volumes" | "repair") {
         return recovery::run(name, &args[1..], stdout);
+    }
+    if name == "editor-saved" {
+        let [file, digest] = &args[1..] else {
+            return usage_error("editor-saved expects a file path and its saved SHA-256");
+        };
+        if file.is_empty() {
+            return usage_error("editor-saved expects a nonempty file path");
+        }
+        let Some(digest) = editor_digest(digest) else {
+            return usage_error("editor-saved expects a 64-digit hexadecimal SHA-256");
+        };
+        return match arcforge_core::archive::temporary::record_editor_save(
+            Path::new(file),
+            digest,
+            &interrupt::cancellation(),
+        ) {
+            Ok(_) => Output {
+                code: 0,
+                text: String::new(),
+            },
+            Err(error) => archive_error(error, false),
+        };
     }
     let command = match Command::parse(name) {
         Ok(command) => command,
@@ -4029,6 +4052,18 @@ fn render_formats(report: &arcforge_core::archive::support::SupportReport) -> St
     text.trim_end().to_owned()
 }
 
+fn editor_digest(value: &OsStr) -> Option<[u8; 32]> {
+    let value = value.to_str()?;
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut digest = [0; 32];
+    for (index, byte) in digest.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).ok()?;
+    }
+    Some(digest)
+}
+
 fn usage_error(message: &str) -> Output {
     Output {
         code: 2,
@@ -4112,6 +4147,23 @@ mod tests {
     use super::*;
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::IncompleteExtractionEntry;
+
+    #[test]
+    fn editor_saved_requires_the_completed_digest_and_ignores_ordinary_files() {
+        let command = [
+            OsString::from("editor-saved"),
+            OsString::from("ordinary-file.txt"),
+        ];
+        let mut output = Vec::new();
+        assert_eq!(run(&command, &mut output).code, 2);
+
+        let mut command = command.to_vec();
+        command.push("wrong".into());
+        assert_eq!(run(&command, &mut output).code, 2);
+        command[2] = "7f".repeat(32).into();
+        assert_eq!(editor_digest(&command[2]), Some([127; 32]));
+        assert_eq!(run(&command, &mut output).code, 0);
+    }
 
     /// Reading the `._` files before an extraction or its review is shown
     /// with the files read and the bytes decoded; the other phases are not.

@@ -133,6 +133,16 @@ Save in the other application as usual. ArcForge waits for consecutive matching 
 
 If an editor saves a document package, use Save As in the editor to keep the package outside ArcForge.
 
+To stage changes automatically, configure the editor's successful-save hook to
+run `arcforge-cli editor-saved FILE SHA256` with the full filename and the digest
+of the exact bytes that save wrote. The hook must capture the digest as part of
+the completed save, before another save can change the file.
+Then turn on **Automatically Stage Confirmed Editor Saves** in the file's row
+menu. This choice applies to the current editor copy. The hook ignores ordinary
+files and tells ArcForge which exact version the editor finished writing. Use
+Save or Save As in ArcForge to write the archive. Turn the option off to
+review edits from an editor without a save hook.
+
 Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 
 Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the **Menu** key opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.

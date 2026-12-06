@@ -1133,6 +1133,8 @@ impl ArchiveWorkspace {
         } else if work.exit == Exit::Idle
             && self.current.is_none()
             && self.inline_rename.is_none()
+            && self.context_menu.is_none()
+            && self.drawn_menu.is_none()
             && let Some(offer) = work.editors.next_offer(
                 &work.copies,
                 self.document_token,
@@ -1140,6 +1142,10 @@ impl ArchiveWorkspace {
                 self.source_changed,
             )
         {
+            if offer.automatic && offer.problem.is_none() {
+                self.confirm_editor_offer(offer, parent, context);
+                return;
+            }
             Prompt::Editor(Box::new(offer))
         } else {
             return;

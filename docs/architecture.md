@@ -269,6 +269,15 @@ Save As. Undo history keeps the pinned input alive independently of the editor
 copy. Source or entry conflicts leave the external copy available to save
 separately.
 
+Automatic staging is per-copy and explicitly enabled in the row menu. The
+editor's successful-save hook calls `arcforge-cli editor-saved FILE SHA256`. The
+command binds a receipt to the active session, the exact private relative
+path, the native file stamp, and a complete content fingerprint. It writes the
+receipt atomically in the private copy folder. The watcher requires a receipt
+that matches its current observation, and the edit worker verifies the
+fingerprint again while pinning the input. The mode still stages changes
+through Undo and requires a separate archive save.
+
 App preferences are keyed by extension and only store platform app identifiers.
 The worker resolves the chosen identifier against the platform's currently
 registered handlers before opening the prepared file. If an editor replaces

@@ -50,6 +50,10 @@ pub enum MenuCommand {
         entry: EntryId,
         application: Option<super::open_with::Application>,
     },
+    SetAutomaticEditorSaves {
+        entry: EntryId,
+        enabled: bool,
+    },
     /// Show the inspector for the selection, or for the archive when
     /// nothing is selected.
     ShowInfo,
@@ -569,6 +573,23 @@ impl ArchiveWorkspace {
             MenuCommand::SetPreferredEditor { entry, application } => {
                 self.set_preferred_editor(entry, application, context);
             }
+            MenuCommand::SetAutomaticEditorSaves { entry, enabled } => {
+                if self.workspace_idle()
+                    && let Some(document) = &self.document
+                    && self.temporary.editors.set_automatic(
+                        self.document_token,
+                        document,
+                        entry,
+                        enabled,
+                    )
+                {
+                    self.status = if enabled {
+                        "Waiting for completed saves reported by the editor's save hook.".into()
+                    } else {
+                        "ArcForge will ask before staging editor saves.".into()
+                    };
+                }
+            }
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
             MenuCommand::Files(action) => self.run_files_action(action, context),
@@ -1064,6 +1085,23 @@ impl ArchiveWorkspace {
                     None,
                     MenuCommand::Workspace(WorkspaceCommand::OpenPreviewWindow),
                 ));
+                if let Some(checked) =
+                    self.temporary
+                        .editors
+                        .automatic(self.document_token, document, entry.id)
+                {
+                    entries.push(MenuEntry::Item {
+                        title: platform_case("Automatically Stage Confirmed Editor Saves"),
+                        enabled: checked || can_open,
+                        checked: Some(checked),
+                        radio: false,
+                        shortcut: None,
+                        command: MenuCommand::SetAutomaticEditorSaves {
+                            entry: entry.id,
+                            enabled: !checked,
+                        },
+                    });
+                }
                 entries.push(MenuEntry::Separator);
             }
         }

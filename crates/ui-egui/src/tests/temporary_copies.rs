@@ -207,6 +207,120 @@ fn an_editor_document_package_is_preserved_and_explained() {
 }
 
 #[test]
+fn opt_in_cannot_hide_a_conflict_with_an_unconfirmed_editor_save() {
+    use crate::row_menu::{MenuCommand, MenuEntry};
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    workspace.run_menu_command(
+        MenuCommand::SetAutomaticEditorSaves {
+            entry: 0,
+            enabled: true,
+        },
+        &context,
+    );
+    fs::write(&path, b"unconfirmed editor work").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    workspace.source_changed = true;
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == Some(0))
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    let document = workspace.document.as_ref().unwrap();
+    let menu = workspace.row_menu(document, &RowKey::Entry(0));
+    assert!(menu.iter().any(|item| matches!(
+        item,
+        MenuEntry::Item {
+            command: MenuCommand::SetAutomaticEditorSaves {
+                entry: 0,
+                enabled: false
+            },
+            enabled: true,
+            checked: Some(true),
+            ..
+        }
+    )));
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Save Copy…");
+    assert!(!workspace.toolbar_state().dirty);
+}
+
+#[test]
+fn only_a_completed_save_is_staged_automatically_after_opt_in() {
+    use crate::row_menu::MenuCommand::SetAutomaticEditorSaves;
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let session = workspace.temporary.session().unwrap();
+    let mut now = Instant::now();
+
+    workspace.run_menu_command(
+        SetAutomaticEditorSaves {
+            entry: 0,
+            enabled: true,
+        },
+        &context,
+    );
+    assert!(workspace.status.contains("editor's save hook"));
+    let peer = path.with_extension("editor-replacement");
+    fs::write(&peer, b"paused").unwrap();
+    fs::rename(&peer, &path).unwrap();
+    for _ in 0..4 {
+        sample_editor(&mut workspace, &mut now);
+    }
+    show_editor_offer(&mut workspace, &context);
+    assert!(!workspace.toolbar_state().dirty);
+    assert!(asked.lock().unwrap().is_empty());
+
+    fs::write(&path, b"finished version").unwrap();
+    // Fingerprint of the bytes reported by the cooperating test editor.
+    let completed = [
+        180, 225, 92, 8, 97, 213, 134, 202, 51, 57, 118, 169, 191, 45, 132, 67, 33, 91, 151, 185,
+        17, 218, 34, 180, 17, 126, 159, 225, 43, 109, 251, 226,
+    ];
+    assert!(
+        session
+            .record_editor_save(&path, completed, &CancellationToken::default())
+            .unwrap()
+    );
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert!(asked.lock().unwrap().is_empty());
+    let files = workspace.document.as_ref().unwrap().edits.files();
+    assert_eq!(
+        fs::read(&files.replaced[&0].source).unwrap(),
+        b"finished version"
+    );
+
+    // The receipt cannot authorize a later save. Disabling while the
+    // editor has moved its copy aside restores manual review.
+    fs::rename(&path, &peer).unwrap();
+    sample_editor(&mut workspace, &mut now);
+    workspace.run_menu_command(
+        SetAutomaticEditorSaves {
+            entry: 0,
+            enabled: false,
+        },
+        &context,
+    );
+    fs::write(&path, b"new output").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+}
+
+#[test]
 fn a_directly_recreated_editor_file_does_not_stage_during_a_paused_write() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();
