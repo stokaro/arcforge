@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 556 packages in the active
+Generated with **cargo-about 0.9.3** for 558 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -6601,7 +6601,7 @@ SOFTWARE.
 
 ## 166. MIT License (MIT)
 
-Applies to: `zune-core@0.5.3`, `zune-jpeg@0.5.15`.
+Applies to: `zune-core@0.5.3`, `zune-core@0.5.4`, `zune-jpeg@0.5.15`, `zune-jpeg@0.5.16-rc4`.
 
 ````text
 MIT License

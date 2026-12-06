@@ -10690,6 +10690,30 @@ SHA-256: `d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c`.
 
 [Full notice](#notice-d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c).
 
+## zune-core@0.5.4
+
+Declared license: `MIT OR Apache-2.0 OR Zlib`.
+
+Upstream: <https://github.com/etemesi254/zune-image>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`.
+
+[Full notice](#notice-c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745`.
+
+[Full notice](#notice-d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745).
+
+### Packaged source: LICENSE-ZLIB
+
+SHA-256: `d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c`.
+
+[Full notice](#notice-d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c).
+
 ## zune-inflate@0.2.54
 
 Declared license: `MIT OR Apache-2.0 OR Zlib`.
@@ -10703,6 +10727,32 @@ The published zune-inflate package omits the repository's license text. The pinn
 [Full notice](#notice-7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352).
 
 ## zune-jpeg@0.5.15
+
+Declared license: `MIT OR Apache-2.0 OR Zlib`.
+
+Upstream: <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>.
+
+Manifest authors (not a substituted copyright notice): caleb <etemesicaleb@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`.
+
+[Full notice](#notice-c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745`.
+
+[Full notice](#notice-d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745).
+
+### Packaged source: LICENSE-ZLIB
+
+SHA-256: `d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c`.
+
+[Full notice](#notice-d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c).
+
+## zune-jpeg@0.5.16-rc4
 
 Declared license: `MIT OR Apache-2.0 OR Zlib`.
 
