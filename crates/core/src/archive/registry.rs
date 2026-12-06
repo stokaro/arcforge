@@ -543,6 +543,14 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The solid stream that holds `entry`'s data, when reading it decodes
+    /// the data of other entries stored before it there: a solid 7z block
+    /// of more than one file, or a solid RAR. Entries with the same value
+    /// share one stream. `None` when the entry is decoded on its own.
+    fn solid_group(&self, _entry: EntryId) -> Option<u64> {
+        None
+    }
+
     /// What `entry`, named like an AppleDouble file (`._name`), holds
     /// when the provider read it while listing the archive, as a TAR does.
     /// `None` leaves the check to [`super::check_apple_double`], which

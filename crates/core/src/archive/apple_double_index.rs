@@ -32,8 +32,8 @@ use serde::Serialize;
 use super::apple_double::{self as format, AppleDoubleOf, AppleDoubleSummary};
 use super::{
     ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess, EntryId,
-    EntryKind, NameState, PasswordStatus, StreamLimits, StreamProgress, WorkPhase, WorkProgress,
-    WorkProgressSink, begin_stream,
+    EntryKind, EntryStream, NameState, PasswordStatus, StreamLimits, StreamProgress, StreamedEntry,
+    WorkPhase, WorkProgress, WorkProgressSink, begin_stream,
 };
 
 /// The folder Finder's Compress puts AppleDouble files in, mirroring the
@@ -421,7 +421,7 @@ impl ArchiveSnapshot {
 
     /// Record what reading member `id` found, for every snapshot of the
     /// document. Only a result a later read would repeat is kept.
-    fn remember_apple_double(&self, id: EntryId, content: AppleDoubleContent) {
+    pub(crate) fn remember_apple_double(&self, id: EntryId, content: AppleDoubleContent) {
         if content.settled() {
             self.apple_double_state
                 .contents
@@ -537,27 +537,7 @@ pub(crate) fn read_members(
         return Ok(());
     }
     let total = wanted.len() as u64;
-    // A member the provider says it cannot read, such as one stored with a
-    // method ArcForge does not decode or one that continues in a volume the
-    // archive was not opened with, is unreadable from its metadata alone.
-    // The stream's preflight would refuse it and, with it, every other
-    // member and the extraction that asked for them.
-    let mut found = Vec::with_capacity(wanted.len());
-    let mut readable = Vec::with_capacity(wanted.len());
-    for &id in wanted {
-        match snapshot.check_entry(EntryAccess::Extract, id) {
-            Ok(()) => readable.push(id),
-            Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. }) => {
-                found.push((id, AppleDoubleContent::Locked));
-            }
-            Err(error) => found.push((
-                id,
-                AppleDoubleContent::Unreadable {
-                    reason: format!("it could not be read: {error}"),
-                },
-            )),
-        }
-    }
+    let (readable, mut found) = readable_members(snapshot, wanted);
     let mut decoded = 0;
     if !readable.is_empty() {
         read_readable(
@@ -581,6 +561,62 @@ pub(crate) fn read_members(
         snapshot.remember_apple_double(id, content);
     }
     Ok(())
+}
+
+/// The members of `wanted` the provider says it can read, and what the
+/// others hold as far as their metadata tells.
+pub(crate) fn readable_members(
+    snapshot: &ArchiveSnapshot,
+    wanted: &[EntryId],
+) -> (Vec<EntryId>, Vec<(EntryId, AppleDoubleContent)>) {
+    // A member the provider says it cannot read, such as one stored with a
+    // method ArcForge does not decode or one that continues in a volume the
+    // archive was not opened with, is unreadable from its metadata alone.
+    // The stream's preflight would refuse it and, with it, every other
+    // member and the extraction that asked for them.
+    let mut found = Vec::with_capacity(wanted.len());
+    let mut readable = Vec::with_capacity(wanted.len());
+    for &id in wanted {
+        match snapshot.check_entry(EntryAccess::Extract, id) {
+            Ok(()) => readable.push(id),
+            Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. }) => {
+                found.push((id, AppleDoubleContent::Locked));
+            }
+            Err(error) => found.push((
+                id,
+                AppleDoubleContent::Unreadable {
+                    reason: format!("it could not be read: {error}"),
+                },
+            )),
+        }
+    }
+    (readable, found)
+}
+
+/// What a member holds, from `read`, the stream's copy of its bytes into
+/// `bytes`, or the error that ends the pass. `checks_data` is whether the
+/// provider checks the bytes against a recorded checksum.
+pub(crate) fn member_content(
+    read: Result<StreamedEntry, ArchiveError>,
+    bytes: &[u8],
+    checks_data: bool,
+    stream: &mut dyn EntryStream,
+) -> Result<AppleDoubleContent, ArchiveError> {
+    Ok(match read {
+        Ok(read) if checks_data && !read.crc32_verified => AppleDoubleContent::Unreadable {
+            reason: "its checksum could not be verified".into(),
+        },
+        Ok(_) => classify(bytes),
+        Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. })
+            if stream.resume_after_entry_error() =>
+        {
+            AppleDoubleContent::Locked
+        }
+        Err(error) if stream.resume_after_entry_error() => AppleDoubleContent::Unreadable {
+            reason: format!("it could not be read: {error}"),
+        },
+        Err(error) => return Err(error),
+    })
 }
 
 /// Read the members in `readable`, which the provider said it can read,
@@ -622,21 +658,7 @@ fn read_readable(
                 current: Some(id),
             });
         });
-        let content = match read {
-            Ok(read) if checks_data && !read.crc32_verified => AppleDoubleContent::Unreadable {
-                reason: "its checksum could not be verified".into(),
-            },
-            Ok(_) => classify(&sink.0),
-            Err(ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. })
-                if stream.resume_after_entry_error() =>
-            {
-                AppleDoubleContent::Locked
-            }
-            Err(error) if stream.resume_after_entry_error() => AppleDoubleContent::Unreadable {
-                reason: format!("it could not be read: {error}"),
-            },
-            Err(error) => return Err(error),
-        };
+        let content = member_content(read, &sink.0, checks_data, &mut *stream)?;
         found.push((id, content));
     }
     stream.finish().map(drop)

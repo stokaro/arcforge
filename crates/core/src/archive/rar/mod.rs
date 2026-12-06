@@ -2366,6 +2366,11 @@ fn largest_before(members: &[ArchiveMember], solid: bool) -> Vec<u64> {
 }
 
 impl ArchiveSession for RarSession {
+    fn solid_group(&self, entry: EntryId) -> Option<u64> {
+        let member = self.member(entry).ok()?;
+        (self.facts.solid && has_data(member)).then_some(0)
+    }
+
     fn source_length(&self) -> Option<u64> {
         self.volumes.as_ref().map(|set| set.total_length())
     }

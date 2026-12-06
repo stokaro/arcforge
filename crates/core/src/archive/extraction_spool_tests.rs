@@ -1,0 +1,721 @@
+//! A solid 7z or RAR whose `._` members come after a large file is decoded
+//! once under Apply and Leave Out (#578), with the same output, report and
+//! review as when its members were read in a pass of their own.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::super::{
+    AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, ConflictChoice, EntryId,
+    ExtractionLimits, ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, Placement, ReviewAnswer, ReviewPoint, Reviewed, decode_passes,
+    extract_archive_reviewed, extract_archive_with,
+};
+use crate::archive::apple_double::build;
+use crate::archive::free_space::test_space;
+use crate::archive::rar::RarWriteOptions;
+use crate::archive::{
+    ArchiveLimits, CreateFormat, CreateOptions, FilenamePolicy, InputLimits, StreamLimits,
+    WorkProgressSink, check_apple_double, create_archive_encrypted, open_archive,
+    plan_new_archive_inputs,
+};
+
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// Stored before the members, so a member is reached only through it.
+const BIG: usize = 3 * 1024 * 1024;
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "arcforge-spool-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    fn write(&self, name: &str, bytes: &[u8]) {
+        let path = self.path(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn big() -> Vec<u8> {
+    (0..BIG).map(|at| b"solid stream text\n"[at % 18]).collect()
+}
+
+fn member() -> Vec<u8> {
+    let mut finder = [0; 32];
+    finder[..8].copy_from_slice(b"TEXTttxt");
+    build(finder, &[("com.example.a", b"first")], b"fork")
+}
+
+/// The files, in archive order: a large file and another before the
+/// members, a `._` file that is not AppleDouble, and a file after them.
+fn files() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("Notes/a.txt", big()),
+        ("Notes/plain", b"plain".to_vec()),
+        ("__MACOSX/Notes/._a.txt", member()),
+        ("__MACOSX/Notes/._plain", b"just a file".to_vec()),
+        ("zz-after.txt", b"after the members".to_vec()),
+    ]
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    SevenZip,
+    Rar,
+}
+
+const KINDS: [Kind; 2] = [Kind::SevenZip, Kind::Rar];
+
+/// A solid archive of [`files`] in `folder`.
+fn archive(folder: &Folder, kind: Kind) -> PathBuf {
+    match kind {
+        Kind::SevenZip => {
+            // ArcForge writes each 7z file on its own; this writer makes
+            // one solid LZMA2 block of them, in this order.
+            let files = files();
+            let mut writer =
+                sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+            writer
+                .push_archive_entries(
+                    files
+                        .iter()
+                        .map(|(name, _)| sevenz_rust2::ArchiveEntry::new_file(name))
+                        .collect(),
+                    files
+                        .iter()
+                        .map(|(_, bytes)| sevenz_rust2::SourceReader::new(bytes.as_slice()))
+                        .collect(),
+                )
+                .unwrap();
+            let path = folder.path("solid.7z");
+            fs::write(&path, writer.finish().unwrap().into_inner()).unwrap();
+            path
+        }
+        Kind::Rar => {
+            for (name, bytes) in files() {
+                folder.write(&format!("items/{name}"), &bytes);
+            }
+            let sources =
+                ["Notes", "__MACOSX", "zz-after.txt"].map(|name| folder.path("items").join(name));
+            let cancel = CancellationToken::new();
+            let inputs =
+                plan_new_archive_inputs(&sources, &InputLimits::default(), &cancel).unwrap();
+            let path = folder.path("solid.rar");
+            create_archive_encrypted(
+                &inputs,
+                &path,
+                &CreateOptions {
+                    format: CreateFormat::Rar(RarWriteOptions {
+                        solid: true,
+                        ..RarWriteOptions::default()
+                    }),
+                    ..CreateOptions::default()
+                },
+                None,
+                &StreamLimits::default(),
+                &cancel,
+                &mut |_| {},
+            )
+            .unwrap();
+            path
+        }
+    }
+}
+
+/// The archive at `path`, opened afresh: nothing is known of its members.
+fn open(path: &Path) -> ArchiveSnapshot {
+    let snapshot = open_archive(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let position = |name: &str| id(&snapshot, name);
+    assert!(position("Notes/a.txt") < position("__MACOSX/Notes/._a.txt"));
+    assert!(position("__MACOSX/Notes/._plain") < position("zz-after.txt"));
+    snapshot
+}
+
+fn id(snapshot: &ArchiveSnapshot, name: &str) -> EntryId {
+    snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display.trim_end_matches('/') == name)
+        .unwrap_or_else(|| panic!("{name} is listed"))
+        .id
+}
+
+/// The choices that read the members first: Leave Out everywhere, and
+/// Apply where it is available.
+fn choices() -> Vec<AppleDoubleChoice> {
+    let mut choices = vec![AppleDoubleChoice::Skip];
+    if cfg!(target_os = "macos") {
+        choices.push(AppleDoubleChoice::Apply);
+    }
+    choices
+}
+
+fn options(apple_double: AppleDoubleChoice, placement: Placement) -> ExtractionOptions {
+    ExtractionOptions {
+        apple_double,
+        placement,
+        ..ExtractionOptions::default()
+    }
+}
+
+/// Every file below `root`, folders with a trailing slash, sorted.
+fn tree(root: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut stack = vec![(PathBuf::new(), String::new())];
+    while let Some((relative, prefix)) = stack.pop() {
+        let Ok(items) = fs::read_dir(root.join(&relative)) else {
+            continue;
+        };
+        for item in items {
+            let item = item.unwrap();
+            let path = relative.join(item.file_name());
+            let name = format!("{prefix}{}", item.file_name().to_string_lossy());
+            if item.file_type().unwrap().is_dir() {
+                found.push((format!("{name}/"), Vec::new()));
+                stack.push((path, format!("{name}/")));
+            } else {
+                found.push((name, fs::read(root.join(&path)).unwrap()));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// What a report says, without where it went.
+fn summary(report: &ExtractionReport) -> String {
+    let mut report = report.clone();
+    report.destination.clear();
+    format!("{report:?}")
+}
+
+/// The decodes of a solid stream that `work` starts.
+fn decodes<T>(work: impl FnOnce() -> T) -> (T, u64) {
+    let before = decode_passes::count();
+    let result = work();
+    (result, decode_passes::count() - before)
+}
+
+fn extract(
+    snapshot: &ArchiveSnapshot,
+    output: &Path,
+    options: &ExtractionOptions,
+) -> Result<ExtractionReport, ArchiveError> {
+    extract_archive_with(
+        snapshot,
+        &ExtractionSelection::All,
+        output,
+        options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+}
+
+fn reviewed(
+    snapshot: &ArchiveSnapshot,
+    output: &Path,
+    options: &ExtractionOptions,
+    point: ReviewPoint,
+    review: &mut dyn FnMut(ExtractionPreview) -> Result<ReviewAnswer, ArchiveError>,
+) -> Result<Reviewed, ArchiveError> {
+    extract_archive_reviewed(
+        snapshot,
+        &ExtractionSelection::All,
+        output,
+        options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        point,
+        review,
+    )
+}
+
+/// Read every member of `snapshot`, as a review before the extraction did.
+fn read_members(snapshot: &ArchiveSnapshot) {
+    let ids: Vec<EntryId> = snapshot.entries.iter().map(|entry| entry.id).collect();
+    check_apple_double(
+        snapshot,
+        ids,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &WorkProgressSink::default(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_solid_archive_is_decoded_once_with_the_same_output() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        for choice in choices() {
+            let options = options(choice, Placement::NewDirectory);
+            let spooled = folder.path(&format!("{choice:?}-spooled"));
+            let (report, passes) = decodes(|| extract(&open(&path), &spooled, &options));
+            let report = report.unwrap();
+            assert_eq!(passes, 1, "{kind:?} {choice:?}");
+            assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+            // As before: the members are read in a pass of their own, and
+            // the extraction decodes the archive again.
+            let separate = folder.path(&format!("{choice:?}-separate"));
+            let snapshot = open(&path);
+            let (expected, passes) = decodes(|| {
+                read_members(&snapshot);
+                extract(&snapshot, &separate, &options).unwrap()
+            });
+            assert_eq!(passes, 2, "{kind:?} {choice:?}");
+            assert_eq!(tree(&spooled), tree(&separate), "{kind:?} {choice:?}");
+            assert_eq!(summary(&report), summary(&expected), "{kind:?} {choice:?}");
+            assert_eq!(report.bytes_written, BIG as u64 + 5 + 11 + 17);
+            assert_eq!(
+                fs::read(spooled.join("Notes/a.txt")).unwrap(),
+                big(),
+                "{kind:?} {choice:?}"
+            );
+            assert!(!spooled.join("__MACOSX/Notes/._a.txt").exists());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                for name in ["Notes/a.txt", "Notes/plain", "zz-after.txt"] {
+                    let mode = |root: &Path| fs::metadata(root.join(name)).unwrap().mode();
+                    assert_eq!(
+                        mode(&spooled),
+                        mode(&separate),
+                        "{kind:?} {choice:?} {name}"
+                    );
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if choice == AppleDoubleChoice::Apply {
+                let attribute = |root: &Path| {
+                    let mut value = vec![0; 64];
+                    let length = rustix::fs::getxattr(
+                        root.join("Notes/a.txt"),
+                        "com.example.a",
+                        &mut value[..],
+                    )
+                    .unwrap();
+                    value.truncate(length);
+                    value
+                };
+                assert_eq!(attribute(&spooled), b"first");
+                assert_eq!(attribute(&separate), b"first");
+            }
+        }
+    }
+}
+
+/// Stages go in `home` instead of the system's folders while the value
+/// lives, so a test can see them.
+#[cfg(unix)]
+struct Homes;
+
+#[cfg(unix)]
+impl Homes {
+    fn at(home: &Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        fs::create_dir(home).unwrap();
+        fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
+        super::super::stage::TEST_SOURCES.with(|slot| {
+            slot.replace(Some(super::super::stage::Sources {
+                var_tmp: Some(home.to_owned()),
+                ..super::super::stage::Sources::default()
+            }))
+        });
+        Self
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Homes {
+    fn drop(&mut self) {
+        super::super::stage::TEST_SOURCES.with(|slot| slot.replace(None));
+    }
+}
+
+/// The names in `folder`.
+fn listed(folder: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The files in the one stage in `home`.
+#[cfg(unix)]
+fn staged(home: &Path) -> Vec<String> {
+    let stages = listed(home);
+    assert_eq!(stages.len(), 1, "{stages:?}");
+    assert!(stages[0].starts_with(".arcforge-spool-"), "{stages:?}");
+    listed(&home.join(&stages[0]))
+}
+
+#[test]
+fn cancel_at_review_writes_nothing_and_removes_the_stage() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        #[cfg(unix)]
+        let home = folder.path("home");
+        #[cfg(unix)]
+        let _homes = Homes::at(&home);
+        let output = folder.path("out");
+        let mut asked = 0;
+        let (result, passes) = decodes(|| {
+            reviewed(
+                &open(&path),
+                &output,
+                &options(AppleDoubleChoice::Skip, Placement::NewDirectory),
+                ReviewPoint::Always,
+                &mut |preview| {
+                    asked += 1;
+                    assert_eq!(preview.blocked, 0);
+                    assert!(!output.exists());
+                    // The large file, the other before the members and
+                    // both members wait in the stage, beside its lock.
+                    #[cfg(unix)]
+                    assert_eq!(
+                        staged(&home),
+                        ["0.part", "1.part", "2.part", "3.part", "lock"],
+                        "{kind:?}"
+                    );
+                    Err(ArchiveError::Cancelled)
+                },
+            )
+        });
+        assert_eq!(result.unwrap_err(), ArchiveError::Cancelled);
+        assert_eq!((asked, passes), (1, 1), "{kind:?}");
+        assert!(!output.exists());
+        #[cfg(unix)]
+        assert_eq!(listed(&home), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_reviewed_extraction_goes_on_from_the_held_stream() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        let separate = folder.path("separate");
+        let snapshot = open(&path);
+        let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
+        read_members(&snapshot);
+        let expected = extract(&snapshot, &separate, &options).unwrap();
+        #[cfg(unix)]
+        let home = folder.path("home");
+        #[cfg(unix)]
+        let _homes = Homes::at(&home);
+        let output = folder.path("out");
+        let mut previews = Vec::new();
+        #[cfg(unix)]
+        let mut staged_big = None;
+        let (result, passes) = decodes(|| {
+            reviewed(
+                &open(&path),
+                &output,
+                &options,
+                ReviewPoint::Always,
+                &mut |preview| {
+                    previews.push(preview);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        let stage = home.join(&listed(&home)[0]);
+                        staged_big = Some(fs::metadata(stage.join("0.part")).unwrap().ino());
+                    }
+                    Ok(ReviewAnswer::Extract(options.clone()))
+                },
+            )
+        });
+        let Ok(Reviewed::Extracted(report)) = result else {
+            panic!("{kind:?}: {result:?}");
+        };
+        assert_eq!(passes, 1, "{kind:?}");
+        // The large file was moved into place, not copied.
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let placed = fs::metadata(output.join("Notes/a.txt")).unwrap().ino();
+            assert_eq!(Some(placed), staged_big, "{kind:?}");
+        }
+        #[cfg(unix)]
+        assert_eq!(listed(&home), Vec::<String>::new());
+        assert_eq!(tree(&output), tree(&separate), "{kind:?}");
+        assert_eq!(summary(&report), summary(&expected), "{kind:?}");
+        // The review is the one a preview gives.
+        let preview = crate::archive::preview_extraction(
+            &snapshot,
+            &ExtractionSelection::All,
+            &folder.path("other"),
+            &options,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[0].items.len(), preview.items.len());
+        assert_eq!(previews[0].total_bytes, preview.total_bytes);
+        assert_eq!(previews[0].warnings, preview.warnings);
+        assert_eq!(
+            format!("{:?}", previews[0].apple_double),
+            format!("{:?}", preview.apple_double)
+        );
+    }
+}
+
+#[test]
+fn a_source_changed_during_review_writes_nothing() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        #[cfg(unix)]
+        let home = folder.path("home");
+        #[cfg(unix)]
+        let _homes = Homes::at(&home);
+        let output = folder.path("out");
+        let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
+        let result = reviewed(
+            &open(&path),
+            &output,
+            &options,
+            ReviewPoint::Always,
+            &mut |_| {
+                let mut bytes = fs::read(&path).unwrap();
+                bytes.extend_from_slice(b"changed");
+                fs::write(&path, bytes).unwrap();
+                Ok(ReviewAnswer::Extract(options.clone()))
+            },
+        );
+        assert_eq!(result.unwrap_err(), ArchiveError::SourceChanged, "{kind:?}");
+        assert!(!output.exists());
+        #[cfg(unix)]
+        assert_eq!(listed(&home), Vec::<String>::new());
+    }
+}
+
+/// The folder `output` holding an older `Notes/a.txt` and `zz-after.txt`.
+fn existing(output: &Path) {
+    fs::create_dir_all(output.join("Notes")).unwrap();
+    fs::write(output.join("Notes/a.txt"), b"older").unwrap();
+    fs::write(output.join("zz-after.txt"), b"older after").unwrap();
+}
+
+#[test]
+fn conflicts_are_reviewed_and_resolved_on_the_held_stream() {
+    for kind in KINDS {
+        for choice in [
+            ConflictChoice::Replace,
+            ConflictChoice::KeepBoth,
+            ConflictChoice::Skip,
+        ] {
+            let folder = Folder::new();
+            let path = archive(&folder, kind);
+            #[cfg(unix)]
+            let home = folder.path("home");
+            #[cfg(unix)]
+            let _homes = Homes::at(&home);
+            let output = folder.path("out");
+            existing(&output);
+            let stop = options(AppleDoubleChoice::Skip, Placement::ExistingDirectory);
+            let mut blocked = Vec::new();
+            let (result, passes) = decodes(|| {
+                reviewed(
+                    &open(&path),
+                    &output,
+                    &stop,
+                    ReviewPoint::OnConflicts,
+                    &mut |preview| {
+                        blocked.push(preview.blocked);
+                        Ok(ReviewAnswer::Extract(ExtractionOptions {
+                            files: choice,
+                            ..stop.clone()
+                        }))
+                    },
+                )
+            });
+            let Ok(Reviewed::Extracted(report)) = result else {
+                panic!("{kind:?} {choice:?}: {result:?}");
+            };
+            assert_eq!((blocked, passes), (vec![2], 1), "{kind:?} {choice:?}");
+            assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+            let read = |name: &str| fs::read(output.join(name)).unwrap();
+            match choice {
+                ConflictChoice::Replace => {
+                    assert_eq!(read("Notes/a.txt"), big());
+                    assert_eq!(read("zz-after.txt"), b"after the members");
+                    assert_eq!(report.replaced.len(), 2);
+                }
+                ConflictChoice::KeepBoth => {
+                    assert_eq!(read("Notes/a.txt"), b"older");
+                    assert_eq!(read("Notes/a 2.txt"), big());
+                    assert_eq!(read("zz-after 2.txt"), b"after the members");
+                    assert_eq!(report.kept_both.len(), 2);
+                }
+                _ => {
+                    assert_eq!(read("Notes/a.txt"), b"older");
+                    assert_eq!(read("zz-after.txt"), b"older after");
+                    assert_eq!(report.skipped.len(), 2);
+                }
+            }
+            assert_eq!(read("Notes/plain"), b"plain");
+            #[cfg(unix)]
+            assert_eq!(listed(&home), Vec::<String>::new());
+        }
+    }
+}
+
+#[test]
+fn without_room_for_the_stage_the_extraction_is_as_before() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        #[cfg(unix)]
+        let home = folder.path("home");
+        #[cfg(unix)]
+        let _homes = Homes::at(&home);
+        let output = folder.path("out");
+        let _space = test_space::set(crate::archive::FREE_SPACE_RESERVE + 1024);
+        let (result, passes) = decodes(|| {
+            extract(
+                &open(&path),
+                &output,
+                &options(AppleDoubleChoice::Skip, Placement::NewDirectory),
+            )
+        });
+        assert!(
+            matches!(result, Err(ArchiveError::InsufficientSpace { .. })),
+            "{kind:?}: {result:?}"
+        );
+        // The members were read in a pass of their own; the extraction
+        // stopped before it decoded anything.
+        assert_eq!(passes, 1, "{kind:?}");
+        assert!(!output.exists());
+        #[cfg(unix)]
+        assert_eq!(listed(&home), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_failure_after_the_review_removes_the_stage() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        #[cfg(unix)]
+        let home = folder.path("home");
+        #[cfg(unix)]
+        let _homes = Homes::at(&home);
+        let output = folder.path("out");
+        let snapshot = open(&path);
+        let after = id(&snapshot, "zz-after.txt");
+        let report = super::super::extract_impl(
+            &snapshot,
+            &ExtractionSelection::All,
+            &output,
+            &options(AppleDoubleChoice::Skip, Placement::NewDirectory),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+            Some(&|stage| match stage {
+                super::super::TestStage::BeforeEntry(entry) if entry == after => {
+                    Err(std::io::Error::other("fixture failure"))
+                }
+                _ => Ok(()),
+            }),
+        )
+        .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Failed, "{kind:?}");
+        // What was written before the failure stays, as always.
+        assert_eq!(fs::read(output.join("Notes/a.txt")).unwrap(), big());
+        assert!(!output.join("zz-after.txt").exists());
+        #[cfg(unix)]
+        assert_eq!(listed(&home), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn changed_options_let_the_held_read_go() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        let output = folder.path("out");
+        let skip = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
+        let keep = options(AppleDoubleChoice::Keep, Placement::NewDirectory);
+        let (result, passes) = decodes(|| {
+            reviewed(
+                &open(&path),
+                &output,
+                &skip,
+                ReviewPoint::Always,
+                &mut |_| Ok(ReviewAnswer::Extract(keep.clone())),
+            )
+        });
+        let Ok(Reviewed::Extracted(report)) = result else {
+            panic!("{kind:?}: {result:?}");
+        };
+        // The members kept as files were never staged for Keep: the
+        // extraction starts over.
+        assert_eq!(passes, 2, "{kind:?}");
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert_eq!(
+            fs::read(output.join("__MACOSX/Notes/._a.txt")).unwrap(),
+            member()
+        );
+    }
+}
+
+/// A stage that a run left when it ended is removed by the next run that
+/// stages in the same folder, with the files it held.
+#[cfg(unix)]
+#[test]
+fn a_spool_left_by_an_ended_run_is_swept() {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let folder = Folder::new();
+    fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o700)).unwrap();
+    let stage = folder.path(".arcforge-spool-0123456789abcdef0123456789abcdef");
+    fs::DirBuilder::new().mode(0o700).create(&stage).unwrap();
+    let dir = cap_std::fs::Dir::open_ambient_dir(&stage, cap_std::ambient_authority()).unwrap();
+    drop(super::super::stage::lock_stage(&dir).unwrap());
+    for number in 0..6 {
+        fs::write(stage.join(format!("{number}.part")), b"decoded").unwrap();
+    }
+    let holder =
+        cap_std::fs::Dir::open_ambient_dir(&folder.0, cap_std::ambient_authority()).unwrap();
+    // Anything else in it is not a stage's, and it stays.
+    fs::write(stage.join("notes.txt"), b"mine").unwrap();
+    assert_eq!(super::super::stage::sweep(&holder), 0);
+    fs::remove_file(stage.join("notes.txt")).unwrap();
+    assert_eq!(super::super::stage::sweep(&holder), 1);
+    assert_eq!(listed(&folder.0), Vec::<String>::new());
+}

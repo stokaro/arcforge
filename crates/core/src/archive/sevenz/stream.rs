@@ -112,6 +112,14 @@ impl Session {
 }
 
 impl ArchiveSession for Session {
+    fn solid_group(&self, entry: EntryId) -> Option<u64> {
+        let (index, record) = self.entry(entry).ok()?;
+        let block =
+            self.archive.stream_map.file_block_index[index].filter(|_| record.has_stream)?;
+        let layout = &self.blocks[block];
+        (layout.end_entry - layout.first_entry > 1).then_some(block as u64)
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let filter = entry
             .and_then(|id| self.entry(id).ok())
@@ -470,6 +478,8 @@ impl Cursor {
         let spec = layout.decoder.clone()?;
         // Checked before anything is allocated for the block's window.
         memory.check(spec.method.memory(layout.size))?;
+        #[cfg(test)]
+        crate::archive::extraction::decode_passes::started();
         input
             .reader
             .borrow_mut()

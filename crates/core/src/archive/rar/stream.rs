@@ -148,6 +148,8 @@ impl Producer {
         cancel: &CancellationToken,
         discarded: Arc<AtomicU64>,
     ) -> Result<Self, ArchiveError> {
+        #[cfg(test)]
+        crate::archive::extraction::decode_passes::started();
         let solid = session.facts.solid;
         let archive = session.archive.clone();
         let volume_set = session.volumes.clone();
