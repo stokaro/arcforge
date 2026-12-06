@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`c7674ee3ed4153faa9738c267836738277c67ab0`](https://github.com/stokaro/rars/commit/c7674ee3ed4153faa9738c267836738277c67ab0), the head of the `arcforge` branch of stokaro/rars since 5 December 2026; the crate builds as `0.13.2+arcforge` |
-| Upstream base | [`98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01`](https://github.com/bitplane/rars/commit/98d1ed2614e446fdda86cbc4a3d47a8cd1cfaa01), 4 December 2026 (the merge of bitplane/rars#1079), upstream `master` |
-| Before | `80900b85214d31ae91f9d047056f7f2c605f9a36`, the head of the `arcforge` branch (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Pinned commit | [`fda3ff617e6c7d222568421abc97f4d82da4e863`](https://github.com/stokaro/rars/commit/fda3ff617e6c7d222568421abc97f4d82da4e863), the head of the `arcforge` branch of stokaro/rars since 5 December 2026; the crate builds as `0.13.2+arcforge` |
+| Upstream base | [`b709d091b5df83caf2952abfb6ae527c7a20defe`](https://github.com/bitplane/rars/commit/b709d091b5df83caf2952abfb6ae527c7a20defe), 5 December 2026 (the merge of bitplane/rars#1099), upstream `master` |
+| Before | `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -67,6 +67,47 @@ onto upstream `master`: GitHub lets upstream's maintainers push to a pull
 request's branch only when it comes from a personal fork, so they can adjust
 an offer before merging it. bitplane/rars#1096 and #1098, merged on
 5 December 2026, were the last offers made from stokaro/rars.
+
+The rebase from `98d1ed26` onto `b709d091` retired one modification and
+cut another down. Upstream merged
+[quick-open data under header encryption](#quick-open-data-under-header-encryption)
+(#402) as bitplane/rars#1096, and its CLI accepts the two together since
+442ea48a (bitplane/rars#1099). It merged the mechanisms of
+[Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5) as
+bitplane/rars#1098, so the branch's commit now only sets the levels.
+[Give headers the flags RAR gives them](#give-headers-the-flags-rar-gives-them)
+now also defines its flag with the `recovery` feature alone: before, a
+build with `recovery` and without `write` did not compile. ArcForge builds
+rars with its default features, which include both. Eight new commits give
+level 3 a lazy parse where it packs smaller or codes faster; see
+[Lazy RAR-like level 3](#lazy-rar-like-level-3).
+
+The rest of the 28 upstream commits between the two bases does not reach
+what ArcForge uses:
+
+- rars's own extraction to a directory carries the archive's Mark of the
+  Web on Windows and its quarantine attribute on macOS
+  (bitplane/rars#1080, #1083, #1084; `ExtractDirOptions::motw`). ArcForge
+  places extracted files itself, from rars's member streams, so the marking
+  does not apply to them.
+- The RAR 1.3 and 1.5 writers share one level table, and RAR 1.5 packs
+  smaller at level 1 (bitplane/rars#1087). ArcForge writes RAR 4 and RAR 5
+  only.
+- Refactors: the legacy writers' sampling and member copying
+  (bitplane/rars#1088), one decrypting reader for RAR 1.5 to 4 and RAR 5
+  (#1093, #1094), the read side's split handling and decode tail (#1095),
+  and the lazy parse's candidate and look-ahead, now shared between RAR 2.9
+  and RAR 5 (#1097).
+
+No fixture ArcForge copies changed. The rars CLI built at `fda3ff61` and at
+`c7674ee3` packed about 23 MB of ArcForge's sources and documents, random
+data, a Mach-O program and 300 small files as RAR 5 and RAR 2.9 at levels 1
+to 5, solid and not: every archive is the same byte for byte except RAR 5's
+level 3, which is 0.35 percent smaller (0.51 percent solid), and UnRAR 7.23
+tests each one the new build wrote. In the non-solid level 3 archive every
+member packs to `c7674ee3`'s size but seven that take the lazy parse: 8 MiB
+of source code, 1.7 percent smaller, and six files of 2 KiB or less, of
+which three pack 1 to 3 bytes smaller and three 1 to 5 bytes larger.
 
 The rebase from `24db4147` onto `98d1ed26` dropped no modification and met
 no conflict. The 11 upstream commits in between fold and drop duplicated
@@ -132,7 +173,7 @@ skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
   which now ends with a file larger than a volume: with 9 more bytes in each
   of ten RAR 2.9 volumes, its last volume held only whole members.
 - Issue: #401.
-- Fork commit: [`cf2b0f9d`](https://github.com/stokaro/rars/commit/cf2b0f9d5c7906f83ea97bdaa030a34288e1e490), "producer: Name ArcForge's build in the producer record".
+- Fork commit: [`7875632d`](https://github.com/stokaro/rars/commit/7875632df4fa6a0cbe188f03d486f4c68f030c2e), "producer: Name ArcForge's build in the producer record".
 - Upstream: ArcForge only; the version suffix is ArcForge's own.
 
 ### Keep rars's own ladder
@@ -157,7 +198,8 @@ nice lengths of 64, 256 and 512 and 2, 3 and 5 passes, fit their
 dictionaries up to 4, 8 and 16 MiB, never give up a tree descent early, and
 choose filters by trial encodes. Levels 0 to 2 and the older formats are
 the same in both tunings. `RarLike` is upstream's ladder with the settings
-of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
+of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5) and the
+parse of [Lazy RAR-like level 3](#lazy-rar-like-level-3).
 
 - Files: `src/filter.rs` (`CompressionTuning`), `src/lib.rs` (export),
   `src/builder.rs` (`Builder::compression_tuning`), `src/rar50/write/mod.rs`
@@ -171,7 +213,7 @@ of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5).
   (rars 0.13.2) wrote. Round trips at every level in both tunings, and
   older formats that ignore the tuning.
 - Issue: #399.
-- Fork commit: [`e96b48a5`](https://github.com/stokaro/rars/commit/e96b48a55cf414b61ed972a0eb3c1b1c091abf10), "write: Keep rars's own ladder as CompressionTuning::Rars".
+- Fork commit: [`48d09847`](https://github.com/stokaro/rars/commit/48d098478b96f08b464efc58ac2ae633aab0339f), "write: Keep rars's own ladder as CompressionTuning::Rars".
 - Upstream: ArcForge only, upstream removed this on purpose in bc9c9009.
 
 ### Faster RAR-like levels 3 to 5
@@ -181,8 +223,10 @@ time on the benchmark set. Most of that time went into the optimal parse:
 the binary-tree search, mostly at positions of text whose matches stay
 short; pricing every position two or three times; and, on several threads,
 seeding each job's tree from the dictionary before it, which costs about as
-much as parsing the run. Three changes bring the levels close to RAR's
-time at about the same sizes:
+much as parsing the run. Three mechanisms bring the levels close to RAR's
+time at about the same sizes. ArcForge wrote them on the branch, and
+upstream merged them as bitplane/rars#1098 (36671266, ceb5dfc1 and
+d3cb550d), so the branch's commit now holds only the settings:
 
 - The tree search can give up early (`EncodeOptions::tree_impatience`, the
   `Cut` of `TreeMatchFinder`). At 1, a node that does not lengthen the longest
@@ -193,13 +237,15 @@ time at about the same sizes:
   for a run still holds what the parse before it built, and the output is the
   same at any thread count. The default, 0, is the old search, and the `Rars`
   levels keep it.
-- New `RarLike` settings: level 3 searches 8 candidates at impatience 2,
-  level 4 12 candidates and level 5 12 with a nice length of 128, both at
-  impatience 1. Levels 3 and 4 price once and level 5 twice, with flat
-  prices on the first pass. Level 3 still judges filters from byte
-  statistics. Levels 4 and 5 search more than 8 candidates, so they run
-  sample encodes again; on the benchmark set that packs 0.13 percent
-  smaller for about 4 percent more time.
+- The branch's `RarLike` settings: level 3 searches 8 candidates at
+  impatience 2, level 4 12 candidates and level 5 12 with a nice length of
+  128, both at impatience 1. Levels 3 and 4 price once and level 5 twice,
+  with flat prices on the first pass. Level 3 still judges filters from
+  byte statistics. Levels 4 and 5 search more than 8 candidates, so they
+  run sample encodes again; on the benchmark set that packs 0.13 percent
+  smaller for about 4 percent more time. Since `fda3ff61` level 3 parses
+  lazily where that packs smaller or codes faster, and keeps these
+  settings elsewhere; see [Lazy RAR-like level 3](#lazy-rar-like-level-3).
 - Pricing once takes upstream's single-pass parse, which no upstream level
   uses. Under a memory ceiling (`WriterResources`) it grew its token buffer
   with `grow_in_place`, which counts only the new storage and is meant for
@@ -226,35 +272,29 @@ In #403's runs against RAR 7.23 on Linux, each level landed within 0.5
 percent of RAR's size and took 0.73 to 1.17 times its wall time and 0.90 to
 1.17 times its CPU time, except non-solid level 3, which used 1.25 to 1.36
 times RAR's CPU time over four runs, short of #403's target of 1.2; see the
-[evaluation](../verification/rars-evaluation.md#benchmarks).
+[evaluation](../verification/rars-evaluation.md#benchmarks). Those runs
+predate the lazy level 3; levels 4 and 5 write the same bytes since.
 
-- Files: `src/codec/match_finder.rs` (`Cut`, the impatient descent),
-  `src/codec/rar50/encoder.rs` (`EncodeOptions::tree_impatience`, the
-  single-pass parse's token growth),
-  `src/codec/rar20/encoder.rs` (the new cut type),
-  `src/rar50/write/filter_policy.rs` (the settings),
-  `src/rar50/write/compress.rs` (`solid_runs_per_job`, joined solid jobs),
+- Files: `src/rar50/write/filter_policy.rs` (the settings),
   `src/rar50/write/plan.rs` and `src/rar50/write/mod.rs` (the job and
-  dictionary sizes of the new settings), `tests/builder_tuning.rs`.
-- Tests: in `src/codec/match_finder.rs`,
-  `an_impatient_descent_counts_a_node_that_leaves_the_match_short_as_four`,
-  `the_most_impatient_descent_ends_at_a_hash_collision`, and
-  `a_seed_tree_hands_each_run_the_tree_it_would_have_seeded` at impatience 0
-  to 2; in `src/rar50/write/compress.rs`,
-  `solid_runs_are_joined_only_while_every_thread_keeps_a_job` and
-  `solid_runs_code_alike_on_any_thread_count` with impatient trees and 1, 2,
-  3 and 8 threads; the settings in `tuning_tests` of
+  dictionary sizes of the settings), `tests/builder_tuning.rs`.
+- Tests: the settings in `tuning_tests` of
   `src/rar50/write/filter_policy.rs`;
   `the_rar_like_levels_write_what_they_wrote_before_the_move_to_upstream`
-  in `tests/builder_tuning.rs`, which compares sizes and BLAKE2s with the
-  copy at `b05f4eb`. Upstream's tests that pinned its own level 3 to 5
-  settings now pin these. Upstream's `tests/encoder_memory_regression.rs`
-  writes the default level under memory ceilings; three of its tests
-  failed on the assertion above before the single-pass parse grew with
-  `grow_exact`.
+  in `tests/builder_tuning.rs`, which compares sizes and BLAKE2s of levels
+  4 and 5 with the copy at `b05f4eb`. Upstream's tests that pinned its own
+  level 3 to 5 settings now pin these, and four that pinned level 5's
+  16 MiB window expect 8 MiB. The tests of the mechanisms are upstream's
+  since bitplane/rars#1098: the impatient descent and seeded trees in
+  `src/codec/match_finder.rs`, joined solid runs on 1, 2, 3 and 8 threads
+  in `src/rar50/write/compress.rs`, and `tests/encoder_memory_regression.rs`
+  for the token growth under a memory ceiling.
 - Issue: #403.
-- Fork commit: [`0ef51bdb`](https://github.com/stokaro/rars/commit/0ef51bdb20312a6052eed4308b988fbdcc96a01b), "write: Bring the rar-like levels 3 to 5 close to rar's time".
-- Upstream: not offered yet.
+- Fork commit: [`2411927a`](https://github.com/stokaro/rars/commit/2411927ac5ec8c3a72d15fd9854d2d6a94dedd7c), "write: Bring the rar-like levels 3 to 5 close to rar's time".
+- Upstream: ArcForge's settings, not offered. The mechanisms they use are
+  upstream: bitplane/rars#1098 (36671266, the impatient tree descent;
+  ceb5dfc1, joined solid runs; d3cb550d, the single-pass parse's token
+  growth with `grow_exact`).
 
 #### Upstream's levels and these
 
@@ -281,7 +321,166 @@ size and take 2.5 to 3.9 times less CPU time than upstream's. On this loaded
 machine they took 1.3 to 2.0 times RAR 6.24's wall time and 1.6 to 2.3
 times its CPU time, more than against RAR 7.23 on the quiet Linux machine
 of #403. Staying close to RAR's time is what the RAR-like levels are for, so
-the branch keeps these settings; Smallest offers the slow, small end.
+the branch keeps these settings; Smallest offers the slow, small end. The
+level 3 rows predate the lazy level 3 below.
+
+### Lazy RAR-like level 3
+
+Level 3's shortest-path parse searched a binary tree at every position. On
+#403's corpora it took 2.6 times RAR 7.23's CPU time on word text and 1.8
+times on source code, and packed word text 8.6 percent larger; on source
+code a profile put 77 percent of the time in the tree search and 19 percent
+in the path search, so a cheaper tree would not have been enough.
+
+Level 3 now parses lazily where that packs smaller or codes faster, and
+there searches only where it is about to code. Beside the four-byte hash
+chains, which text crowds with common words and indentation, the lazy
+finder keeps chains keyed on twelve bytes. A search tries the repeated
+distances, walks 8 short candidates and, where one of those shares four
+bytes, up to 8 long ones. The parse prices literals and matches in bits
+from the tokens its block has chosen so far, starting from the block's byte
+counts, takes a match that costs less than its bytes as literals, and
+defers it when the match one position on saves more than the literal in
+between costs. Blocks whose literals average seven bits or more, such as
+machine code, skip the long chains. Only the chains carry from one block to
+the next, so a member codes the same whole or in runs and on any thread
+count.
+
+The lazy parse is not the better one everywhere. Coded alone, whole members
+of text from a few kilobytes to a few megabytes pack larger than by the
+shortest path: the #403 word text by 1.3 to 3.6 percent from 4 to 64 KiB,
+source code by up to 0.8 percent. On machine code past 128 KiB it is the
+slower parse, and past 4 MiB, where each lazy run seeds its finder from the
+dictionary before it, executables took up to 1.8 times as long. So level 3
+chooses a parse for each member before it codes it:
+
+- Lazily: members of 2 KiB and less, machine code up to 128 KiB, text
+  longer than 4 MiB, and in a solid archive every member up to 4 MiB and
+  text past it.
+- By `c7674ee3`'s shortest path, with the settings it had (8 tree nodes, a
+  nice length of 32, one pass, impatience 2 and a lookahead of two
+  positions): text from 2 KiB to 4 MiB and machine code past 128 KiB, and
+  in a solid archive machine code past 4 MiB, in jobs of their own seeded
+  from the history before them. These members pack to `c7674ee3`'s bytes.
+
+The codec decides for a whole member from its order-0 entropy: under six
+bits a byte reads as text. The writer decides for a longer member from four
+samples of it, which do not read as text when one byte in a hundred or more
+is a control byte other than a tab, a line or page break or an escape. Both
+decide before anything is coded, so every path and thread count codes a
+member alike.
+
+The other commits of the change size the long chains' heads by the
+dictionary, one per eight bytes of it from 2^10 to 2^18, since a fixed
+megabyte of heads made 4,000 members of 300 bytes take about four times as
+long; let a short block price from its own choices after a token for every
+32 of its bytes rather than after 256 tokens, so members of a few hundred
+bytes no longer parse on the priors alone; code one literal before a match
+deferred two bytes ahead, which the lazy level 3 never reaches since it
+looks one byte ahead; and correct a comment on the rate weight.
+
+On the #403 bench, on 6 CPUs of a shared host with each run started at a
+load of 5 to 8: medians of 5 runs taken in turn against `c7674ee3` (10 for
+the binaries), wall seconds / CPU seconds / bytes. RAR 7.23's figures come
+from earlier runs on the same machine at a load of 5 to 6.5. `s3` is solid
+level 3. The tree is the bench's `bin`, `many` and `text` folders, the
+evaluation's benchmark set; text is its 32 MiB of word text, many its 1,000
+files of 4 KiB, code 32 MiB of Rust and Markdown, and the binaries eight
+executables and shared libraries of 4.5 to 36 MiB (cargo, rustdoc, libaom,
+libasan, libcrypto, libpython, librsvg and libx265).
+
+| Corpus | `c7674ee3` | `fda3ff61` | RAR 7.23 |
+| --- | --- | --- | --- |
+| text m3 | 1.74 / 8.30 / 6,397,840 | 1.09 / 3.80 / 5,744,158 | 0.90 / 3.29 / 5,893,096 |
+| text s3 | 2.67 / 10.53 / 6,397,840 | 1.07 / 3.71 / 5,744,158 | 0.95 / 3.34 / 5,893,096 |
+| code m3 | 1.36 / 5.83 / 3,802,697 | 1.14 / 3.69 / 3,787,881 | 1.15 / 3.71 / 3,514,792 |
+| code s3 | 1.92 / 7.20 / 3,802,697 | 1.17 / 3.63 / 3,787,881 | 1.18 / 3.68 / 3,514,792 |
+| tree m3 | 3.34 / 13.23 / 37,678,648 | 2.29 / 8.48 / 37,024,966 | 3.10 / 10.31 / 37,524,082 |
+| tree s3 | 4.05 / 14.09 / 37,088,038 | 2.44 / 7.90 / 36,408,979 | 3.40 / 12.53 / 36,922,628 |
+| many m3 | 0.45 / 1.20 / 1,062,473 | 0.50 / 1.25 / 1,062,473 | 0.25 / 0.45 / 1,071,649 |
+| many s3 | 0.51 / 0.74 / 467,778 | 0.28 / 0.27 / 446,335 | 0.27 / 0.52 / 438,067 |
+| binaries m3 | 5.40 / 19.70 / 30,793,217 | 5.24 / 19.41 / 30,793,217 | 3.54 / 12.32 / 28,459,593 |
+| binaries s3 | 4.76 / 19.66 / 30,789,018 | 6.07 / 20.74 / 30,789,018 | 4.44 / 16.48 / 28,222,872 |
+
+On text, source code, the tree and solid small files, level 3 is 1.2 to 2.5
+times as fast as at `c7674ee3` in wall time and packs 0.4 to 10 percent
+smaller. The binaries, and the many folder at m3, are `c7674ee3`'s archives
+byte for byte, coded by the same jobs, so their times differ only by the
+noise of the shared host: the binaries took 3.9 to 14.7 s a run either way,
+and the medians of the per-round ratios to `c7674ee3` are 0.98 and 0.99 for
+wall time and 1.00 and 0.98 for CPU time, m3 and s3. On an otherwise busy
+Mac at six threads the eight binaries took 2.45 s against 2.56 s for the
+commit before the lazy parse, which writes `c7674ee3`'s bytes, and 2.11
+against 2.10 s solid. The many folder's members, coded in memory on one
+thread, took 2 percent longer than before in rars's release profile and 1
+percent less in ArcForge's (thin LTO, one codegen unit), on the same bytes.
+
+Members of one size from 300 bytes to 4 MiB, cut from the word text, the
+code and the bench's x86 binary and archived together, pack as small as at
+`c7674ee3` or smaller in total at every size; a single member of 2 KiB or
+less can still come out a few bytes larger, as the comparison under
+[Syncing with upstream](#syncing-with-upstream) found. Those that take the lazy parse, of 2 KiB and less and
+machine code from 3 to 128 KiB, pack 0.02 to 1.0 percent smaller in 0.39 to
+0.92 times the time; at the other sizes the bytes are `c7674ee3`'s and the
+time is within the noise. 4,000 members of 300 bytes of the word text,
+coded in memory on one thread, took 0.40 s and 714,711 bytes before and
+0.26 s and 711,802 bytes now. The archives are the same on 1, 2, 3 and 6
+threads, and UnRAR 7.23 tests each. At levels 4 and 5 seven pairs of runs
+taken in turn put the branch within the noise of `c7674ee3`, on the same
+bytes.
+
+#403 stays open. At level 3 source code packs 7.8 percent and the binaries
+8.2 and 9.1 percent larger than RAR's `-m3`, and the binaries and the many
+folder at m3 take 1.4 to 2.0 times RAR's wall time, as they did at
+`c7674ee3`. On
+source code levels 4 and 5 take 2.5 and 3.0 times RAR's CPU time.
+
+- Files: `src/codec/rar50/long_chains.rs` (new: the twelve-byte chains and
+  the lazy parse over them), `src/codec/rar50/encoder.rs`
+  (`EncodeOptions::long_chains`, the choice for a whole member and the
+  shortest path's settings), `src/codec/rar50.rs`,
+  `src/codec/match_finder.rs` (`MatchFinder<12>` and its heads),
+  `src/codec/byte_stats.rs` (what reads as text),
+  `src/rar50/write/filter_policy.rs` (level 3's parses),
+  `src/rar50/write/plan.rs` and `src/rar50/write/compress.rs` (the choice
+  for a longer member from its samples, and solid chains' jobs by kind),
+  `src/codec/rar50/long_chains_tests.rs` (new), `tests/builder_tuning.rs`,
+  and `python/tests/test_writer_memory.py`, whose budget too small for one
+  job is now 4 MiB at level 3 rather than 16 MiB, since the lazy parse needs
+  far less than the shortest path.
+- Tests: `src/codec/rar50/long_chains_tests.rs`: the twelve-byte chains
+  hold only strings that long, the prices follow the format, the long
+  chains reach a match the short ones bury, the parse replays to its input
+  and members round-trip through the decoder, a member parses the same
+  whole or from history, near-uniform blocks walk no long chains, progress
+  and cancellation, a small dictionary fills few heads and finders with
+  different windows parse alike on each side of a head-size step, a
+  deferred literal is coded alone, short members pack no larger than the
+  shortest path did, whole members take the shortest path from 2 KiB to 4
+  MiB, and a member with history keeps the lazy parse.
+  `level_three_keeps_its_shortest_path_as_it_was` in
+  `src/rar50/write/filter_policy.rs` compares the options with
+  `c7674ee3`'s level 3 at three dictionary sizes. In
+  `src/rar50/write/compress.rs` and `src/rar50/write/plan.rs`, a member
+  reads as text from its samples, each member's parse and a solid chain's
+  binaries come out alike on any thread count, and the planner charges a
+  member for both parses and plans a chosen one by shortest path. The non-solid
+  level 3 rows of
+  `the_rar_like_levels_write_what_they_wrote_before_the_move_to_upstream`
+  in `tests/builder_tuning.rs` are back to `c7674ee3`'s archive, whose
+  members all take the shortest path; the solid rows keep the lazy parse.
+  `default_planning_keeps_the_whole_member_threshold` takes level 4 for its
+  tree-parse member.
+- Issue: #403.
+- Fork commits: [`1aa47128`](https://github.com/stokaro/rars/commit/1aa471288e94e367251677f97cd36dccc8cadfed), "rar50: Parse rar-like level 3 lazily over twelve-byte chains";
+  [`38464725`](https://github.com/stokaro/rars/commit/384647252fd1f8272cf6570033ba05d63b77e488), "rar50: Write the rate weight as the fraction it is";
+  [`468cb881`](https://github.com/stokaro/rars/commit/468cb88168053d2d2019d2d4aef767571c3f22b3), "rar50: Size the long chains' heads by the dictionary";
+  [`e79b3982`](https://github.com/stokaro/rars/commit/e79b398279d5afdf15b64329947a9e2314b98264), "rar50: Code one literal before a match deferred two bytes ahead";
+  [`98b9b460`](https://github.com/stokaro/rars/commit/98b9b460b54537e92ed42bf27f28b51dbffbb546), "rar50: Price a short block from its own choices sooner";
+  [`3a363e78`](https://github.com/stokaro/rars/commit/3a363e78039d5d0cfaf8eba3e03e31f95d8b6133), "rar50: Keep level 3's shortest path where the lazy parse does worse";
+  [`16f3ed81`](https://github.com/stokaro/rars/commit/16f3ed8117963407291e7e6af0c952e633103073), "rar50: Give level 3's shortest path the lookahead it had";
+  [`a53a36dd`](https://github.com/stokaro/rars/commit/a53a36dd0e4dca5140b97bbf123c7c2f9c6941d3), "rar50: Code a solid chain's binaries by level 3's shortest path".
+- Upstream: not offered yet.
 
 ### Observe the application's cancellation flag
 
@@ -296,7 +495,7 @@ already owns instead; storing `true` in it is the same as `cancel()`, and
 - Tests: `crates/core/src/archive/rar/tests.rs::cancellation_stops_a_stream`
   in ArcForge.
 - Issue: #83.
-- Fork commit: [`958fd147`](https://github.com/stokaro/rars/commit/958fd1479816036279cf48f49b12a3ae4b1ae39d), "read_control: Let a cancellation token observe the caller's flag".
+- Fork commit: [`5791bb7a`](https://github.com/stokaro/rars/commit/5791bb7a2cae1d910206fe3cd4c527a4adda21d9), "read_control: Let a cancellation token observe the caller's flag".
 - Upstream: not offered yet.
 
 ### Write into a file the caller publishes
@@ -315,7 +514,7 @@ staging and rename.
   `crates/core/src/archive/rar/tests.rs`, and official UnRAR 6.24 testing and
   extracting archives written in every level, format and solid mode.
 - Issue: #83.
-- Fork commit: [`a95a7df6`](https://github.com/stokaro/rars/commit/a95a7df68e24f48ac5b7056b59e7753617af41b3), "builder: Write into a file the caller publishes".
+- Fork commit: [`07acbd80`](https://github.com/stokaro/rars/commit/07acbd80ef04928c41390ad44c5ce349a431a398), "builder: Write into a file the caller publishes".
 - Upstream: not offered yet.
 
 ### List without reading the members between headers
@@ -359,7 +558,7 @@ earlier would change which archive opens.
   in `tests/reader_source.rs`, which failed before the change (RAR 1.5 read
   524,296 bytes for 32 headers).
 - Issue: #406.
-- Fork commit: [`f80d3b89`](https://github.com/stokaro/rars/commit/f80d3b892c2f56ae108799883e2df252b5ce90a1), "read: List archives without reading the members between headers".
+- Fork commit: [`db4e39c6`](https://github.com/stokaro/rars/commit/db4e39c62ca92678cc597e4b33ea366382e5a421), "read: List archives without reading the members between headers".
 - Upstream: not offered yet.
 
 ### Unicode names in RAR 2.9 to 4 archives
@@ -427,8 +626,8 @@ before.
   give back those names; see the
   [evaluation](../verification/rars-evaluation.md#writing).
 - Issue: #410.
-- Fork commit: [`7547eb4b`](https://github.com/stokaro/rars/commit/7547eb4b40ce7e6cae860c0675364750058d5e99), "rar15_40: Write Unicode names in RAR 2.9-4.x archives".
-- Upstream: not offered yet; upstream at `98d1ed26` still writes these
+- Fork commit: [`f4de10be`](https://github.com/stokaro/rars/commit/f4de10be334d5b5cd806da236cb72ffc9d646ef2), "rar15_40: Write Unicode names in RAR 2.9-4.x archives".
+- Upstream: not offered yet; upstream at `b709d091` still writes these
   names as bytes alone.
 
 ### Refuse a volume set out of order before decoding
@@ -485,7 +684,7 @@ A review found two more problems, both now fixed for every entry point:
   checks that a salvaging extraction opens the split member, delivers the bytes
   before the gap and reports it.
 - Issue: #441.
-- Fork commit: [`cde91121`](https://github.com/stokaro/rars/commit/cde911217274c9459cdd6cbf2134c15144eb931e), "volumes: Refuse a typed volume set out of order before decoding".
+- Fork commit: [`31d8dae9`](https://github.com/stokaro/rars/commit/31d8dae9a6181b0f2813b5643cfea91151b01949), "volumes: Refuse a typed volume set out of order before decoding".
 - Upstream: not offered yet. Upstream's feed and generic checks superseded
   the rest of the change the copy of 0.13.2 carried.
 
@@ -587,7 +786,7 @@ so nothing is copied from them, and no UnRAR source was read.
   committed sets: the two older ones and a small RAR 6.24 set with
   encrypted headers made for these tests.
 - Issue: #442.
-- Fork commit: [`2c3491c9`](https://github.com/stokaro/rars/commit/2c3491c993248d25a3d271dd1c815b246f299828), "rar15_40: Check RAR 3 recovery volumes before rebuilding from them".
+- Fork commit: [`f19f41aa`](https://github.com/stokaro/rars/commit/f19f41aa2e490e0fc0ae28c4dd5e1807b62724c0), "rar15_40: Check RAR 3 recovery volumes before rebuilding from them".
 - Upstream: not offered yet.
 
 ### Fit a named RAR 7 dictionary to the input
@@ -641,45 +840,7 @@ members now come out as v50 members, which UnRAR 6 reads too.
   (exit code 2); after it, `lta` shows `RAR 5.0(v50) -m3 -md=128K`, `t`
   passes, and `x` gives back the file. UnRAR 7.23 was not run on it.
 - Issue: #443.
-- Fork commit: [`8109fae6`](https://github.com/stokaro/rars/commit/8109fae6a79d89cfde9d628b996150ad57f34112), "rar50: Fit a named RAR 7 dictionary to the input".
-- Upstream: not offered yet.
-
-### Quick-open data under header encryption
-
-The RAR 5 writer refused a quick-open record together with header
-encryption, and the rewrite preflight refused an archive that had both, so
-ArcForge could not edit an archive RAR made with `-hp -qo+` (#402). RAR
-encrypts the quick-open data under the header key with an IV of its own,
-padded with zeros to the cipher block; the padded length is its unpacked
-size. The writer now does the same, with an encryption record holding the
-header key's salt and the record's IV and a CRC32 that is a MAC, and the
-preflight accepts an encrypted quick-open service behind encrypted headers.
-A rewrite writes the record anew instead of reading it, because RAR 7.23 can
-give it a password check value that does not match the password.
-
-Behind encrypted headers UnRAR 7.23 takes headers from the quick-open record
-only when a file comes right after the main header. With the first file
-header damaged, it tests RAR's own `-hp -qo+` archive but not one whose
-first block is the producer record. With both features the producer block
-now goes after the files, and the preflight accepts it there as long as no
-file follows it. An archive comment stays before the files, where RAR writes
-it, and UnRAR does not use the record of such an archive, RAR's own included.
-
-- Files: `src/rar50/write/engine.rs` (the encrypted record, the producer
-  after the files), `src/rar50/write/headers.rs` (`quick_open_parts`),
-  `src/rar50/write/layout.rs` (`quick_open_block_len`),
-  `src/rar50/write/mod.rs` and `src/write_plan.rs` (the refusal removed),
-  `src/rewrite.rs` (the preflight), `src/builder.rs` (the documentation).
-- Tests: `tests/rewrite_header_encrypted_quick_open.rs` renames and deletes
-  in `rar723_unix_hp_qo_rr.rar`, which RAR 7.23 for macOS made with
-  `rar a -ma5 -m3 -hprars -qo+ -rr5%`, and rewrites the result again; the
-  record repeats every header, a file follows the main header, and a
-  producer block with a file after it fails the preflight.
-  `tests/rar50_write_order.rs` now covers both features together in every
-  layout, and the in-place and stored-member unit tests decrypt the record.
-  `tests/rewrite_settings.rs` no longer expects the refusal.
-- Issue: #402.
-- Fork commit: [`b8b5e470`](https://github.com/stokaro/rars/commit/b8b5e4709f7dff37d011ab198de7c6f89ed88d55), "rar50: Write quick-open data under header encryption".
+- Fork commit: [`17138f21`](https://github.com/stokaro/rars/commit/17138f21a21083f23bcac29f656dbe57512b5d04), "rar50: Fit a named RAR 7 dictionary to the input".
 - Upstream: not offered yet.
 
 ### Check, rebuild and write recovery volumes a stripe at a time
@@ -716,7 +877,7 @@ written, and a RAR 3 set with encrypted headers is refused, as before.
   ArcForge set from ArcForge's recovery volumes byte for byte, and ArcForge
   rebuilt RAR 6.24's sets byte for byte (`crates/core/src/archive/rar/recovery_tests.rs`).
 - Issue: #83.
-- Fork commit: [`520beec4`](https://github.com/stokaro/rars/commit/520beec475d10ed6b6279231785161528997d778), "volume_recovery: Check, rebuild and write recovery volumes in stripes".
+- Fork commit: [`1e58f547`](https://github.com/stokaro/rars/commit/1e58f5477321da3c2098295c56c26f093f5db5db), "volume_recovery: Check, rebuild and write recovery volumes in stripes".
 - Upstream: not offered yet.
 
 ### Give headers the flags RAR gives them
@@ -730,12 +891,16 @@ changed. The writer now sets the flag where RAR does, and the repair's end
 header has it too. Each flag still fits in one byte, so no header, volume or
 recovery record changes length; only the headers' CRC32s and the recovery
 data computed over them change. The archive comment, file and encryption
-headers keep no flag, as RAR writes them.
+headers keep no flag, as RAR writes them. A recovery volume's end header
+carries the flag too, so its constant, `HFL_SKIP_IF_UNKNOWN`, is defined
+with the `recovery` feature as well as with `write`; at `c7674ee3` a build
+with `recovery` and without `write` did not compile.
 
 - Files: `src/rar50/write/headers.rs` (`main_header_flags`,
   `END_HEADER_FLAGS`), `src/rar50/write/layout.rs`, `src/rar50/write/engine.rs`
   (the recovery record and Quick Open headers, the end header and the
-  fingerprints below), `src/rar50.rs` (the end header a repair writes).
+  fingerprints below), `src/rar50.rs` (the end header a repair writes, and
+  the flag's constant).
 - Tests: the golden archives in `tests/fixtures/golden` were regenerated
   with `RARS_BLESS_GOLDEN=1`; each keeps its length, and every byte that
   changed is a flag, its header's CRC32 or recovery data. The fingerprints
@@ -747,7 +912,7 @@ headers keep no flag, as RAR writes them.
   before the damage, byte for byte, and RAR's own archives repair the same
   way (`a_new_archive_with_a_recovery_record_is_repaired_from_it`).
 - Issue: #83.
-- Fork commit: [`e7921346`](https://github.com/stokaro/rars/commit/e7921346406627c39f49f754840486366b16e485), "rar50: Give headers the flags RAR gives them".
+- Fork commit: [`acd0e6c8`](https://github.com/stokaro/rars/commit/acd0e6c83350ac8df70cb258668b269d01ca441c), "rar50: Give headers the flags RAR gives them".
 - Upstream: not offered yet.
 
 ### Fit a body into a volume just past a recovery shard step
@@ -773,7 +938,7 @@ body is over until one fits, then searches upward as before.
   volumes, stored and at level 3, write and pass RAR 7.23's `t`, with as
   many volumes as RAR writes, or one fewer at 16 KiB.
 - Issue: #83.
-- Fork commit: [`d7d1e22c`](https://github.com/stokaro/rars/commit/d7d1e22cbe9f6353095548bb769b897304334acf), "rar50: Fit a body into a volume just past a recovery shard step".
+- Fork commit: [`399bbf65`](https://github.com/stokaro/rars/commit/399bbf656703684d9dc2c2b576397a076d651fe6), "rar50: Fit a body into a volume just past a recovery shard step".
 - Upstream: not offered yet.
 
 ### Plain checksums behind encrypted headers
@@ -807,12 +972,13 @@ has, so readers, rars included, check both.
   of the same files, and `CRC32 MAC` without it; `t` passes for all. The
   evaluation harness's `edit-rar723-encrypted-headers` case passes again.
 - Issue: #505.
-- Fork commit: [`3785f346`](https://github.com/stokaro/rars/commit/3785f346f63f777d45d5e5b0c419304372d5d016), "rar50: Write plain checksums behind encrypted headers".
+- Fork commit: [`de24e7e5`](https://github.com/stokaro/rars/commit/de24e7e5dc6bba33f42ef0199ad256b89d2b513e), "rar50: Write plain checksums behind encrypted headers".
 - Upstream: not offered yet.
 
 ## Retired modifications
 
-These were part of ArcForge's copy of 0.13.2 and are no longer applied.
+These were part of ArcForge's copy of 0.13.2 or of the branch and are no
+longer applied.
 
 ### Edit archives that RAR for Unix wrote
 
@@ -847,3 +1013,19 @@ MS-DOS, so a save changed the host of members made on Windows (#83).
   paths ArcForge uses, the packed-data copy of #448 included, so the branch
   takes upstream's. ArcForge's RAR edit tests still compare each member's
   host after a save of RAR 2.50, 3.00 and 4.20 archives made on Windows.
+
+### Quick-open data under header encryption
+
+The RAR 5 writer refused a quick-open record together with header
+encryption, and the rewrite preflight refused an archive that had both, so
+ArcForge could not edit an archive RAR made with `-hp -qo+` (#402). The
+branch wrote the record encrypted under the header key, as RAR does, put
+the producer block after the files so UnRAR still reads headers from the
+record, and wrote the record anew on a rewrite. It was the branch's commit
+b8b5e470 until `c7674ee3`.
+
+- Upstream: merged upstream, bitplane/rars#1096 (d8283df0, with the test
+  fix 952218a0). Upstream's CLI accepts the combination since 442ea48a
+  (bitplane/rars#1099). `tests/rewrite_header_encrypted_quick_open.rs` and
+  its RAR 7.23 fixture are upstream's now, and ArcForge's RAR tests still
+  edit RAR 5 archives with encrypted headers and a quick-open record.
