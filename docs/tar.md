@@ -55,7 +55,9 @@ Opening is work the user started, so it has no entry, metadata, read or
 time limit (`ArchiveLimits::user_started()`). It reports through the shared
 open progress, as ZIP and RAR do: while the headers are read, the members
 found and how far into the file the reading has come (compressed bytes for
-a compressed TAR); then the names, while the listing is built. A report
+a compressed TAR); then the names, while the listing is built. The same
+pass over the members computes the archive's revision, so no pass without
+reports follows the names ([#563](https://github.com/stokaro/arcforge/issues/563)). A report
 follows every 64 KiB of the file or 1,024 members, and the status shows at
 most one every 100 ms. Stop cancels it between members. A compressed TAR is
 decoded to pass a member's data, so a large member is passed in steps of
@@ -85,15 +87,18 @@ What stays bounded:
   a private folder of its own, kept like the member index's below and
   checked against the free-space reserve as it grows;
 - the stream decoder's window or dictionary: 256 MiB, as for any stream;
-- the member index in memory: past 64 MiB of member records, the records
-  move to a file in a private folder of the process's ArcForge session, the
-  recovery root that also holds temporary copies ([temporary work](architecture.md#temporary-work-and-crash-recovery)).
+- the member index in memory: the first 64 MiB of member records stay in
+  memory and every later record goes to a file in a private folder of the
+  process's ArcForge session, the recovery root that also holds temporary
+  copies ([temporary work](architecture.md#temporary-work-and-crash-recovery)).
+  Moving the records already held to the file as well stopped the listing
+  for about 200 ms with nothing to report, so they stay (#563).
   The file is unlinked as soon as it is created on Unix and deleted when it
   is closed on Windows; the folder goes with the document. It is listed
   with the private copies, so the CLI removes it when Ctrl-C or SIGTERM
   ends it, before it removes its session folder. After a crash
   only the folder can remain, and the next start's scan offers to delete
-  it. Only the place of each record stays in memory. Writing it stops
+  it. Only the place of each later record stays in memory. Writing it stops
   before it would use the volume's free-space reserve (256 MiB, or a
   twentieth of a volume under 5 GiB).
 
@@ -424,7 +429,9 @@ varied by less than 2 MiB. Disk writes are the process's
 | `extract --entry` the last member | 13.3 s (12.5 to 13.8) | 621 MiB | listing, then the whole stream | 437 MB index file |
 
 The member index went past 64 MiB and was kept in its temporary file
-(about 730 bytes a member). Nothing decoded was written to disk; the only
+(about 730 bytes a member). These numbers predate #563: the first 64 MiB of
+records now stay in memory, so the peak can be up to 64 MiB higher, and
+the open no longer copies those records to the file. Nothing decoded was written to disk; the only
 other output was the extracted file. Most of the peak memory is the
 document's entry list, which every format keeps in memory (about 1 KB an
 entry for 600,001 entries), not the TAR index.

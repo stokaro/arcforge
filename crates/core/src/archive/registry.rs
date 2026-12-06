@@ -124,12 +124,14 @@ pub trait ArchiveProvider: Send + Sync {
     /// Where an archive this provider opens starts after a program, found
     /// by the same search [`Self::open_after_program`] makes, within
     /// `limits`. Detection calls it to list the archive as an
-    /// interpretation with its offset; it reads only headers.
+    /// interpretation with its offset; it reads only headers. A search
+    /// that reads more than 1 MiB reports it to `progress` as Detecting.
     fn locate_after_program(
         &self,
         _file: &File,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
     ) -> Result<ProgramSearch, ArchiveError> {
         Ok(ProgramSearch::default())
     }

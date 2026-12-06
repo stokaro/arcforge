@@ -42,7 +42,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use super::super::{ArchiveError, ArchiveLimits, FormatDetail};
+use super::super::{
+    ArchiveError, ArchiveLimits, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
+};
 use super::layout::{SPANNING_SIGNATURE, ZIP_TAIL, end_record};
 use super::{
     InPlaceSet, PartFile, Parts, ReadSource, Reservation, SidecarKind, SidecarPolicy,
@@ -922,12 +924,15 @@ pub(in crate::archive) fn recognized(path: &Path) -> bool {
 /// Open the split ZIP that `selected` belongs to, finding its other files
 /// as [`SetName`] names them beside it or as the user chose them, under
 /// `limits` and `budget`. `None` when the file is not named as a split
-/// ZIP's file is.
+/// ZIP's file is. Reading the central directory across the files, which
+/// comes before the ZIP is read, reports Reading to `progress`: bytes of
+/// the directory.
 pub(in crate::archive) fn open_set(
     selected: &Path,
     sidecars: Option<&SidecarPolicy>,
     limits: &ArchiveLimits,
     budget: &TraversalBudget,
+    progress: &OpenProgressSink,
 ) -> Result<Option<SplitZipSet>, ArchiveError> {
     let Some(name) = SetName::parse(selected) else {
         return Ok(None);
@@ -1046,7 +1051,7 @@ pub(in crate::archive) fn open_set(
         &directory,
         (&end.comment, &last_name, &identity),
         limits,
-        budget,
+        (budget, progress),
     )?;
     let length = start
         .checked_add(tail.len())
@@ -1134,7 +1139,7 @@ fn rewrite_directory(
     directory: &Directory,
     (comment, name, identity): (&[u8], &str, &SourceIdentity),
     limits: &ArchiveLimits,
-    budget: &TraversalBudget,
+    (budget, progress): (&TraversalBudget, &OpenProgressSink),
 ) -> Result<(u64, Tail), ArchiveError> {
     let last = disks.files.len() - 1;
     if directory.count > limits.max_entries {
@@ -1207,7 +1212,11 @@ fn rewrite_directory(
     let mut fields = Vec::new();
     let mut record = Vec::new();
     let mut at = start;
+    let reading =
+        |at: u64| OpenProgress::bytes(OpenPhase::Reading, at - start, Some(directory.size));
     for _ in 0..directory.count {
+        // Each record's reads check Cancel through the budget.
+        progress.report(reading(at));
         let mut header = [0; 46];
         disks.read_exact(at, &mut header, budget)?;
         let here = disks.map.locate(at).map_or(last, |(disk, _)| disk);
@@ -1316,6 +1325,7 @@ fn rewrite_directory(
             "central-directory count and byte extent disagree".into(),
         ));
     }
+    progress.finish(reading(at));
     record.clear();
     end_records(
         &mut record,

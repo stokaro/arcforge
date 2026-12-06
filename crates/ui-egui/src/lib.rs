@@ -779,6 +779,9 @@ pub struct ArchiveWorkspace {
     capture_favorites_viewport: Option<egui::Rect>,
     #[cfg(feature = "native-capture")]
     capture_favorites_rows: Vec<(PathBuf, egui::Rect)>,
+    /// Scene 101's open, held after a report of its search.
+    #[cfg(feature = "native-capture")]
+    capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
     /// Scene 80 has opened the self-extracting RAR.
     #[cfg(feature = "native-capture")]
     capture_sfx_open_requested: bool,
@@ -1091,6 +1094,8 @@ impl ArchiveWorkspace {
             capture_favorites_viewport: None,
             #[cfg(feature = "native-capture")]
             capture_favorites_rows: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_search_hold: None,
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
             #[cfg(feature = "native-capture")]
@@ -12443,6 +12448,20 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
     };
     let bytes = || bytes_progress(sample.bytes, sample.total_bytes.unwrap_or(0));
     match sample.phase {
+        OpenPhase::Detecting => format!("Looking for the archive… {}", bytes()),
+        // A RAR volume set reads each volume's headers in turn.
+        OpenPhase::Reading if sample.volume != 0 => match sample.total_volumes {
+            Some(total) => format!(
+                "Reading archive metadata… volume {} of {total} · {}",
+                sample.volume,
+                bytes()
+            ),
+            None => format!(
+                "Reading archive metadata… volume {} · {}",
+                sample.volume,
+                bytes()
+            ),
+        },
         // A ZIP copies its directory and then reads the entries it counts;
         // RAR headers have no count until the end, only how far they are;
         // a scan finds entries as it goes.
@@ -12452,6 +12471,10 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
             (None, _) => format!("Reading archive metadata… {entries} · {}", bytes()),
         },
         OpenPhase::Checking => format!("Checking entry headers… {entries}"),
+        // A ZIP hashes its directory again before it counts the entries.
+        OpenPhase::Verifying if sample.total_entries.is_none() => {
+            format!("Verifying archive metadata… {}", bytes())
+        }
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
         OpenPhase::Copying => format!("Copying the archive to a private file… {}", bytes()),

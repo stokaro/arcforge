@@ -241,8 +241,13 @@ fn open_split_zip(
     path: &Path,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let Some(set) =
-        super::split_zip::open_set(path, request.sidecars, request.limits, request.budget)?
+    let Some(set) = super::split_zip::open_set(
+        path,
+        request.sidecars,
+        request.limits,
+        request.budget,
+        &request.progress,
+    )?
     else {
         return Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip));
     };
@@ -488,7 +493,14 @@ pub(in crate::archive) fn open_detected(
     parent: Option<Parent<'_>>,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let detection = detect(registry, &source, name, request.budget, request.limits)?;
+    let detection = super::detect_with_progress(
+        registry,
+        &source,
+        name,
+        request.budget,
+        request.limits,
+        &request.progress,
+    )?;
     // A file no format claims may belong to a layout ArcForge recognizes
     // and does not read, such as a split ZIP: say so, rather than that it
     // is not an archive. The selected file, or the parts of a split joined,

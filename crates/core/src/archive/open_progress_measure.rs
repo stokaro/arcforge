@@ -103,6 +103,43 @@ impl Probe {
     }
 }
 
+impl Probe {
+    /// Every stretch of at least 100 ms without a report, with the reports
+    /// on each side, for an open that ended now.
+    pub(crate) fn gaps(&self, scenario: &str) -> String {
+        let end = Instant::now();
+        let samples = self.samples.lock().unwrap_or_else(PoisonError::into_inner);
+        let describe = |sample: Option<&OpenProgress>| match sample {
+            None => "the start".to_owned(),
+            Some(sample) => format!(
+                "{:?} {}e {}B {}s",
+                sample.phase, sample.entries, sample.bytes, sample.steps
+            ),
+        };
+        let mut found = Vec::new();
+        let mut at = (self.start, None);
+        for (time, sample) in samples.iter() {
+            if *time - at.0 >= Duration::from_millis(100) {
+                found.push(format!(
+                    "{} from {} to {}",
+                    millis(*time - at.0),
+                    describe(at.1),
+                    describe(Some(sample))
+                ));
+            }
+            at = (*time, Some(sample));
+        }
+        if end - at.0 >= Duration::from_millis(100) {
+            found.push(format!(
+                "{} from {} to the end",
+                millis(end - at.0),
+                describe(at.1)
+            ));
+        }
+        format!("GAPS | {scenario} | {} |", found.join("; "))
+    }
+}
+
 pub(crate) fn millis(duration: Duration) -> String {
     let ms = duration.as_secs_f64() * 1000.0;
     if ms < 10.0 {
@@ -141,6 +178,7 @@ fn measure(scenario: &str, open: &Open<'_>) {
         "{}",
         probe.row(scenario, &outcome(&result, |s| s.entries.len()))
     );
+    println!("{}", probe.gaps(scenario));
     drop(result);
     for percent in [50, 95] {
         let at = total * percent / 100;

@@ -1487,6 +1487,7 @@ fn verify_set(
         limits: &ArchiveLimits::user_started(),
         cancel,
         read: &counted,
+        progress: &super::super::OpenProgressSink::default(),
     })?;
     let members = set.members()?;
     if let Some(member) = members

@@ -298,7 +298,14 @@ impl ArchiveSession for TarSession {
         policy.validate().map_err(ArchiveError::Unsupported)?;
         let outer = self.outer.as_ref().map(|outer| outer.format);
         let progress = super::super::OpenProgressSink::default();
-        Ok(super::entries::build(&self.listing, policy, outer, cancel, &progress)?.entries)
+        Ok(super::entries::build(
+            &self.listing,
+            policy,
+            outer,
+            (cancel, &progress),
+            &mut |_| {},
+        )?
+        .entries)
     }
 
     fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {

@@ -309,6 +309,7 @@ impl ArchiveProvider for RarProvider {
         file: &File,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<ProgramSearch, ArchiveError> {
         let token = ReadCancellation::from_flag(cancel.shared_flag());
         let options = ArchiveReadOptions::new()
@@ -316,12 +317,14 @@ impl ArchiveProvider for RarProvider {
             .with_max_header_count(limits.max_entries.saturating_add(16))
             .with_max_header_bytes(limits.max_metadata_bytes);
         let read = Arc::new(AtomicU64::new(0));
+        // Detection reports the scan; the candidates' headers it reads are
+        // read again, with reports, when the archive opens.
         let archive = match after_program(
             file,
             &read,
             options,
             (limits, cancel),
-            &OpenProgressSink::default(),
+            (progress, &OpenProgressSink::default()),
         ) {
             Ok(Some((_, start))) => ProgramArchive::At(start),
             Ok(None) => ProgramArchive::None,
@@ -342,8 +345,11 @@ impl ArchiveProvider for RarProvider {
 const PROGRAM_CANDIDATES: usize = 32;
 
 /// The bytes the search after a program reads at a time, between checks
-/// for cancellation.
-const SCAN_CHUNK: u64 = 1 << 20;
+/// for cancellation and reports.
+const SCAN_CHUNK: u64 = 64 * 1024;
+
+/// A search after a program that reads more than this reports Detecting.
+const SCAN_REPORTED: u64 = 1 << 20;
 
 /// The archive rars reads from `file` when it starts at `start`, the bytes
 /// before it hidden.
@@ -413,7 +419,7 @@ fn locate(
             .map_err(|error| map_header_error(file, 0, &error, read))?;
         return Ok(Some((archive, 0)));
     }
-    after_program(file, read, options, (limits, cancel), progress)
+    after_program(file, read, options, (limits, cancel), (progress, progress))
 }
 
 /// The first archive rars opens after a program, within the first 8 MiB
@@ -429,12 +435,15 @@ fn locate(
 /// may hold one by chance or as a template. After a program, an archive
 /// counts only if it holds a member or reaches its end; an empty one that
 /// breaks off is not taken for the archive. `None` when nothing counts.
+///
+/// `scanning` receives Detecting for the search, when it reads more than
+/// 1 MiB, and `progress` Reading for each candidate's headers.
 fn after_program(
     file: &File,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
     (limits, cancel): (&ArchiveLimits, &CancellationToken),
-    progress: &OpenProgressSink,
+    (scanning, progress): (&OpenProgressSink, &OpenProgressSink),
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
     let length = file.metadata()?.len();
     let scan_length = length.min(rars::SFX_SCAN_LIMIT as u64 + SIGNATURE_RAR5.len() as u64);
@@ -450,6 +459,11 @@ fn after_program(
     let mut reader = file.try_clone()?;
     reader.rewind()?;
     let mut reader = reader.take(scan_length);
+    let detecting = |scanned| OpenProgress::bytes(OpenPhase::Detecting, scanned, Some(scan_length));
+    let reported = scan_length > SCAN_REPORTED;
+    if reported {
+        scanning.report(detecting(0));
+    }
     loop {
         cancel.check()?;
         let count = (&mut reader).take(SCAN_CHUNK).read_to_end(&mut scan)?;
@@ -457,6 +471,13 @@ fn after_program(
         if count == 0 {
             break;
         }
+        if reported {
+            scanning.report(detecting(scan.len() as u64));
+        }
+    }
+    if reported {
+        // The candidates come next, each with reports of its own.
+        scanning.finish(detecting(scan.len() as u64));
     }
     let mut from = 0;
     for _ in 0..PROGRAM_CANDIDATES {
@@ -603,6 +624,7 @@ impl RarProvider {
                 limits,
                 cancel,
                 read: &read,
+                progress,
             })?;
             (
                 set.archives[0].clone(),
@@ -1833,14 +1855,20 @@ impl Read for Counted {
 #[derive(Clone, Default)]
 struct HeaderProgress(Option<Arc<HeaderSink>>);
 
-/// The open's sink and the archive's length, until the headers are read.
-type HeaderSink = Mutex<Option<(OpenProgressSink, Option<u64>)>>;
+/// The open's sink and the report each read fills in with its position,
+/// with the archive's length as its total, until the headers are read.
+type HeaderSink = Mutex<Option<(OpenProgressSink, OpenProgress)>>;
 
 impl HeaderProgress {
     fn new(sink: &OpenProgressSink, length: Option<u64>) -> Self {
+        Self::of(sink, OpenProgress::bytes(OpenPhase::Reading, 0, length))
+    }
+
+    /// Reports like `report`, with the position as its bytes.
+    fn of(sink: &OpenProgressSink, report: OpenProgress) -> Self {
         Self(
             sink.is_active()
-                .then(|| Arc::new(Mutex::new(Some((sink.clone(), length))))),
+                .then(|| Arc::new(Mutex::new(Some((sink.clone(), report))))),
         )
     }
 
@@ -1848,9 +1876,13 @@ impl HeaderProgress {
         let Some(shared) = &self.0 else {
             return;
         };
-        if let Some((sink, length)) = &*shared.lock().unwrap_or_else(PoisonError::into_inner) {
+        if let Some((sink, report)) = &*shared.lock().unwrap_or_else(PoisonError::into_inner) {
+            let length = report.total_bytes;
             let position = length.map_or(position, |length| position.min(length));
-            sink.report(OpenProgress::bytes(OpenPhase::Reading, position, *length));
+            sink.report(OpenProgress {
+                bytes: position,
+                ..*report
+            });
         }
     }
 

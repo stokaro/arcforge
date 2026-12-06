@@ -206,13 +206,15 @@ fn time_text(time: Timestamp) -> String {
     }
 }
 
-/// Build the entries of a listing.
+/// Build the entries of a listing. `visit` sees every member in order,
+/// including those that are not entries, so a caller that needs each one
+/// does not read the index again.
 pub(super) fn build(
     listing: &Listing,
     policy: &FilenamePolicy,
     outer: Option<StreamFormat>,
-    cancel: &CancellationToken,
-    progress: &OpenProgressSink,
+    (cancel, progress): (&CancellationToken, &OpenProgressSink),
+    visit: &mut dyn FnMut(&Member),
 ) -> Result<Built, ArchiveError> {
     let total = listing.members.len() as u64;
     let mut entries: Vec<ArchiveEntry> = Vec::new();
@@ -239,6 +241,7 @@ pub(super) fn build(
                 Some(total),
             ));
         }
+        visit(member);
         match &member.role {
             Role::Entry => {}
             Role::Label => {

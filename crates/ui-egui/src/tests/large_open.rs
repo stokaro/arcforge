@@ -13,8 +13,10 @@ use many_entries::{many_entries_name, write_many_entries};
 /// Whether `status` is one of the open's progress lines.
 fn reports_open_progress(status: &str) -> bool {
     [
+        "Looking for the archive… ",
         "Reading archive metadata… ",
         "Checking entry headers… ",
+        "Verifying archive metadata… ",
         "Verifying entry headers… ",
         "Reading names… ",
         "Copying the archive to a private file… ",
@@ -239,6 +241,43 @@ fn a_password_check_shows_its_share_done() {
         open_progress_status(&OpenProgress::new(OpenPhase::Password)),
         "Checking the password…"
     );
+}
+
+/// The search after a program, each volume of a set and a ZIP's second hash
+/// of its directory say what they read and how far they are.
+#[test]
+fn the_search_volumes_and_second_hash_show_their_bytes() {
+    use arcforge_core::archive::{OpenPhase, OpenProgress};
+    let detecting = open_progress_status(&OpenProgress::bytes(
+        OpenPhase::Detecting,
+        4 * 1024 * 1024,
+        Some(8 * 1024 * 1024),
+    ));
+    assert!(reports_open_progress(&detecting), "{detecting}");
+    assert_eq!(detecting, "Looking for the archive… 4.0 MiB of 8.0 MiB");
+    let volume = OpenProgress {
+        volume: 2,
+        total_volumes: Some(5),
+        ..OpenProgress::bytes(OpenPhase::Reading, 1024, Some(2048))
+    };
+    assert_eq!(
+        open_progress_status(&volume),
+        "Reading archive metadata… volume 2 of 5 · 1.0 KiB of 2.0 KiB"
+    );
+    assert_eq!(
+        open_progress_status(&OpenProgress {
+            total_volumes: None,
+            ..volume
+        }),
+        "Reading archive metadata… volume 2 · 1.0 KiB of 2.0 KiB"
+    );
+    let rehash = open_progress_status(&OpenProgress::bytes(
+        OpenPhase::Verifying,
+        3 * 1024 * 1024,
+        Some(6 * 1024 * 1024),
+    ));
+    assert!(reports_open_progress(&rehash), "{rehash}");
+    assert_eq!(rehash, "Verifying archive metadata… 3.0 MiB of 6.0 MiB");
 }
 
 fn millis(duration: Duration) -> String {

@@ -14,12 +14,18 @@ const REPORT_INTERVAL: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OpenPhase {
+    /// Looking for where the archive starts before it is read, such as a
+    /// RAR archive after the program of a self-extracting file: bytes
+    /// scanned of those the search reads. Reported only for a search that
+    /// reads more than 1 MiB.
+    Detecting,
     /// Reading the archive's directory or headers from the file.
     Reading,
     /// Reading each entry's own header and comparing it with the directory.
     Checking,
     /// Reading the entries' headers once more, to notice a change made
-    /// while the archive was being read.
+    /// while the archive was being read: the directory's bytes hashed
+    /// again, then entries.
     Verifying,
     /// Reading the names and building the listing.
     Listing,
@@ -50,6 +56,12 @@ pub struct OpenProgress {
     pub steps: u64,
     /// The steps in all, where known.
     pub total_steps: Option<u64>,
+    /// The volume of a set being read, from 1; 0 outside a volume set.
+    /// `bytes` and `total_bytes` are then of that volume.
+    pub volume: u64,
+    /// The volumes of the set, where known: those found by name beside the
+    /// first volume, while the set has not been read to its end.
+    pub total_volumes: Option<u64>,
 }
 
 impl OpenProgress {
@@ -90,6 +102,8 @@ impl OpenProgress {
             total_bytes: None,
             steps: 0,
             total_steps: None,
+            volume: 0,
+            total_volumes: None,
         }
     }
 
@@ -107,6 +121,9 @@ type Receiver = dyn Fn(OpenProgress) + Send + Sync;
 struct Shared {
     receive: Box<Receiver>,
     last: Mutex<Option<(Instant, OpenPhase)>>,
+    /// Every report passes, for tests that must see each one.
+    #[cfg(test)]
+    every: bool,
 }
 
 /// Where an open reports how far it has come. Clones share one receiver,
@@ -122,6 +139,19 @@ impl OpenProgressSink {
         Self(Some(Arc::new(Shared {
             receive: Box::new(receive),
             last: Mutex::new(None),
+            #[cfg(test)]
+            every: false,
+        })))
+    }
+
+    /// A sink that passes every report on, so a test sees each one however
+    /// quickly they come.
+    #[cfg(test)]
+    pub(crate) fn every_report(receive: impl Fn(OpenProgress) + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(Shared {
+            receive: Box::new(receive),
+            last: Mutex::new(None),
+            every: true,
         })))
     }
 
@@ -135,6 +165,11 @@ impl OpenProgressSink {
         let Some(shared) = &self.0 else {
             return;
         };
+        #[cfg(test)]
+        if shared.every {
+            (shared.receive)(progress);
+            return;
+        }
         let now = Instant::now();
         {
             let mut last = shared.last.lock().unwrap_or_else(PoisonError::into_inner);
@@ -151,6 +186,12 @@ impl OpenProgressSink {
     /// Pass `progress` on whatever the interval, for the last report of a
     /// phase.
     pub fn finish(&self, progress: OpenProgress) {
+        self.report_now(progress);
+    }
+
+    /// Pass `progress` on whatever the interval, before work that reports
+    /// nothing for a while, so the counters shown are those it starts from.
+    pub fn report_now(&self, progress: OpenProgress) {
         let Some(shared) = &self.0 else {
             return;
         };

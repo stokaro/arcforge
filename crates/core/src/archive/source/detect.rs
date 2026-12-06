@@ -33,7 +33,7 @@ use serde::Serialize;
 
 use super::super::diagnosis::program_kind;
 use super::super::registry::{ProgramArchive, ProviderRegistry};
-use super::super::{ArchiveError, ArchiveLimits};
+use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
 use super::{ReadSource, SourceCursor, TraversalBudget};
 
 /// Bytes read from the start of a source to recognize it.
@@ -210,6 +210,26 @@ pub fn detect(
     budget: &TraversalBudget,
     limits: &ArchiveLimits,
 ) -> Result<Detection, ArchiveError> {
+    detect_with_progress(
+        registry,
+        source,
+        name,
+        budget,
+        limits,
+        &OpenProgressSink::default(),
+    )
+}
+
+/// [`detect`], with a search after a program that reads more than 1 MiB
+/// reported to `progress` as Detecting.
+pub(in crate::archive) fn detect_with_progress(
+    registry: &ProviderRegistry,
+    source: &Arc<dyn ReadSource>,
+    name: &str,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+    progress: &OpenProgressSink,
+) -> Result<Detection, ArchiveError> {
     budget.check()?;
     let length = source.len();
     let mut cursor = SourceCursor::new(Arc::clone(source), budget);
@@ -268,10 +288,8 @@ pub fn detect(
                 registry,
                 source,
                 &prefix,
-                kind,
-                length,
-                budget,
-                limits,
+                (kind, length),
+                (budget, limits, progress),
                 &mut interpretations,
             )?;
         }
@@ -403,10 +421,8 @@ fn programs(
     registry: &ProviderRegistry,
     source: &Arc<dyn ReadSource>,
     prefix: &[u8],
-    kind: &str,
-    length: u64,
-    budget: &TraversalBudget,
-    limits: &ArchiveLimits,
+    (kind, length): (&str, u64),
+    (budget, limits, progress): (&TraversalBudget, &ArchiveLimits, &OpenProgressSink),
     interpretations: &mut Vec<Interpretation>,
 ) -> Result<(), ArchiveError> {
     for provider in registry.providers() {
@@ -424,10 +440,12 @@ fn programs(
         }
         let _memory = budget.reserve_memory(PROGRAM_SCAN_MEMORY.min(length))?;
         let granted = budget.provider_limits(limits)?;
-        let found =
-            provider
-                .adapter
-                .locate_after_program(&host.file, &granted, budget.cancellation());
+        let found = provider.adapter.locate_after_program(
+            &host.file,
+            &granted,
+            budget.cancellation(),
+            progress,
+        );
         let found = match found {
             Ok(found) => found,
             Err(error) => {
