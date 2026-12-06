@@ -42,6 +42,12 @@ struct Written {
     folder: bool,
 }
 
+/// Members read before their item was written, with their bytes.
+type Waiting = Vec<(EntryId, Vec<u8>)>;
+
+/// What applying each member did.
+type AppliedMembers = Vec<(EntryId, Option<Applied>)>;
+
 /// The AppleDouble members of one extraction and what became of them.
 pub(super) struct AppleDoubles<'p> {
     /// Members to apply, as planned, by member.
@@ -52,7 +58,7 @@ pub(super) struct AppleDoubles<'p> {
     by_path: HashMap<&'p str, Vec<EntryId>>,
     /// Members read before their item was written: their bytes, by the
     /// planned path of the item.
-    waiting: HashMap<&'p str, Vec<(EntryId, Vec<u8>)>>,
+    waiting: HashMap<&'p str, Waiting>,
     waiting_bytes: u64,
     /// Items written before a member that describes them was read.
     written: HashMap<&'p str, Written>,
@@ -149,7 +155,7 @@ impl<'p> AppleDoubles<'p> {
     }
 
     /// The bytes waiting for the item at `path`, taken out.
-    pub(super) fn take_waiting(&mut self, path: &str) -> Vec<(EntryId, Vec<u8>)> {
+    pub(super) fn take_waiting(&mut self, path: &str) -> Waiting {
         let waiting = self.waiting.remove(path).unwrap_or_default();
         for (_, bytes) in &waiting {
             self.waiting_bytes = self.waiting_bytes.saturating_sub(bytes.len() as u64);
@@ -159,15 +165,41 @@ impl<'p> AppleDoubles<'p> {
 
     /// Apply the members waiting for the file at `planned` to `file`, which
     /// holds its data and is not published yet.
-    pub(super) fn apply_to_file(
-        &mut self,
-        planned: &str,
-        file: &File,
-    ) -> Vec<(EntryId, Option<Applied>)> {
+    pub(super) fn apply_to_file(&mut self, planned: &str, file: &File) -> AppliedMembers {
         self.take_waiting(planned)
             .into_iter()
             .map(|(id, bytes)| (id, set_on(file, &bytes, false)))
             .collect()
+    }
+
+    /// As [`Self::apply_to_file`], for a staged file that may yet be
+    /// written another way: the members are returned with what was done,
+    /// for [`Self::put_back`].
+    pub(super) fn apply_to_staged(
+        &mut self,
+        planned: &str,
+        file: &File,
+    ) -> (AppliedMembers, Waiting) {
+        let waiting = self.take_waiting(planned);
+        let applied = waiting
+            .iter()
+            .map(|(id, bytes)| (*id, set_on(file, bytes, false)))
+            .collect();
+        (applied, waiting)
+    }
+
+    /// Return members taken for the file at `planned` that wait for it
+    /// again.
+    pub(super) fn put_back(&mut self, planned: &str, waiting: Waiting) {
+        let Some(key) = self.key(planned) else {
+            return;
+        };
+        for (_, bytes) in &waiting {
+            self.waiting_bytes = self.waiting_bytes.saturating_add(bytes.len() as u64);
+        }
+        if !waiting.is_empty() {
+            self.waiting.entry(key).or_default().extend(waiting);
+        }
     }
 
     /// Record what `set_on` did with member `id`.
@@ -186,7 +218,7 @@ impl<'p> AppleDoubles<'p> {
         planned: &str,
         actual: &str,
         file: &File,
-        applied: Vec<(EntryId, Option<Applied>)>,
+        applied: AppliedMembers,
         warnings: &mut Vec<String>,
     ) {
         for (id, result) in applied {

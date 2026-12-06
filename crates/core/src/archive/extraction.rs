@@ -2599,6 +2599,15 @@ fn extract_selected<'s>(
     stream_limits.operation_timeout = stream_limits
         .operation_timeout
         .saturating_sub(started.elapsed());
+    // Staged files go into place by rename. Where one would be copied,
+    // which needs room for it twice, the read is let go with its stage,
+    // and the extraction decodes from the start, as it did before.
+    #[cfg(any(unix, windows))]
+    let spool = spool.filter(|spool| match (&new_target, &existing) {
+        (Some(target), _) => spool.moves_all(&target.parent, false, &plan.entries),
+        (None, Some(existing)) => spool.moves_all(&existing.dir, true, &plan.entries),
+        (None, None) => false,
+    });
     let (mut stream, staging) = match spool {
         Some(spool) => {
             let (stream, staging) = spool.resume(snapshot, &stream_limits, cancel)?;
@@ -2613,9 +2622,29 @@ fn extract_selected<'s>(
             .map(|entry| entry.entry_id)
             .chain(apple_double::AppleDoubles::reads(&plan)),
     )?;
-    // Staged files are already on the destination's volume, where a move
-    // places them.
-    let staged = staging.as_ref().map_or(0, |staging| staging.bytes());
+    // What the extraction does not read leaves the stage now. The rest is
+    // on the destination's volume already, where a move places it.
+    if let Some(staging) = &staging {
+        let read: HashSet<EntryId> = plan
+            .entries
+            .iter()
+            .map(|entry| entry.entry_id)
+            .chain(apple_double::AppleDoubles::reads(&plan))
+            .collect();
+        staging.keep_only(|id| read.contains(&id));
+    }
+    // A staged link is read, not moved.
+    let staged_bytes = |skipped: &HashSet<EntryId>| {
+        staging.as_ref().map_or(0, |staging| {
+            staging.bytes_of(
+                plan.entries
+                    .iter()
+                    .filter(|entry| entry.kind == EntryKind::File)
+                    .map(|entry| entry.entry_id)
+                    .filter(|id| !skipped.contains(id)),
+            )
+        })
+    };
     let mark = stream.download_mark()?;
     let mut marker = Marker {
         mark: mark.as_ref(),
@@ -2631,7 +2660,8 @@ fn extract_selected<'s>(
         require_absent_extraction_target(&target)?;
         free_space::check_needed(
             free_space::volume_space(&target.parent),
-            plan.total_bytes.saturating_sub(staged),
+            plan.total_bytes
+                .saturating_sub(staged_bytes(&HashSet::new())),
         )?;
         target
             .parent
@@ -2679,9 +2709,13 @@ fn extract_selected<'s>(
             .iter()
             .filter(|entry| !skipped.contains(&entry.entry_id))
             .fold(0_u64, |total, entry| total.saturating_add(entry.size));
+        // A staged file that is skipped frees its space now.
+        if let Some(staging) = &staging {
+            staging.keep_only(|id| !skipped.contains(&id));
+        }
         free_space::check_needed(
             free_space::volume_space(&existing.dir),
-            needed.saturating_sub(staged),
+            needed.saturating_sub(staged_bytes(&skipped)),
         )?;
         existing.verify()?;
         Root::Existing(existing)
@@ -3020,15 +3054,16 @@ impl<'p> Output<'_, 'p> {
         if matches!(data, FileData::Stream)
             && let Some(staging) = self.staging.clone()
             && let Some(staged) = staging.take_movable(entry.entry_id, &directory)
-        {
-            return self.move_staged(
+            && let Some(written) = self.move_staged(
                 entry,
                 (&staging, staged),
                 &directory,
                 (&parent_actual, name),
                 restore,
                 track,
-            );
+            )?
+        {
+            return Ok(written);
         }
         let time = archived.modified_time;
         let (mut file, written, how) = match self.placer.open_file(
@@ -3300,7 +3335,10 @@ impl<'p> Output<'_, 'p> {
 impl Output<'_, '_> {
     /// Write a file the read of the `._` members staged, by moving it into
     /// place with the choices for what exists, as [`Self::write_file`]
-    /// writes one from the archive. Returns whether it was written.
+    /// writes one from the archive. Returns whether it was written, or
+    /// `None` when the folder cannot take a rename from the stage: the
+    /// staged file is then back in the stage, and is copied as the stream
+    /// serves it.
     #[cfg(any(unix, windows))]
     fn move_staged(
         &mut self,
@@ -3310,11 +3348,12 @@ impl Output<'_, '_> {
         (parent_actual, name): (&str, &str),
         restore: Option<ExtractionEntryMetadata>,
         track: bool,
-    ) -> Result<bool, ArchiveError> {
+    ) -> Result<Option<bool>, ArchiveError> {
         let time = entry_by_id(self.snapshot, entry.entry_id)?.modified_time;
         let verified = staged.verified;
         let mut applied_metadata = None;
         let mut applied_apple_double = Vec::new();
+        let mut taken_apple_double = Vec::new();
         let moved = (|| -> Result<Moved, ArchiveError> {
             let file = &staged.file;
             let planned_path = join(parent_actual, name);
@@ -3328,7 +3367,8 @@ impl Output<'_, '_> {
             if self.volume == Volume::Network {
                 network_flush::flush(file).map_err(|error| flush_failed(&planned_path, &error))?;
             }
-            applied_apple_double = self.apple.apply_to_file(&entry.path, file);
+            (applied_apple_double, taken_apple_double) =
+                self.apple.apply_to_staged(&entry.path, file);
             if let Some(metadata) = restore
                 && self.can_restore_streamed_metadata(verified)
             {
@@ -3374,7 +3414,14 @@ impl Output<'_, '_> {
                 self.apple
                     .not_written(&entry.path, AppleDoubleSkip::NotWritten);
                 self.publish(None);
-                return Ok(false);
+                return Ok(Some(false));
+            }
+            Ok(Moved::Elsewhere) => {
+                // Nothing is visible yet. What was set on the staged file
+                // is set again on the copy.
+                self.apple.put_back(&entry.path, taken_apple_double);
+                staging.put_back(entry.entry_id, staged);
+                return Ok(None);
             }
             Ok(Moved::ChangedAfterRename) => {
                 self.report.warnings.push(format!(
@@ -3419,7 +3466,7 @@ impl Output<'_, '_> {
         self.report.files_written += 1;
         self.report.completed_entries.push(entry.entry_id);
         self.publish(None);
-        Ok(true)
+        Ok(Some(true))
     }
 }
 
@@ -3431,6 +3478,9 @@ enum Moved {
     Replaced,
     Skip(SkipReason),
     ChangedAfterRename,
+    /// Nowhere: the system refuses to rename it into the folder, as Linux
+    /// does into a folder with another encryption policy or project quota.
+    Elsewhere,
 }
 
 /// The error for a file whose flush failed on a network destination.
@@ -3873,14 +3923,19 @@ impl<'a> Placer<'a> {
         time: ModifiedTime,
         (stage, staged, file): (&Dir, &str, &File),
     ) -> Result<Moved, ArchiveError> {
+        // The staged name is the held file's until the rename, unless
+        // someone with this account's access swapped it.
         #[cfg(unix)]
-        let exclusive = |candidate: &str| {
+        let held = Handle::from_file(file.try_clone()?.into_std())?;
+        #[cfg(unix)]
+        let rename = |candidate: &str| {
             use rustix::fs::{RenameFlags, renameat_with};
+            verify_named_file(stage, staged, &held)?;
             renameat_with(stage, staged, directory, candidate, RenameFlags::NOREPLACE)
                 .map_err(io::Error::from)
         };
         #[cfg(windows)]
-        let exclusive = |candidate: &str| {
+        let rename = |candidate: &str| {
             arcforge_platform_fs::publish_open_file(
                 file,
                 directory,
@@ -3889,12 +3944,21 @@ impl<'a> Placer<'a> {
         };
         #[cfg(windows)]
         let _ = (stage, staged);
+        let crossed = std::cell::Cell::new(false);
+        let crossing = |renamed: io::Result<()>| {
+            if matches!(&renamed, Err(error) if error.kind() == io::ErrorKind::CrossesDevices) {
+                crossed.set(true);
+            }
+            renamed
+        };
+        let exclusive = |candidate: &str| crossing(rename(candidate));
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
                 match exclusive(name) {
                     Ok(()) => return Ok(Moved::New),
                     // Created by someone else since the check: decide again.
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(_) if crossed.get() => return Ok(Moved::Elsewhere),
                     Err(error) => return Err(error.into()),
                 }
             };
@@ -3911,18 +3975,25 @@ impl<'a> Placer<'a> {
                     crate::durable::sync_all(file)?;
                     let expected = Handle::from_file(file.try_clone()?.into_std())?;
                     #[cfg(unix)]
-                    let renamed = stage.rename(staged, directory, name);
+                    let renamed = verify_named_file(stage, staged, &expected)
+                        .and_then(|()| stage.rename(staged, directory, name));
                     #[cfg(windows)]
                     let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
                     if verify_named_file(directory, name, &expected).is_ok() {
                         return Ok(Moved::Replaced);
                     }
+                    if matches!(&renamed, Err(error) if error.kind() == io::ErrorKind::CrossesDevices)
+                    {
+                        return Ok(Moved::Elsewhere);
+                    }
                     renamed?;
                     Ok(Moved::ChangedAfterRename)
                 }
-                Decision::KeepBoth => self
-                    .keep_both(parent_actual, name, false, exclusive)
-                    .map(|(written, ())| Moved::KeptBoth(written)),
+                Decision::KeepBoth => match self.keep_both(parent_actual, name, false, exclusive) {
+                    Ok((written, ())) => Ok(Moved::KeptBoth(written)),
+                    Err(_) if crossed.get() => Ok(Moved::Elsewhere),
+                    Err(error) => Err(error),
+                },
                 Decision::Merge | Decision::Blocked(_) => {
                     Err(conflict_error(1, vec![planned.to_owned()]))
                 }
@@ -4105,17 +4176,6 @@ enum Holder {
     Home(std::sync::Arc<StageHome>),
 }
 
-/// Whether a stage must take its destination folder's group and default
-/// ACL, which a file renamed out of it keeps.
-#[cfg(unix)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Inherit {
-    Required,
-    /// Its files are checked before each rename, and copied where they
-    /// would not get what a file created in the destination gets.
-    IfAllowed,
-}
-
 /// A private folder for work whose result is renamed into a destination
 /// folder when complete. Methods that take `destination` take that folder,
 /// whichever folder holds the stage.
@@ -4153,16 +4213,15 @@ impl PrivateStage {
         // entries in a shared destination. A stage there could never be
         // removed safely, so it stays in a protected folder on the same
         // mount, and its contents move from there.
-        Self::in_home(destination, &home, prefix, homes, Inherit::Required)
+        Self::in_home(destination, &home, prefix, homes)
     }
 
     /// Make a stage for output renamed into `destination`, the folder at
     /// absolute `destination_path`, in a protected folder elsewhere on its
     /// mount, whatever that folder's protection: what it holds is not
-    /// output yet. A stage that cannot take the folder's group or default
-    /// ACL, as when the folder's group is not one of this user's, is kept
-    /// without them; the caller then copies its files instead of renaming
-    /// them.
+    /// output yet. It takes the folder's group and default ACL, which a
+    /// file renamed out of it keeps, or it is not made: a folder whose group
+    /// is not one of this user's has none.
     fn outside(
         destination: &Dir,
         destination_path: &Path,
@@ -4170,7 +4229,7 @@ impl PrivateStage {
         homes: &StageHomes,
     ) -> Result<Self, StageError> {
         let home = homes.outside(destination, destination_path)?;
-        Self::in_home(destination, &home, prefix, homes, Inherit::IfAllowed)
+        Self::in_home(destination, &home, prefix, homes)
     }
 
     fn in_home(
@@ -4178,7 +4237,6 @@ impl PrivateStage {
         home: &std::sync::Arc<StageHome>,
         prefix: &str,
         homes: &StageHomes,
-        inherit: Inherit,
     ) -> Result<Self, StageError> {
         if !home.in_session() {
             homes.sweep_once(&home.dir);
@@ -4186,13 +4244,9 @@ impl PrivateStage {
         let holder = (&home.dir, home.path.as_path(), Holder::Home(home.clone()));
         let stage = Self::create(holder, destination, prefix)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if let Err(error) = stage.inherit_destination_policy(destination)
-            && inherit == Inherit::Required
-        {
+        if let Err(error) = stage.inherit_destination_policy(destination) {
             return Err(stage.setup_error(destination, error).into());
         }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let _ = inherit;
         if let Err(error) = stage.verify(destination) {
             return Err(stage.setup_error(destination, error).into());
         }

@@ -119,41 +119,74 @@ members in a pass of its own decoded the stream up to the last member
 twice. The owner decided on 2026-12-06 (#578) that the read keeps its
 decoder open instead:
 
+- The read keeps its decoder when the extraction would decode again
+  something the read decodes: a solid block holds a member and, stored
+  before it, other data, selected or not, and the extraction reads
+  something else of that block (under Apply, the member itself too). A
+  selected file after the members is then read from where the read
+  stopped. When the members cost only their own bytes, they are read in
+  a pass of their own as before.
 - The read goes through the extraction's own stream and stops after the
   last member it needs. Each selected file decoded on the way is written
-  to a stage, `.arcforge-spool-…`, on the destination's volume. On macOS
+  to a stage, `.arcforge-spool-…`, on the destination's volume. A RAR
+  hard link or file copy is not staged: the extraction makes it from the
+  file it names, as it always does. On macOS
   and Linux the stage is in a protected folder on that volume, as the
   extraction's other stages are, and never in the destination itself. On
   Windows it is a hidden folder in the folder a new destination is made
   in, or in the existing folder the extraction writes into, and its files
   are open for exclusive writing and renaming, as a replacement's copy is;
   no other program can rename or delete the folder while it is in use.
-  The 256 MiB free-space reserve counts the staged bytes, and the read has
-  the extraction's password, checks, progress, Cancel and decoder memory
-  bound, with no size or time limit.
+  The read starts only when the files it stages fit on the volume above
+  the 256 MiB free-space reserve, and keeps the reserve while it writes.
+  It has the extraction's password, checks, progress, Cancel and decoder
+  memory bound, with no size or time limit.
 - The plan is made after the read, from what the members hold, and checked
   before anything visible is written, as before. The review, the report
   and the files written, with their metadata, are the same as with a pass
   of its own.
 - When the extraction goes on, the source is checked again, and each
   staged file is moved into place by rename with the plan's conflict
-  choice: Replace, Keep Both or Skip. A staged file that is skipped is
-  deleted. A renamed file keeps the permissions it got in the stage, so
-  it is renamed only where that gives it what a file created in its
-  folder gets: on Linux the same group and default ACL, on macOS the same
-  group (the folder's inherited ACL is applied before the rename), and on
-  Windows the same access entries and integrity label passed to files.
-  Elsewhere the staged file is copied and checked against what was
-  decoded, as for a folder in `/tmp` on macOS, whose group (wheel) a
-  stage cannot take, or on Windows a folder with access entries of its
-  own. On Windows a staged file gets the download mark through its path
-  in the stage before it is renamed. The extraction then continues from
-  the same point of the stream.
-- Cancel at the review, a failure, or an archive that changed on disk
-  removes the stage and leaves the destination as it was. So does a
-  decoder that needs more memory than the extraction may give it, which
-  ends the read before the plan is made; the desktop then asks for the
-  memory, as for any extraction, and starts the extraction again. A stage
+  choice: Replace, Keep Both or Skip. A renamed file keeps the
+  permissions it got in the stage, so it is renamed only where that
+  gives it what a file created in its folder gets: on Linux the same
+  group, default ACL, fscrypt policy and project quota inheritance, on
+  macOS the same group (the folder's inherited ACL is applied before the
+  rename), and on Windows the same access entries and integrity label
+  passed to files and the same encryption and compression. On Windows a
+  staged file gets the download mark through its path in the stage
+  before it is renamed. The extraction then continues from the same
+  point of the stream.
+- A staged file is never copied into place by design. A copy needs room
+  for the file twice, as the staged file stays until the copy is
+  written, so the free-space check before anything is written would have
+  to count every staged file again. Before the extraction goes on, each
+  staged file's folder, or the nearest of its folders that exists, is
+  checked as above. If any would not take a rename, as a folder in `/tmp`
+  on macOS, whose group (wheel) a stage cannot take, or on Windows a
+  folder with access entries of its own, the read lets go of its stage
+  and the extraction decodes from the start, as before #578. On macOS
+  and Linux no stage is made at all for a destination whose group or
+  default ACL a stage cannot take. A copy is left only for a folder that
+  changes after that check, or a rename the system refuses although the
+  check passed (Linux refuses one into a folder with another fscrypt
+  policy or project quota ID, which a folder's flags do not show); the
+  copy is checked against what was decoded, and the extraction keeps the
+  free-space reserve while it writes it, as it does for every file.
+- The free-space check before anything is written counts a staged file
+  as written only when it is moved into place, and a staged file that the
+  extraction does not read, such as one the conflict choices skip, is
+  deleted at once.
+- Cancel at the review, a failure before the review, or an archive that
+  changed on disk removes the stage and leaves the destination as it
+  was. So does a decoder that needs more memory than the extraction may
+  give it, which ends the read before the plan is made; the desktop then
+  asks for the memory, as for any extraction, and starts the extraction
+  again. A failure after the review, while files are written, ends the
+  extraction as any failure does: the files written before it stay, and
+  the stage is removed with what it still holds. Quitting while the list
+  of items that already exist waits ends the job as Cancel there does,
+  and the window closes once the job has removed its stage. A stage
   that a run left when it ended is removed with its files by the next run
   that stages in the same folder: on Unix when its lock is free, on
   Windows when no program holds it or its files open.
@@ -196,17 +229,15 @@ parentheses, the range in seconds.
 | solid RAR 5, now | 0.38 (0.33 to 0.63) | 0.35 (0.32 to 0.65) | 0.33 (0.30 to 0.53) |
 
 The destination folder had the user's group, so the staged file was moved
-into place. In a folder under `/tmp`, where it is copied (5 runs), the
-solid 7z took 3.32 (3.12 to 4.10) with Leave Out and 3.18 (3.08 to 4.28)
-with Apply, against 2.92 (2.80 to 3.04) with Keep, and the solid RAR 5
-took 0.75 (0.66 to 0.88) and 0.73 (0.65 to 0.90) against 0.41 (0.32 to
-0.43). RAR decodes this file about as fast as it is copied, so there the
-copy costs a little more than the second decode did: a copy is slower
-than decoding twice when the archive decodes faster than the volume
-copies the staged bytes, as with this RAR. Choosing between the two would
-need the decoding rate before the read has measured it, so the copy is
-kept. Windows renames the staged files as macOS and Linux do and copies
-only into a folder with access entries of its own; it was not measured.
+into place. An earlier build copied the staged file into a folder under
+`/tmp` instead (5 runs): the solid 7z took 3.32 (3.12 to 4.10) with Leave
+Out and 3.18 (3.08 to 4.28) with Apply, against 2.92 (2.80 to 3.04) with
+Keep, and the solid RAR 5 took 0.75 (0.66 to 0.88) and 0.73 (0.65 to
+0.90) against 0.41 (0.32 to 0.43). A copy saved little over the second
+decode for 7z and cost more for this RAR, and it needed room for the file
+twice, which a 10 GB file on a volume with 15 GB free does not have. Such
+a destination is now decoded twice, as before. Windows renames the staged
+files as macOS and Linux do; it was not measured.
 
 A TAR has no second pass, as its listing read the members.
 

@@ -269,6 +269,14 @@ pub(super) fn exposure(dir: &Dir) -> io::Result<Option<Exposure>> {
     Ok(None)
 }
 
+/// Whether an entry renamed from folder `from` into folder `into` keeps
+/// what each gives its entries: the two are on one mount and alike in
+/// Linux fscrypt encryption and project quota inheritance.
+#[cfg(unix)]
+pub(super) fn renames_alike(from: &Dir, into: &Dir) -> io::Result<bool> {
+    Ok(Volume::of(from)? == Volume::of(into)?)
+}
+
 /// What decides whether a stage's contents can be renamed into a folder.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

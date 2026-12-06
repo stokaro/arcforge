@@ -85,6 +85,45 @@ impl<'s> Spool<'s> {
             && self.apple_double == options.apple_double
     }
 
+    /// Whether each staged file among `entries`, the planned entries,
+    /// would be moved into place: the folder it goes to, or the nearest of
+    /// its folders that exists, takes a rename from the stage. `folder` is
+    /// the folder the extraction writes in, and `existing` says that it is
+    /// the destination itself; a new destination and the folders in it
+    /// are made in `folder` and take what it gives.
+    #[cfg(any(unix, windows))]
+    pub(super) fn moves_all<'e>(
+        &self,
+        folder: &Dir,
+        existing: bool,
+        entries: impl IntoIterator<Item = &'e super::PlannedExtractionEntry>,
+    ) -> bool {
+        let files = self.staging.files.borrow();
+        let mut known: HashMap<&str, bool> = HashMap::new();
+        // A staged link is read, not moved.
+        for entry in entries
+            .into_iter()
+            .filter(|entry| entry.kind == EntryKind::File)
+        {
+            let Some(staged) = files.get(&entry.entry_id) else {
+                continue;
+            };
+            let parent = match entry.path.rsplit_once('/') {
+                Some((parent, _)) if existing => parent,
+                _ => "",
+            };
+            let moves = *known.entry(parent).or_insert_with(|| {
+                nearest_folder(folder, parent)
+                    .and_then(|nearest| self.staging.stage.moves_into(&staged.file, &nearest))
+                    .unwrap_or(false)
+            });
+            if !moves {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The stream that goes on where the read stopped, and the staged
     /// files, once the source is checked again: a change while the plan
     /// was reviewed fails here, before anything is written.
@@ -105,6 +144,21 @@ impl<'s> Spool<'s> {
         });
         Ok((stream, staging))
     }
+}
+
+/// The folder at `path` below `folder`, or the nearest of its folders that
+/// exists. A link on the way is not followed.
+#[cfg(any(unix, windows))]
+fn nearest_folder(folder: &Dir, path: &str) -> io::Result<Dir> {
+    let mut nearest = folder.try_clone()?;
+    for component in path.split('/').filter(|component| !component.is_empty()) {
+        match super::open_search_directory(&nearest, component) {
+            Ok(next) => nearest = next,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(nearest)
 }
 
 /// A file the read staged.
@@ -137,12 +191,25 @@ impl Staging {
         }
     }
 
-    /// The bytes the staged files hold, which a move into place does not
-    /// need again.
-    pub(super) fn bytes(&self) -> u64 {
-        self.files
-            .borrow()
-            .values()
+    /// Remove the staged files the extraction does not read, at once, so
+    /// that their space is free before it writes.
+    pub(super) fn keep_only(&self, read: impl Fn(EntryId) -> bool) {
+        let mut files = self.files.borrow_mut();
+        let left: Vec<EntryId> = files.keys().copied().filter(|&id| !read(id)).collect();
+        for id in left {
+            if let Some(staged) = files.remove(&id) {
+                self.discard(staged);
+            }
+        }
+    }
+
+    /// The bytes the staged files among `entries` hold, which their move
+    /// into place does not need again.
+    pub(super) fn bytes_of(&self, entries: impl IntoIterator<Item = EntryId>) -> u64 {
+        let files = self.files.borrow();
+        entries
+            .into_iter()
+            .filter_map(|id| files.get(&id))
             .fold(0, |total, staged| total.saturating_add(staged.size))
     }
 
@@ -177,6 +244,13 @@ impl Staging {
         movable
             .then(|| self.files.borrow_mut().remove(&id))
             .flatten()
+    }
+
+    /// Return a staged file that [`Self::take_movable`] took out and that
+    /// could not be moved after all, to be copied.
+    #[cfg(any(unix, windows))]
+    pub(super) fn put_back(&self, id: EntryId, staged: Staged) {
+        self.files.borrow_mut().insert(id, staged);
     }
 
     /// Remove a staged file that is no longer needed.
@@ -240,13 +314,17 @@ impl Stage {
     }
 
     /// Whether `file`, staged here, gets by a move into `directory` the
-    /// group and inherited permissions a file created there gets.
+    /// group and inherited permissions a file created there gets. The
+    /// stage serves the folder it was made for, so a folder below that
+    /// one with another encryption policy or project quota takes none.
     fn moves_into(&self, file: &File, directory: &Dir) -> io::Result<bool> {
         use cap_std::fs::MetadataExt;
         use rustix::fs::fstat;
 
         let target = directory.dir_metadata()?;
-        if target.dev() != self.dir().dir_metadata()?.dev() {
+        if target.dev() != self.dir().dir_metadata()?.dev()
+            || !super::stage::renames_alike(&self.folder, directory)?
+        {
             return Ok(false);
         }
         let group = fstat(file)?.st_gid;
@@ -344,11 +422,20 @@ impl Stage {
     }
 
     /// Whether `file`, staged here, gets by a rename into `directory` what
-    /// a file created there gets: the volume is the same, and the folders
-    /// pass the same access entries and label to their files.
+    /// a file created there gets: the volume is the same, the folders pass
+    /// the same access entries and label to their files, and both encrypt
+    /// and compress new files alike. A renamed file keeps its encryption
+    /// and compression, as it keeps its access entries.
     fn moves_into(&self, _file: &File, directory: &Dir) -> io::Result<bool> {
         use cap_fs_ext::MetadataExt as _;
+        // FILE_ATTRIBUTE_COMPRESSED and FILE_ATTRIBUTE_ENCRYPTED.
+        const PASSED_ON: u32 = 0x800 | 0x4000;
         if directory.dir_metadata()?.dev() != self.dir.dir_metadata()?.dev() {
+            return Ok(false);
+        }
+        if arcforge_platform_fs::file_attributes(directory)? & PASSED_ON
+            != arcforge_platform_fs::file_attributes(&self.dir)? & PASSED_ON
+        {
             return Ok(false);
         }
         Ok(arcforge_platform_fs::file_inheritance(directory)?
@@ -492,17 +579,14 @@ pub(super) fn read<'s>(
         return Ok(None);
     };
     let members: HashSet<EntryId> = readable.iter().copied().collect();
-    let groups: HashSet<u64> = readable
-        .iter()
-        .filter_map(|&id| session.solid_group(id))
-        .collect();
     let readable_entry = |id: EntryId| {
         snapshot.check_entry(EntryAccess::Extract, id).is_ok()
             && session.extraction_skip(id).is_none()
     };
     // Everything the extraction may read that is stored before the last
     // member, so that it never has to go back. A hard link or copy reads
-    // the file it names, which is staged when it is selected.
+    // the file it names, which is staged when it is selected; a RAR copy
+    // read here would decode its file again.
     let window: Vec<EntryId> = wanted
         .range(..last)
         .copied()
@@ -510,17 +594,45 @@ pub(super) fn read<'s>(
         .filter(|&id| {
             snapshot.entry(id).is_some_and(|entry| {
                 matches!(entry.kind, EntryKind::File | EntryKind::Symlink)
-                    && !matches!(entry.link, Some(EntryLink::HardLink { .. }))
+                    && !matches!(
+                        entry.link,
+                        Some(EntryLink::HardLink { .. } | EntryLink::Copy { .. })
+                    )
             }) && readable_entry(id)
         })
         .collect();
-    // Without a selected file decoded on the way to a member, the members
-    // cost only their own bytes.
-    if !window.iter().any(|&id| {
-        session
-            .solid_group(id)
-            .is_some_and(|group| groups.contains(&group))
-    }) {
+    // A pass of its own decodes, in each solid group with a member, what
+    // is stored before the group's last member, and the extraction decodes
+    // it again to read anything else of that group: a selected file before
+    // the member, which is staged here, one after it, which it reads from
+    // where this read stops, or under Apply the member itself. Without
+    // such a group the members cost only their own bytes.
+    let mut last_of: HashMap<u64, EntryId> = HashMap::new();
+    for &id in &readable {
+        if let Some(group) = session.solid_group(id) {
+            let last = last_of.entry(group).or_insert(id);
+            *last = (*last).max(id);
+        }
+    }
+    let passed: HashSet<u64> = snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.size > 0 && !members.contains(&entry.id))
+        .filter_map(|entry| {
+            let group = session.solid_group(entry.id)?;
+            last_of
+                .get(&group)
+                .is_some_and(|&last| entry.id < last)
+                .then_some(group)
+        })
+        .collect();
+    let reads_members = target.apple_double == AppleDoubleChoice::Apply;
+    if !wanted
+        .iter()
+        .filter(|&&id| (reads_members || !members.contains(&id)) && readable_entry(id))
+        .filter_map(|&id| session.solid_group(id))
+        .any(|group| passed.contains(&group))
+    {
         return Ok(None);
     }
     let Some(stage) = Stage::make(target) else {
@@ -582,7 +694,10 @@ pub(super) fn read<'s>(
             let verified = read.as_ref().ok().map(|read| read.crc32_verified);
             let content = match member_content(read, &sink.0, checks_data, &mut *stream) {
                 Ok(content) => content,
-                Err(error) => return given_up(error),
+                Err(error) => {
+                    staging.stage.remove(&name, file);
+                    return given_up(error);
+                }
             };
             found.push((id, content));
             done += 1;
@@ -608,6 +723,7 @@ pub(super) fn read<'s>(
             continue;
         }
         let Ok(volume) = file.try_clone() else {
+            staging.stage.remove(&name, file);
             return Ok(None);
         };
         let mut output = &file;
@@ -637,7 +753,12 @@ pub(super) fn read<'s>(
                     },
                 );
             }
-            Err(error) => return given_up(error),
+            // The file being written is not staged yet: it goes with the
+            // stage only once it is removed here.
+            Err(error) => {
+                staging.stage.remove(&name, file);
+                return given_up(error);
+            }
         }
     }
     // As after a pass of its own, what the members hold is kept only once
