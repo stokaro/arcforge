@@ -1,0 +1,1959 @@
+{
+  "frames" : [
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.179390583,
+      "received" : 324.195841625
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.197209583,
+      "received" : 324.2921235
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.211988708,
+      "received" : 324.32679875
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.246944708,
+      "received" : 324.328464916
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.275629166,
+      "received" : 324.330407958
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.297744916,
+      "received" : 324.382793708
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.317012666,
+      "received" : 324.429962666
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.338362583,
+      "received" : 324.432952958
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.383126541,
+      "received" : 324.459050416
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.401377291,
+      "received" : 324.498966041
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.419582333,
+      "received" : 324.54671175
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.469289,
+      "received" : 324.686180041
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.506690458,
+      "received" : 324.707813208
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.542293708,
+      "received" : 324.745828125
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.567776125,
+      "received" : 324.759173541
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.589641125,
+      "received" : 324.87724925
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.711395666,
+      "received" : 324.880088416
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.730962708,
+      "received" : 324.884685083
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.774928208,
+      "received" : 324.887233833
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.897125958,
+      "received" : 325.002549708
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.923393125,
+      "received" : 325.023548375
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.948302958,
+      "received" : 325.026345375
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 324.973582791,
+      "received" : 325.05326125
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.009830625,
+      "received" : 325.103854625
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.032348208,
+      "received" : 325.106698583
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.060634583,
+      "received" : 325.151212833
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.078945625,
+      "received" : 325.154859291
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.106867,
+      "received" : 325.2136935
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.125044625,
+      "received" : 325.373789375
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.162231333,
+      "received" : 325.375900625
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.217824166,
+      "received" : 325.377239458
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.266951875,
+      "received" : 325.379725166
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.404105458,
+      "received" : 325.410297916
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.429358416,
+      "received" : 325.52007175
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.46049975,
+      "received" : 325.525489666
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.485002875,
+      "received" : 325.560459791
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.520699958,
+      "received" : 325.567045166
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.550325333,
+      "received" : 325.604117916
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.574657583,
+      "received" : 325.631768916
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.599833416,
+      "received" : 325.676817541
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.628584208,
+      "received" : 325.680552625
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.653717166,
+      "received" : 325.732130083
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.673439166,
+      "received" : 325.756093958
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.716379625,
+      "received" : 325.818101625
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.785969375,
+      "received" : 325.869233958
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.822313958,
+      "received" : 325.901869541
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.860222583,
+      "received" : 325.925235458
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.884812291,
+      "received" : 325.960789583
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.92849225,
+      "received" : 325.984689833
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.955867708,
+      "received" : 326.00718875
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.97962625,
+      "received" : 326.043136125
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 325.999653375,
+      "received" : 326.086601083
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.0340995,
+      "received" : 326.101971541
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.056541958,
+      "received" : 326.116375916
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.081814375,
+      "received" : 326.14268325
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.104681208,
+      "received" : 326.2726605
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.134031083,
+      "received" : 326.30932775
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.211715916,
+      "received" : 326.326143291
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.283959166,
+      "received" : 326.354092208
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.307386583,
+      "received" : 326.371381041
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.341340958,
+      "received" : 326.402318125
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.374419208,
+      "received" : 326.430320541
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.404682583,
+      "received" : 326.478541875
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.42935025,
+      "received" : 326.482416958
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.45591925,
+      "received" : 326.5383605
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.477684083,
+      "received" : 326.542995041
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.510689375,
+      "received" : 326.570528916
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.528355041,
+      "received" : 326.60066775
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.582707,
+      "received" : 326.639249083
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.6435715,
+      "received" : 326.678988208
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.684122541,
+      "received" : 326.731050833
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.714985625,
+      "received" : 326.765349541
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.748502708,
+      "received" : 326.792135583
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.776686041,
+      "received" : 326.830105333
+    },
+    {
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 326.797198333,
+      "received" : 326.857744208
+    },
+    {
+      "paneWidths" : [
+        212,
+        360
+      ],
+      "presentation" : 326.920612916,
+      "received" : 326.9295915
+    },
+    {
+      "paneWidths" : [
+        175.5,
+        360
+      ],
+      "presentation" : 327.025336416,
+      "received" : 327.027341791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.046573541,
+      "received" : 327.059660708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.070959333,
+      "received" : 327.074942666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.094428666,
+      "received" : 327.096233916
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.109864125,
+      "received" : 327.112145041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.135755333,
+      "received" : 327.172063
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.152568791,
+      "received" : 327.191493708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.174093041,
+      "received" : 327.235826375
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.193603666,
+      "received" : 327.291499208
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.214097541,
+      "received" : 327.309334458
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.231582375,
+      "received" : 327.330033708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.255404083,
+      "received" : 327.347565083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.29307575,
+      "received" : 327.369534041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.312275125,
+      "received" : 327.382646041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.336440833,
+      "received" : 327.397375458
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.360853041,
+      "received" : 327.411400666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.378168375,
+      "received" : 327.43343775
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.400857041,
+      "received" : 327.446752791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.4183105,
+      "received" : 327.458337291
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.431842958,
+      "received" : 327.473792666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.450153708,
+      "received" : 327.486175625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.467915,
+      "received" : 327.493103666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.484813,
+      "received" : 327.510309708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.501276958,
+      "received" : 327.550470791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.517403958,
+      "received" : 327.563374625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.539423,
+      "received" : 327.579389166
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.552929125,
+      "received" : 327.587147041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.573381083,
+      "received" : 327.609789041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.588721375,
+      "received" : 327.630528083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.606091541,
+      "received" : 327.64922175
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.623285333,
+      "received" : 327.680998333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.642061541,
+      "received" : 327.704766583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.662651375,
+      "received" : 327.710624291
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.682278083,
+      "received" : 327.736292833
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.698715,
+      "received" : 327.762205708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.720126083,
+      "received" : 327.818628916
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.743984208,
+      "received" : 327.851287333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.76383525,
+      "received" : 327.89647775
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.783829083,
+      "received" : 327.905241583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.840231833,
+      "received" : 327.941485541
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.869647125,
+      "received" : 327.973609041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.899589916,
+      "received" : 328.007979625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.929449625,
+      "received" : 328.009551333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.958273083,
+      "received" : 328.038770166
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 327.997748083,
+      "received" : 328.045424125
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.022951625,
+      "received" : 328.081851791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.047071875,
+      "received" : 328.115668791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.071915416,
+      "received" : 328.164531958
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.098554,
+      "received" : 328.168031958
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.114922625,
+      "received" : 328.183069
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.134444458,
+      "received" : 328.271740875
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.161548291,
+      "received" : 328.297976083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.191930625,
+      "received" : 328.3863235
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.217489791,
+      "received" : 328.389272416
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.305068583,
+      "received" : 328.437214166
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.338998791,
+      "received" : 328.611676666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.38472875,
+      "received" : 328.620323416
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.40941575,
+      "received" : 328.624625791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.501234208,
+      "received" : 328.639520833
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.531693333,
+      "received" : 328.644701791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.630631416,
+      "received" : 328.646993583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.648173166,
+      "received" : 328.715106708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.666221583,
+      "received" : 328.726335083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.694228291,
+      "received" : 328.742663041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.713885791,
+      "received" : 328.776329916
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.731403041,
+      "received" : 328.7933775
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.755216833,
+      "received" : 328.821751958
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.779315041,
+      "received" : 328.898996083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.800413083,
+      "received" : 328.93198425
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.822400375,
+      "received" : 328.943565833
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.841398916,
+      "received" : 328.948109291
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.864736791,
+      "received" : 328.959142375
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.92900425,
+      "received" : 328.962379416
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 328.963260791,
+      "received" : 329.00597625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.004669208,
+      "received" : 329.021691041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.037502041,
+      "received" : 329.234058291
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.063834958,
+      "received" : 329.235196125
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.088927416,
+      "received" : 329.239476583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.115201291,
+      "received" : 329.253903958
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.261647083,
+      "received" : 329.279459416
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.278485916,
+      "received" : 329.297251458
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.295513708,
+      "received" : 329.333094833
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.313550666,
+      "received" : 329.337472583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.335544375,
+      "received" : 329.412577333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.358375333,
+      "received" : 329.4198485
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.380796125,
+      "received" : 329.422498916
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.403721333,
+      "received" : 329.425628125
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.423682666,
+      "received" : 329.432522
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.449312916,
+      "received" : 329.5465475
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.476022416,
+      "received" : 329.549798375
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.502516958,
+      "received" : 329.552384041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.524344833,
+      "received" : 329.555952958
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.54898425,
+      "received" : 329.694014375
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.5703915,
+      "received" : 329.696996625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.588697208,
+      "received" : 329.707100875
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.612951125,
+      "received" : 329.709683083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.716019,
+      "received" : 329.720774541
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.744686791,
+      "received" : 329.789802791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.76920575,
+      "received" : 329.813347166
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.793472625,
+      "received" : 329.858481125
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.817519916,
+      "received" : 329.865403958
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.841119041,
+      "received" : 329.86936325
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.861283666,
+      "received" : 329.904560666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.883783333,
+      "received" : 329.926759125
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.902685,
+      "received" : 329.963549
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.928028083,
+      "received" : 329.972645041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.944934291,
+      "received" : 329.990550625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.96868975,
+      "received" : 330.013958708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 329.993234125,
+      "received" : 330.049764583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.014989916,
+      "received" : 330.076766041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.039693291,
+      "received" : 330.09478725
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.059874125,
+      "received" : 330.111624333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.081240625,
+      "received" : 330.132404083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.10246875,
+      "received" : 330.136613583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.118619541,
+      "received" : 330.182894916
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.140168625,
+      "received" : 330.186472541
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.162531666,
+      "received" : 330.230282208
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.18490575,
+      "received" : 330.269050166
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.206030833,
+      "received" : 330.315559375
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.227290458,
+      "received" : 330.320449625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.246636708,
+      "received" : 330.344214666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.27024475,
+      "received" : 330.358609708
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.314771333,
+      "received" : 330.381129791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.336010541,
+      "received" : 330.413930083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.359385791,
+      "received" : 330.417697875
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.379087416,
+      "received" : 330.457122666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.425633083,
+      "received" : 330.475388666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.450421875,
+      "received" : 330.508761625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.477802458,
+      "received" : 330.525998
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.504272083,
+      "received" : 330.543274416
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.518513208,
+      "received" : 330.640218541
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.54116825,
+      "received" : 330.640988083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.556609166,
+      "received" : 330.644462833
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.575565916,
+      "received" : 330.662877625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.665124958,
+      "received" : 330.665899041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.685001875,
+      "received" : 330.738001333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.712246375,
+      "received" : 330.760678791
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.736098791,
+      "received" : 330.769162291
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.762842666,
+      "received" : 330.789877958
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.789119375,
+      "received" : 330.878851583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.826221333,
+      "received" : 330.879865833
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.853592125,
+      "received" : 330.88070675
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.882612458,
+      "received" : 330.887672041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.901875458,
+      "received" : 330.924736291
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.925410625,
+      "received" : 330.99227725
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.9389045,
+      "received" : 331.024940666
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.964984916,
+      "received" : 331.077984
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 330.994054625,
+      "received" : 331.078801333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.018614833,
+      "received" : 331.08369725
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.040665208,
+      "received" : 331.126376458
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.101404458,
+      "received" : 331.134881291
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.127965125,
+      "received" : 331.153383458
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.155817208,
+      "received" : 331.2154655
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.186995625,
+      "received" : 331.249777583
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.219567125,
+      "received" : 331.266336541
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.253312541,
+      "received" : 331.293871458
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.280082166,
+      "received" : 331.300890166
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.3082315,
+      "received" : 331.327647875
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.333400458,
+      "received" : 331.349666333
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.358789958,
+      "received" : 331.383584625
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.388584166,
+      "received" : 331.390250375
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.414845,
+      "received" : 331.486726083
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.450587791,
+      "received" : 331.509983041
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.472874833,
+      "received" : 331.535830875
+    },
+    {
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 331.492844166,
+      "received" : 331.574840166
+    }
+  ],
+  "operatingSystem" : "Version 26.7.2 (Build 25G332)",
+  "reduceMotion" : false,
+  "scale" : 2,
+  "sizePoints" : [
+    1040,
+    660
+  ],
+  "sourceCommit" : "1e46f9365e5c6dc2dfc2ca9669affb5ee3812f13",
+  "transitions" : [
+    {
+      "changedFrameIntervalsMs" : [
+        104.72350000003416,
+        21.237124999970547
+      ],
+      "endPoints" : 0,
+      "endpointVisibleMs" : 465.79037500004006,
+      "inputTime" : 326.593870333,
+      "intermediateWidths" : [
+        212,
+        175.5
+      ],
+      "opened" : false,
+      "oppositeWidthRangePoints" : 0,
+      "pane" : "Sidebar",
+      "startPoints" : 220
+    }
+  ]
+}

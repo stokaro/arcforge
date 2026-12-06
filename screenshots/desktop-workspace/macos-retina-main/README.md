@@ -24,7 +24,9 @@ the property card, and the collapsed filename and archive metadata disclosure.
 At 900 and 960 points, horizontal pointer scrolling reaches Ratio while
 preserving the selection and Inspector. The compact toolbar shows the native
 overflow affordance and abbreviates the window title. No horizontal rendering
-corruption appeared in these frames. The separate toolbar replay below covers compact overflow dispatch. Physical
+corruption appeared in these frames. The toolbar replay below covers compact
+overflow dispatch. [The empty pane-motion replay](../../desktop-pane-motion/README.md#macos-retina-from-the-empty-workspace)
+documents the observed transitions in both system motion modes. Physical
 Retina hardware and other macOS versions are outside these hosted runs.
 
 ## Reproduce and inspect the replay
