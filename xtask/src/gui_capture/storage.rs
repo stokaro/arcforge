@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -12,6 +12,7 @@ use crate::Result;
 
 const SPLIT_FIXTURE: &str = "tests/fixtures/split-zip-sets.hex";
 const APPLE_DOUBLE_FIXTURE: &str = "tests/fixtures/bsdtar-3.5.3-macos-appledouble.hex";
+const DITTO_FIXTURE: &str = "tests/fixtures/ditto-macos-appledouble-sequestered.zip.hex";
 pub(super) const STORAGE_FOLDER: &str = "Storage scene fixtures";
 const COMPLETE: &str = "Complete split ZIP";
 const MISSING: &str = "Missing ZIP volume";
@@ -21,6 +22,10 @@ const MIDDLE: &str = "Field.z02";
 const LAST: &str = "Field.zip";
 const TAR: &str = "Notes from macOS.tar.gz";
 const EXTRACTION_FOLDER: &str = "Extracted Notes";
+const FINDER_ZIP: &str = "Notes from Finder.zip";
+/// The AppleDouble file the harness adds to the ditto ZIP: a copy of
+/// `__MACOSX/Notes/._a.txt` for an item the archive does not hold.
+const ORPHAN: &str = "__MACOSX/Notes/._lonely.txt";
 
 pub(super) struct Fixtures {
     inputs: BTreeMap<String, String>,
@@ -59,6 +64,9 @@ impl Fixtures {
             ))?,
         )?;
         inputs.insert(TAR.to_owned(), file_sha256(&tar)?);
+        let finder = directory.join(FINDER_ZIP);
+        fs::write(&finder, finder_zip()?)?;
+        inputs.insert(FINDER_ZIP.to_owned(), file_sha256(&finder)?);
         fs::create_dir(directory.join(EXTRACTION_FOLDER))?;
         Ok(Self { inputs })
     }
@@ -68,6 +76,8 @@ impl Fixtures {
             "folder": STORAGE_FOLDER,
             "split_zip_source": SPLIT_FIXTURE,
             "appledouble_source": APPLE_DOUBLE_FIXTURE,
+            "finder_zip_source": DITTO_FIXTURE,
+            "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
         })
     }
@@ -110,6 +120,22 @@ impl Fixtures {
         }
         Ok(())
     }
+}
+
+/// The ZIP `ditto -c -k --sequesterRsrc` wrote on macOS, as Finder's
+/// Compress does, with every entry copied as it is stored and the orphan
+/// added last. Nothing is decompressed or compressed again.
+fn finder_zip() -> Result<Vec<u8>> {
+    let source = decode_hex(include_str!(
+        "../../../tests/fixtures/ditto-macos-appledouble-sequestered.zip.hex"
+    ))?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(source))?;
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        writer.raw_copy_file(archive.by_index_raw(index)?)?;
+    }
+    writer.raw_copy_file_rename(archive.by_name_raw(b"__MACOSX/Notes/._a.txt")?, ORPHAN)?;
+    Ok(writer.finish()?.into_inner())
 }
 
 fn require_names(directory: &Path, names: &[&str]) -> Result<()> {
@@ -309,6 +335,89 @@ pub(super) fn validate_apple_double_report(value: &Value) -> Result<()> {
     }
 }
 
+/// Scenes 101 to 104: the item and its macOS Metadata section, the item at
+/// the inspector's narrowest width in the dark appearance, its AppleDouble
+/// file, and one that describes nothing (#554). Each heading and summary
+/// must be in view; the metadata is the ditto fixture's.
+pub(super) fn validate_metadata_view(value: &Value, scene: &str) -> Result<()> {
+    const A: [&str; 2] = ["com.apple.provenance", "com.example.note"];
+    const D: [&str; 3] = [
+        "com.apple.metadata:_kMDItemUserTags",
+        "com.apple.metadata:kMDItemWhereFroms",
+        "com.apple.provenance",
+    ];
+    let section = super::case_of(value, "macOS Metadata");
+    let (entry, member, kind, heading, target, attributes, summary) = match scene {
+        "101-macos-metadata-item" => (
+            "Notes/a.txt",
+            "__MACOSX/Notes/._a.txt",
+            "Plain text",
+            section.as_str(),
+            "entry",
+            &A[..],
+            "Finder info · 2 attributes",
+        ),
+        "102-macos-metadata-narrow-dark" => (
+            "Notes/Sub/d.txt",
+            "__MACOSX/Notes/Sub/._d.txt",
+            "Plain text",
+            section.as_str(),
+            "entry",
+            &D[..],
+            "3 attributes",
+        ),
+        "103-appledouble-file" => (
+            "__MACOSX/Notes/._a.txt",
+            "__MACOSX/Notes/._a.txt",
+            "macOS metadata (AppleDouble)",
+            "Metadata for “a.txt”",
+            "entry",
+            &A[..],
+            "Finder info · 2 attributes",
+        ),
+        "104-appledouble-orphan" => (
+            ORPHAN,
+            ORPHAN,
+            "macOS metadata (AppleDouble)",
+            "Metadata for “lonely.txt”",
+            "missing",
+            &A[..],
+            "Finder info · 2 attributes",
+        ),
+        _ => return Err(format!("{scene} is not a macOS metadata scene").into()),
+    };
+    let view = &value["macos_metadata_view"];
+    let orphan = target == "missing";
+    let narrow = scene == "102-macos-metadata-narrow-dark";
+    let width = view["inspector_width"].as_u64().unwrap_or_default();
+    if value["archive_open"] == true
+        && value["archive_name"] == FINDER_ZIP
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["selected_entry_name"] == entry
+        && value["selection_count"] == 1
+        && value["document_dirty"] == false
+        && view["kind"] == kind
+        && view["member"] == member
+        && view["target"] == target
+        && view["content"] == "metadata"
+        && view["attributes"] == json!(attributes)
+        && view["heading"] == heading
+        && view["heading_in_view"] == true
+        && view["summary"] == summary
+        && view["summary_in_view"] == true
+        && view["no_matching_item_in_view"] == if orphan { json!(true) } else { Value::Null }
+        && view["inspector_tab"] == 0
+        // The inspector's narrowest width is 280 points.
+        && (width > 0 && (!narrow || width <= 281))
+    {
+        Ok(())
+    } else {
+        Err(format!("{scene} does not show the expected macOS metadata: {value}").into())
+    }
+}
+
 fn apple_double_summary(value: &Value) -> &'static str {
     if value["os"] == "macos" {
         "4 applied as macOS metadata · 1 left out (the folder it describes existed before and keeps its own metadata)"
@@ -367,6 +476,146 @@ mod tests {
             ready["appledouble_report"]["modification_times_restored"] = json!(0);
             assert!(validate_apple_double_report(&ready).is_err());
         }
+    }
+
+    #[test]
+    fn finder_zip_copies_every_ditto_entry_and_adds_the_orphan_last() {
+        let bytes = finder_zip().unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|index| {
+                archive
+                    .by_index_raw(index)
+                    .unwrap()
+                    .name()
+                    .unwrap()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(names.len(), 14);
+        assert_eq!(names.last().map(String::as_str), Some(ORPHAN));
+        assert!(names.iter().any(|name| name == "__MACOSX/Notes/._a.txt"));
+        let raw = |archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>, name: &str| {
+            let mut file = archive.by_name_raw(name.as_bytes()).unwrap();
+            let crc = file.crc32();
+            let mut stored = Vec::new();
+            file.read_to_end(&mut stored).unwrap();
+            (crc, stored)
+        };
+        assert_eq!(
+            raw(&mut archive, ORPHAN),
+            raw(&mut archive, "__MACOSX/Notes/._a.txt")
+        );
+    }
+
+    #[test]
+    fn metadata_scenes_require_the_section_in_view_and_the_fixture_values() {
+        let ready = |scene: &str, os: &str| {
+            let (entry, member, kind, heading, target, attributes, summary) = match scene {
+                "101-macos-metadata-item" => (
+                    "Notes/a.txt",
+                    "__MACOSX/Notes/._a.txt",
+                    "Plain text",
+                    if os == "windows" {
+                        "macOS metadata"
+                    } else {
+                        "macOS Metadata"
+                    },
+                    "entry",
+                    json!(["com.apple.provenance", "com.example.note"]),
+                    "Finder info · 2 attributes",
+                ),
+                "102-macos-metadata-narrow-dark" => (
+                    "Notes/Sub/d.txt",
+                    "__MACOSX/Notes/Sub/._d.txt",
+                    "Plain text",
+                    if os == "windows" {
+                        "macOS metadata"
+                    } else {
+                        "macOS Metadata"
+                    },
+                    "entry",
+                    json!([
+                        "com.apple.metadata:_kMDItemUserTags",
+                        "com.apple.metadata:kMDItemWhereFroms",
+                        "com.apple.provenance"
+                    ]),
+                    "3 attributes",
+                ),
+                "103-appledouble-file" => (
+                    "__MACOSX/Notes/._a.txt",
+                    "__MACOSX/Notes/._a.txt",
+                    "macOS metadata (AppleDouble)",
+                    "Metadata for “a.txt”",
+                    "entry",
+                    json!(["com.apple.provenance", "com.example.note"]),
+                    "Finder info · 2 attributes",
+                ),
+                _ => (
+                    ORPHAN,
+                    ORPHAN,
+                    "macOS metadata (AppleDouble)",
+                    "Metadata for “lonely.txt”",
+                    "missing",
+                    json!(["com.apple.provenance", "com.example.note"]),
+                    "Finder info · 2 attributes",
+                ),
+            };
+            json!({
+                "os": os,
+                "archive_open": true,
+                "archive_name": FINDER_ZIP,
+                "snapshot_id": "finder",
+                "selected_entry_name": entry,
+                "selection_count": 1,
+                "document_dirty": false,
+                "macos_metadata_view": {
+                    "kind": kind,
+                    "member": member,
+                    "target": target,
+                    "content": "metadata",
+                    "attributes": attributes,
+                    "heading": heading,
+                    "heading_in_view": true,
+                    "summary": summary,
+                    "summary_in_view": true,
+                    "no_matching_item_in_view": if target == "missing" { json!(true) } else { Value::Null },
+                    "inspector_tab": 0,
+                    "inspector_width": if scene.contains("narrow") { 280 } else { 422 },
+                },
+            })
+        };
+        for os in ["macos", "windows", "linux"] {
+            for scene in [
+                "101-macos-metadata-item",
+                "102-macos-metadata-narrow-dark",
+                "103-appledouble-file",
+                "104-appledouble-orphan",
+            ] {
+                let value = ready(scene, os);
+                validate_metadata_view(&value, scene).unwrap();
+                for (field, wrong) in [
+                    ("heading_in_view", json!(false)),
+                    ("summary_in_view", json!(false)),
+                    ("target", json!("ambiguous")),
+                    ("attributes", json!(["com.example.note"])),
+                    ("kind", json!("Plain text file")),
+                ] {
+                    let mut changed = value.clone();
+                    changed["macos_metadata_view"][field] = wrong;
+                    assert!(
+                        validate_metadata_view(&changed, scene).is_err(),
+                        "{scene} {field}"
+                    );
+                }
+            }
+        }
+        let mut wide = ready("102-macos-metadata-narrow-dark", "macos");
+        wide["macos_metadata_view"]["inspector_width"] = json!(422);
+        assert!(validate_metadata_view(&wide, "102-macos-metadata-narrow-dark").is_err());
+        let mut orphan = ready("104-appledouble-orphan", "linux");
+        orphan["macos_metadata_view"]["no_matching_item_in_view"] = Value::Null;
+        assert!(validate_metadata_view(&orphan, "104-appledouble-orphan").is_err());
     }
 
     #[test]

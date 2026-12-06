@@ -5,17 +5,21 @@
 //! it found. Lines about files left out of a list go to stderr, so stdout
 //! stays a list `sha256sum --check` can read.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::{
-    ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumResult, EntryId, EntryVerdict,
-    IntegrityMode, ListedChecksum, TestOutcome, TestReport, checksum_list, escape_display,
-    list_line, test_archive, test_limits_of, verify_checksums,
+    ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumChecks,
+    ChecksumList, ChecksumListFile, ChecksumResult, EntryId, EntryVerdict, IntegrityMode,
+    StreamLimits, TestOutcome, TestProgress, TestReport, WorkPhase, WorkProgress, check_checksums,
+    checksum_list, escape_display, list_line, test_archive,
 };
 
-use crate::{Output, Remaining, archive_error};
+use crate::work_progress::WorkLine;
+use crate::{Document, Output, Remaining, WithMember, archive_error, stream_json};
 
 /// The exit codes of an outcome other than success.
 pub(crate) const DAMAGED: u8 = 10;
@@ -34,15 +38,23 @@ fn exit_code(outcome: TestOutcome) -> u8 {
     }
 }
 
-/// The limits of a test, held to what the script's read and time limits
-/// left after the open.
-fn limits(
-    snapshot: &ArchiveSnapshot,
-    remaining: Remaining,
-) -> arcforge_core::archive::StreamLimits {
-    // Every volume of a set counts; a file that cannot be measured fails
-    // when the test opens it.
-    remaining.bound(test_limits_of(snapshot))
+/// A test's progress, shown on `line` with the bytes it has decoded.
+fn shown_on(line: &WorkLine) -> impl FnMut(TestProgress) + '_ {
+    |step| {
+        line.sink().report(WorkProgress::step(
+            WorkPhase::Entries,
+            step.entries_done as u64,
+            step.entries_total as u64,
+            step.bytes_done,
+        ));
+    }
+}
+
+/// The limits of a test: none of its own, since the user started it and
+/// can stop it, held to what the script's read and time limits left after
+/// the open.
+fn limits(remaining: Remaining) -> StreamLimits {
+    remaining.bound(StreamLimits::user_started())
 }
 
 /// Write the report to stdout and return the exit code, with `notes` for
@@ -167,14 +179,20 @@ pub(crate) fn report(
     json: bool,
     stdout: &mut dyn Write,
 ) -> Output {
-    let report = match test_archive(
+    let line = WorkLine::new(match mode {
+        IntegrityMode::Test => "Testing the archive",
+        IntegrityMode::Sha256 => "Hashing the files",
+    });
+    let tested = test_archive(
         snapshot,
         selected,
         mode,
-        &limits(snapshot, remaining),
+        &limits(remaining),
         cancel,
-        &mut |_| {},
-    ) {
+        &mut shown_on(&line),
+    );
+    line.clear();
+    let report = match tested {
         Ok(report) => report,
         Err(error) => return archive_error(error, json),
     };
@@ -306,35 +324,88 @@ pub(crate) fn report(
 
 pub(crate) fn check(
     snapshot: &ArchiveSnapshot,
-    listed: &[ListedChecksum],
+    checksums: &mut (PathBuf, ChecksumList<ChecksumListFile>),
     remaining: Remaining,
     cancel: &CancellationToken,
     json: bool,
     stdout: &mut dyn Write,
 ) -> Output {
-    let report = match verify_checksums(
+    let (path, list) = checksums;
+    let line = WorkLine::new("Checking the listed files");
+    let checked = check_checksums(
         snapshot,
-        listed,
-        &limits(snapshot, remaining),
+        list,
+        &limits(remaining),
         cancel,
-        &mut |_| {},
-    ) {
-        Ok(report) => report,
-        Err(error) => return archive_error(error, json),
+        &mut shown_on(&line),
+    );
+    line.clear();
+    let run = match checked {
+        Ok(run) => run,
+        Err(error) => return list_error(path, error, json),
     };
-    let code = exit_code(report.outcome);
+    let summary = run.summary().clone();
+    let code = exit_code(summary.outcome);
+    let lines = list.lines();
+    // The results are written as the list is read again, one line at a
+    // time, so a list of any length is reported without holding it.
+    let checks = match run.checks(list, cancel) {
+        Ok(checks) => checks,
+        Err(error) => return list_error(path, error, json),
+    };
     if json {
-        let text = json_text(&serde_json::json!({"kind": "hash_check", "data": {
-            "snapshot_id": snapshot.id,
-            "metadata_revision": snapshot.metadata_revision,
-            "algorithm": "sha256",
-            "byte_domain": "uncompressed_entry",
-            "report": report,
-        }}));
-        return emit(stdout, &text, code, String::new());
+        let failed = RefCell::new(None);
+        let streamed = StreamedChecks {
+            checks: RefCell::new(Some(checks)),
+            failed: &failed,
+        };
+        let fields = |value: serde_json::Value| match value {
+            serde_json::Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        };
+        let report = WithMember {
+            fields: fields(serde_json::to_value(&summary).unwrap_or_default()),
+            key: "checks",
+            value: &streamed,
+        };
+        let data = WithMember {
+            fields: fields(serde_json::json!({
+                "snapshot_id": snapshot.id,
+                "metadata_revision": snapshot.metadata_revision,
+                "algorithm": "sha256",
+                "byte_domain": "uncompressed_entry",
+            })),
+            key: "report",
+            value: &report,
+        };
+        let written = stream_json(
+            &Document {
+                data,
+                kind: "hash_check",
+            },
+            stdout,
+        );
+        if let Some(error) = failed.into_inner() {
+            return list_error(path, error, json);
+        }
+        if written.code != 0 {
+            return written;
+        }
+        return Output {
+            code,
+            text: String::new(),
+        };
     }
-    let mut text = String::new();
-    for check in &report.checks {
+    let mut writer = io::BufWriter::with_capacity(1 << 16, stdout);
+    let mut output_failed = None;
+    for check in checks {
+        let check = match check {
+            Ok(check) => check,
+            Err(error) => {
+                let _ = writer.flush();
+                return list_error(path, error, json);
+            }
+        };
         let result = match &check.result {
             ChecksumResult::Matches => "OK".to_owned(),
             ChecksumResult::Differs { .. } => "FAILED".to_owned(),
@@ -344,39 +415,103 @@ pub(crate) fn check(
                 format!("NOT READ: {}", verdict.reason().unwrap_or_default())
             }
         };
-        let _ = writeln!(
-            text,
+        if let Err(error) = writeln!(
+            writer,
             "{}: {}",
             escape_display(&check.path),
             escape_display(&result)
-        );
+        ) {
+            output_failed = Some(error);
+            break;
+        }
+    }
+    if let Some(error) = output_failed.or_else(|| writer.flush().err())
+        && error.kind() != io::ErrorKind::BrokenPipe
+    {
+        return Output {
+            code: 1,
+            text: format!("arcforge-cli: output failed: {error}\n"),
+        };
+    }
+    if code == 0 {
+        return Output {
+            code,
+            text: String::new(),
+        };
     }
     let mut notes = String::new();
-    if report.differs > 0 {
+    if summary.differs > 0 {
         let _ = writeln!(
             notes,
-            "arcforge-cli: {} of {} listed files did not match",
-            report.differs,
-            report.checks.len()
+            "arcforge-cli: {} of {lines} listed files did not match",
+            summary.differs,
         );
     }
-    if report.missing + report.not_read > 0 {
+    if summary.missing + summary.not_read > 0 {
         let _ = writeln!(
             notes,
             "arcforge-cli: {} listed files were not checked",
-            report.missing + report.not_read
+            summary.missing + summary.not_read
         );
     }
-    if let Some(stopped) = &report.stopped {
+    if let Some(stopped) = &summary.stopped {
         let _ = writeln!(notes, "arcforge-cli: the check stopped: {stopped}");
     }
-    if report.recovered {
+    if summary.recovered {
         let _ = writeln!(notes, "arcforge-cli: {SCAN_NOTE}");
     }
-    emit(
-        stdout,
-        &text,
-        code,
-        if code == 0 { String::new() } else { notes },
-    )
+    Output { code, text: notes }
+}
+
+/// The checks of a JSON report, serialized as the list is read again. A
+/// list that changed or could not be read stops the output where it was:
+/// what was written stays on standard output as an incomplete document,
+/// and the error is kept in `failed` for the command to report on standard
+/// error with its exit code.
+struct StreamedChecks<'c, 'r, 'a> {
+    checks: RefCell<Option<ChecksumChecks<'r, 'a, ChecksumListFile>>>,
+    failed: &'c RefCell<Option<ChecksumCheckError>>,
+}
+
+impl serde::Serialize for StreamedChecks<'_, '_, '_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{Error as _, SerializeSeq};
+        let mut sequence = serializer.serialize_seq(None)?;
+        let checks = self.checks.borrow_mut().take();
+        for check in checks.into_iter().flatten() {
+            match check {
+                // A value keeps the members in the sorted order the report
+                // had when it was built as one document.
+                Ok(check) => sequence
+                    .serialize_element(&serde_json::to_value(&check).map_err(S::Error::custom)?)?,
+                Err(error) => {
+                    let message = error.to_string();
+                    *self.failed.borrow_mut() = Some(error);
+                    return Err(S::Error::custom(message));
+                }
+            }
+        }
+        sequence.end()
+    }
+}
+
+/// The output of a check that failed: the archive's error, or one about
+/// the list, which changed or could not be read again (exit 4).
+fn list_error(path: &Path, error: ChecksumCheckError, json: bool) -> Output {
+    let error = match error {
+        ChecksumCheckError::Archive(error) => return archive_error(error, json),
+        ChecksumCheckError::List(error) => format!("--check {}: {error}", path.display()),
+    };
+    let text = if json {
+        format!(
+            "{}\n",
+            serde_json::json!({"kind": "error", "data": {
+                "exit_code": 4,
+                "error": {"kind": "checksum_list", "detail": error},
+            }})
+        )
+    } else {
+        format!("arcforge-cli: {}\n", escape_display(&error))
+    };
+    Output { code: 4, text }
 }

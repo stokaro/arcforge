@@ -19,10 +19,10 @@ use same_file::Handle;
 use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
 use super::super::stream::{Decoded, StreamFacts, StreamFailure, StreamFormat};
 use super::super::{
-    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
-    CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy, FormatDetail,
-    ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason,
-    StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
+    AppleDoubleSummary, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
+    ArchiveStream, CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy,
+    FormatDetail, ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview,
+    SkipReason, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
 };
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
@@ -81,8 +81,9 @@ pub(super) struct TarSession {
     pub targets: std::collections::HashMap<EntryId, usize>,
     /// Entries with nothing to create, and why.
     pub skips: std::collections::HashMap<EntryId, SkipReason>,
-    /// The AppleDouble members, and what each describes.
-    pub apple_double: std::collections::HashMap<EntryId, super::super::AppleDoubleOf>,
+    /// The members whose data holds only AppleDouble metadata, as the
+    /// listing read them, with what each carries.
+    pub apple_double: std::collections::HashMap<EntryId, AppleDoubleSummary>,
     pub revision: String,
     /// Why a save cannot keep everything the archive holds.
     pub edit_blocker: Option<String>,
@@ -340,12 +341,10 @@ impl ArchiveSession for TarSession {
         self.skips.get(&entry).copied()
     }
 
-    fn apple_double(&self, entry: EntryId) -> Option<super::super::AppleDoubleOf> {
-        self.apple_double.get(&entry).copied()
-    }
-
-    fn has_apple_double(&self) -> bool {
-        !self.apple_double.is_empty()
+    /// The listing read every `._` member that starts with the AppleDouble
+    /// header, so any other answer is no.
+    fn apple_double_checked(&self, entry: EntryId) -> Option<Option<AppleDoubleSummary>> {
+        Some(self.apple_double.get(&entry).cloned())
     }
 
     /// `tar -r` and `tar -u` append members; extracting writes each over

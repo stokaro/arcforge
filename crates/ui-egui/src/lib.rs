@@ -3,6 +3,7 @@
 mod add_inputs;
 mod alert_process;
 mod appearance;
+mod apple_double_view;
 mod changes;
 mod columns;
 mod comment;
@@ -162,9 +163,9 @@ pub enum WorkspaceCommand {
     },
     ResetWorkspaceSettings,
     ZipWriteLimits,
-    /// File > macOS Metadata in TAR…: what extracting a TAR does with its
-    /// AppleDouble members (#494).
-    TarMetadata,
+    /// File > macOS Metadata in Archives…: what extracting an archive does
+    /// with its AppleDouble members, in every format (#494, #553).
+    MacMetadata,
     CloseArchive,
     CloseWindow,
     DeleteSelected,
@@ -280,7 +281,7 @@ pub struct ToolbarState {
     pub can_open: bool,
     pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
-    pub can_choose_tar_metadata: bool,
+    pub can_choose_mac_metadata: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
@@ -384,6 +385,10 @@ enum NativePickerPurpose {
     RebuildFolder,
     /// Repair Archive: a new file for the repaired copy of a RAR (#83).
     RepairDestination,
+    /// Export Value… in the inspector's macOS metadata: a new file for a
+    /// value's original bytes (#554); what it writes waits in
+    /// `apple_double_view::AppleDoubleViews::export`.
+    ExportAppleDoubleValue,
 }
 
 #[derive(Default)]
@@ -522,6 +527,14 @@ pub struct ArchiveWorkspace {
     /// The row a click chose while ending the editor; selected once the
     /// typed name is staged.
     select_after_rename: Option<(RowKey, egui::Modifiers)>,
+    /// A row Show AppleDouble File or Show “name” selects once the list
+    /// shows its folder (#554).
+    reveal_after_filter: Option<RowKey>,
+    /// What the inspector read of the document's AppleDouble files (#554).
+    apple_double: apple_double_view::AppleDoubleViews,
+    /// The height of the selected item's macOS metadata section last frame,
+    /// which the File tab keeps room for under the property card.
+    apple_double_section_height: f32,
     /// A command chosen while the inline editor was open; it runs once the
     /// typed name is staged.
     command_after_rename: Option<WorkspaceCommand>,
@@ -576,6 +589,12 @@ pub struct ArchiveWorkspace {
     /// The File tab's preview, property rows and metadata header this frame.
     #[cfg(feature = "native-capture")]
     capture_file_tab: Option<native_capture::InspectorLayout>,
+    /// The macOS metadata section's heading and summary this frame.
+    #[cfg(feature = "native-capture")]
+    capture_apple_double: native_capture::MetadataLayout,
+    /// The inspector width before scene 102 narrowed it.
+    #[cfg(feature = "native-capture")]
+    capture_wide_inspector: Option<f32>,
     #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
@@ -639,8 +658,8 @@ pub struct ArchiveWorkspace {
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     /// What extracting a TAR does with its AppleDouble members.
-    tar_apple_double: AppleDoubleChoice,
-    tar_metadata_dialog: Option<preferences::TarMetadataDialog>,
+    apple_double_choice: AppleDoubleChoice,
+    mac_metadata_dialog: Option<preferences::MacMetadataDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
     #[cfg(windows)]
@@ -779,7 +798,7 @@ pub struct ArchiveWorkspace {
     capture_favorites_viewport: Option<egui::Rect>,
     #[cfg(feature = "native-capture")]
     capture_favorites_rows: Vec<(PathBuf, egui::Rect)>,
-    /// Scene 101's open, held after a report of its search.
+    /// Scene 105's open, held after a report of its search.
     #[cfg(feature = "native-capture")]
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
     /// Scene 80 has opened the self-extracting RAR.
@@ -909,6 +928,9 @@ impl ArchiveWorkspace {
             inline_rename: None,
             rename_in_flight: None,
             select_after_rename: None,
+            reveal_after_filter: None,
+            apple_double: apple_double_view::AppleDoubleViews::default(),
+            apple_double_section_height: 0.0,
             command_after_rename: None,
             created_folder: None,
             comment_draft: None,
@@ -944,6 +966,10 @@ impl ArchiveWorkspace {
             capture_filename_disclosure: None,
             #[cfg(feature = "native-capture")]
             capture_file_tab: None,
+            #[cfg(feature = "native-capture")]
+            capture_apple_double: native_capture::MetadataLayout::default(),
+            #[cfg(feature = "native-capture")]
+            capture_wide_inspector: None,
             #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
@@ -1001,8 +1027,8 @@ impl ArchiveWorkspace {
             show_desktop_toolbar: true,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
             write_limits_dialog: None,
-            tar_apple_double: AppleDoubleChoice::default(),
-            tar_metadata_dialog: None,
+            apple_double_choice: AppleDoubleChoice::default(),
+            mac_metadata_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
             #[cfg(windows)]
@@ -1254,7 +1280,7 @@ impl ArchiveWorkspace {
             can_open: idle,
             can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
-            can_choose_tar_metadata: self.can_choose_write_limits(),
+            can_choose_mac_metadata: self.can_choose_write_limits(),
             can_close: has_archive && idle,
             can_extract_all: can_extract
                 && self
@@ -1790,7 +1816,7 @@ impl ArchiveWorkspace {
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if self.write_limits_dialog.is_some()
-            || self.tar_metadata_dialog.is_some()
+            || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.modal_archive_alert_pending()
         {
@@ -1880,8 +1906,8 @@ impl ArchiveWorkspace {
                 self.write_limits_dialog = Some(preferences::WriteLimitsDialog::default());
                 context.request_repaint();
             }
-            WorkspaceCommand::TarMetadata if self.can_choose_write_limits() => {
-                self.tar_metadata_dialog = Some(preferences::TarMetadataDialog::default());
+            WorkspaceCommand::MacMetadata if self.can_choose_write_limits() => {
+                self.mac_metadata_dialog = Some(preferences::MacMetadataDialog::default());
                 context.request_repaint();
             }
             WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(context),
@@ -2177,7 +2203,7 @@ impl ArchiveWorkspace {
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
         self.service_write_limits(parent, context);
-        self.service_tar_metadata(parent, context);
+        self.service_mac_metadata(parent, context);
         self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
         self.service_temporary_work(parent, context);
@@ -2302,6 +2328,9 @@ impl ArchiveWorkspace {
                 ),
                 NativePickerPurpose::RebuildFolder | NativePickerPurpose::RepairDestination => {
                     self.recovery_panel(&purpose).0
+                }
+                NativePickerPurpose::ExportAppleDoubleValue => {
+                    new_archive::platform_case("Export Value")
                 }
             };
             let recovery_folder = match purpose {
@@ -2431,6 +2460,14 @@ impl ArchiveWorkspace {
                     }
                 }
                 NativePickerPurpose::MoveAs => Save { name: archive_name },
+                NativePickerPurpose::ExportAppleDoubleValue => {
+                    let Some(export) = &self.apple_double.export else {
+                        return;
+                    };
+                    Save {
+                        name: export.name.clone(),
+                    }
+                }
             };
             let request = FilePickerRequest {
                 title,
@@ -2537,6 +2574,12 @@ impl ArchiveWorkspace {
                     (NativePickerPurpose::RepairDestination, chosen) => {
                         self.repair_destination_chosen(chosen, context);
                     }
+                    (NativePickerPurpose::ExportAppleDoubleValue, Some(path)) => {
+                        self.export_apple_double_value(path, context);
+                    }
+                    (NativePickerPurpose::ExportAppleDoubleValue, None) => {
+                        self.apple_double.export = None;
+                    }
                     (_, None)
                     | (
                         NativePickerPurpose::Add(_) | NativePickerPurpose::CreateSources { .. },
@@ -2606,6 +2649,8 @@ impl ArchiveWorkspace {
         {
             self.dispatch_command(command, ui.ctx());
         }
+        self.finish_reveal(ui.ctx());
+        self.poll_apple_double(ui.ctx());
         if let Some(folder) = self.created_folder.take() {
             self.name_created_folder(&folder, ui.ctx());
         }
@@ -4692,7 +4737,7 @@ impl ArchiveWorkspace {
             && self.extraction.metadata_review.is_none()
             && self.new_archive.is_none()
             && self.write_limits_dialog.is_none()
-            && self.tar_metadata_dialog.is_none()
+            && self.mac_metadata_dialog.is_none()
             && self.reset_settings_dialog.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
@@ -4700,7 +4745,7 @@ impl ArchiveWorkspace {
 
     fn reject_during_file_job(&mut self) -> bool {
         if self.write_limits_dialog.is_some()
-            || self.tar_metadata_dialog.is_some()
+            || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.save_review.is_some()
@@ -4836,7 +4881,7 @@ impl ArchiveWorkspace {
             self.selected_folders.hash(&mut hasher);
         }
         self.extraction_defaults.flatten.hash(&mut hasher);
-        self.tar_apple_double.hash(&mut hasher);
+        self.apple_double_choice.hash(&mut hasher);
         hasher.finish()
     }
 
@@ -4887,14 +4932,14 @@ impl ArchiveWorkspace {
             .selected_entries
             .iter()
             .filter_map(|id| document.entry(*id))
-            .filter(|entry| extract_into::is_output(document, entry, self.tar_apple_double))
+            .filter(|entry| extract_into::is_output(document, entry, self.apple_double_choice))
             .map(|entry| entry.name.display.as_str());
         let folders = self.selected_folders.iter().map(String::as_str);
         extract_into::top_level(
             document,
             entries.chain(folders),
             scope == ExtractionScope::All,
-            self.tar_apple_double,
+            self.apple_double_choice,
         )
     }
 
@@ -4953,14 +4998,14 @@ impl ArchiveWorkspace {
         self.error = None;
         let options = self
             .extraction_defaults
-            .options(self.extraction.placement, self.tar_apple_double);
+            .options(self.extraction.placement, self.apple_double_choice);
         let policy = options.metadata_policy(&document.snapshot);
         // A TAR from macOS tar: say what happens to its `._` members and
         // where that is chosen.
         let apple_double = document
             .snapshot
             .has_apple_double()
-            .then(|| preferences::tar_metadata_line(self.tar_apple_double));
+            .then(|| preferences::mac_metadata_line(self.apple_double_choice));
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
@@ -6207,11 +6252,11 @@ impl ArchiveWorkspace {
         if ui
             .add_enabled(
                 self.can_choose_write_limits(),
-                egui::Button::new(preferences::TAR_METADATA),
+                egui::Button::new(preferences::MAC_METADATA),
             )
             .clicked()
         {
-            self.dispatch_command(WorkspaceCommand::TarMetadata, ui.ctx());
+            self.dispatch_command(WorkspaceCommand::MacMetadata, ui.ctx());
             ui.close();
         }
         if ui
@@ -6476,7 +6521,7 @@ impl ArchiveWorkspace {
     /// Rectangle reserved by Files for the native search and refresh controls.
     pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
         if self.write_limits_dialog.is_some()
-            || self.tar_metadata_dialog.is_some()
+            || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
         {
             return None;
@@ -8343,6 +8388,7 @@ impl ArchiveWorkspace {
             self.capture_filename_control = None;
             self.capture_filename_disclosure = None;
             self.capture_file_tab = None;
+            self.capture_apple_double = native_capture::MetadataLayout::default();
         }
         let document = self.document.clone();
         let (width, visibility) = side_pane::SidePane::Inspector.show(
@@ -8849,7 +8895,11 @@ impl ArchiveWorkspace {
             let (size, packed) = (own.known_size(), own.known_packed());
             let mut rows = vec![
                 ("Path", bounded_display(path)),
-                ("Kind", entry_kind(entry)),
+                (
+                    "Kind",
+                    apple_double_view::kind(document, entry)
+                        .map_or_else(|| entry_kind(entry), str::to_owned),
+                ),
                 ("Size", total_size(own.size, own.size_unknown)),
                 ("Compressed", compressed_total(own)),
             ];
@@ -8885,14 +8935,21 @@ impl ArchiveWorkspace {
             // preview.
             #[cfg(feature = "native-capture")]
             let mut capture_file_tab = None;
+            // The room the split kept for the metadata section, and the
+            // tab's height it was a share of.
+            let mut section_room: Option<(f32, f32)> = None;
+            // The File tab of an AppleDouble file shows its metadata in
+            // place of a preview; the Hex tab keeps its bytes (#554).
             if let Some(card) = &card
                 && self.selected_preview_entry(document).is_some()
+                && !apple_double_view::replaces_preview(document, entry)
             {
                 ui.add_space(12.0);
                 let prepared = self
                     .preview
                     .as_ref()
                     .is_some_and(|preview| preview.preview.entry_id == entry.id);
+                let section_height = self.apple_double_section_height;
                 let mut preview = |ui: &mut egui::Ui| {
                     self.inspector_file_preview(ui, document, PreviewDisplay::ImageOrText);
                 };
@@ -8905,6 +8962,12 @@ impl ArchiveWorkspace {
                         + ui.spacing().interact_size.y;
                     let floor = file_preview_floor(ui);
                     let available = ui.available_height();
+                    // Room for the item's macOS metadata section, up to
+                    // SECTION_SHARE of the tab, so its heading, source and
+                    // summary show without scrolling (#554).
+                    let section = section_height.min(available * SECTION_SHARE);
+                    section_room = Some((section, available));
+                    let reserve = reserve + section;
                     let split = card.split_preview(available, reserve, rows.len(), floor);
                     property_height = split.row;
                     let height = split.preview;
@@ -8929,6 +8992,20 @@ impl ArchiveWorkspace {
                 card.show(ui, &rows, property_height);
             } else {
                 self.inspector_properties(ui, &rows, property_height);
+            }
+            let section_top = ui.cursor().top();
+            self.apple_double_section(ui, document);
+            let section_height = ui.cursor().top() - section_top;
+            if section_height != self.apple_double_section_height {
+                self.apple_double_section_height = section_height;
+                // Lay the tab out again when the room the split keeps for
+                // the section no longer matches it.
+                if section_room.is_some_and(|(kept, available)| {
+                    (section_height.min(available * SECTION_SHARE) - kept).abs() > 0.5
+                }) {
+                    ui.ctx()
+                        .request_discard("the macOS metadata section changed height");
+                }
             }
             ui.add_space(10.0);
             let issue = matches!(
@@ -9090,6 +9167,7 @@ impl ArchiveWorkspace {
                     "This folder is inferred from entry paths. Extraction includes its descendants.",
                 );
             }
+            self.apple_double_section(ui, document);
         } else {
             inspector_section_heading(ui, "Archive info");
             ui.add_space(22.0);
@@ -11701,6 +11779,9 @@ fn inspector_section_heading(ui: &mut egui::Ui, text: &str) {
 }
 
 const MACOS_PROPERTY_ROW_HEIGHT: f32 = 36.0;
+/// The most of the File tab's height kept for an item's macOS metadata
+/// section; the rest of a long section scrolls.
+const SECTION_SHARE: f32 = 0.3;
 const MACOS_COMPACT_PROPERTY_ROW_HEIGHT: f32 = 28.0;
 /// The shortest property row of the File tab, where the rows give up
 /// height so the preview keeps some. Windows lists properties more densely

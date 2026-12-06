@@ -968,6 +968,10 @@ impl ArchiveSession for SourceState {
         super::editing::check_archive_comment(comment)
     }
 
+    fn archive_comment_limit(&self) -> Option<usize> {
+        Some(super::editing::MAX_ZIP_COMMENT_BYTES)
+    }
+
     fn check_copy(
         &self,
         id: EntryId,

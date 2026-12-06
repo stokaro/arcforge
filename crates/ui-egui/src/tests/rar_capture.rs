@@ -189,7 +189,7 @@ fn sfx_stub() -> Vec<u8> {
     program_stub(SFX_STUB_BYTES)
 }
 
-/// The same with zeros to `length` bytes, as xtask writes scene 101's.
+/// The same with zeros to `length` bytes, as xtask writes scene 105's.
 fn program_stub(length: usize) -> Vec<u8> {
     let mut stub = vec![0; length];
     stub[..2].copy_from_slice(b"MZ");
@@ -380,7 +380,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let sfx = directory.join("Field Notes SFX.exe");
     let sfx_bytes = [sfx_stub(), field_notes.clone()].concat();
     fs::write(&sfx, &sfx_bytes).unwrap();
-    // Scene 101's: the same archive after a 3 MiB program.
+    // Scene 105's: the same archive after a 3 MiB program.
     let setup = directory.join("Field Notes Setup.exe");
     let setup_bytes = [program_stub(3 << 20), field_notes].concat();
     fs::write(&setup, &setup_bytes).unwrap();
@@ -848,10 +848,10 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(fs::read(&source).unwrap(), source_bytes);
     assert_eq!(fs::read(&review_target).unwrap(), target_bytes);
 
-    // Scene 101: the open of the long self-extractor, held while it looks
+    // Scene 105: the open of the long self-extractor, held while it looks
     // for the archive, with that search's report on the status line.
     let ReadyScene::OpenStatus(search) = ready(&mut workspace, Scene::ArchiveSearchStatus) else {
-        panic!("scene 101 must report the running open");
+        panic!("scene 105 must report the running open");
     };
     assert_eq!(search.archive_name, "Field Notes Setup.exe");
     assert!(search.opening && search.error.is_none());
@@ -1023,21 +1023,21 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
     assert_eq!(stages(), 0);
 
-    // Scene 100: File > macOS Metadata in TAR… in front of the same TAR
+    // Scene 100: File > macOS Metadata in Archives… in front of the same TAR
     // (#494). The system's default is active, stated and the default
     // button; the observer cancels, so the choice and the TAR stay.
     let asked_before = asked.lock().unwrap().len();
-    let ReadyScene::TarMetadata {
+    let ReadyScene::MacMetadata {
         snapshot_id,
         alert: choice,
-    } = ready(&mut workspace, Scene::TarMetadata)
+    } = ready(&mut workspace, Scene::MacMetadata)
     else {
         panic!("scene 100 must report the alert");
     };
     assert_eq!(snapshot_id, tar_info.snapshot_id);
     let default = arcforge_core::archive::AppleDoubleChoice::default();
-    let name = crate::preferences::tar_metadata_name(default);
-    assert_eq!(choice.question, platform_case("macOS Metadata in TAR"));
+    let name = crate::preferences::mac_metadata_name(default);
+    assert_eq!(choice.question, platform_case("macOS Metadata in Archives"));
     assert_eq!(choice.default_button, name);
     assert_eq!(choice.actions[0], name);
     assert_eq!(
@@ -1056,12 +1056,12 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(choice.kind, "question");
     assert_eq!(
         asked.lock().unwrap()[asked_before..],
-        [platform_case("macOS Metadata in TAR")]
+        [platform_case("macOS Metadata in Archives")]
     );
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    between(&mut workspace, Scene::TarMetadata);
-    assert!(workspace.tar_metadata_dialog.is_none());
-    assert_eq!(workspace.tar_apple_double, default);
+    between(&mut workspace, Scene::MacMetadata);
+    assert!(workspace.mac_metadata_dialog.is_none());
+    assert_eq!(workspace.apple_double_choice, default);
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
 
     // Scenes 89 and 90: New Archive for the Station Log folder walks to

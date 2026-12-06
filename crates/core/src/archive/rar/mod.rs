@@ -648,7 +648,8 @@ impl RarProvider {
         .and_then(filename_encoding);
         let mut warnings = Vec::new();
         let mut comment_read = CommentRead::Read;
-        let comment = match read_comment(&archive, options.password, &token) {
+        let comment_limit = limits.max_metadata_bytes.min(COMMENT_MEMORY);
+        let comment = match read_comment(&archive, options.password, &token, comment_limit) {
             Ok(comment) => comment,
             // An encrypted comment needs the password; the archive still
             // opens. A wrong password shows when an entry is read.
@@ -663,15 +664,23 @@ impl RarProvider {
             Err(error) if error.kind() == ErrorKind::Cancelled => {
                 return Err(ArchiveError::Cancelled);
             }
-            // The comment is not part of any file: one that is damaged or
-            // larger than RAR writes leaves the files readable, but a save
+            // The comment is not part of any file: one that is damaged, or
+            // larger than a background read's metadata budget or than a
+            // comment held in memory, leaves the files readable, but a save
             // could not keep it.
             Err(error) if error.kind() == ErrorKind::ResourceLimit => {
                 comment_read = CommentRead::Unreadable;
-                warnings.push(format!(
-                    "The archive comment is larger than {} and is not shown.",
-                    size_text(COMMENT_LIMIT)
-                ));
+                warnings.push(match error.root_cause() {
+                    rars::Error::Rar50DictionaryLimitExceeded { limit, required } => format!(
+                        "The archive comment needs a {} dictionary, more than the {} RAR reads, and is not shown.",
+                        size_text(*required),
+                        size_text(*limit)
+                    ),
+                    _ => format!(
+                        "The archive comment is larger than {} and is not shown.",
+                        size_text(comment_limit)
+                    ),
+                });
                 None
             }
             Err(error) => {
@@ -786,18 +795,19 @@ impl RarProvider {
     }
 }
 
-/// The archive comment, read within the limits for a comment, without the
-/// NUL that RAR's own comment editor ends the text with: it is not part of
-/// what the user wrote.
-fn read_comment(
+/// The archive comment, at most `max_bytes` of it, without the NUL that
+/// RAR's own comment editor ends the text with: it is not part of what the
+/// user wrote.
+pub(super) fn read_comment(
     archive: &Archive,
     password: Option<&[u8]>,
     token: &ReadCancellation,
+    max_bytes: u64,
 ) -> rars::Result<Option<Vec<u8>>> {
     let mut options = ArchiveReadOptions::new()
         .with_cancellation(token)
-        .with_max_member_output_bytes(COMMENT_LIMIT)
-        .with_rar50_dictionary_size_limit(COMMENT_DICTIONARY_LIMIT);
+        .with_max_member_output_bytes(max_bytes)
+        .with_rar50_dictionary_size_limit(DICTIONARY_LIMIT);
     options.password = password;
     Ok(archive.comment_with_options(options)?.map(|mut comment| {
         while comment.last() == Some(&0) {
@@ -1613,11 +1623,14 @@ fn is_password_error(error: &rars::Error) -> bool {
 /// exceeding 4 GB", rar.txt, `-md`). A larger one is refused per entry.
 pub(super) const DICTIONARY_LIMIT: u64 = 4 << 30;
 
-/// The longest archive comment opening decodes. RAR itself writes at most
-/// 256 KiB; a crafted header can declare gigabytes packed from a few bytes.
-const COMMENT_LIMIT: u64 = 1 << 20;
-/// The largest dictionary a RAR 5 comment may ask for while opening.
-const COMMENT_DICTIONARY_LIMIT: u64 = 64 << 20;
+/// The most of an archive comment, and of all file comments together, held
+/// in memory. rars decodes a comment into one buffer and its writer takes it
+/// back as one, so a comment cannot be streamed, and a header of a few bytes
+/// could otherwise have an open decode gigabytes into memory; a save
+/// decodes every file comment at once. This is a bound on that memory, as
+/// the 7z header an open the user starts may use the same 128 MiB, not a
+/// format limit: RAR itself writes at most 256 KB, other writers more.
+pub(super) const COMMENT_MEMORY: u64 = 128 << 20;
 
 /// The ArcForge error for a rars error, for `entry` when it belongs to one.
 pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveError {
@@ -2584,6 +2597,10 @@ impl ArchiveSession for RarSession {
 
     fn check_archive_comment(&self, comment: &str) -> Result<(), ArchiveError> {
         rewrite::check_comment(self, comment)
+    }
+
+    fn archive_comment_limit(&self) -> Option<usize> {
+        Some(rewrite::comment_limit(self))
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {

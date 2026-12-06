@@ -34,8 +34,8 @@ use super::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
     AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot,
     CancellationToken, DownloadMark, EntryAccess, EntryId, EntryKind, EntryLink, EntryStream,
-    MetadataOperation, MetadataPolicy, ModifiedTime, NameState, StreamLimits, StreamProgress,
-    StreamedEntry, begin_stream,
+    MetadataOperation, MetadataPolicy, ModifiedTime, NameState, SEQUESTERED_FOLDER, StreamLimits,
+    StreamProgress, StreamedEntry, WorkProgressSink, begin_stream, check_apple_double,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -415,14 +415,9 @@ pub fn plan_extraction(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     let started = Instant::now();
-    let plan = prepare_plan(
-        snapshot,
-        selection,
-        limits,
-        cancel,
-        started,
-        Layout::default(),
-    )?;
+    let layout = Layout::default();
+    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     let mut stream_limits = limits.stream.clone();
     stream_limits.operation_timeout = stream_limits
         .operation_timeout
@@ -855,7 +850,7 @@ fn prepare_plan(
         // passes the path policy like any other, except for the trailing
         // dot of `._.`, the name for a folder's own metadata, which is
         // never written.
-        if let Some(of) = snapshot.session.apple_double(id) {
+        if let Some(of) = snapshot.apple_double(id) {
             apple_double.push((id, of));
             if layout.apple_double != AppleDoubleChoice::Keep
                 || folder_metadata(&entry.name.display)
@@ -1000,6 +995,9 @@ fn prepare_plan(
     if layout.skip_empty_folders && !layout.flatten {
         drop_empty_folders(&mut plan, &mut nodes, started, limits, cancel)?;
     }
+    if layout.apple_double != AppleDoubleChoice::Keep {
+        drop_metadata_folders(snapshot, &mut plan, &mut nodes, &apple_double)?;
+    }
     plan.apple_double = apple_double_items(snapshot, &plan, apple_double, layout.apple_double)?;
     plan.output_paths = nodes.len() as u64;
     plan.outputs = nodes
@@ -1065,6 +1063,142 @@ fn drop_empty_folders(
         nodes.remove(key);
     }
     Ok(())
+}
+
+/// Leave out the folders under `__MACOSX` that held only AppleDouble
+/// members, which are applied or left out rather than written: Finder's
+/// Compress puts them there, mirroring the archive's folders. A folder that
+/// holds anything written, or held no member, is written as usual.
+fn drop_metadata_folders(
+    snapshot: &ArchiveSnapshot,
+    plan: &mut ExtractionPlan,
+    nodes: &mut BTreeMap<String, PathNode>,
+    members: &[(EntryId, AppleDoubleOf)],
+) -> Result<(), ArchiveError> {
+    let sequestered = |path: &str| {
+        path == SEQUESTERED_FOLDER
+            || path
+                .strip_prefix(SEQUESTERED_FOLDER)
+                .is_some_and(|rest| rest.starts_with('/'))
+    };
+    let mut held = BTreeSet::new();
+    for (id, _) in members {
+        let path = &entry_by_id(snapshot, *id)?.name.display;
+        if sequestered(path) {
+            held.insert(path.clone());
+        }
+    }
+    if held.is_empty() {
+        return Ok(());
+    }
+    let written: BTreeSet<String> = plan
+        .entries
+        .iter()
+        .filter(|entry| entry.kind != EntryKind::Directory && sequestered(&entry.path))
+        .map(|entry| entry.path.clone())
+        .collect();
+    let under = |set: &BTreeSet<String>, folder: &str| {
+        let prefix = format!("{folder}/");
+        set.range(prefix.clone()..)
+            .next()
+            .is_some_and(|path| path.starts_with(&prefix))
+    };
+    let mut dropped = Vec::new();
+    plan.entries.retain(|entry| {
+        let drop = entry.kind == EntryKind::Directory
+            && sequestered(&entry.path)
+            && under(&held, &entry.path)
+            && !under(&written, &entry.path);
+        if drop {
+            dropped.push(SkippedOutput {
+                entry_id: Some(entry.entry_id),
+                path: entry.path.clone(),
+                reason: SkipReason::MacMetadataFolder,
+            });
+        }
+        !drop
+    });
+    if dropped.is_empty() {
+        return Ok(());
+    }
+    plan.skipped.extend(dropped);
+    // Keep the folders that still have something of the plan in or under
+    // them, explicit or implicit.
+    let remaining: BTreeSet<String> = plan
+        .entries
+        .iter()
+        .filter(|entry| sequestered(&entry.path))
+        .map(|entry| entry.path.clone())
+        .collect();
+    nodes.retain(|_, node| {
+        !sequestered(&node.spelling)
+            || remaining.contains(&node.spelling)
+            || under(&remaining, &node.spelling)
+    });
+    Ok(())
+}
+
+/// The selection an extraction works on, after reading the `._` members it
+/// involves: those selected and, when `layout` applies metadata, those that
+/// describe a selected file or folder. Each member read is checked to hold
+/// only AppleDouble metadata. With Apply, a verified member of a selected
+/// item is added, even when its row was not selected, such as a folder's
+/// member beside the folder or under `__MACOSX`. Selecting a member alone
+/// never adds the item it describes. Keep and Leave Out keep the selection.
+fn apple_double_selection(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    layout: Layout,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+) -> Result<ExtractionSelection, ArchiveError> {
+    if !snapshot.has_apple_double() {
+        return Ok(selection.clone());
+    }
+    check_job(started, limits, cancel)?;
+    let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
+    let apply = layout.apple_double == AppleDoubleChoice::Apply;
+    let mut members = BTreeSet::new();
+    for &id in &ids {
+        check_job(started, limits, cancel)?;
+        if snapshot.apple_double_member(id).is_some() {
+            members.insert(id);
+        }
+        if apply {
+            members.extend(snapshot.apple_double_describing(id).iter().copied());
+        }
+    }
+    let mut stream_limits = limits.stream.clone();
+    stream_limits.operation_timeout = stream_limits
+        .operation_timeout
+        .saturating_sub(started.elapsed());
+    check_apple_double(
+        snapshot,
+        members.iter().copied(),
+        &stream_limits,
+        cancel,
+        &WorkProgressSink::default(),
+    )?;
+    if !apply || *selection == ExtractionSelection::All {
+        return Ok(selection.clone());
+    }
+    let mut ids = ids;
+    let mut added = false;
+    for id in members {
+        if !ids.contains(&id)
+            && let Some(AppleDoubleOf::Entry(item)) = snapshot.apple_double(id)
+            && ids.contains(&item)
+        {
+            ids.insert(id);
+            added = true;
+        }
+    }
+    Ok(if added {
+        ExtractionSelection::ExactEntries(ids.into_iter().collect())
+    } else {
+        selection.clone()
+    })
 }
 
 fn charge_plan(
@@ -1361,14 +1495,9 @@ pub fn preview_extraction(
 ) -> Result<ExtractionPreview, ArchiveError> {
     let started = Instant::now();
     check_options(options)?;
-    let plan = prepare_plan(
-        snapshot,
-        selection,
-        limits,
-        cancel,
-        started,
-        Layout::from(options),
-    )?;
+    let layout = Layout::from(options);
+    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     let mut stream_limits = limits.stream.clone();
     stream_limits.operation_timeout = stream_limits
@@ -2008,14 +2137,9 @@ fn extract_impl(
         current_entry: None,
     });
     check_options(options)?;
-    let mut plan = prepare_plan(
-        snapshot,
-        selection,
-        limits,
-        cancel,
-        started,
-        Layout::from(options),
-    )?;
+    let layout = Layout::from(options);
+    let selection = apple_double_selection(snapshot, selection, layout, limits, cancel, started)?;
+    let mut plan = prepare_plan(snapshot, &selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     // A link whose file is left out is read where that file is.
     let places = links::read_places(&plan.entries, snapshot);
@@ -3567,7 +3691,6 @@ fn linux_relocated_stage_group(
     destination: &cap_std::fs::Metadata,
 ) -> io::Result<u32> {
     use cap_std::fs::MetadataExt;
-    use std::io::Read as _;
 
     use rustix::fs::{Mode, OFlags, fstat, fstatfs, openat};
 
@@ -3591,20 +3714,31 @@ fn linux_relocated_stage_group(
 
     // The local filesystem may use the parent group even without SGID.
     // Match the exact mount and inspect only its kernel-reported options.
-    const LIMIT: u64 = 4 * 1024 * 1024;
     let id = linux_mount_id(parent)?.to_string();
-    let mut mounts = Vec::new();
-    std::fs::File::open("/proc/self/mountinfo")?
-        .take(LIMIT + 1)
-        .read_to_end(&mut mounts)?;
-    if mounts.len() as u64 > LIMIT {
-        return Err(io::Error::other(
-            "the mount table exceeds the metadata limit",
-        ));
-    }
-    let inherits = linux_mount_inherits_group(&mounts, id.as_bytes())
+    let mounts = io::BufReader::new(std::fs::File::open("/proc/self/mountinfo")?);
+    let inherits = linux_mount_table_inherits_group(mounts, id.as_bytes())?
         .ok_or_else(|| io::Error::other("could not verify the destination mount's group policy"))?;
     Ok(if inherits { group } else { effective_group })
+}
+
+/// Whether the mount `id` in a mount table gives new files its parent's
+/// group, read a line at a time: a host with many mounts has a long table,
+/// and only the mount's own line matters.
+#[cfg(target_os = "linux")]
+fn linux_mount_table_inherits_group(
+    mut mounts: impl io::BufRead,
+    id: &[u8],
+) -> io::Result<Option<bool>> {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if mounts.read_until(b'\n', &mut line)? == 0 {
+            return Ok(None);
+        }
+        if line.split(|&byte| byte == b' ').next() == Some(id) {
+            return Ok(linux_mount_inherits_group(&line, id));
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]

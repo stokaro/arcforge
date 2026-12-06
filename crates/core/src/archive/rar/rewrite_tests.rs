@@ -416,6 +416,195 @@ fn two_entries_can_swap_names() {
     assert_tests_clean(&output);
 }
 
+/// A save used to refuse an archive with a file comment over 1 MiB, and
+/// opening turned editing off for an archive comment over 1 MiB (#543).
+/// rars holds each comment as one buffer while it writes; a save keeps
+/// comments of up to 128 MiB (`COMMENT_MEMORY`) byte for byte.
+#[test]
+fn a_save_keeps_archive_and_file_comments_over_one_mib() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("comments.rar");
+    let archive_comment: Vec<u8> = (0..(2 << 20))
+        .map(|index| b'a' + (index % 26) as u8)
+        .collect();
+    let file_comment: Vec<u8> = (0..(3 << 20) / 2)
+        .map(|index| b'A' + (index % 23) as u8)
+        .collect();
+    let mut builder =
+        rars::Builder::new(rars::ArchiveVersion::Rar50).comment(Some(archive_comment.clone()));
+    builder
+        .add_bytes(b"kept.txt".to_vec(), b"kept\n".to_vec(), None, None)
+        .unwrap();
+    let kept = builder.member_ids().last().unwrap();
+    builder
+        .set_file_comment_by_id(kept, Some(file_comment.clone()))
+        .unwrap();
+    builder
+        .add_bytes(b"deleted.txt".to_vec(), b"deleted\n".to_vec(), None, None)
+        .unwrap();
+    builder.write_to_path(&path, None).unwrap();
+
+    let source = super::super::open_archive(
+        &path,
+        &super::super::FilenamePolicy::default(),
+        &ArchiveLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(source.capabilities().supports(ArchiveCapability::SaveCopy));
+    let output = scratch.0.join("saved.rar");
+    let removed = BTreeSet::from([id(&source, "deleted.txt")]);
+    save_archive(
+        &source,
+        edits(&removed, &Renames::new(), None),
+        SaveTarget::NewFile(&output),
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+
+    let written = rars::ArchiveReader::read_path(&output).unwrap();
+    let mut comment = written.comment(None).unwrap().unwrap();
+    while comment.last() == Some(&0) {
+        comment.pop();
+    }
+    assert!(comment == archive_comment, "the archive comment changed");
+    let comments = written.member_comments(None).unwrap();
+    assert_eq!(comments.len(), 1);
+    assert!(
+        comments[0].as_deref() == Some(file_comment.as_slice()),
+        "the file comment changed"
+    );
+    assert_tests_clean(&output);
+}
+
+/// A save decodes every file comment at once, so their recorded sizes are
+/// added up and checked together against `COMMENT_MEMORY` first; the
+/// archive comment, read on its own, is not part of that sum.
+#[test]
+fn a_save_adds_up_the_recorded_sizes_of_the_file_comments() {
+    let scratch = Scratch::new();
+    for version in [rars::ArchiveVersion::Rar50, rars::ArchiveVersion::Rar29] {
+        let path = scratch.0.join(format!("comments-{version:?}.rar"));
+        let mut builder = rars::Builder::new(version).comment(Some(vec![b'a'; 5000]));
+        for (name, length) in [("one.txt", 1000), ("two.txt", 0), ("three.txt", 2000)] {
+            builder
+                .add_bytes(name.as_bytes().to_vec(), b"text\n".to_vec(), None, None)
+                .unwrap();
+            if length > 0 {
+                let member = builder.member_ids().last().unwrap();
+                builder
+                    .set_file_comment_by_id(member, Some(vec![b'c'; length]))
+                    .unwrap();
+            }
+        }
+        builder.write_to_path(&path, None).unwrap();
+        let archive = rars::ArchiveReader::read_path(&path).unwrap();
+        assert_eq!(
+            rewrite::recorded_file_comment_bytes(&archive),
+            3000,
+            "{version:?}"
+        );
+    }
+}
+
+/// A new archive comment may be as long as official RAR writes, 256 KB, in
+/// RAR 5 and RAR 2.9 to 4, and as long as the comment block holds in RAR 1.5
+/// and 2.0. One byte more is refused before anything is written (#543);
+/// the comment was held to the 65,535 bytes of a ZIP end record before.
+#[test]
+fn a_new_comment_may_be_as_long_as_the_format_holds_and_no_longer() {
+    use super::super::{MAX_RAR_COMMENT_BYTES, MAX_RAR15_COMMENT_BYTES};
+
+    for (version, limit) in [
+        (rars::ArchiveVersion::Rar50, MAX_RAR_COMMENT_BYTES),
+        (rars::ArchiveVersion::Rar29, MAX_RAR_COMMENT_BYTES),
+        (rars::ArchiveVersion::Rar20, MAX_RAR15_COMMENT_BYTES),
+    ] {
+        let case = format!("{version:?}");
+        let scratch = Scratch::new();
+        let path = scratch.0.join("source.rar");
+        let mut builder = rars::Builder::new(version);
+        builder
+            .add_bytes(b"inside.txt".to_vec(), b"inside\n".to_vec(), None, None)
+            .unwrap();
+        builder.write_to_path(&path, None).unwrap();
+        let source = open(&path).unwrap();
+        assert_eq!(source.archive_comment_limit(), Some(limit), "{case}");
+
+        let longest: String = (0..limit)
+            .map(|index| match index % 64 {
+                63 => '\n',
+                column => char::from(b'a' + (column % 26) as u8),
+            })
+            .collect();
+        let longer = format!("{longest}x");
+        validate_archive_comment(&source, &longest)
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        let error = validate_archive_comment(&source, &longer).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::LimitExceeded(reason) if reason.contains(&limit.to_string())),
+            "{case}: {error:?}"
+        );
+
+        let none = BTreeSet::new();
+        let refused = scratch.0.join("refused.rar");
+        assert!(
+            save(
+                &source,
+                edits(&none, &Renames::new(), Some(&longer)),
+                SaveTarget::NewFile(&refused),
+            )
+            .is_err(),
+            "{case}"
+        );
+        assert!(!refused.exists(), "{case}");
+
+        let output = scratch.0.join("commented.rar");
+        save(
+            &source,
+            edits(&none, &Renames::new(), Some(&longest)),
+            SaveTarget::NewFile(&output),
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert!(
+            comment(&open(&output).unwrap()).as_deref() == Some(longest.as_str()),
+            "{case}: the comment changed"
+        );
+        assert_tests_clean(&output);
+        if let Some(shown) = unrar_comment(&output) {
+            assert!(
+                shown == longest.trim_end_matches('\n'),
+                "{case}: UnRAR shows {} bytes of the {limit}-byte comment",
+                shown.len()
+            );
+        }
+    }
+}
+
+/// The archive comment official UnRAR shows when it lists `path`, when
+/// `ARCFORGE_UNRAR` names it: the text between its "Archive comment:" line
+/// and the "Archive:" line after it, without the line feeds around it.
+fn unrar_comment(path: &Path) -> Option<String> {
+    let unrar = std::env::var_os("ARCFORGE_UNRAR")?;
+    let output = std::process::Command::new(unrar)
+        .arg("l")
+        .arg(path)
+        .stderr(std::process::Stdio::null())
+        .output()
+        .expect("run UnRAR");
+    assert!(output.status.success(), "unrar l {}", path.display());
+    let listing = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    let start = listing
+        .find("Archive comment:\n")
+        .map(|start| start + "Archive comment:\n".len())
+        .expect("UnRAR shows a comment");
+    let end = listing
+        .rfind("\nArchive: ")
+        .expect("UnRAR names the archive");
+    Some(listing[start..end].trim_end_matches('\n').to_owned())
+}
+
 #[test]
 fn the_comment_is_set_changed_and_cleared() {
     for version in RarVersion::ALL {

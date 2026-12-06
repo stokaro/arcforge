@@ -2,7 +2,7 @@
 //! and archive facts in the inspector, the same archive after a program,
 //! as a self-extracting RAR, and a volume set RAR made, opened from its
 //! last volume. Scenes 87 and 88 show a gzip-compressed TAR the same way.
-//! Scene 101 shows the search for the archive after a long program while
+//! Scene 105 shows the search for the archive after a long program while
 //! it runs.
 
 use std::path::Path;
@@ -22,7 +22,7 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 /// search for the archive reads more than the 1 MiB that it reports from.
 pub(super) const SEARCH_FIXTURE: &str = "Field Notes Setup.exe";
 
-/// Scene 101: the open of `SEARCH_FIXTURE`, held after a report of its
+/// Scene 105: the open of `SEARCH_FIXTURE`, held after a report of its
 /// search, and the status line that report wrote.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyOpenStatus {
@@ -43,7 +43,7 @@ const TAR_ENTRY: &str = "Field Notes/Data/readings.csv";
 const VOLUME_SET_FIXTURE: &str = "Survey.part06.rar";
 
 impl ArchiveWorkspace {
-    /// Scene 101: open `SEARCH_FIXTURE` with its open held after a report
+    /// Scene 105: open `SEARCH_FIXTURE` with its open held after a report
     /// of the search with bytes scanned, and wait for that report's status.
     pub(super) fn prepare_search_status_capture(
         &mut self,
@@ -86,7 +86,7 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Let scene 101's open finish.
+    /// Let scene 105's open finish.
     pub(super) fn release_search_hold(&mut self) {
         if let Some(hold) = self.capture_search_hold.take() {
             hold.release();

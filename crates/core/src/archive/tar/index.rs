@@ -234,10 +234,11 @@ fn index_damaged() -> ArchiveError {
 /// file in it, checked against the volume's free-space reserve. A TAR has
 /// no encryption of its own, but one inside an encrypted ZIP or RAR is read
 /// from a decrypted copy, so its names and data in the folder are decrypted
-/// too: the folder is always marked sensitive. It is listed with the
+/// too: the folder is always marked sensitive, and so is the copy of a
+/// checksum list, which names files of an archive. It is listed with the
 /// private copies, so a CLI interrupted by a signal removes it before it
 /// removes its session folder.
-pub(super) fn spill_file(purpose: &str) -> Result<(ListedFolder, File), ArchiveError> {
+pub(in crate::archive) fn spill_file(purpose: &str) -> Result<(ListedFolder, File), ArchiveError> {
     let (folder, file) = ListedFolder::create(purpose, Sensitivity::Sensitive, private_file)?;
     check_needed(volume_space(&file), SPACE_CHECK)?;
     Ok((folder, file))

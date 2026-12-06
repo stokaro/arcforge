@@ -150,6 +150,9 @@ pub enum SkipReason {
     /// TAR appended to with `tar -r`, has the same path. The later entry
     /// is extracted, as `tar` does.
     Superseded,
+    /// A folder under `__MACOSX` that held only AppleDouble members, which
+    /// are applied as macOS metadata or left out rather than written.
+    MacMetadataFolder,
 }
 
 /// Why an output stops the extraction until it gets another choice.

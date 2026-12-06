@@ -382,6 +382,12 @@ fn charge(counter: &AtomicU64, bytes: u64, limit: u64, what: &str) -> Result<(),
     }
 }
 
+/// What `counter` leaves of `limit`. `u64::MAX` is no limit and stays
+/// one: a provider under a traversal the user started must not see a large
+/// finite allowance and take it for a background budget (#543).
 fn remaining(counter: &AtomicU64, limit: u64) -> u64 {
+    if limit == u64::MAX {
+        return u64::MAX;
+    }
     limit.saturating_sub(counter.load(Ordering::Acquire))
 }

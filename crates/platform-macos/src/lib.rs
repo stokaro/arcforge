@@ -451,8 +451,8 @@ pub enum Command {
     ResetWorkspaceSettings,
     ConfirmedSettingsReset,
     ZipWriteLimits,
-    /// File > macOS Metadata in TAR… (#494).
-    TarMetadata,
+    /// File > macOS Metadata in Archives… (#494).
+    MacMetadata,
     CloseArchive,
     CloseWindow,
     DeleteSelected,
@@ -658,7 +658,7 @@ pub struct State {
     pub can_open: bool,
     pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
-    pub can_choose_tar_metadata: bool,
+    pub can_choose_mac_metadata: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
@@ -729,7 +729,7 @@ impl Default for State {
             can_open: true,
             can_open_by_path: true,
             can_choose_write_limits: true,
-            can_choose_tar_metadata: true,
+            can_choose_mac_metadata: true,
             can_close: false,
             can_extract_all: false,
             can_extract_selected: false,

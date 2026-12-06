@@ -726,8 +726,8 @@ fn extraction_deadline_includes_time_spent_before_streaming() {
 
 #[test]
 fn extraction_has_no_size_limit_and_keeps_the_disk_reserve_free() {
+    use crate::archive::FREE_SPACE_RESERVE;
     use crate::archive::free_space::test_space;
-    use crate::archive::{FREE_SPACE_RESERVE, test_limits};
 
     // Extract and Test are started by the user and can be stopped, so they
     // have no size, read or time budget.
@@ -739,9 +739,9 @@ fn extraction_has_no_size_limit_and_keeps_the_disk_reserve_free() {
     assert_eq!(limits.stream.max_total_bytes, u64::MAX);
     assert_eq!(limits.stream.max_read_bytes, u64::MAX);
     assert_eq!(limits.stream.deadline(Instant::now()), None);
-    assert_eq!(test_limits(1024).deadline(Instant::now()), None);
-    assert_eq!(test_limits(1024).max_entry_bytes, u64::MAX);
-    assert_eq!(test_limits(1024).max_entries, u64::MAX);
+    assert_eq!(StreamLimits::user_started().deadline(Instant::now()), None);
+    assert_eq!(StreamLimits::user_started().max_entry_bytes, u64::MAX);
+    assert_eq!(StreamLimits::user_started().max_entries, u64::MAX);
 
     let fixture = Fixture::new(&[
         Entry::file("a.txt", &[7; 4096]),
