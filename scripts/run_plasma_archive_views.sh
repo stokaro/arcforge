@@ -43,7 +43,7 @@ kwriteconfig6 --file kwinrc --group Windows --key Placement Centered
 processes=()
 trap 'if (("${#processes[@]}" > 0)); then kill "${processes[@]}" 2>/dev/null || true; fi' EXIT
 KWIN_COMPOSE=Q WAYLAND_DEBUG=${ARCFORGE_PLASMA_PROTOCOL_TRACE:-} \
-    kwin_wayland -platform offscreen --x11-display "$DISPLAY" --width 1440 --height 900 \
+    "${ARCFORGE_PLASMA_KWIN:-kwin_wayland}" -platform offscreen --x11-display "$DISPLAY" --width 1440 --height 900 \
     --socket "$WAYLAND_DISPLAY" --no-lockscreen --no-kactivities --no-global-shortcuts \
     > "$output/kwin.log" 2>&1 &
 kwin=$!

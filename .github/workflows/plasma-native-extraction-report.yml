@@ -29,7 +29,7 @@ jobs:
             plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
             dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick wl-clipboard \
             python3-gi python3-pyatspi at-spi2-core fonts-dejavu-core libegl-mesa0 libgl1-mesa-dri \
-            libadwaita-1-0 libgtk-4-1 libxkbcommon0
+            libadwaita-1-0 libgtk-4-1 libxkbcommon0 libcap2-bin
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -77,6 +77,13 @@ jobs:
           result=0
           export ARCFORGE_PLASMA_REPLAY_DRIVER=probe_plasma_extraction_report.py
           export ARCFORGE_PLASMA_PROTOCOL_TRACE=server
+          # Debian grants KWin scheduling privileges that are unavailable in
+          # this unprivileged container. Run the same bytes without that xattr.
+          getcap /usr/bin/kwin_wayland | tee "$output/kwin-capabilities.txt"
+          install -m 755 /usr/bin/kwin_wayland "$RUNNER_TEMP/arcforge-probe-kwin"
+          cmp /usr/bin/kwin_wayland "$RUNNER_TEMP/arcforge-probe-kwin"
+          test -z "$(getcap "$RUNNER_TEMP/arcforge-probe-kwin")"
+          export ARCFORGE_PLASMA_KWIN="$RUNNER_TEMP/arcforge-probe-kwin"
           for appearance in light dark; do
             bash scripts/run_plasma_archive_views.sh "$ARCFORGE_PACKAGE_APPLICATION" \
               "$output/$appearance" "$SOURCE" "$appearance" || result=1
@@ -90,7 +97,8 @@ jobs:
           test -d plasma-extraction
           find plasma-extraction -type f \
             \( -name '*.log' -o -name '*.png' -o -name '*.json' -o -name 'versions.txt' \
-               -o -name '*-build.txt' -o -name 'wayland-info.txt' -o -name '*.sha256' \) -print0 \
+               -o -name '*-build.txt' -o -name 'kwin-capabilities.txt' -o -name 'wayland-info.txt' \
+               -o -name '*.sha256' \) -print0 \
             | tar --null -T - -czf "$GITHUB_WORKSPACE/plasma-replay-evidence.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()

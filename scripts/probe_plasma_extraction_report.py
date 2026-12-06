@@ -7,14 +7,16 @@ import platform
 import re
 import subprocess
 import sys
+import time
 from zipfile import ZipFile, ZipInfo
 
 import pyatspi
 from gi.repository import GLib
 
-from check_wayland_archive_go import walk
+from check_wayland_archive_go import click, walk
 from check_wayland_detached_preview import activate, clipboard
 from check_wayland_window_captions import capture, key, wait, window_state
+from window_origin import origin
 
 
 ARCHIVE = "Extraction report.zip"
@@ -58,7 +60,18 @@ def reach(desktop, pid, names):
         if focused is not None:
             return focused
         key("Down")
+        time.sleep(0.10)
     raise AssertionError(f"Keyboard did not reach {names!r}")
+
+
+def press_button(desktop, pid, names):
+    for _ in range(8):
+        if matching(desktop, pid, names, pyatspi.STATE_FOCUSED):
+            key("space")
+            return
+        key("Tab")
+        time.sleep(0.10)
+    raise AssertionError(f"Tab did not reach {names!r} in the native dialog")
 
 
 def replay(application, output, source, appearance):
@@ -103,8 +116,25 @@ def replay(application, output, source, appearance):
         try:
             window = wait("the active archive", focused_archive)
             assert window["decoration_mode"] == 2, window
-            wait("the loaded root file", lambda: matching(desktop, process.pid, ("Root.txt",)))
+            folder = wait("the loaded Docs folder", lambda: matching(desktop, process.pid, ("Docs",)))
+            root_file = wait("the loaded root file", lambda: matching(desktop, process.pid, ("Root.txt",)))
             result["workspace"] = window
+
+            def selected(name):
+                return matching(desktop, process.pid, (name,), pyatspi.STATE_SELECTED)
+
+            left, top = origin(trace, window["surface"])
+
+            def row_point(row):
+                bounds = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+                assert bounds.width > 40 and bounds.height > 0, bounds
+                return left + bounds.x + 28, top + bounds.y + bounds.height // 2
+
+            folder_point = row_point(folder)
+            click(folder_point)
+            wait("the exposed folder responds to a pointer click", lambda: selected("Docs"))
+            click(row_point(root_file))
+            wait("the other row is selected before opening the report", lambda: selected("Root.txt"))
             result["stage"] = "destination chooser"
             key("alt+f")
             reach(desktop, process.pid, ("Extract",))
@@ -125,30 +155,26 @@ def replay(application, output, source, appearance):
             activate(continuation)
             result["stage"] = "native extraction confirmation"
             confirmation = wait("the installed KDE confirmation", lambda: next((
-                item for pid in installed_helper_children(process.pid)
-                if (item := matching(desktop, pid, ("Extract",), pyatspi.STATE_SHOWING, pyatspi.STATE_ENABLED))
+                pid for pid in installed_helper_children(process.pid)
+                if matching(desktop, pid, ("Extract",), pyatspi.STATE_SHOWING, pyatspi.STATE_ENABLED)
             ), None))
             capture(output, "01-kde-extraction-confirmation")
             offset = server_trace.stat().st_size
-            activate(confirmation)
+            press_button(desktop, confirmation, ("Extract",))
             result["stage"] = "owned extraction report"
             first = wait("the report from the installed KDE companion", report_pid)
             assert not focused_archive(), "The archive retained keyboard focus behind the report"
             capture(output, "02-kde-extraction-report")
-            assert not matching(desktop, process.pid, ("Root.txt",), pyatspi.STATE_SELECTED)
-            key("ctrl+a")
-            assert not matching(desktop, process.pid, ("Root.txt",), pyatspi.STATE_SELECTED), \
-                "Select All reached the archive behind the report"
+            assert selected("Root.txt") and not selected("Docs"), "The starting selection changed before the input test"
+            click(folder_point)
+            for _ in range(6):
+                time.sleep(0.1)
+                assert not focused_archive() and report_pid() == first
+                assert selected("Root.txt") and not selected("Docs"), "The click changed the archive behind the report"
             result["modal_input_blocked"] = True
 
             result["stage"] = "copy destination and reopen"
-            for _ in range(8):
-                if matching(desktop, first, COPY, pyatspi.STATE_FOCUSED):
-                    break
-                key("Tab")
-            else:
-                raise AssertionError("Tab could not reach the native Copy Destination button")
-            key("space")
+            press_button(desktop, first, COPY)
             reopened = wait("the report reopened after Copy Destination", lambda: report_pid(first))
             copied = wait("a copied destination in the system clipboard", clipboard)
             assert copied == os.fsencode(destination), (os.fsdecode(copied), str(destination))
@@ -160,10 +186,8 @@ def replay(application, output, source, appearance):
             key("Return")
             returned = wait("the same archive surface after default Done", focused_archive)
             assert returned["surface"] == window["surface"] and report_pid() is None
-            key("ctrl+a")
-            wait("Select All works after focus returns", lambda: matching(
-                desktop, process.pid, ("Root.txt",), pyatspi.STATE_SELECTED,
-            ))
+            click(folder_point)
+            wait("the same pointer click works after focus returns", lambda: selected("Docs"))
             capture(output, "04-archive-focus-restored")
             result["focus_restored"] = True
             with server_trace.open("rb") as events:
@@ -171,7 +195,7 @@ def replay(application, output, source, appearance):
                 protocol = events.read()
             parents = re.findall(rb"zxdg_imported_v[12][@#]\d+\.set_parent_of\(", protocol)
             assert len(parents) >= 2, "KWin did not observe the report windows attaching to their parent"
-            result["wayland_parent_requests"] = len(parents)
+            result["wayland_parent_requests_observed"] = len(parents)
             files = {path.relative_to(destination).as_posix(): path.read_bytes()
                      for path in destination.rglob("*") if path.is_file()}
             assert files == FILES, files.keys()
