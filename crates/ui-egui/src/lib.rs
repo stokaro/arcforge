@@ -592,6 +592,10 @@ pub struct ArchiveWorkspace {
     /// The macOS metadata section's heading and summary this frame.
     #[cfg(feature = "native-capture")]
     capture_apple_double: native_capture::MetadataLayout,
+    /// Frames since a metadata scene asked the inspector to scroll its
+    /// summary into view, or `None` before it asks.
+    #[cfg(feature = "native-capture")]
+    capture_reveal_apple_double: Option<u8>,
     /// The inspector width before scene 102 narrowed it.
     #[cfg(feature = "native-capture")]
     capture_wide_inspector: Option<f32>,
@@ -968,6 +972,8 @@ impl ArchiveWorkspace {
             capture_file_tab: None,
             #[cfg(feature = "native-capture")]
             capture_apple_double: native_capture::MetadataLayout::default(),
+            #[cfg(feature = "native-capture")]
+            capture_reveal_apple_double: None,
             #[cfg(feature = "native-capture")]
             capture_wide_inspector: None,
             #[cfg(feature = "native-capture")]

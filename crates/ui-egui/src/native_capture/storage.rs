@@ -281,6 +281,7 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         if self.selected != Some(entry.id) || self.selection_count() != 1 {
+            self.capture_reveal_apple_double = None;
             if !self.capture_select_row_path(path) {
                 return Err(format!("{path} is not in the Outline rows"));
             }
@@ -324,6 +325,29 @@ impl ArchiveWorkspace {
         }
         if self.capture_apple_double.summary.is_none() {
             return Ok(None);
+        }
+        // The File tab keeps its preview's least height, so in a short
+        // client area (Windows adds the menu bar to it) the metadata summary
+        // can start below the tab, which then scrolls. The scene scrolls it
+        // once, as the user would, and gives the scroll a few frames.
+        if self
+            .capture_apple_double
+            .summary
+            .as_ref()
+            .is_some_and(|(_, shown)| !shown)
+        {
+            match self.capture_reveal_apple_double {
+                None => {
+                    self.capture_reveal_apple_double = Some(0);
+                    context.request_repaint();
+                    return Ok(None);
+                }
+                Some(frames) if frames < 4 => {
+                    context.request_repaint();
+                    return Ok(None);
+                }
+                Some(_) => {}
+            }
         }
         let inspection = &inspected.inspection;
         Ok(Some(ReadyScene::MetadataView(ReadyMetadataView {

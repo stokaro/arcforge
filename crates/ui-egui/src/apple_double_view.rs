@@ -861,6 +861,12 @@ impl ArchiveWorkspace {
         let _summary = ui.label(&summary);
         #[cfg(feature = "native-capture")]
         {
+            if self.capture_reveal_apple_double == Some(0) {
+                _summary.scroll_to_me(Some(egui::Align::Center));
+            }
+            if let Some(frames) = &mut self.capture_reveal_apple_double {
+                *frames = frames.saturating_add(1);
+            }
             self.capture_apple_double.summary = Some((summary, in_view(ui, _summary.rect)));
         }
         if let Some(reason) = &inspection.not_metadata {
