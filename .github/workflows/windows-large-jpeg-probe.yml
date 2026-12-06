@@ -1,0 +1,70 @@
+name: Replay the large JPEG preview on Windows
+
+on:
+  push:
+    branches: [probe/windows-large-jpeg-547]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: 1bb11c841641fdbb18bc52eb491a3db21ec3700f
+  TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  replay:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Build the clean product candidate
+        run: |
+          $product = Join-Path $env:RUNNER_TEMP 'candidate'
+          git worktree add --detach $product $env:SOURCE
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate checkout failed.' }
+          Push-Location $product
+          try {
+            if ((git rev-parse HEAD) -ne $env:SOURCE -or (git status --porcelain)) { throw 'Candidate source mismatch.' }
+            rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+            if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
+            cargo build --locked -p arcforge --target $env:TARGET
+            if ($LASTEXITCODE -ne 0) { throw 'ArcForge build failed.' }
+            $application = Join-Path $product "target/$env:TARGET/debug/arcforge.exe"
+            "ARCFORGE_JPEG_APPLICATION=$application" >> $env:GITHUB_ENV
+          } finally {
+            Pop-Location
+          }
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay on an isolated Win32 desktop
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'large-jpeg'
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_large_jpeg_desktop.ps1 -Application $env:ARCFORGE_JPEG_APPLICATION -Output $output
+          $exitCode = $LASTEXITCODE
+          $log = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          if ($exitCode -ne 0 -or $log -notmatch 'Original desktop restored') {
+            Write-Output $log
+            throw 'The preview replay failed or left the test desktop active.'
+          }
+          $result = Get-Content -LiteralPath (Join-Path $output 'capture/replay.json') -Raw | ConvertFrom-Json
+          if ($result.source -ne $env:SOURCE -or $result.status -ne 'passed' -or -not $result.archive_unchanged) {
+            throw 'The composed preview or source-preservation check did not pass.'
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-native-jpeg-replay
+          path: |
+            ${{ runner.temp }}/large-jpeg/capture/*.png
+            ${{ runner.temp }}/large-jpeg/capture/*.json
+            ${{ runner.temp }}/large-jpeg/*.log
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
