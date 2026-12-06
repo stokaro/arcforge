@@ -1,0 +1,958 @@
+{
+  "source": "ae685e2856078b961948fcae3425125bb2de8340",
+  "desktop": "GNOME Wayland",
+  "appearance": "dark",
+  "requested_client_size": [
+    900,
+    660
+  ],
+  "status": "passed",
+  "menus": {
+    "File": {
+      "keyboard_focused": [
+        "New archive\u2026 Ctrl+N",
+        "Open archive\u2026 Ctrl+O",
+        "Open recent",
+        "Open by path\u2026",
+        "Close archive Ctrl+W",
+        "Rename Archive\u2026",
+        "Move Archive To\u2026",
+        "Extract",
+        "Test archive",
+        "Export listing",
+        "Add folder\u2026",
+        "Add files\u2026 Ctrl+D",
+        "Update from disk",
+        "New folder Ctrl+Shift+N",
+        "Portable cleanup\u2026",
+        "Filename encoding\u2026",
+        "Convert filenames to UTF-8\u2026",
+        "ZIP Write Limits\u2026",
+        "macOS Metadata in Archives\u2026",
+        "Forget remembered password",
+        "Forget all remembered passwords\u2026",
+        "Settings\u2026 Ctrl+Comma"
+      ],
+      "visible_items": {
+        "New archive\u2026 Ctrl+N": true,
+        "Open archive\u2026 Ctrl+O": true,
+        "Open by path\u2026": true,
+        "Open as\u2026": false,
+        "Close archive Ctrl+W": true,
+        "Revert to saved": false,
+        "Rename Archive\u2026": true,
+        "Move Archive To\u2026": true,
+        "workspace-demo.zip": true,
+        "Save Ctrl+S": false,
+        "Save as\u2026 Ctrl+Shift+S": false,
+        "Test archive": true,
+        "Repair archive\u2026": false,
+        "Rebuild volumes\u2026": false,
+        "Add folder\u2026": true,
+        "Add files\u2026 Ctrl+D": true,
+        "New folder Ctrl+Shift+N": true,
+        "Portable cleanup\u2026": true,
+        "Filename encoding\u2026": true,
+        "Convert filenames to UTF-8\u2026": true,
+        "ZIP Write Limits\u2026": true,
+        "macOS Metadata in Archives\u2026": true,
+        "Forget remembered password": true,
+        "Forget all remembered passwords\u2026": true,
+        "Settings\u2026 Ctrl+Comma": true
+      }
+    },
+    "Edit": {
+      "keyboard_focused": [
+        "Cut Ctrl+X",
+        "Copy Ctrl+C",
+        "Rename\u2026 F2",
+        "Delete Delete",
+        "Select all Ctrl+A",
+        "Search archive Ctrl+F",
+        "Search in Files Ctrl+Shift+F"
+      ],
+      "visible_items": {
+        "Undo Ctrl+Z": false,
+        "Redo Ctrl+Shift+Z": false,
+        "Cut Ctrl+X": true,
+        "Copy Ctrl+C": true,
+        "Paste Ctrl+V": false,
+        "Rename\u2026 F2": true,
+        "Delete Delete": true,
+        "Select all Ctrl+A": true,
+        "Search archive Ctrl+F": true,
+        "Search in Files Ctrl+Shift+F": true
+      }
+    },
+    "View": {
+      "keyboard_focused": [
+        "Outline Ctrl+2",
+        "Full paths Ctrl+1",
+        "Flat list Ctrl+5",
+        "Columns Ctrl+3",
+        "Icons Ctrl+4",
+        "Preview selected",
+        "Open Preview Window Space",
+        "Large list icons",
+        "Folders first",
+        "Files pane Ctrl+B",
+        "Info and preview",
+        "Hidden items Ctrl+H",
+        "Appearance",
+        "Customize toolbar\u2026",
+        "Focus Previous Pane Shift+F6",
+        "Focus Next Pane F6",
+        "Hide toolbar"
+      ],
+      "visible_items": {
+        "Outline Ctrl+2": true,
+        "Full paths Ctrl+1": true,
+        "Flat list Ctrl+5": true,
+        "Columns Ctrl+3": true,
+        "Icons Ctrl+4": true,
+        "Preview selected": true,
+        "Open Preview Window Space": true,
+        "Large list icons": true,
+        "Folders first": true,
+        "Only staged changes": false,
+        "Files pane Ctrl+B": true,
+        "Info and preview": true,
+        "Hidden items Ctrl+H": true,
+        "Customize toolbar\u2026": true,
+        "Focus Previous Pane Shift+F6": true,
+        "Focus Next Pane F6": true,
+        "Hide toolbar": true
+      }
+    },
+    "Go": {
+      "keyboard_focused": [],
+      "visible_items": {
+        "Back Alt+Left": false,
+        "Forward Alt+Right": false,
+        "Open Folder Enter": false,
+        "Enclosing Folder Alt+Up": false
+      }
+    },
+    "Help": {
+      "keyboard_focused": [
+        "Help F1",
+        "Release Notes",
+        "License and Notices",
+        "Report an Issue\u2026",
+        "Copy Diagnostics",
+        "Show Settings File",
+        "Command availability\u2026"
+      ],
+      "visible_items": {
+        "Help F1": true,
+        "Release Notes": true,
+        "License and Notices": true,
+        "Report an Issue\u2026": true,
+        "Copy Diagnostics": true,
+        "Show Settings File": true,
+        "Command availability\u2026": true
+      }
+    }
+  },
+  "stage": "go_history",
+  "submenus": [
+    {
+      "heading": "File",
+      "label": "Open recent",
+      "child": "workspace-demo.zip",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "File"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "New archive\u2026 Ctrl+N"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open archive\u2026 Ctrl+O"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Open recent"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "anchor_focus": {
+        "role": "push button",
+        "names": [
+          "Open recent"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "child_focus": {
+        "role": "menu item",
+        "names": [
+          "workspace-demo.zip"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "status": "passed"
+    },
+    {
+      "heading": "File",
+      "label": "Extract",
+      "child": "Extract selected\u2026",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "File"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "New archive\u2026 Ctrl+N"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open archive\u2026 Ctrl+O"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Open recent"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open by path\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Close archive Ctrl+W"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Rename Archive\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Move Archive To\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Extract"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "anchor_focus": {
+        "role": "push button",
+        "names": [
+          "Extract"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "child_focus": {
+        "role": "menu item",
+        "names": [
+          "Extract selected\u2026"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "status": "passed"
+    },
+    {
+      "heading": "File",
+      "label": "Export listing",
+      "child": "Full archive",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "File"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "New archive\u2026 Ctrl+N"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open archive\u2026 Ctrl+O"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Open recent"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open by path\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Close archive Ctrl+W"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Rename Archive\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Move Archive To\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Extract"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Test archive"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Export listing"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "anchor_focus": {
+        "role": "push button",
+        "names": [
+          "Export listing"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "child_focus": {
+        "role": "push button",
+        "names": [
+          "Full archive"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "status": "passed"
+    },
+    {
+      "heading": "File",
+      "label": "Update from disk",
+      "child": "Update files\u2026",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "File"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "New archive\u2026 Ctrl+N"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open archive\u2026 Ctrl+O"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Open recent"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open by path\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Close archive Ctrl+W"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Rename Archive\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Move Archive To\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Extract"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Test archive"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Export listing"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Add folder\u2026"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Add files\u2026 Ctrl+D"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Update from disk"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "anchor_focus": {
+        "role": "push button",
+        "names": [
+          "Update from disk"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "child_focus": {
+        "role": "menu item",
+        "names": [
+          "Update files\u2026"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "status": "passed"
+    },
+    {
+      "heading": "View",
+      "label": "Appearance",
+      "child": "Follow System Style",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "View"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "radio menu item",
+            "names": [
+              "Outline Ctrl+2"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "radio menu item",
+            "names": [
+              "Full paths Ctrl+1"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "radio menu item",
+            "names": [
+              "Flat list Ctrl+5"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "radio menu item",
+            "names": [
+              "Columns Ctrl+3"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "radio menu item",
+            "names": [
+              "Icons Ctrl+4"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Preview selected"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open Preview Window Space"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "check menu item",
+            "names": [
+              "Large list icons"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "check menu item",
+            "names": [
+              "Folders first"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "check menu item",
+            "names": [
+              "Files pane Ctrl+B"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "check menu item",
+            "names": [
+              "Info and preview"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "check menu item",
+            "names": [
+              "Hidden items Ctrl+H"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Appearance"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "anchor_focus": {
+        "role": "push button",
+        "names": [
+          "Appearance"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "child_focus": {
+        "role": "radio menu item",
+        "names": [
+          "Follow System Style"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "status": "passed"
+    }
+  ],
+  "go_history": [
+    {
+      "command": "Open Folder",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Go"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Open Folder Enter"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "menu_focus": {
+        "role": "menu item",
+        "names": [
+          "Open Folder Enter"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "visible_file": "Guide.txt",
+      "absent_file": "README.txt",
+      "status": "passed"
+    },
+    {
+      "command": "Back",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Go"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Back Alt+Left"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "menu_focus": {
+        "role": "menu item",
+        "names": [
+          "Back Alt+Left"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "visible_file": "README.txt",
+      "absent_file": "Guide.txt",
+      "status": "passed"
+    },
+    {
+      "command": "Forward",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Go"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Forward Alt+Right"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "menu_focus": {
+        "role": "menu item",
+        "names": [
+          "Forward Alt+Right"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "visible_file": "Guide.txt",
+      "absent_file": "README.txt",
+      "status": "passed"
+    },
+    {
+      "command": "Enclosing Folder",
+      "focus_trace": [
+        [
+          {
+            "role": "push button",
+            "names": [
+              "Go"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Back Alt+Left"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ],
+        [
+          {
+            "role": "menu item",
+            "names": [
+              "Enclosing Folder Alt+Up"
+            ],
+            "enabled": true,
+            "showing": true
+          }
+        ]
+      ],
+      "menu_focus": {
+        "role": "menu item",
+        "names": [
+          "Enclosing Folder Alt+Up"
+        ],
+        "enabled": true,
+        "showing": true
+      },
+      "visible_file": "README.txt",
+      "absent_file": "Guide.txt",
+      "status": "passed"
+    }
+  ],
+  "archive_unchanged": true,
+  "selection_preserved_before_navigation": true
+}
