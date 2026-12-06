@@ -245,7 +245,7 @@ try {
     [PreviewDesktop]::Key($workspace, 0x28, 0)
     $bullet = [char]0x00b7
     $null = Wait-For 'the selected and CRC32-verified JPEG' {
-        (Find-Control $workspace "848723 bytes $bullet CRC32 verified") -and (Find-Control $workspace '1 selected')
+        (Find-Control $workspace "Previewed 848723 bytes $bullet CRC32 verified") -and (Find-Control $workspace '1 selected')
     }
     $png = Join-Path $Output '01-large-jpeg.png'
     $marker = Wait-For 'the rendered gold endpoint in Inspector' {
