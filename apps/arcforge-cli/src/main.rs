@@ -28,10 +28,11 @@ use arcforge_core::archive::{
     OutputAction, PasswordStatus, Placement, PlanSummary, Publication, RenameTarget,
     RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
     TraversalBudget, TraversalLimits, UpdateMode, archive_properties, builtin_registry,
-    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
-    export_listing_with_progress, extract_archive_with, parse_checksum_list, plan_copy,
-    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction, scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
+    export_entry, export_listing_with_progress, extract_archive_with, parse_checksum_list,
+    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
+    preview_entry, preview_extraction, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -53,7 +54,9 @@ Usage: arcforge-cli <command> [arguments]
   inventory ZIP              Write a versioned archive inventory as JSON
 {mc_commands}  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
                              Write one verified entry to a new file
-  info ZIP                   Inspect ZIP metadata and filename diagnostics
+  info ZIP                   Inspect ZIP metadata and filename diagnostics; with
+                             --entry, read the selected AppleDouble files and say
+                             what each describes and holds
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
   filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
@@ -201,12 +204,15 @@ Options:
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
   --preserve-metadata        Restore supported UTC times and safe permissions (extract)
-  --apple-double CHOICE      AppleDouble members of a TAR from macOS tar (._name, the
-                             macOS metadata of name): apply sets it on the extracted
-                             item and writes no ._ file (macOS only; the default
-                             there), keep writes each as an ordinary file with its
-                             bytes, skip writes and applies nothing (the default on
-                             Windows and Linux) (extract)
+  --apple-double CHOICE      AppleDouble files in any archive (._name beside name, or
+                             __MACOSX/folder/._name, the macOS metadata of name):
+                             apply sets it on the extracted item and writes no ._
+                             file (macOS only; the default there), keep writes each
+                             as an ordinary file with its bytes, skip writes and
+                             applies nothing (the default on Windows and Linux).
+                             Only a ._ file that holds nothing but metadata and
+                             names exactly one item counts; with apply, a selected
+                             file or folder brings its own (extract)
   --overwrite                With --output, replace that archive atomically if it exists,
                              or create it, for ordinary edit commands
   --expect-rewrite ID        Require the rewrite review ID from the targeted dry run
@@ -2080,6 +2086,27 @@ fn archive_operation(
             let capabilities = snapshot.capabilities();
             let format = &capabilities.format;
             let selected: BTreeSet<_> = options.entries.iter().copied().collect();
+            // The selected entries' AppleDouble files, and those that
+            // describe them, are read so that their properties say what
+            // they hold. Without --entry nothing is read, so a listing of a
+            // large archive stays quick.
+            if !selected.is_empty() && snapshot.has_apple_double() {
+                let members = selected.iter().flat_map(|&id| {
+                    std::iter::once(id).chain(snapshot.apple_double_describing(id).iter().copied())
+                });
+                let progress = work_progress::WorkLine::new("Reading macOS metadata");
+                let checked = check_apple_double(
+                    &snapshot,
+                    members.collect::<Vec<_>>(),
+                    &options.stream_limits,
+                    &cancel,
+                    progress.sink(),
+                );
+                progress.clear();
+                if let Err(error) = checked {
+                    return archive_error(error, options.json);
+                }
+            }
             let properties =
                 match archive_properties(&snapshot, &BTreeSet::new(), &selected, &cancel) {
                     Ok(value) => value,
@@ -2192,7 +2219,11 @@ fn archive_operation(
                         .map(|detail| {
                             format!("{}: {}\n", detail.label, escape_display(&detail.value))
                         })
-                        .collect::<String>(),
+                        .collect::<String>()
+                        + &entries
+                            .iter()
+                            .filter_map(apple_double_text)
+                            .collect::<String>(),
                 }
             }
         }
@@ -2729,6 +2760,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::UnknownType => "the entry type has no file to create",
         R::LinkUnresolved => "the hard link names no file in the archive",
         R::Superseded => "a later entry has the same path",
+        R::MacMetadataFolder => "it held only macOS metadata, which is applied or left out",
     }
 }
 
@@ -3475,6 +3507,74 @@ fn wrong_password_line(label: &str, evidence: arcforge_core::archive::PasswordEv
 /// Where an archive was read from, for `info`: the archives it is inside,
 /// how it was read when that was not the whole file by its signature, and
 /// the other ways to read it.
+/// The lines `info` prints for a selected entry that is an AppleDouble
+/// file or has one: what it describes and what it holds, or which members
+/// carry its macOS metadata.
+fn apple_double_text(entry: &arcforge_core::archive::EntryProperties) -> Option<String> {
+    use arcforge_core::archive::{AppleDoubleContent, AppleDoubleTarget};
+    if let Some(member) = &entry.apple_double {
+        let describes = if member.describes.is_empty() {
+            "the folder the archive was made from".to_owned()
+        } else {
+            escape_display(&member.describes)
+        };
+        let target = match &member.target {
+            AppleDoubleTarget::Entry { entry_id } => format!("entry {entry_id}"),
+            AppleDoubleTarget::Root => "the extraction's folder".into(),
+            AppleDoubleTarget::ImplicitFolder => "a folder without an entry of its own".into(),
+            AppleDoubleTarget::Missing => "no matching item".into(),
+            AppleDoubleTarget::Ambiguous { items, members } => format!(
+                "ambiguous: {} items, {} AppleDouble files",
+                items.len(),
+                members.len()
+            ),
+        };
+        let mut text = format!(
+            "Entry {}: AppleDouble file for {describes} ({target}); {}",
+            entry.id,
+            member.content.label()
+        );
+        if let AppleDoubleContent::Metadata { summary } = &member.content {
+            let mut parts = Vec::new();
+            if summary.finder_info {
+                parts.push("Finder info".to_owned());
+            }
+            if summary.resource_fork_bytes > 0 {
+                parts.push(format!(
+                    "resource fork ({} bytes)",
+                    summary.resource_fork_bytes
+                ));
+            }
+            for attribute in &summary.attributes {
+                parts.push(format!(
+                    "{} ({} bytes)",
+                    escape_display(&attribute.name),
+                    attribute.bytes
+                ));
+            }
+            parts.extend(summary.other_records.iter().cloned());
+            if !parts.is_empty() {
+                text.push_str(": ");
+                text.push_str(&parts.join(", "));
+            }
+        }
+        text.push('\n');
+        return Some(text);
+    }
+    (!entry.apple_double_members.is_empty()).then(|| {
+        let ids: Vec<String> = entry
+            .apple_double_members
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        format!(
+            "Entry {}: macOS metadata named in AppleDouble entries {}\n",
+            entry.id,
+            ids.join(", ")
+        )
+    })
+}
+
 fn location_lines(snapshot: &ArchiveSnapshot) -> String {
     let Some(location) = &snapshot.location else {
         return String::new();

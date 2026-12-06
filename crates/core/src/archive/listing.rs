@@ -157,6 +157,14 @@ pub struct EntryProperties {
     /// dictionary or link target.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub format_details: Vec<FormatDetail>,
+    /// When the entry is named like an AppleDouble file (`._name`): the
+    /// item it describes and what its bytes hold, as far as they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apple_double: Option<super::AppleDoubleMember>,
+    /// The members named like AppleDouble files that describe this entry:
+    /// one, or more when the association is ambiguous.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apple_double_members: Vec<EntryId>,
 }
 
 pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> EntryProperties {
@@ -190,6 +198,8 @@ pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Ent
         cryptographic_hash: None,
         comment: comment_property(&entry.raw_comment_hex, &details),
         format_details: details.format_details,
+        apple_double: snapshot.apple_double_member(entry.id),
+        apple_double_members: snapshot.apple_double_describing(entry.id).to_vec(),
     }
 }
 

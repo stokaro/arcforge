@@ -1,6 +1,8 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
 mod apple_double;
+mod apple_double_index;
+mod apple_double_inspect;
 mod capabilities;
 mod checksums;
 mod container;
@@ -53,7 +55,16 @@ mod provider_tests;
 
 pub use apple_double::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
-    AppleDoubleResult, AppleDoubleSkip, NotAppliedMetadata,
+    AppleDoubleResult, AppleDoubleSkip, AppleDoubleSummary, AttributeSize, NotAppliedMetadata,
+};
+pub use apple_double_index::{
+    AppleDoubleContent, AppleDoubleLayout, AppleDoubleMember, AppleDoubleTarget,
+    SEQUESTERED_FOLDER, apple_double_describes, check_apple_double, read_apple_double,
+};
+pub use apple_double_inspect::{
+    AppleDoubleInspection, AttributeView, ByteSpan, FinderField, FinderInfoView, PlistValue,
+    RecordView, ValueView, inspect_apple_double, label_color, plist_date, read_plist, utc_time,
+    write_value as write_apple_double_value,
 };
 pub use capabilities::*;
 pub use checksums::{
@@ -241,6 +252,10 @@ pub struct ArchiveSnapshot {
     /// the provider cannot relate to the file the user selected.
     #[serde(skip)]
     origin: Option<Origin>,
+    /// Which members are AppleDouble files, built when first asked, and
+    /// what reading them found.
+    #[serde(skip)]
+    apple_double_state: Arc<apple_double_index::AppleDoubleState>,
 }
 
 #[derive(Clone, Debug)]
@@ -291,6 +306,7 @@ impl ArchiveSnapshot {
             path,
             session,
             origin: None,
+            apple_double_state: Arc::default(),
         }
     }
 
@@ -335,6 +351,12 @@ impl ArchiveSnapshot {
     fn with_origin_of(mut self, other: &Self) -> Self {
         self.location.clone_from(&other.location);
         self.origin.clone_from(&other.origin);
+        if Arc::ptr_eq(&self.session, &other.session) {
+            // The same bytes: what reading the members found still holds.
+            self.apple_double_state = Arc::new(
+                apple_double_index::AppleDoubleState::sharing_contents(&other.apple_double_state),
+            );
+        }
         self
     }
 

@@ -32,7 +32,10 @@ pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
-const TAR_APPLE_DOUBLE: &str = "tar_apple_double";
+const APPLE_DOUBLE: &str = "apple_double";
+/// The key before the choice covered every format (#553). A file that has
+/// it and not [`APPLE_DOUBLE`] is migrated when it is loaded.
+const LEGACY_TAR_APPLE_DOUBLE: &str = "tar_apple_double";
 const WINDOW: &str = "window";
 const SCHEMA_VERSION: &str = "schema_version";
 const FAVORITE_PLACES: &str = "favorite_places";
@@ -426,23 +429,32 @@ impl Settings {
             .insert(ZIP_WRITE_PROFILE.into(), Value::from(profile.key()));
     }
 
-    /// What extracting a TAR does with its AppleDouble members, the macOS
-    /// metadata choice. Only a choice the user makes writes it, and Reset
-    /// Settings removes it. No saved value, a value this version does not
-    /// know, or one this system does not offer, such as Apply in settings
-    /// that a Mac shares, is the system's default.
-    pub fn tar_apple_double(&self) -> AppleDoubleChoice {
+    /// What extracting an archive does with its AppleDouble members, the
+    /// macOS metadata choice, in every format. Only a choice the user makes
+    /// writes it, and Reset Settings removes it. No saved value, a value
+    /// this version does not know, or one this system does not offer, such
+    /// as Apply in settings that a Mac shares, is the system's default.
+    pub fn apple_double(&self) -> AppleDoubleChoice {
         self.values
-            .get(TAR_APPLE_DOUBLE)
+            .get(APPLE_DOUBLE)
             .and_then(Value::as_str)
             .and_then(AppleDoubleChoice::from_key)
             .filter(|choice| choice.is_available())
             .unwrap_or_default()
     }
 
-    pub fn set_tar_apple_double(&mut self, choice: AppleDoubleChoice) {
+    pub fn set_apple_double(&mut self, choice: AppleDoubleChoice) {
+        self.values.remove(LEGACY_TAR_APPLE_DOUBLE);
         self.values
-            .insert(TAR_APPLE_DOUBLE.into(), Value::from(choice.key()));
+            .insert(APPLE_DOUBLE.into(), Value::from(choice.key()));
+    }
+
+    /// Carry the choice saved under the TAR-only key to the key for every
+    /// format, unchanged, value and all.
+    fn migrate_apple_double(&mut self) {
+        if let Some(value) = self.values.remove(LEGACY_TAR_APPLE_DOUBLE) {
+            self.values.entry(APPLE_DOUBLE).or_insert(value);
+        }
     }
 
     pub fn appearance(&self) -> Appearance {
@@ -675,7 +687,8 @@ impl Settings {
             ARCHIVE_COLUMN_WIDTHS,
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
-            TAR_APPLE_DOUBLE,
+            APPLE_DOUBLE,
+            LEGACY_TAR_APPLE_DOUBLE,
             WINDOW,
             FAVORITE_PLACES,
             PANE_SIZES,
@@ -735,7 +748,11 @@ impl Settings {
             return Err(SettingsError::TooLarge);
         }
         match serde_json::from_slice(&bytes) {
-            Ok(Value::Object(values)) => Ok(Self { values }),
+            Ok(Value::Object(values)) => {
+                let mut settings = Self { values };
+                settings.migrate_apple_double();
+                Ok(settings)
+            }
             Ok(_) => Err(SettingsError::Invalid("not a JSON object".into())),
             Err(error) => Err(SettingsError::Invalid(error.to_string())),
         }
@@ -1011,35 +1028,77 @@ mod tests {
     }
 
     #[test]
-    fn the_tar_macos_metadata_choice_is_kept_and_defaults_to_the_system() {
+    fn the_macos_metadata_choice_is_kept_and_defaults_to_the_system() {
         let folder = Folder::new();
         let path = folder.0.join("settings.json");
         let fresh = Settings::load(&path).unwrap();
-        assert_eq!(fresh.tar_apple_double(), AppleDoubleChoice::default());
+        assert_eq!(fresh.apple_double(), AppleDoubleChoice::default());
         for &choice in AppleDoubleChoice::AVAILABLE {
-            let saved = update(&path, |settings| settings.set_tar_apple_double(choice)).unwrap();
-            assert_eq!(saved.tar_apple_double(), choice);
-            assert_eq!(Settings::load(&path).unwrap().tar_apple_double(), choice);
+            let saved = update(&path, |settings| settings.set_apple_double(choice)).unwrap();
+            assert_eq!(saved.apple_double(), choice);
+            assert_eq!(Settings::load(&path).unwrap().apple_double(), choice);
         }
         let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(values["tar_apple_double"], "skip");
+        assert_eq!(values["apple_double"], "skip");
         // A newer version's value, or Apply from a Mac on another system,
         // is the default here and stays in the file.
         for saved in ["future", "apply"] {
-            fs::write(&path, format!(r#"{{"tar_apple_double":"{saved}"}}"#)).unwrap();
+            fs::write(&path, format!(r#"{{"apple_double":"{saved}"}}"#)).unwrap();
             let settings =
                 update(&path, |settings| settings.set_appearance(Appearance::Dark)).unwrap();
             let expected = AppleDoubleChoice::from_key(saved)
                 .filter(|choice| choice.is_available())
                 .unwrap_or_default();
-            assert_eq!(settings.tar_apple_double(), expected);
+            assert_eq!(settings.apple_double(), expected);
             let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            assert_eq!(values["tar_apple_double"], saved);
+            assert_eq!(values["apple_double"], saved);
         }
         let reset = update(&path, Settings::reset_owned).unwrap();
-        assert_eq!(reset.tar_apple_double(), AppleDoubleChoice::default());
+        assert_eq!(reset.apple_double(), AppleDoubleChoice::default());
+        let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(values.get("apple_double").is_none());
+    }
+
+    /// The choice saved while it covered only TAR (#549) is the choice for
+    /// every format: the same value under the new key, the old key gone.
+    #[test]
+    fn the_tar_only_choice_migrates_unchanged() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        for saved in ["keep", "skip", "apply", "future"] {
+            fs::write(
+                &path,
+                format!(r#"{{"tar_apple_double":"{saved}","other":1}}"#),
+            )
+            .unwrap();
+            let expected = AppleDoubleChoice::from_key(saved)
+                .filter(|choice| choice.is_available())
+                .unwrap_or_default();
+            assert_eq!(Settings::load(&path).unwrap().apple_double(), expected);
+            let settings =
+                update(&path, |settings| settings.set_appearance(Appearance::Dark)).unwrap();
+            assert_eq!(settings.apple_double(), expected);
+            let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(values["apple_double"], saved);
+            assert!(values.get("tar_apple_double").is_none());
+            assert_eq!(values["other"], 1);
+        }
+        // A value under the new key wins over a stale old one.
+        fs::write(
+            &path,
+            br#"{"tar_apple_double":"keep","apple_double":"skip"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            Settings::load(&path).unwrap().apple_double(),
+            AppleDoubleChoice::Skip
+        );
+        // Reset removes both.
+        fs::write(&path, br#"{"tar_apple_double":"keep"}"#).unwrap();
+        update(&path, Settings::reset_owned).unwrap();
         let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(values.get("tar_apple_double").is_none());
+        assert!(values.get("apple_double").is_none());
     }
 
     #[test]

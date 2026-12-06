@@ -994,21 +994,21 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
     assert_eq!(stages(), 0);
 
-    // Scene 100: File > macOS Metadata in TAR… in front of the same TAR
+    // Scene 100: File > macOS Metadata in Archives… in front of the same TAR
     // (#494). The system's default is active, stated and the default
     // button; the observer cancels, so the choice and the TAR stay.
     let asked_before = asked.lock().unwrap().len();
-    let ReadyScene::TarMetadata {
+    let ReadyScene::MacMetadata {
         snapshot_id,
         alert: choice,
-    } = ready(&mut workspace, Scene::TarMetadata)
+    } = ready(&mut workspace, Scene::MacMetadata)
     else {
         panic!("scene 100 must report the alert");
     };
     assert_eq!(snapshot_id, tar_info.snapshot_id);
     let default = arcforge_core::archive::AppleDoubleChoice::default();
-    let name = crate::preferences::tar_metadata_name(default);
-    assert_eq!(choice.question, platform_case("macOS Metadata in TAR"));
+    let name = crate::preferences::mac_metadata_name(default);
+    assert_eq!(choice.question, platform_case("macOS Metadata in Archives"));
     assert_eq!(choice.default_button, name);
     assert_eq!(choice.actions[0], name);
     assert_eq!(
@@ -1027,12 +1027,12 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(choice.kind, "question");
     assert_eq!(
         asked.lock().unwrap()[asked_before..],
-        [platform_case("macOS Metadata in TAR")]
+        [platform_case("macOS Metadata in Archives")]
     );
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    between(&mut workspace, Scene::TarMetadata);
-    assert!(workspace.tar_metadata_dialog.is_none());
-    assert_eq!(workspace.tar_apple_double, default);
+    between(&mut workspace, Scene::MacMetadata);
+    assert!(workspace.mac_metadata_dialog.is_none());
+    assert_eq!(workspace.apple_double_choice, default);
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
 
     // Scenes 89 and 90: New Archive for the Station Log folder walks to

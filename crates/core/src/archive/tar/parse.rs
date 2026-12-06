@@ -237,12 +237,12 @@ pub(super) struct Member {
     /// name goes in the last, the only one GNU tar reads.
     pub pax_headers: u32,
     pub warnings: Vec<String>,
-    /// A regular file named `._name` whose data is AppleDouble that holds
-    /// only metadata: macOS metadata, when a member `name` is beside it.
-    /// The listing reads such a member as it passes its data; anything
-    /// else in it makes it an ordinary file.
+    /// For a regular file named `._name` whose data is AppleDouble that
+    /// holds only metadata, what it carries: macOS metadata, when a member
+    /// `name` is beside it. The listing reads such a member as it passes
+    /// its data; anything else in it makes it an ordinary file.
     #[serde(default)]
-    pub apple_double: bool,
+    pub apple_double: Option<apple_double::AppleDoubleSummary>,
 }
 
 impl Member {
@@ -990,7 +990,7 @@ impl Walker {
             pax: true,
             pax_headers: 0,
             warnings: Vec::new(),
-            apple_double: false,
+            apple_double: None,
         }
     }
 
@@ -1368,7 +1368,7 @@ impl Walker {
                 pax: local.any,
                 pax_headers: local.headers,
                 warnings,
-                apple_double: false,
+                apple_double: None,
             })
         })();
         self.globals = globals;
@@ -1644,7 +1644,7 @@ pub(super) fn list(
                 }
                 left -= HEADER_PEEK;
                 member.apple_double =
-                    apple_double::has_header(&peek) && member.size <= apple_double::MAX_BYTES && {
+                    if apple_double::has_header(&peek) && member.size <= apple_double::MAX_BYTES {
                         // The whole member, to check that it holds nothing
                         // but metadata.
                         let mut data = peek.to_vec();
@@ -1658,7 +1658,11 @@ pub(super) fn list(
                             return Err(truncated(member.header_offset));
                         }
                         left -= rest;
-                        apple_double::parse(&data).is_ok()
+                        apple_double::parse(&data)
+                            .ok()
+                            .map(|metadata| metadata.summary())
+                    } else {
+                        None
                     };
             }
             while left > 0 {

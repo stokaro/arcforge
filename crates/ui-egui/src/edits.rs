@@ -946,7 +946,7 @@ impl ArchiveWorkspace {
             || self.add_confirmation_open()
             || self.save_review.is_some()
             || self.write_limits_dialog.is_some()
-            || self.tar_metadata_dialog.is_some()
+            || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.modal_archive_alert_pending()

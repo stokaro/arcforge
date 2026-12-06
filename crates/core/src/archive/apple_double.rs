@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::EntryId;
 
@@ -289,6 +289,28 @@ fn only_padding_besides(
     Ok(())
 }
 
+/// What an AppleDouble member that holds only metadata carries, by kind
+/// and size: what entry properties and the inspector say about it before
+/// its values are shown.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct AppleDoubleSummary {
+    /// Finder info with at least one byte set.
+    pub finder_info: bool,
+    /// The resource fork's size; 0 when there is none.
+    pub resource_fork_bytes: u64,
+    /// Each extended attribute, in the member's order.
+    pub attributes: Vec<AttributeSize>,
+    /// Other records, such as a comment or file dates, by name. macOS
+    /// keeps no extended attribute for them.
+    pub other_records: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct AttributeSize {
+    pub name: String,
+    pub bytes: u64,
+}
+
 /// The metadata an AppleDouble member holds, borrowed from its bytes.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Metadata<'a> {
@@ -306,6 +328,28 @@ pub(crate) struct Metadata<'a> {
 pub(crate) struct Attribute<'a> {
     pub name: &'a str,
     pub value: &'a [u8],
+}
+
+impl Metadata<'_> {
+    pub(crate) fn summary(&self) -> AppleDoubleSummary {
+        AppleDoubleSummary {
+            finder_info: self.finder_info.is_some(),
+            resource_fork_bytes: self.resource_fork.map_or(0, |fork| fork.len() as u64),
+            attributes: self
+                .attributes
+                .iter()
+                .map(|attribute| AttributeSize {
+                    name: attribute.name.to_owned(),
+                    bytes: attribute.value.len() as u64,
+                })
+                .collect(),
+            other_records: self
+                .other_records
+                .iter()
+                .map(|&id| record_label(id).to_owned())
+                .collect(),
+        }
+    }
 }
 
 fn be16(data: &[u8], at: usize) -> Option<u16> {
@@ -533,6 +577,10 @@ const NOT_APPLIED: &[(&str, &str)] = &[
 ];
 
 /// Why extraction leaves out the extended attribute `name`, when it does.
+pub(crate) fn not_applied_reason(name: &str) -> Option<&'static str> {
+    refused(name)
+}
+
 fn refused(name: &str) -> Option<&'static str> {
     NOT_APPLIED
         .iter()

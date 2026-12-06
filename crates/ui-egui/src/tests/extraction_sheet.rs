@@ -947,8 +947,8 @@ fn apple_double_members_are_named_in_the_review_and_the_report() {
     assert!(
         choose.detail.contains(&format!(
             "macOS metadata in ._ files: {}. Change it with {}",
-            crate::preferences::tar_metadata_name(AppleDoubleChoice::default()),
-            crate::preferences::tar_metadata_command()
+            crate::preferences::mac_metadata_name(AppleDoubleChoice::default()),
+            crate::preferences::mac_metadata_command()
         )),
         "{}",
         choose.detail
@@ -971,7 +971,7 @@ fn apple_double_members_are_named_in_the_review_and_the_report() {
     assert!(
         alert
             .detail
-            .contains(&crate::preferences::tar_metadata_command()),
+            .contains(&crate::preferences::mac_metadata_command()),
         "{}",
         alert.detail
     );
@@ -997,7 +997,7 @@ fn apple_double_members_are_named_in_the_review_and_the_report() {
     assert_eq!(top, ["Notes"]);
 }
 
-/// With Keep as ._ Files chosen in macOS Metadata in TAR…, the members
+/// With Keep as ._ Files chosen in macOS Metadata in Archives…, the members
 /// are files like any other: `._Notes` beside the folder makes two items
 /// at the top, so the extraction proposes a new folder, and the review and
 /// the report say that they are kept, apart from `._.`, which no file may
@@ -1008,7 +1008,7 @@ fn apple_double_members_kept_as_files_are_written() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    workspace.tar_apple_double = AppleDoubleChoice::Keep;
+    workspace.apple_double_choice = AppleDoubleChoice::Keep;
     workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
     assert_eq!(workspace.extraction.top_level, TopLevel::Several);
     assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
@@ -1023,8 +1023,8 @@ fn apple_double_members_kept_as_files_are_written() {
     assert!(
         choose.detail.contains(&format!(
             "macOS metadata in ._ files: {}. Change it with {}",
-            crate::preferences::tar_metadata_name(AppleDoubleChoice::Keep),
-            crate::preferences::tar_metadata_command()
+            crate::preferences::mac_metadata_name(AppleDoubleChoice::Keep),
+            crate::preferences::mac_metadata_command()
         )),
         "{}",
         choose.detail

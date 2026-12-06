@@ -920,7 +920,7 @@ impl Session {
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
                     // Apply to Files, Cancel, Keep as ._ Files, Leave Out:
                     // Cancel keeps the choice.
-                    Scene::TarMetadata => AlertAnswer::Button(1),
+                    Scene::MacMetadata => AlertAnswer::Button(1),
                     // A report: OK comes first and is the default.
                     Scene::RepairResult => AlertAnswer::Button(0),
                     _ => AlertAnswer::Button(1),
@@ -1490,11 +1490,11 @@ fn scene_metadata(
                 });
             }
         }
-        ReadyScene::TarMetadata { snapshot_id, alert } => {
+        ReadyScene::MacMetadata { snapshot_id, alert } => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("Field Notes.tar.gz");
             value["snapshot_id"] = json!(snapshot_id);
-            value["tar_metadata"] = json!({
+            value["mac_metadata"] = json!({
                 "question": alert.question,
                 "detail": alert.detail,
                 "details": alert.details,
@@ -1734,6 +1734,32 @@ fn scene_metadata(
                 "summary": report.summary,
             });
         }
+        ReadyScene::MetadataView(view) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(view.archive_name);
+            value["snapshot_id"] = json!(view.snapshot_id);
+            value["selected_entry_name"] = json!(view.selected_entry);
+            value["selection_count"] = json!(view.selection_count);
+            value["document_dirty"] = json!(view.dirty);
+            let text = |part: &Option<(String, bool)>| part.as_ref().map(|(text, _)| text.clone());
+            let shown = |part: &Option<(String, bool)>| part.as_ref().map(|(_, shown)| *shown);
+            value["macos_metadata_view"] = json!({
+                "kind": view.kind,
+                "member": view.member,
+                "target": view.target,
+                "content": view.content,
+                "attributes": view.attributes,
+                "finder_info_set": view.finder_info,
+                "heading": text(&view.layout.heading),
+                "heading_in_view": shown(&view.layout.heading),
+                "summary": text(&view.layout.summary),
+                "summary_in_view": shown(&view.layout.summary),
+                "no_matching_item_in_view": view.layout.no_matching_item,
+                "inspector_tab": view.inspector_tab,
+                "inspector_tabs": view.inspector_tabs,
+                "inspector_width": view.inspector_width,
+            });
+        }
         ReadyScene::OpenFailure(failure) => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
@@ -1969,14 +1995,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tar_metadata_alert_serializes_the_open_snapshot() {
+    fn mac_metadata_alert_serializes_the_open_snapshot() {
         use arcforge_ui_egui::native_capture::ReadyInputAlert;
 
         let context = egui::Context::default();
-        let ready = ReadyScene::TarMetadata {
+        let ready = ReadyScene::MacMetadata {
             snapshot_id: "open-tar-snapshot".into(),
             alert: ReadyInputAlert {
-                question: "macOS Metadata in TAR".into(),
+                question: "macOS Metadata in Archives".into(),
                 detail: String::new(),
                 details: None,
                 actions: vec!["Leave Out".into(), "Keep as ._ Files".into()],
@@ -1984,11 +2010,52 @@ mod tests {
                 default_button: "Leave Out".into(),
             },
         };
-        let metadata = scene_metadata(Scene::TarMetadata, &ready, &context, None);
+        let metadata = scene_metadata(Scene::MacMetadata, &ready, &context, None);
         let encoded = serde_json::to_vec(&metadata).unwrap();
         let recorded: Value = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(recorded["snapshot_id"], "open-tar-snapshot");
         assert_eq!(recorded["archive_name"], "Field Notes.tar.gz");
+    }
+
+    #[test]
+    fn metadata_view_records_what_the_section_shows_and_where() {
+        use arcforge_ui_egui::native_capture::{MetadataLayout, ReadyMetadataView};
+
+        let context = egui::Context::default();
+        let ready = ReadyScene::MetadataView(ReadyMetadataView {
+            archive_name: "Notes from Finder.zip".into(),
+            snapshot_id: "finder-zip".into(),
+            selected_entry: "__MACOSX/Notes/._lonely.txt".into(),
+            selection_count: 1,
+            kind: "macOS metadata (AppleDouble)".into(),
+            member: "__MACOSX/Notes/._lonely.txt".into(),
+            target: "missing",
+            content: "metadata",
+            attributes: vec!["com.apple.provenance".into(), "com.example.note".into()],
+            finder_info: Some(true),
+            layout: MetadataLayout {
+                heading: Some(("Metadata for “lonely.txt”".into(), true)),
+                summary: Some(("Finder info · 2 attributes".into(), false)),
+                no_matching_item: Some(true),
+            },
+            inspector_tab: 0,
+            inspector_tabs: true,
+            inspector_width: 422,
+            dirty: false,
+        });
+        let metadata = scene_metadata(Scene::AppleDoubleOrphan, &ready, &context, None);
+        let view = &metadata["macos_metadata_view"];
+        assert_eq!(metadata["scene"], "104-appledouble-orphan");
+        assert_eq!(
+            metadata["selected_entry_name"],
+            "__MACOSX/Notes/._lonely.txt"
+        );
+        assert_eq!(view["target"], "missing");
+        assert_eq!(view["heading"], "Metadata for “lonely.txt”");
+        assert_eq!(view["heading_in_view"], true);
+        assert_eq!(view["summary_in_view"], false);
+        assert_eq!(view["no_matching_item_in_view"], true);
+        assert_eq!(view["finder_info_set"], true);
     }
 
     #[test]

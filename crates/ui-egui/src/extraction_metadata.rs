@@ -24,7 +24,7 @@ pub(super) struct Review {
     policy: Option<MetadataPolicy>,
     /// For a TAR with AppleDouble members: the macOS metadata choice that
     /// applies and the command that changes it.
-    tar_metadata: Option<String>,
+    mac_metadata: Option<String>,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
@@ -45,20 +45,20 @@ struct Preview {
 }
 
 impl Review {
-    pub(super) fn choose(policy: Option<MetadataPolicy>, tar_metadata: Option<String>) -> Self {
+    pub(super) fn choose(policy: Option<MetadataPolicy>, mac_metadata: Option<String>) -> Self {
         Self {
             stage: Stage::Choose,
             policy,
-            tar_metadata,
+            mac_metadata,
             alert: None,
         }
     }
 
-    fn preview(plan: ExtractionPreview, tar_metadata: Option<String>) -> Self {
+    fn preview(plan: ExtractionPreview, mac_metadata: Option<String>) -> Self {
         Self {
             policy: plan.metadata_policy,
             stage: Stage::Preview(Preview::new(plan)),
-            tar_metadata,
+            mac_metadata,
             alert: None,
         }
     }
@@ -76,7 +76,7 @@ impl Review {
                 if let Some(policy) = self.policy {
                     let _ = write!(detail, "\n\n{}", policy.summary);
                 }
-                if let Some(line) = &self.tar_metadata {
+                if let Some(line) = &self.mac_metadata {
                     let _ = write!(detail, "\n\n{line}");
                 }
                 (
@@ -96,7 +96,7 @@ impl Review {
                 )
             }
             Stage::Preview(preview) => {
-                preview.content(&target, scroll, self.policy, self.tar_metadata.as_deref())
+                preview.content(&target, scroll, self.policy, self.mac_metadata.as_deref())
             }
         };
         NativeAlert {
@@ -175,7 +175,7 @@ impl Preview {
         target: &str,
         scroll: bool,
         policy: Option<MetadataPolicy>,
-        tar_metadata: Option<&str>,
+        mac_metadata: Option<&str>,
     ) -> (String, String, Option<String>, Vec<AlertAction>) {
         let mut detail = format!(
             "Destination\n{target}\n\nRestore {} and apply {}. ArcForge checks the destination again before writing.",
@@ -196,7 +196,7 @@ impl Preview {
         }
         if let Some(line) = &self.apple_double {
             let _ = write!(detail, "\n\n{line}");
-            if let Some(choice) = tar_metadata {
+            if let Some(choice) = mac_metadata {
                 let _ = write!(detail, "\n{choice}");
             }
         }
@@ -316,9 +316,9 @@ impl ArchiveWorkspace {
         if preview.blocked == 0 && preview.metadata.is_some() {
             self.status = "Review the metadata ArcForge will apply.".into();
             self.extraction.state = ExtractionState::Editing;
-            let tar_metadata = (!preview.apple_double.is_empty())
-                .then(|| super::preferences::tar_metadata_line(self.tar_apple_double));
-            self.extraction.metadata_review = Some(Review::preview(preview, tar_metadata));
+            let mac_metadata = (!preview.apple_double.is_empty())
+                .then(|| super::preferences::mac_metadata_line(self.apple_double_choice));
+            self.extraction.metadata_review = Some(Review::preview(preview, mac_metadata));
         } else {
             let conflicts = super::extract_into::Conflicts::new(preview);
             self.status = match conflicts.rows.len() {
