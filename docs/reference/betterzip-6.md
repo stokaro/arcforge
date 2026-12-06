@@ -550,6 +550,11 @@ The Name column grows to fit sampled paths. In a narrow cell it shortens
 the parent path and keeps the file name in view. Flat List shows basenames.
 Columns retain the navigable parents, and Icons shows the open folder as a
 grid. All five modes work with the same archive and selection model.
+In Icons, the name and graphic share one tile. A click on a file name selects
+the file, and a double click on a folder name opens the folder. The compact
+GNOME replay also verifies detached Preview and focus return in List, Flat
+List, Columns, and Icons. [Original frames](../../screenshots/archive-views/README.md)
+
 The column menu provides Folders First, Auto Size Columns, and a choice of
 metadata columns. Heading dividers can be dragged to set persistent manual
 widths. On Windows and Linux, Shift+F10 or the Menu key opens the menu for
