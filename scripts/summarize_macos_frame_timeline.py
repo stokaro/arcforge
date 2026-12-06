@@ -1,6 +1,8 @@
 """Correlate the traced render loop, composed frames, and an external clock."""
+from bisect import bisect_right
 import csv
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -18,23 +20,14 @@ def milliseconds(seconds):
     return round(seconds * 1000, 3)
 
 
-def map_to_unix(report):
-    first, last = report["hostClockCalibration"]
-    origin = first["hostSeconds"]
-    span = last["hostSeconds"] - origin
-    drift = (last["unixNanoseconds"] - first["unixNanoseconds"]) / 1e9 - span
-    if span <= 0 or abs(drift) > 0.002 or max(first["bracketNanoseconds"], last["bracketNanoseconds"]) > 200_000:
-        raise ValueError(f"Unstable Unix calibration: drift {drift * 1000:.3f} ms")
-
-    def convert(host):
-        return first["unixNanoseconds"] + round((host - origin) * 1e9 * (1 + drift / span))
-
-    return convert, milliseconds(drift)
+def host_ns(seconds):
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError("Invalid host-clock timestamp")
+    return round(seconds * 1e9)
 
 
 def read_trace(folder, require_event_loop=False, require_metal_hal=False):
     events = []
-    calibrations = {}
     components = ["appkit", "workspace", "eframe", "metal"]
     if require_event_loop or (folder / "event-loop.tsv").is_file():
         components.append("event-loop")
@@ -42,18 +35,15 @@ def read_trace(folder, require_event_loop=False, require_metal_hal=False):
         components.append("metal-hal")
     for component in components:
         with (folder / f"{component}.tsv").open() as file:
-            calibration = dict(line.rstrip().split("=", 1) for line in (next(file), next(file), next(file)))
-            calibrations[component] = {key: int(value) for key, value in calibration.items()}
-            if (max(int(calibration[key]) for key in ("clock_start_bracket_ns", "clock_end_bracket_ns")) > 200_000
-                    or abs(int(calibration["clock_wall_drift_ns"])) > 2_000_000):
-                raise ValueError(f"{component}: frame clock calibration outside tolerance")
+            if next(file).strip() != "clock=macos-host":
+                raise ValueError(f"{component}: expected macOS host-clock timestamps")
             for event in csv.DictReader(file, delimiter="\t"):
                 if event["phase"] == "discarded_events":
                     raise ValueError(f"{component}: the trace exceeded its record budget")
                 events.append({
                     "phase": event["phase"],
-                    "start": int(event["start_unix_ns"]),
-                    "end": int(event["end_unix_ns"]),
+                    "start": int(event["start_host_ns"]),
+                    "end": int(event["end_host_ns"]),
                     "widths": (tuple(float(event[key]) for key in ("files_points", "inspector_points"))
                                if event["files_points"] else None),
                 })
@@ -64,7 +54,7 @@ def read_trace(folder, require_event_loop=False, require_metal_hal=False):
         required_phases += METAL_HAL_PHASES
     if any(not any(event["phase"] == phase for event in events) for phase in required_phases):
         raise ValueError("The traced run omitted a required render or pane phase")
-    return sorted(events, key=lambda event: event["start"]), calibrations
+    return sorted(events, key=lambda event: event["start"])
 
 
 def longest_spans(events, start, end):
@@ -76,7 +66,75 @@ def longest_spans(events, start, end):
     ]
 
 
-def transition_sample(step, frames, to_unix, ticks, events):
+def span_lookup(events, phase):
+    spans = [event for event in events if event["phase"] == phase]
+    starts = [event["start"] for event in spans]
+
+    def find(at):
+        index = bisect_right(starts, at) - 1
+        if index >= 0 and spans[index]["end"] >= at:
+            return spans[index]
+        return None
+
+    return find
+
+
+def read_drawables(folder, events):
+    present_at = span_lookup(events, "metal_present")
+    redraw_at = span_lookup(events, "redraw")
+    layouts = [event for event in events if event["phase"] == "laid_out_widths"]
+    layout_times = [event["start"] for event in layouts]
+    timings = []
+    counts = dict(registered=0, missing_callback=0, zero_presented_time=0, unpaired=0)
+    with (folder / "drawable-presentations.tsv").open() as file:
+        if next(file).strip() != "discarded=0":
+            raise ValueError("The Metal drawable recorder exceeded its budget")
+        for row in csv.DictReader(file, delimiter="\t"):
+            counts["registered"] += 1
+            recorded = row["presented_host_seconds"]
+            if not recorded:
+                counts["missing_callback"] += 1
+                continue
+            actual_time = float(recorded)
+            if actual_time == 0:
+                counts["zero_presented_time"] += 1
+                continue
+            onscreen = host_ns(actual_time)
+            registered = int(row["registered_host_ns"])
+            # Registration precedes the call into Metal. A frame cannot be
+            # presented before its handler is registered.
+            if not 0 <= onscreen - registered <= 5_000_000_000:
+                raise ValueError("Metal and the host presentation timestamps do not align")
+            present = present_at(registered)
+            redraw = redraw_at(present["start"]) if present else None
+            index = bisect_right(layout_times, present["start"]) - 1 if present else -1
+            if not redraw or index < 0 or layout_times[index] < redraw["start"]:
+                counts["unpaired"] += 1
+                continue
+            timings.append({
+                "onscreen": onscreen,
+                "registered": registered,
+                "layout": layout_times[index],
+                "present_return": present["end"],
+                "widths": layouts[index]["widths"],
+            })
+    counts["paired"] = len(timings)
+    return sorted(timings, key=lambda item: item["onscreen"]), counts
+
+
+def first_drawable_width_change(drawables, pane, opened, clicked, dispatch, endpoint):
+    baseline = next((row for row in reversed(drawables) if row["onscreen"] < clicked), None)
+    if baseline is None:
+        return None
+    direction = 1 if opened else -1
+    return next((
+        row for row in drawables
+        if dispatch <= row["layout"] <= row["registered"] <= row["onscreen"] <= endpoint
+        and (row["widths"][pane] - baseline["widths"][pane]) * direction > 1
+    ), None)
+
+
+def transition_sample(step, frames, ticks, events, drawables=()):
     active = [sample for sample in frames if step["inputTime"] <= sample["presentation"]
               and sample["presentation"] <= step["inputTime"] + 1.45]
     pane = 0 if step["pane"] == "Sidebar" else 1
@@ -91,13 +149,23 @@ def transition_sample(step, frames, to_unix, ticks, events):
               "click_to_first_composed_change_ms": (
                   milliseconds(active[changed[0]]["presentation"] - step["inputTime"]) if changed else None
               )}
+    dispatch = None
     if events:
         phase = "appkit_toggle_files" if pane == 0 else "appkit_toggle_inspector"
-        clicked = to_unix(step["inputTime"])
+        clicked = host_ns(step["inputTime"])
         dispatch = next((event["start"] for event in events if event["phase"] == phase and event["start"] >= clicked), None)
         if dispatch is not None and dispatch - clicked < 1_450_000_000:
             sample["click_to_appkit_ms"] = round((dispatch - clicked) / 1e6, 3)
-            endpoint = to_unix(step["inputTime"] + step["endpointPresentedMs"] / 1000)
+            endpoint = host_ns(step["inputTime"] + step["endpointPresentedMs"] / 1000)
+            first = first_drawable_width_change(
+                drawables, pane, step["opened"], clicked, dispatch, clicked + 1_450_000_000
+            )
+            if first is not None:
+                sample["first_paired_drawable_width_change_ms"] = round((first["onscreen"] - clicked) / 1e6, 3)
+                sample["first_drawable_layout_after_dispatch_ms"] = round((first["layout"] - dispatch) / 1e6, 3)
+                sample["first_drawable_after_present_return_ms"] = round(
+                    (first["onscreen"] - first["present_return"]) / 1e6, 3
+                )
             sample["endpoint_presented_ms"] = step["endpointPresentedMs"]
             sample["phases_before_dispatch"] = longest_spans(events, clicked, dispatch)
             sample["present_calls_returned_after_dispatch"] = sum(
@@ -117,8 +185,8 @@ def transition_sample(step, frames, to_unix, ticks, events):
         (active[j]["presentation"] - active[i]["presentation"], i, j)
         for i, j in zip(changed, changed[1:])
     )
-    start = to_unix(active[before]["presentation"])
-    end = to_unix(active[after]["presentation"])
+    start = host_ns(active[before]["presentation"])
+    end = host_ns(active[after]["presentation"])
     enclosed_ticks = [delay / 1e6 for arrived, delay in ticks if arrived >= start and arrived - delay <= end]
     sample.update({
         "hold_ms": milliseconds(gap),
@@ -128,6 +196,16 @@ def transition_sample(step, frames, to_unix, ticks, events):
         "first_width": active[before]["paneWidths"][pane],
         "last_width": active[after]["paneWidths"][pane],
     })
+    if drawables:
+        sample["drawables_displayed_inside"] = [
+            {"width": round(row["widths"][pane], 3),
+             "onscreen_after_hold_start_ms": round((row["onscreen"] - start) / 1e6, 3),
+             "onscreen_after_present_return_ms": round((row["onscreen"] - row["present_return"]) / 1e6, 3),
+             "layout_after_dispatch_ms": (round((row["layout"] - dispatch) / 1e6, 3)
+                                          if dispatch is not None else None)}
+            for row in drawables
+            if start + 2_000_000 < row["onscreen"] < end - 2_000_000
+        ]
     if events:
         overlapping = [event for event in events if event["start"] <= end and event["end"] >= start]
         sample["phase_spans"] = longest_spans(overlapping, start, end)
@@ -143,7 +221,7 @@ def transition_sample(step, frames, to_unix, ticks, events):
     return sample
 
 
-def main(root, require_event_loop=False, require_metal_hal=False):
+def main(root, require_event_loop=False, require_metal_hal=False, require_drawables=False):
     results = {}
     for folder in sorted(root.glob("trial-*")):
         report_path = folder / "motion.json"
@@ -152,23 +230,28 @@ def main(root, require_event_loop=False, require_metal_hal=False):
             continue
         report = json.loads(report_path.read_text())
         try:
-            to_unix, drift = map_to_unix(report)
-            ticks = json.loads((folder / "heartbeat.json").read_text())["ticks"]
+            heartbeat = json.loads((folder / "heartbeat.json").read_text())
+            if heartbeat["clock"] != "macos-host" or report["clock"] != "macos-host":
+                raise ValueError("The capture and heartbeat must use the macOS host clock")
+            if report["scale"] != 2:
+                raise ValueError("Expected a measured 2× display")
             traced = folder.name.endswith("-traced")
-            events, calibrations = (
-                read_trace(folder, require_event_loop, require_metal_hal) if traced else ([], {})
-            )
-            holds = [transition_sample(step, report["frames"], to_unix, ticks, events)
+            events = read_trace(folder, require_event_loop, require_metal_hal) if traced else []
+            drawables, counts = (read_drawables(folder, events)
+                                 if traced and require_drawables else ([], None))
+            holds = [transition_sample(step, report["frames"], heartbeat["ticks"], events, drawables)
                      for step in report["transitions"]]
             results[folder.name] = {
-                "clock_drift_ms": drift,
+                "clock": "macos-host",
                 "complete_transitions": len(report["transitions"]),
                 "issues": report["issues"],
                 "holds": holds,
-                "trace_calibrations": calibrations,
                 "trace_coverage": (sum("click_to_appkit_ms" in hold and
                                        hold["present_calls_returned_after_dispatch"] > 0 for hold in holds)
                                    if traced else None),
+                "drawable_callbacks": counts,
+                "drawable_coverage": (sum(hold.get("first_paired_drawable_width_change_ms") is not None
+                                          for hold in holds) if counts else None),
             }
         except (OSError, ValueError, KeyError, StopIteration) as error:
             results[folder.name] = {"error": str(error)}
@@ -180,7 +263,13 @@ def main(root, require_event_loop=False, require_metal_hal=False):
     if not any(name.endswith("traced") and result.get("trace_coverage") == 4
                for name, result in results.items()):
         raise ValueError("No replay aligns every input with AppKit and the Metal present call")
+    if require_drawables and not any(
+        name.endswith("-traced") and result.get("trace_coverage") == 4
+        and result.get("drawable_coverage") == 4 for name, result in results.items()
+    ):
+        raise ValueError("No traced replay measures AppKit, Metal present and a displayed width after all four clicks")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), "--require-event-loop" in sys.argv[2:], "--require-metal-hal" in sys.argv[2:])
+    main(Path(sys.argv[1]), "--require-event-loop" in sys.argv[2:], "--require-metal-hal" in sys.argv[2:],
+         "--require-drawables" in sys.argv[2:])

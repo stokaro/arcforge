@@ -35,7 +35,25 @@ def instrument(root, path, replacements, module=MODULE):
     file.write_text(text + module)
 
 
+def add_clock_dependency(root):
+    # Reuse the already pinned bindings. The product's unsafe-code lint
+    # stays in effect in all four instrumented workspace crates.
+    manifests = (
+        "apps/arcforge", "crates/platform-macos", "vendor/eframe", "vendor/egui-wgpu",
+    )
+    for crate in manifests:
+        manifest = root / crate / "Cargo.toml"
+        with manifest.open("a") as out:
+            out.write("""
+[target.'cfg(target_os = "macos")'.dependencies.objc2-quartz-core]
+version = "=0.3.2"
+default-features = false
+features = ["std", "CABase", "objc2-core-foundation"]
+""")
+
+
 def main(root, hal_source):
+    add_clock_dependency(root)
     instrument(root, "apps/arcforge/src/main.rs", [
         (
             "    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {\n",
@@ -169,7 +187,10 @@ def main(root, hal_source):
         ),
         (
             '            profiling::scope!("present");\n',
-            span('            profiling::scope!("present");\n',
+            '            #[cfg(target_os = "macos")]\n'
+            '            let _drawable_trace = (viewport_id == ViewportId::ROOT)\n'
+            '                .then(wgpu::hal::metal::arcforge_root_present);\n'
+            + span('            profiling::scope!("present");\n',
                  "metal_present", "viewport_id == ViewportId::ROOT"),
         ),
         (
@@ -190,7 +211,10 @@ def instrument_hal(root, source):
     # copy beside the exported app tree, outside the shipped workspace.
     hal = root.parent / "traced-wgpu-hal"
     shutil.copytree(source, hal)
+    clock_features = '    "CALayer",\n    "CAMetalLayer",\n'
+    instrument(hal, "Cargo.toml", [(clock_features, '    "CABase",\n' + clock_features)], module="")
     shutil.copyfile(root / "scripts/macos_frame_timeline.rs", hal / "arcforge_frame_timeline.rs")
+    shutil.copyfile(root / "scripts/macos_drawable_presentations.rs", hal / "arcforge_drawable_presentations.rs")
     manifest = root / "Cargo.toml"
     text = manifest.read_text()
     patch_table = "[patch.crates-io]\n"
@@ -202,7 +226,14 @@ def instrument_hal(root, source):
             '        texture: SurfaceTexture,\n    ) -> Result<(), crate::SurfaceError> {\n'
             '        autoreleasepool(|_| {\n',
             '        texture: SurfaceTexture,\n    ) -> Result<(), crate::SurfaceError> {\n'
-            + span('        autoreleasepool(|_| {\n', "hal_present"),
+            '        #[cfg(target_os = "macos")]\n'
+            '        let _timeline = frame_timeline::span(true, "hal_present");\n'
+            '        #[cfg(target_os = "macos")]\n'
+            '        {\n'
+            '            let _callback = frame_timeline::span(true, "hal_register_drawable_callback");\n'
+            '            drawable_presentations::record_drawable(&texture.drawable);\n'
+            '        }\n'
+            '        autoreleasepool(|_| {\n',
         ),
         (
             '            let command_buffer = self.shared.raw.commandBuffer().unwrap();\n'
@@ -235,9 +266,21 @@ mod frame_timeline {
 }
 
 #[cfg(target_os = "macos")]
+mod drawable_presentations {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/arcforge_drawable_presentations.rs"));
+}
+
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use drawable_presentations::root_present as arcforge_root_present;
+
+#[cfg(target_os = "macos")]
 #[doc(hidden)]
 pub fn flush_arcforge_frame_timeline() {
     frame_timeline::flush("metal-hal");
+    if let Err(error) = drawable_presentations::flush() {
+        std::eprintln!("ArcForge drawable presentations: {error}");
+    }
 }
 """)
     instrument(hal, "src/metal/surface.rs", [

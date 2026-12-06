@@ -362,22 +362,6 @@ func sampleTransition(_ pane: Pane, opened: Bool, initial: [Double], point: CGPo
                       endpointDeliveredMs: (endpoint.received - start) * 1000)
 }
 
-struct ClockPair: Codable {
-    let hostSeconds: Double
-    let unixNanoseconds: Int64
-    let bracketNanoseconds: Double
-}
-
-func clockPair() -> ClockPair {
-    (0..<12).map { _ in
-        let first = hostSeconds()
-        let unix = Int64(Date().timeIntervalSince1970 * 1e9)
-        let second = hostSeconds()
-        return ClockPair(hostSeconds: (first + second) / 2, unixNanoseconds: unix,
-                         bracketNanoseconds: (second - first) * 1e9)
-    }.min { $0.bracketNanoseconds < $1.bracketNanoseconds }!
-}
-
 func closeApp(_ app: Process) {
     guard app.isRunning else { return }
     if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
@@ -400,7 +384,7 @@ func closeApp(_ app: Process) {
 
 struct MotionReport: Codable {
     let sourceCommit: String
-    let hostClockCalibration: [ClockPair]
+    let clock: String
     let operatingSystem: String
     let scale: CGFloat
     let sizePoints: [Double]
@@ -443,7 +427,6 @@ struct EmptyMotionReplay {
         let app = Process()
         app.executableURL = URL(fileURLWithPath: arguments[1])
         app.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
-        let startedClock = clockPair()
         try app.run()
         defer { closeApp(app) }
         let (_, windowID, _) = try windowFrame(for: app, size: size, display: display)
@@ -478,7 +461,7 @@ struct EmptyMotionReplay {
         var transitions = [Transition]()
         var issues = [String]()
         defer {
-            let report = MotionReport(sourceCommit: source, hostClockCalibration: [startedClock, clockPair()],
+            let report = MotionReport(sourceCommit: source, clock: "macos-host",
                                       operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
                                       scale: displayScale ?? 0, sizePoints: [frame.width, frame.height],
                                       reduceMotion: reduced, transitions: transitions, issues: issues, frames: observer.snapshot)
