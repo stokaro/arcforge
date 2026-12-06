@@ -19,6 +19,9 @@ use crate::archive::{
     extract_archive_with,
 };
 
+mod editor;
+pub use editor::{EditorCopy, EditorVersion};
+
 pub(super) const RECORD_FILE: &str = "copy.json";
 pub(super) const PAYLOAD_DIR: &str = "entry";
 
@@ -332,11 +335,6 @@ pub(super) fn observe(dir: &Dir, relative: &Path, hash: bool) -> io::Result<Writ
             "the temporary copy is not a regular file",
         ));
     }
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX));
     let size = metadata.len();
     let sha256 = if hash && size <= HASH_LIMIT {
         Some(sha256(&file)?)
@@ -345,10 +343,18 @@ pub(super) fn observe(dir: &Dir, relative: &Path, hash: bool) -> io::Result<Writ
     };
     Ok(Written {
         size,
-        modified,
+        modified: modified_nanos(&metadata),
         identity: identity(&file, &metadata),
         sha256,
     })
+}
+
+fn modified_nanos(metadata: &std::fs::Metadata) -> Option<u64> {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX))
 }
 
 #[cfg(unix)]

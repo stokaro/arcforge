@@ -53,7 +53,8 @@ mod session;
 mod tests;
 
 pub use copy::{
-    CopyOrigin, CopyState, Released, RemoveFailure, Sensitivity, TemporaryCopy, Unkept, Unremoved,
+    CopyOrigin, CopyState, EditorCopy, EditorVersion, Released, RemoveFailure, Sensitivity,
+    TemporaryCopy, Unkept, Unremoved,
 };
 pub use folder::{PrivateFolder, end_process_session, process_session};
 pub(in crate::archive) use save::journal_session;
