@@ -696,6 +696,167 @@ fn a_keyboard_menu_for_a_selected_row_out_of_view_opens_at_the_top_of_the_list()
 }
 
 #[test]
+fn keyboard_context_menu_targets_the_focused_files_row() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    workspace.show_sidebar = true;
+    workspace.favorites_rows = vec![
+        FavoritesRow {
+            root_id: egui::Id::NULL,
+            path: fixture.path.parent().unwrap().to_owned(),
+            label: "Sample Folder".into(),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: true,
+                count: Some(1),
+            },
+            status: None,
+        },
+        FavoritesRow {
+            root_id: egui::Id::NULL,
+            path: fixture.path.clone(),
+            label: "Sample Archive".into(),
+            depth: 1,
+            kind: FavoritesRowKind::Archive,
+            status: None,
+        },
+    ];
+    let alias_id = egui::Id::unique("alias location");
+    let mut alias_rows = workspace.favorites_rows.clone();
+    alias_rows[0].label = "Alias Folder".into();
+    for row in &mut alias_rows {
+        row.root_id = alias_id;
+    }
+    workspace.favorites_rows.extend(alias_rows);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let generation = workspace.generation;
+    let size = egui::vec2(1280.0, 620.0);
+    let initial = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let nodes = initial.platform_output.accesskit_update.unwrap().nodes;
+    let archive_ids: Vec<_> = nodes
+        .iter()
+        .filter(|(_, node)| {
+            node.role() == egui::accesskit::Role::ListBoxOption
+                && node.label() == Some("Sample Archive")
+        })
+        .map(|(id, node)| {
+            if cfg!(target_os = "macos") {
+                assert_eq!(node.toggled(), None, "a toggle masks the name in AppKit");
+                assert_eq!(
+                    node.is_selected(),
+                    None,
+                    "AppKit turns AX selection into a click"
+                );
+            }
+            id
+        })
+        .collect();
+    assert_eq!(archive_ids.len(), 2);
+    assert_ne!(archive_ids[0], archive_ids[1]);
+
+    for (frame, label, title, key, modifiers) in [
+        (
+            2,
+            "Sample Folder",
+            "Show Archive Count",
+            egui::Key::F10,
+            egui::Modifiers::SHIFT,
+        ),
+        (
+            5,
+            "Sample Archive",
+            "Show Archive Info",
+            egui::Key::Menu,
+            egui::Modifiers::NONE,
+        ),
+    ] {
+        let (row, _) = nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::ListBoxOption && node.label() == Some(label)
+            })
+            .expect("rendered Files row");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Focus,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    target_node: *row,
+                    data: None,
+                },
+            )],
+        );
+        let focused = context
+            .memory(|memory| memory.focused())
+            .expect("focused Files row");
+        assert_eq!(focused.accesskit_id(), *row);
+        // A refresh can move the focused row before the shortcut arrives.
+        workspace.favorites_rows.rotate_left(1);
+        native_workspace_frame_with(
+            &context,
+            &mut workspace,
+            size,
+            frame + 1,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            modifiers,
+        );
+
+        let menu = workspace
+            .take_context_menu()
+            .expect("keyboard menu for Files row");
+        let item = menu.entries.iter().position(|entry| {
+            matches!(entry, MenuEntry::Item { title: entry_title, enabled: true, .. } if *entry_title == shown(title))
+        }).expect("focused Files row action");
+        assert_eq!(workspace.selection_count(), 1);
+        workspace.answer_context_menu((key == egui::Key::Menu).then_some(item), &context);
+        assert_eq!(context.memory(|memory| memory.focused()), Some(focused));
+        assert_eq!(workspace.generation, generation);
+        assert_eq!(
+            workspace.selection_count(),
+            usize::from(key != egui::Key::Menu)
+        );
+    }
+
+    // In the drawn menu, Return chooses Reveal. It must not also invoke
+    // the focused archive row's default action and clear its selection.
+    workspace.set_native_context_menus(false);
+    workspace.set_desktop(Arc::new(super::open_failure::Shown::default()));
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    for (frame, key) in [(8, egui::Key::Menu), (9, egui::Key::Enter)] {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(workspace.drawn_menu_open(), key == egui::Key::Menu);
+        assert_eq!(workspace.selection_count(), 1);
+    }
+}
+
+#[test]
 fn shift_f10_and_the_menu_key_open_the_row_menu_for_the_selection_off_macos() {
     for (key, modifiers) in [
         (egui::Key::F10, egui::Modifiers::SHIFT),
@@ -1462,13 +1623,14 @@ fn every_windows_menu_is_in_sentence_case() {
     ];
     for (path, kind) in rows {
         let row = crate::FavoritesRow {
+            root_id: egui::Id::NULL,
             path,
             label: String::new(),
             depth: 0,
             kind,
             status: None,
         };
-        workspace.open_files_context_menu(row, egui::Pos2::ZERO, &context);
+        workspace.open_files_context_menu(row, egui::Pos2::ZERO, &context, None);
         menus.push(
             workspace
                 .take_context_menu()

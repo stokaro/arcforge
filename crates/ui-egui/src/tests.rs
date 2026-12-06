@@ -2554,6 +2554,7 @@ fn clicking_the_open_archive_in_files_clears_the_selection_without_reopening() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.favorites_rows = vec![FavoritesRow {
+        root_id: egui::Id::NULL,
         path: fixture.path.clone(),
         label: "Opened ZIP".into(),
         depth: 0,
@@ -2595,6 +2596,7 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
     workspace.show_inspector = false;
     workspace.favorites_rows = vec![
         FavoritesRow {
+            root_id: egui::Id::NULL,
             path: fixture.path.parent().unwrap().to_owned(),
             label: "Sample Folder".into(),
             depth: 0,
@@ -2605,6 +2607,7 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
             status: None,
         },
         FavoritesRow {
+            root_id: egui::Id::NULL,
             path: fixture.path.clone(),
             label: "Sample Archive".into(),
             depth: 1,
@@ -7387,6 +7390,7 @@ fn macos_sidebars_stop_at_both_ends_under_trackpad_momentum() {
     finish_job(&mut workspace);
     workspace.favorites_rows = (0..100)
         .map(|index| FavoritesRow {
+            root_id: egui::Id::NULL,
             path: PathBuf::from(format!("place-{index:02}")),
             label: format!("Place {index:02}"),
             depth: 0,
@@ -7883,6 +7887,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
         let mut workspace = ArchiveWorkspace {
             favorites_rows: vec![
                 FavoritesRow {
+                    root_id: egui::Id::NULL,
                     path: PathBuf::from("Downloads"),
                     label: "Downloads".into(),
                     depth: 0,
@@ -7893,6 +7898,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
                     status: None,
                 },
                 FavoritesRow {
+                    root_id: egui::Id::NULL,
                     path: PathBuf::from("Downloads/nested"),
                     label: "Nested folder".into(),
                     depth: 8,
@@ -8016,6 +8022,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
     let mut workspace = ArchiveWorkspace {
         favorites_rows: vec![
             FavoritesRow {
+                root_id: egui::Id::NULL,
                 path: PathBuf::from("Home"),
                 label: "Home".into(),
                 depth: 0,
@@ -8026,6 +8033,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
                 status: None,
             },
             FavoritesRow {
+                root_id: egui::Id::NULL,
                 path: PathBuf::from("Home/Documents and downloads"),
                 label: "Documents and downloads".into(),
                 depth: 8,
@@ -10541,6 +10549,7 @@ fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
     let name = "Very long archive name inside a deeply nested folder, including its extension.zip";
     let size = egui::vec2(1280.0, 650.0);
     let location = |name: &str, depth| FavoritesRow {
+        root_id: egui::Id::NULL,
         path: PathBuf::from(name),
         label: name.to_owned(),
         depth,
@@ -10585,6 +10594,7 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
     let checking = filesystem::PlaceStatus::Checking.detail().unwrap();
     let missing = filesystem::PlaceStatus::Missing.detail().unwrap();
     let folder = |label: &str, status: &str| FavoritesRow {
+        root_id: egui::Id::NULL,
         path: PathBuf::from(label),
         label: label.to_owned(),
         depth: 0,
@@ -10601,6 +10611,7 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
             folder("Atlas", checking),
             folder("Birch", missing),
             FavoritesRow {
+                root_id: egui::Id::NULL,
                 path: PathBuf::from("Long example archive.zip"),
                 label: "Long example archive inside many nested folders.zip".into(),
                 depth: 7,
