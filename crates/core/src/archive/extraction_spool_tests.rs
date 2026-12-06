@@ -781,6 +781,57 @@ fn a_failure_after_the_review_removes_the_stage() {
     }
 }
 
+/// A file the read staged is not written until it is moved into place:
+/// a run that stops before the move reports nothing written, so the
+/// desktop can still ask for memory and say nothing was written, and one
+/// that stops after it reports the moved file (#579).
+#[test]
+fn a_staged_file_counts_as_written_once_it_is_moved() {
+    for kind in KINDS {
+        for (stop_at, written) in [("Notes/a.txt", false), ("Notes/plain", true)] {
+            let folder = Folder::new();
+            let path = archive(&folder, kind);
+            let output = folder.path("out");
+            fs::create_dir_all(output.join("Notes")).unwrap();
+            let stages = Stages::new(&folder, &output, Placement::ExistingDirectory);
+            let snapshot = open(&path);
+            let stop = id(&snapshot, stop_at);
+            let report = super::super::extract_impl(
+                &snapshot,
+                &ExtractionSelection::All,
+                &output,
+                &options(AppleDoubleChoice::Skip, Placement::ExistingDirectory),
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+                Some(&|stage| match stage {
+                    super::super::TestStage::BeforeEntry(entry) if entry == stop => {
+                        Err(std::io::Error::other("fixture failure"))
+                    }
+                    _ => Ok(()),
+                }),
+            )
+            .unwrap();
+            let case = format!("{kind:?} stopped at {stop_at}");
+            assert_eq!(report.status, ExtractionStatus::Failed, "{case}");
+            assert!(!report.destination_created, "{case}");
+            assert_eq!(report.directories_created, 0, "{case}");
+            assert_eq!(report.links_created, 0, "{case}");
+            assert!(report.incomplete.is_none(), "{case}");
+            if written {
+                assert_eq!(report.files_written, 1, "{case}");
+                assert_eq!(report.bytes_written, BIG as u64, "{case}");
+                assert_eq!(fs::read(output.join("Notes/a.txt")).unwrap(), big());
+            } else {
+                assert_eq!(report.files_written, 0, "{case}");
+                assert_eq!(report.bytes_written, 0, "{case}");
+                assert!(!output.join("Notes/a.txt").exists(), "{case}");
+            }
+            assert_eq!(stages.listed(), Vec::<String>::new(), "{case}");
+        }
+    }
+}
+
 #[test]
 fn changed_options_let_the_held_read_go() {
     for kind in KINDS {

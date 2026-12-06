@@ -1319,3 +1319,105 @@ fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
         ["Extraction complete"]
     );
 }
+
+/// An extraction that stopped for memory before it wrote anything asks in
+/// the memory alert alone: no extraction report is drawn or presented
+/// beside it, and Cancel closes the sheet without one (#579).
+#[test]
+fn an_extraction_stopped_for_memory_shows_no_report_beside_the_memory_alert() {
+    use arcforge_core::archive::MemoryLimit;
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let (worker, tasks, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert);
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    start_default_extraction(&mut workspace, &context);
+    let task = tasks.try_recv().unwrap();
+    assert!(matches!(task.task, Task::Extract { .. }));
+    workspace.apply(Reply {
+        ticket: task.ticket,
+        result: Err(ArchiveError::MemoryNeeded {
+            needed: 2 * GIB,
+            limit: MemoryLimit::Available { bytes: GIB },
+        }),
+    });
+    assert!(workspace.memory_prompt_on_screen());
+    let text = frame(&mut workspace);
+    assert!(!text.contains("Could not extract"), "{text}");
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let questions: Vec<String> = alerts
+        .borrow()
+        .iter()
+        .map(|alert| alert.question.clone())
+        .collect();
+    assert_eq!(questions, ["Allow ArcForge to use 2 GiB of memory?"]);
+    assert!(!workspace.extraction.open);
+    assert_eq!(
+        workspace.status,
+        "Nothing was written: decoding needs 2 GiB of memory."
+    );
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+}
+
+/// An extraction that stopped for memory after it wrote part of its output
+/// does not ask: the extraction report says it failed, keeps what was
+/// written and names the amount (#579).
+#[test]
+fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
+    use arcforge_core::archive::MemoryLimit;
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let (worker, tasks, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    workspace.review_extraction_parent(ExtractionScope::All, parent, false);
+    start_default_extraction(&mut workspace, &context);
+    let task = tasks.try_recv().unwrap();
+    let mut partial = super::extraction_report(ExtractionStatus::Failed);
+    partial.completed_entries.clear();
+    partial.error = Some(ArchiveError::MemoryNeeded {
+        needed: 2 * GIB,
+        limit: MemoryLimit::Available { bytes: GIB },
+    });
+    workspace.apply(Reply {
+        ticket: task.ticket,
+        result: Ok(Completed::Extraction(partial)),
+    });
+    assert!(!workspace.memory_prompt_on_screen());
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alerts = alerts.borrow();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].question, "Extraction failed");
+    assert!(
+        alerts[0]
+            .detail
+            .contains("decoding needs 2 GiB of memory, and 1 GiB is available now"),
+        "{}",
+        alerts[0].detail
+    );
+    assert!(
+        alerts[0].detail.contains("The new directory is retained."),
+        "{}",
+        alerts[0].detail
+    );
+}

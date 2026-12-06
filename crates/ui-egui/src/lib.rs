@@ -9909,9 +9909,12 @@ impl ArchiveWorkspace {
     }
 
     fn extraction_window(&mut self, context: &egui::Context) {
+        // An extraction that stopped for memory is not finished while the
+        // memory alert asks whether it may go on.
         if !self.extraction.open
             || self.extraction.metadata_review.is_some()
             || self.extraction_native_report_pending()
+            || self.memory_prompt_on_screen()
         {
             return;
         }

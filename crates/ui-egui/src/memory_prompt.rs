@@ -14,11 +14,14 @@
 //! archive asks in its own open-failure alert with Open Anyway, and the
 //! document that opens keeps that agreement.
 //!
-//! Work that stops for memory after it wrote something, as when a later
-//! part of a stream needs more than the walk before it could see, reports
-//! the refusal with the amount and keeps what it wrote, as any failed
-//! extraction does, rather than asking: the alert's promise that nothing
-//! was written would not hold.
+//! An extraction that stops for memory before writing anything shows no
+//! report while the alert asks: Continue extracts again, and Cancel closes
+//! the extraction sheet with the amount on the status line. Work that
+//! stops for memory after it wrote something, as when a later part of a
+//! stream needs more than the walk before it could see, reports the
+//! refusal with the amount in the extraction report and keeps what it
+//! wrote, as any failed extraction does, rather than asking: the alert's
+//! promise that nothing was written would not hold.
 
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
@@ -190,6 +193,11 @@ impl ArchiveWorkspace {
                 )));
             }
             NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel => {
+                // The user declined an extraction that wrote nothing: no
+                // report follows the alert, and the sheet closes.
+                if matches!(prompt.resume, Resume::Extract) {
+                    self.close_extraction_sheet();
+                }
                 self.status = format!(
                     "Nothing was written: decoding needs {} of memory.",
                     memory_label(prompt.needed)
