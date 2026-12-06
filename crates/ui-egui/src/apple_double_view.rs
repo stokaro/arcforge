@@ -457,16 +457,17 @@ fn base_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// The Kind of an AppleDouble file: what its bytes were found to hold,
-/// and its extension's kind only once they are known not to be
-/// AppleDouble.
+/// The Kind of a file named like an AppleDouble file: the same for each
+/// one, whether or not its bytes have been read, so selecting one does not
+/// change its Kind or its place in a sort by Kind. Its File tab says what
+/// the bytes hold. Only bytes found not to be AppleDouble give the file its
+/// extension's kind.
 pub(super) fn kind(document: &PreparedDocument, entry: &ArchiveEntry) -> Option<&'static str> {
     if entry.is_directory {
         return None;
     }
     match document.snapshot.apple_double_member(entry.id)?.content {
         AppleDoubleContent::NotAppleDouble => None,
-        AppleDoubleContent::Metadata { .. } => Some("macOS metadata (AppleDouble)"),
         _ => Some("AppleDouble file"),
     }
 }

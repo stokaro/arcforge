@@ -2039,7 +2039,7 @@ mod tests {
             snapshot_id: "finder-zip".into(),
             selected_entry: "__MACOSX/Notes/._lonely.txt".into(),
             selection_count: 1,
-            kind: "macOS metadata (AppleDouble)".into(),
+            kind: "AppleDouble file".into(),
             member: "__MACOSX/Notes/._lonely.txt".into(),
             target: "missing",
             content: "metadata",

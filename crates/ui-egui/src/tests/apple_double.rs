@@ -210,7 +210,7 @@ fn an_item_shows_its_metadata_and_the_way_to_its_appledouble_file() {
     assert_eq!(workspace.selected, Some(member));
     let output = settle(&mut workspace, &context, member);
     for text in [
-        "macOS metadata (AppleDouble)",
+        "AppleDouble file",
         "Metadata for “a.txt”",
         "Show “a.txt”",
         "“TEXT”",
@@ -263,7 +263,7 @@ fn an_orphan_says_it_describes_no_item() {
         "No matching item",
         "Nothing named “Notes/lonely.txt” is in the archive. Extraction treats this file as an ordinary file.",
         "com.example.note",
-        "macOS metadata (AppleDouble)",
+        "AppleDouble file",
     ] {
         assert!(painted(&output, text), "{text}");
     }
@@ -694,7 +694,7 @@ fn the_metadata_capture_scenes_show_their_section_in_view() {
         &saved_copy,
     );
     assert!(!context.global_style().visuals.dark_mode);
-    assert_eq!(file.kind, "macOS metadata (AppleDouble)");
+    assert_eq!(file.kind, "AppleDouble file");
     assert_eq!(file.target, "entry");
     assert_eq!(
         file.layout.heading,

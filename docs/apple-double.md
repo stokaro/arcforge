@@ -255,9 +255,10 @@ The inspector shows what a member holds, decoded, in two places
   under the property card names the member, with **Show AppleDouble File**,
   and lists its metadata. An item with two members lists both and says
   that extraction applies neither.
-- On the member, the Kind is **macOS metadata (AppleDouble)** once its bytes
-  are verified and **AppleDouble file** before; a member whose bytes are not
-  AppleDouble keeps the kind of its extension and its preview. Its File tab
+- On the member, the Kind is **AppleDouble file** whether or not its bytes
+  have been read, so selecting it does not change its Kind; the File tab
+  says what the bytes hold. A member whose bytes are not AppleDouble keeps
+  the kind of its extension and its preview. Its File tab
   shows **Metadata for “name”** with **Show “name”**, or **No matching
   item**, or the members that compete with it, then the metadata. The Hex
   tab and the detached preview show its raw bytes, and Open and Open With

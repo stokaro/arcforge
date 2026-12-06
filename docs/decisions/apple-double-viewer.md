@@ -65,9 +65,14 @@ up to 30% of its height for the section, so its heading, source and summary
 show without scrolling at the default window size; the preview shrinks
 toward its floor to make room, and a longer section scrolls with the tab.
 
-**On the `._` file**, the Kind is **macOS metadata (AppleDouble)** once its
-bytes are verified, **AppleDouble file** before, and the extension's kind
-only when its bytes turn out not to be AppleDouble. The File tab, which for
+**On the `._` file**, the Kind is **AppleDouble file**, and the extension's
+kind only when its bytes turn out not to be AppleDouble. An earlier version
+said **macOS metadata (AppleDouble)** once the bytes were verified. The
+native captures showed why that was wrong: the Kind of the selected file
+changed while its unread siblings kept the old one, the longer label was cut
+off in the Kind column, and a sort by Kind moved the row. Finder never
+changes a Kind when an item is selected, and the File tab already says what
+the bytes hold. The File tab, which for
 any other file previews its content, shows the same groups under the
 heading **Metadata for “a.txt”** with **Show “a.txt”**; an orphan says
 **No matching item**, an ambiguous one names the other files. The Hex tab

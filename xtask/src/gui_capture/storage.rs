@@ -369,7 +369,7 @@ pub(super) fn validate_metadata_view(value: &Value, scene: &str) -> Result<()> {
         "103-appledouble-file" => (
             "__MACOSX/Notes/._a.txt",
             "__MACOSX/Notes/._a.txt",
-            "macOS metadata (AppleDouble)",
+            "AppleDouble file",
             "Metadata for “a.txt”",
             "entry",
             &A[..],
@@ -378,7 +378,7 @@ pub(super) fn validate_metadata_view(value: &Value, scene: &str) -> Result<()> {
         "104-appledouble-orphan" => (
             ORPHAN,
             ORPHAN,
-            "macOS metadata (AppleDouble)",
+            "AppleDouble file",
             "Metadata for “lonely.txt”",
             "missing",
             &A[..],
@@ -545,7 +545,7 @@ mod tests {
                 "103-appledouble-file" => (
                     "__MACOSX/Notes/._a.txt",
                     "__MACOSX/Notes/._a.txt",
-                    "macOS metadata (AppleDouble)",
+                    "AppleDouble file",
                     "Metadata for “a.txt”",
                     "entry",
                     json!(["com.apple.provenance", "com.example.note"]),
@@ -554,7 +554,7 @@ mod tests {
                 _ => (
                     ORPHAN,
                     ORPHAN,
-                    "macOS metadata (AppleDouble)",
+                    "AppleDouble file",
                     "Metadata for “lonely.txt”",
                     "missing",
                     json!(["com.apple.provenance", "com.example.note"]),
