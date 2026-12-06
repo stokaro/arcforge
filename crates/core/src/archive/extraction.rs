@@ -3567,7 +3567,6 @@ fn linux_relocated_stage_group(
     destination: &cap_std::fs::Metadata,
 ) -> io::Result<u32> {
     use cap_std::fs::MetadataExt;
-    use std::io::Read as _;
 
     use rustix::fs::{Mode, OFlags, fstat, fstatfs, openat};
 
@@ -3591,20 +3590,31 @@ fn linux_relocated_stage_group(
 
     // The local filesystem may use the parent group even without SGID.
     // Match the exact mount and inspect only its kernel-reported options.
-    const LIMIT: u64 = 4 * 1024 * 1024;
     let id = linux_mount_id(parent)?.to_string();
-    let mut mounts = Vec::new();
-    std::fs::File::open("/proc/self/mountinfo")?
-        .take(LIMIT + 1)
-        .read_to_end(&mut mounts)?;
-    if mounts.len() as u64 > LIMIT {
-        return Err(io::Error::other(
-            "the mount table exceeds the metadata limit",
-        ));
-    }
-    let inherits = linux_mount_inherits_group(&mounts, id.as_bytes())
+    let mounts = io::BufReader::new(std::fs::File::open("/proc/self/mountinfo")?);
+    let inherits = linux_mount_table_inherits_group(mounts, id.as_bytes())?
         .ok_or_else(|| io::Error::other("could not verify the destination mount's group policy"))?;
     Ok(if inherits { group } else { effective_group })
+}
+
+/// Whether the mount `id` in a mount table gives new files its parent's
+/// group, read a line at a time: a host with many mounts has a long table,
+/// and only the mount's own line matters.
+#[cfg(target_os = "linux")]
+fn linux_mount_table_inherits_group(
+    mut mounts: impl io::BufRead,
+    id: &[u8],
+) -> io::Result<Option<bool>> {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if mounts.read_until(b'\n', &mut line)? == 0 {
+            return Ok(None);
+        }
+        if line.split(|&byte| byte == b' ').next() == Some(id) {
+            return Ok(linux_mount_inherits_group(&line, id));
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
