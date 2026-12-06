@@ -58,8 +58,10 @@ each showed seven intermediate widths and reached their endpoints in
 This replay covers toggling from the toolbar with a loaded document.
 The [125 percent replay in light and dark](../desktop-marquee/README.md#windows-11-arm64-at-125-percent)
 also verifies the 12 toolbar transitions per appearance, both outside releases,
-and restoration of the system animation and display settings. Divider-drag
-measurements at this Windows scale remain open.
+and restoration of the system animation and display settings. The
+[held divider replay at the same scale](../sidebar-resize/README.md#windows-11-arm64-at-125-percent)
+covers collapse, reversal in the same press, and original-width restoration
+in the empty workspace.
 
 ## Files row labels during closure on GNOME Wayland
 
