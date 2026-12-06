@@ -4089,6 +4089,17 @@ enum Holder {
     Home(std::sync::Arc<StageHome>),
 }
 
+/// Whether a stage must take its destination folder's group and default
+/// ACL, which a file renamed out of it keeps.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Inherit {
+    Required,
+    /// Its files are checked before each rename, and copied where they
+    /// would not get what a file created in the destination gets.
+    IfAllowed,
+}
+
 /// A private folder for work whose result is renamed into a destination
 /// folder when complete. Methods that take `destination` take that folder,
 /// whichever folder holds the stage.
@@ -4126,13 +4137,16 @@ impl PrivateStage {
         // entries in a shared destination. A stage there could never be
         // removed safely, so it stays in a protected folder on the same
         // mount, and its contents move from there.
-        Self::in_home(destination, &home, prefix, homes)
+        Self::in_home(destination, &home, prefix, homes, Inherit::Required)
     }
 
     /// Make a stage for output renamed into `destination`, the folder at
     /// absolute `destination_path`, in a protected folder elsewhere on its
     /// mount, whatever that folder's protection: what it holds is not
-    /// output yet.
+    /// output yet. A stage that cannot take the folder's group or default
+    /// ACL, as when the folder's group is not one of this user's, is kept
+    /// without them; the caller then copies its files instead of renaming
+    /// them.
     fn outside(
         destination: &Dir,
         destination_path: &Path,
@@ -4140,7 +4154,7 @@ impl PrivateStage {
         homes: &StageHomes,
     ) -> Result<Self, StageError> {
         let home = homes.outside(destination, destination_path)?;
-        Self::in_home(destination, &home, prefix, homes)
+        Self::in_home(destination, &home, prefix, homes, Inherit::IfAllowed)
     }
 
     fn in_home(
@@ -4148,6 +4162,7 @@ impl PrivateStage {
         home: &std::sync::Arc<StageHome>,
         prefix: &str,
         homes: &StageHomes,
+        inherit: Inherit,
     ) -> Result<Self, StageError> {
         if !home.in_session() {
             homes.sweep_once(&home.dir);
@@ -4155,9 +4170,13 @@ impl PrivateStage {
         let holder = (&home.dir, home.path.as_path(), Holder::Home(home.clone()));
         let stage = Self::create(holder, destination, prefix)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if let Err(error) = stage.inherit_destination_policy(destination) {
+        if let Err(error) = stage.inherit_destination_policy(destination)
+            && inherit == Inherit::Required
+        {
             return Err(stage.setup_error(destination, error).into());
         }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let _ = inherit;
         if let Err(error) = stage.verify(destination) {
             return Err(stage.setup_error(destination, error).into());
         }

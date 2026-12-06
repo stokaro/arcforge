@@ -333,6 +333,45 @@ fn a_solid_archive_is_decoded_once_with_the_same_output() {
     }
 }
 
+/// A folder made in `/tmp` takes its group, wheel, which a user who is not
+/// root cannot give a stage. The staged files are then copied into place,
+/// and the archive is still decoded once.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_destination_whose_group_a_stage_cannot_take_is_decoded_once() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        let shared = Folder(PathBuf::from("/tmp").join(format!(
+            "arcforge-spool-group-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        )));
+        fs::create_dir(&shared.0).unwrap();
+        let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
+        let output = shared.path("out");
+        let (report, passes) = decodes(|| extract(&open(&path), &output, &options));
+        let report = report.unwrap();
+        assert_eq!(
+            (passes, report.status),
+            (1, ExtractionStatus::Completed),
+            "{kind:?}"
+        );
+        let separate = folder.path("separate");
+        let snapshot = open(&path);
+        read_members(&snapshot);
+        let expected = extract(&snapshot, &separate, &options).unwrap();
+        assert_eq!(tree(&output), tree(&separate), "{kind:?}");
+        assert_eq!(summary(&report), summary(&expected), "{kind:?}");
+        // Each file has the group a file created in the folder has.
+        use std::os::unix::fs::MetadataExt;
+        let group = fs::metadata(&output).unwrap().gid();
+        for name in ["Notes/a.txt", "Notes/plain", "zz-after.txt"] {
+            assert_eq!(fs::metadata(output.join(name)).unwrap().gid(), group);
+        }
+    }
+}
+
 /// Stages go in `home` instead of the system's folders while the value
 /// lives, so a test can see them.
 #[cfg(unix)]
@@ -580,8 +619,16 @@ fn conflicts_are_reviewed_and_resolved_on_the_held_stream() {
                 }
                 ConflictChoice::KeepBoth => {
                     assert_eq!(read("Notes/a.txt"), b"older");
-                    assert_eq!(read("Notes/a 2.txt"), big());
-                    assert_eq!(read("zz-after 2.txt"), b"after the members");
+                    // Finder's form on macOS, the file managers' elsewhere.
+                    let kept = |stem: &str| {
+                        if cfg!(target_os = "macos") {
+                            format!("{stem} 2.txt")
+                        } else {
+                            format!("{stem} (2).txt")
+                        }
+                    };
+                    assert_eq!(read(&kept("Notes/a")), big());
+                    assert_eq!(read(&kept("zz-after")), b"after the members");
                     assert_eq!(report.kept_both.len(), 2);
                 }
                 _ => {
