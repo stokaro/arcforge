@@ -2,6 +2,13 @@
 
 use arcforge_ui_egui::ArchiveWorkspace;
 
+pub(crate) fn discard_marked_text(frame: &eframe::Frame) {
+    #[cfg(target_os = "macos")]
+    arcforge_platform_macos::discard_marked_text(frame);
+    #[cfg(not(target_os = "macos"))]
+    let _ = frame;
+}
+
 pub(crate) fn install_file_icons(
     workspace: &mut ArchiveWorkspace,
     context: &eframe::egui::Context,

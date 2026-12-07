@@ -124,6 +124,24 @@ fn leaving_the_rename_field_does_not_stage_an_uncommitted_ime_candidate() {
     assert_eq!(entry_name(&workspace, 0), "notes.txt");
     assert!(!workspace.toolbar_state().dirty);
     assert_eq!(selected_folder(&workspace), Some("Docs/"));
+    assert!(workspace.take_inline_rename_ime_discard());
+    assert!(!workspace.take_inline_rename_ime_discard());
+
+    workspace.selected_folders.clear();
+    workspace.selected_entries.insert(0);
+    workspace.begin_inline_rename(&context);
+    native_workspace_frame(&context, &mut workspace, SIZE, 8, vec![preedit("")]);
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "notes.txt");
+    native_workspace_frame(&context, &mut workspace, SIZE, 9, vec![preedit("かな")]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        10,
+        vec![key(egui::Key::Escape)],
+    );
+    assert!(workspace.inline_rename.is_none());
+    assert!(workspace.take_inline_rename_ime_discard());
 }
 
 #[test]
