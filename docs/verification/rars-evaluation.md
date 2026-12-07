@@ -37,6 +37,8 @@ changes no writer, it reproduced them again the same day.
 At rars `927def83`, whose level 5 prices each block once and packs smaller
 (#403) and whose levels 3 and 4 write the same bytes, it reproduced them
 again on 7 December 2026.
+At rars `50c83466`, whose levels 2 and 4 take less CPU time on many threads
+and write the same bytes (#605), it reproduced them again the same day.
 
 ## How to reproduce
 
@@ -854,6 +856,13 @@ With 16 threads rars spends more CPU time than RAR at levels 2 (1.77
 times) and 4 (1.33 times), against 1.17 and 0.90 times on 6 threads, and
 more memory at level 3 (1.10 times) and solid level 3 (1.51 times). Sizes
 are the same on both machines.
+
+Levels 2 and 4 changed after this comparison and write the same bytes. At
+rars `50c83466`, on the Ryzen's 16 threads, they take 0.96 and 0.88 times
+RAR 7.23's CPU time, and 0.59 s and 1.73 s against RAR's 0.90 s and 2.60 s
+of wall time (#605). The
+[reference](../reference/rars.md#levels-2-and-4-on-many-threads) compares
+them with `927def83`.
 
 ## CI evidence
 
