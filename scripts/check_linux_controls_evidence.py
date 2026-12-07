@@ -49,7 +49,8 @@ with (output / "application.log").open("wb") as log:
         xdotool("key", "--clearmodifiers", "Escape", "Escape")
 
         shown = screen.wait("outline after Appearance", ("checksum.txt", "archive info"), exclude=("appearance",))
-        click(screen.label("checksum.txt", shown, (250, 125, 820, 420)))
+        file_position = screen.label("checksum.txt", shown, (250, 125, 820, 420))
+        click(file_position)
         selected = screen.wait("selection", ("checksum.txt", "abc"))
         click(screen.label("info", selected, (740, 100, 1450, 340)))
         inspector = screen.wait("checksum control", ("crc32", "archive metadata"))
@@ -77,11 +78,21 @@ with (output / "application.log").open("wb") as log:
         # The pointer is over the Files pane after dismissal. Avoid its tooltip
         # obscuring the selected row while observing the restored workspace.
         xdotool("mousemove", "1500", "950")
-        dismissed = screen.wait(
+        screen.wait(
             "catalog dismissed and file still selected", ("previewed 3 bytes", "archive metadata"),
             exclude=("command availability", "zip entry bytes in the cli"),
         )
-        screen.label("checksum.txt", dismissed, (360, 240, 650, 290))
+        # Sample the original file's row in the gap after the filename text.
+        # The OCR engine can misread white text on the blue selection fill.
+        x, y = file_position
+        pixel = f"p{{{x + 80},{y}}}"
+        channels = ",".join(f"%[fx:{pixel}.{channel}]" for channel in "rgb")
+        rgb = subprocess.check_output(
+            ["convert", str(screen.image), "-format", channels, "info:"], text=True, timeout=5,
+        )
+        red, green, blue = (float(channel) for channel in rgb.split(","))
+        assert blue > red + 0.35 and blue > green + 0.2, "The original file lost its blue selection fill"
+        report["selected_row_highlight_after_escape"] = True
         capture("05-command-availability-dismissed")
         report["command_catalog_scrolled_to_end"] = True
         report["command_catalog_dismissed_with_escape"] = True
