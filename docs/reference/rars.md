@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`927def831790f7b82db328b7fd324847e663ffc0`](https://github.com/stokaro/rars/commit/927def831790f7b82db328b7fd324847e663ffc0), the head of the `arcforge` branch of stokaro/rars since 6 December 2026 and the fork's tag `arcforge-927def83`; the crate builds as `0.13.2+arcforge` |
+| Pinned commit | [`50c8346677e2220990f05e670b16ccf33d6835b6`](https://github.com/stokaro/rars/commit/50c8346677e2220990f05e670b16ccf33d6835b6), the head of the `arcforge` branch of stokaro/rars since 7 December 2026 and the fork's tag `arcforge-50c83466`; the crate builds as `0.13.2+arcforge` |
 | Upstream base | [`b709d091b5df83caf2952abfb6ae527c7a20defe`](https://github.com/bitplane/rars/commit/b709d091b5df83caf2952abfb6ae527c7a20defe), 5 December 2026 (the merge of bitplane/rars#1099), upstream `master` |
-| Before | `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -276,17 +276,20 @@ d3cb550d), so the branch's commit now holds only the settings:
   `TreeMatchFinder::matches_side_by_side`). Fewer than three threads, or a
   budget without room for the up to 19 MiB the search holds ahead, keep a
   job a run. This is the branch's own commit; see the branch's
-  `ARCFORGE.md` for the table by corpus and thread count.
+  `ARCFORGE.md` for the table by corpus and thread count. Level 4 searches
+  the same way since #605; see
+  [Levels 2 and 4 on many threads](#levels-2-and-4-on-many-threads).
 - A member coded in runs whose jobs do not fit the room left in a wave
   waits for the next wave where opening it now would leave the group's
   last job alone in the last wave, and that job holds at least half a
   whole job. A wave lasts as long as its longest job, and a parse that
   prices each block once leaves the other threads idle beside a lone job.
-  This applies to levels 3 and 4, and to level 5 on two threads. On #403's
-  bench level 4 codes the tree in 0.96 of the time on two threads and
-  0.89 on five; elsewhere it does not fire. Where it fires, peak memory
-  moves with the jobs that share a wave: 16% more for level 4 on the tree
-  on two threads, 23% less on five.
+  This applies to level 3, and to levels 4 and 5 on two threads; from
+  three threads on they search such a member side by side. On #403's
+  bench level 4 codes the tree in 0.96 of the time on two threads (and
+  coded it in 0.89 on five before it searched side by side); elsewhere it
+  does not fire. Where it fires, peak memory moves with the jobs that
+  share a wave: 16% more for level 4 on the tree on two threads.
 - Before a stretch is searched side by side, level 5 copies the tree links
   the stretch overwrites as up to two runs instead of slot by slot. The
   search finds the same matches.
@@ -325,7 +328,10 @@ predate the lazy level 3; levels 4 and 5 write the same bytes since. At
 `927def83`, the [final comparison](../verification/rars-evaluation.md#final-comparison-with-rar-723)
 has every level within 1.2 times RAR 7.23's wall time on 6 and 16 threads,
 and non-solid level 3 at 0.81 to 0.82 times its CPU time, 1.35 percent
-smaller (#603).
+smaller (#603). Levels 2 and 4 took 1.77 and 1.33 times RAR's CPU time on
+16 threads there; at `50c83466` they take 0.96 and 0.88 times it and write
+the same bytes (#605, see
+[Levels 2 and 4 on many threads](#levels-2-and-4-on-many-threads)).
 
 Against the previous pin, `56a1b6c3`, level 5 takes 0.69 to 0.97 of its
 wall time and 0.70 to 0.96 of its CPU time on every corpus at 1 to 6
@@ -1195,6 +1201,74 @@ all zero, are left after a record. Only the test changes.
   `master` at 9e128d66 failed 4 times and the fix none.
 - Fork commit: [`f340b13e`](https://github.com/stokaro/rars/commit/f340b13ee3e025def4fd9446e7ddb0fba00cd4c1), "tests: Parse quick-open records up to the padding, not past trailing zeros" (first pinned as `c55ac970` on `arcforge-56a1b6c3`).
 - Upstream: offered upstream as bitplane/rars#1117.
+
+### Levels 2 and 4 on many threads
+
+In the [final comparison with RAR 7.23](../verification/rars-evaluation.md#final-comparison-with-rar-723),
+levels 2 and 4 on 16 threads took 1.77 and 1.33 times RAR's CPU time on the
+tree, against 1.17 and 0.90 times on 6 threads (#605). Two commits bring
+both under RAR's CPU time on 16 threads. Neither changes what a level
+writes.
+
+Level 2 did the same work on any number of threads but waited longer for
+memory. Each of up to sixteen jobs walked hash chains through 4 MiB of
+links of its own, and the 6.5 MiB a job holds did not fit the Ryzen's
+16 MiB L3: on 16 MiB of x86 code, one thread retired 16.9 G instructions at
+1.60 a cycle, and sixteen threads 17.3 G at 0.40. Level 2 now reads each
+bucket's eight newest positions from one 32-byte row (`MatchRows`), with
+four more bits of each position's hash in its slot, and skips a candidate
+whose bits differ without reading its bytes. A row holds the chain's first
+eight candidates in the chain's order, and the parse takes no match shorter
+than four bytes, so it finds the same matches. Rows take 4 MiB, the chains
+4.5 MiB at level 2's 1 MiB window, and only level 2's lazy parse uses them.
+
+Level 4 coded a member longer than 4 MiB in a job a run, and each job but
+the member's first seeded a binary tree over its 4 MiB dictionary: no seeds
+on one thread, four on six and ten on sixteen. From three threads on it now
+searches such a member side by side in one job, as level 5 does (see
+[Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5)).
+
+Against `927def83`, on the tree, as medians of per-round ratios of runs
+taken in turn, in Docker on Linux x86_64 in ArcForge's release profile,
+with a byte copy of `927def83`'s build as the A/A control (wall time / CPU
+time / peak RSS):
+
+| | Ryzen 7 8840HS, 16 threads, 12 rounds | Xeon E-2276G, 6 CPUs, 10 rounds |
+| --- | --- | --- |
+| A/A control, every level | 0.97–1.02 / 1.00–1.02 / 1.00 | 0.97–1.06 / 0.98–1.05 / 1.00–1.01 |
+| m1, m3, m5 and solid m3 | 0.99–1.00 / 0.98–1.00 / 1.00 | 0.98–1.04 / 0.97–1.02 / 0.99–1.01 |
+| m2 | 0.62 / 0.54 / 0.96 | 0.63 / 0.59 / 0.96 |
+| m4 | 0.76 / 0.68 / 0.43 | 0.94 / 0.90 / 0.54 |
+
+Over 20 rounds, level 4 took 1.00 / 0.96 / 0.53 on six threads of the Ryzen
+and 0.99 / 0.92 / 0.54 on the Xeon. On the Ryzen's 16 threads, level 2 now
+takes 0.59 s and 6.1 CPU s against RAR 7.23's 0.90 s and 6.4 CPU s, and
+level 4 1.73 s and 18.3 CPU s against 2.60 s and 20.7 CPU s: 0.96 and 0.88
+times RAR's CPU time. From one to sixteen threads, level 2 takes 0.48 to
+0.96 times RAR's CPU time and level 4 0.48 to 0.88 times (3 rounds each).
+Each run started with other work on the host below one CPU on the Ryzen and
+below one and a half on the Xeon. The archives are byte for byte
+`927def83`'s at every level on both machines, and UnRAR 7.23 tests them.
+On four threads, which the pin's comparison does not cover, level 4 took
+0.95 of `927def83`'s wall time and 1.02 of its CPU time on the Ryzen, and
+0.94 and 1.00 on the Xeon (3 rounds each).
+
+- Files: `src/codec/match_rows.rs`, `src/codec/match_finder.rs`,
+  `src/codec/rar50/encoder.rs`, `src/codec/rar50/long_chains.rs`,
+  `src/rar50/write/compress.rs`, `src/rar50/write/filter_policy.rs`.
+- Tests: in the branch,
+  `rows_hold_the_newest_positions_of_each_chain_in_chain_order` in
+  `src/codec/match_rows.rs`; `the_lazy_parse_codes_the_same_over_rows_as_over_chains`
+  (calls, words, binary data and noise) and
+  `only_the_lazy_parse_over_short_chains_alone_walks_rows` in
+  `src/codec/rar50/long_chains_tests.rs`;
+  `level_four_searches_a_member_in_runs_side_by_side_alike_on_any_thread_count`
+  in `src/rar50/write/compress.rs`.
+- Evaluation: the [evaluation](../verification/rars-evaluation.md) checks
+  its recorded results again at this commit.
+- Issue: #605.
+- Fork commits: [`fa9d71ed`](https://github.com/stokaro/rars/commit/fa9d71ed2e4e6aa90aac94722bdf989e8a9a3791), "rar50: Search a level 4 member in runs side by side in one job", and [`e86b8830`](https://github.com/stokaro/rars/commit/e86b88305461886c6166657a797628413da3742a), "codec: Walk level 2's chains as rows of their newest positions" (first written as `35a3a7bd` and `e905e33d` on the fork's `perf/mt-levels-2-4-605` branch).
+- Upstream: not offered.
 
 ## Retired modifications
 
