@@ -6,6 +6,7 @@ import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
+import Vision
 
 func output(_ value: [String: Any]) {
     let bytes = try! JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
@@ -315,6 +316,7 @@ func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
     }
 
     let directory = URL(fileURLWithPath: screenshot).deletingLastPathComponent()
+    let speechDeadline = ProcessInfo.processInfo.systemUptime + 8.5
     var record: [String: Any] = [
         "process_id": pid,
         "voiceover_started": false,
@@ -380,121 +382,158 @@ func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
             _ = focusArcForge()
         }
     }
-    guard focusArcForge() else {
-        record["reason"] = "The observed ArcForge dialog did not regain keyboard focus."
-        return
-    }
-    record["focused_application_verified"] = true
 
     func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
     }
-    let accessibilityApp = AXUIElementCreateApplication(pid)
-    func keyboardFocus() -> [String: String] {
-        let focusedElementKey = kAXFocusedUIElementAttribute as String
-        var sources = [("application", accessibilityApp)]
-        sources.insert(("system", AXUIElementCreateSystemWide()), at: 0)
-        var focus = [String: String]()
-        for (source, root) in sources {
-            guard let element = attribute(root, focusedElementKey),
-                  CFGetTypeID(element) == AXUIElementGetTypeID() else {
-                continue
-            }
-            let focused = element as! AXUIElement
-            var owner: pid_t = 0
-            guard AXUIElementGetPid(focused, &owner) == .success, owner == pid else { continue }
-            let role = attribute(focused, kAXRoleAttribute as String) as? String ?? ""
-            let title = attribute(focused, kAXTitleAttribute as String) as? String ?? ""
-            focus = ["source": source, "role": role, "title": title]
-            if verifiesCancel(focus) { return focus }
+    func descendants(_ root: AXUIElement) -> [AXUIElement] {
+        var nodes = [root]
+        for index in 0..<128 {
+            guard index < nodes.count else { break }
+            let children = attribute(nodes[index], kAXChildrenAttribute as String) as? [AXUIElement] ?? []
+            nodes += children.prefix(max(0, 128 - nodes.count))
         }
-        return focus
+        return nodes
     }
-    func verifiesCancel(_ focus: [String: String]) -> Bool {
-        focus["role"] == (kAXButtonRole as String) && focus["title"] == "Cancel Extraction"
+    func title(_ element: AXUIElement) -> String {
+        attribute(element, kAXTitleAttribute as String) as? String ?? ""
     }
-    func focusWithTab() -> [String: String] {
-        var focus = keyboardFocus()
-        for _ in 0..<3 {
-            guard !verifiesCancel(focus), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+    func role(_ element: AXUIElement) -> String {
+        attribute(element, kAXRoleAttribute as String) as? String ?? ""
+    }
+
+    // Apple's documented Return action dismisses the welcome dialog and enables
+    // VoiceOver. Interact only with an affirmative button in VoiceOver itself.
+    let voiceAccessibility = AXUIElementCreateApplication(voiceOver.processIdentifier)
+    AXUIElementSetMessagingTimeout(voiceAccessibility, 0.5)
+    let welcomeButtons = Set(["Use VoiceOver", "Turn On VoiceOver", "Continue Using VoiceOver"])
+    let welcomeStart = Date()
+    while Date().timeIntervalSince(welcomeStart) < 1.5 {
+        let windows = attribute(voiceAccessibility, kAXWindowsAttribute as String) as? [AXUIElement] ?? []
+        if let allow = windows.flatMap(descendants).first(where: {
+            role($0) == (kAXButtonRole as String) && welcomeButtons.contains(title($0))
+        }) {
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(allow, &owner) == .success, owner == voiceOver.processIdentifier else {
                 break
             }
-            press(48, with: []) // Tab moves through the sheet's keyboard targets.
-            wait(0.18)
-            focus = keyboardFocus()
+            record["welcome_button"] = title(allow)
+            record["welcome_dismissed"] = AXUIElementPerformAction(allow, kAXPressAction as CFString) == .success
+            wait(0.35)
+            break
         }
-        return focus
+        wait(0.12)
     }
-    var toggledKeyboardNavigation = false
-    defer {
-        if toggledKeyboardNavigation, focusArcForge() {
-            press(98, with: [.maskControl, .maskSecondaryFn])
-        }
+    guard focusArcForge() else {
+        record["reason"] = "Could not return from VoiceOver to the observed ArcForge dialog."
+        return
     }
-    record["initial_keyboard_focus"] = keyboardFocus()
-    var focus = focusWithTab()
-    record["keyboard_focus_after_tab"] = focus
-    if !verifiesCancel(focus), focusArcForge() {
-        // Control-F7 toggles whether Tab can reach all controls. Restore it
-        // before leaving the disposable hosted desktop.
-        press(98, with: [.maskControl, .maskSecondaryFn])
-        toggledKeyboardNavigation = true
-        wait(0.3)
-        focus = focusWithTab()
-    }
-    record["keyboard_focus_verified"] = verifiesCancel(focus)
-    record["focused_control"] = focus
+    record["focused_application_verified"] = true
 
-    func captionCandidates() -> [[String: Any]] {
+    func candidates() -> [[String: Any]] {
         let windows = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
         ) as? [[String: Any]] ?? []
         return windows.filter { window in
-            let owner = window[kCGWindowOwnerName as String] as? String ?? ""
-            let ownProcess = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == voiceOver.processIdentifier
-            guard ownProcess || owner.hasPrefix("VoiceOver"), let bounds = windowBounds(window) else {
-                return false
-            }
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == voiceOver.processIdentifier,
+                  let bounds = windowBounds(window) else { return false }
             return bounds.width >= 150 && bounds.height >= 20
         }
     }
-    let initialCaptions = captionCandidates()
-    record["initial_voiceover_windows"] = initialCaptions.count
-    if initialCaptions.isEmpty, focusArcForge() {
-        // VO-Command-F10 toggles the caption panel.
-        press(109, with: [.maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn])
-        wait(0.6)
-        record["voiceover_windows_after_caption_shortcut"] = captionCandidates().count
+    func readCaption() -> Bool {
+        let windows = candidates()
+        record["voiceover_visible_window_count"] = windows.count
+        for candidate in windows.prefix(3) {
+            guard ProcessInfo.processInfo.systemUptime < speechDeadline else { break }
+            guard let window = candidate[kCGWindowNumber as String] as? NSNumber,
+                  let bounds = windowBounds(candidate) else { continue }
+            let windowTitle = candidate[kCGWindowName as String] as? String ?? ""
+            let namedCaption = windowTitle.localizedCaseInsensitiveContains("caption")
+            guard namedCaption || bounds.width >= 3 * bounds.height else { continue }
+            let image = directory.appendingPathComponent("extraction-voiceover-candidate.png")
+            defer { try? FileManager.default.removeItem(at: image) }
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-l", window.stringValue, image.path]
+            guard (try? capture.run()) != nil else { continue }
+            while capture.isRunning && ProcessInfo.processInfo.systemUptime < speechDeadline {
+                wait(0.03)
+            }
+            if capture.isRunning {
+                capture.terminate()
+                continue
+            }
+            guard capture.terminationStatus == 0,
+                  let data = try? Data(contentsOf: image), let bitmap = NSBitmapImageRep(data: data),
+                  bitmap.pixelsHigh > 0 else { continue }
+            let ratio = Double(bitmap.pixelsWide) / Double(bitmap.pixelsHigh)
+            guard abs(ratio - bounds.width / bounds.height) < 0.15 else { continue }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            guard (try? VNImageRequestHandler(url: image).perform([request])) != nil else { continue }
+            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            guard text.range(of: #"Cancel\s+Extraction"#, options: [.caseInsensitive, .regularExpression]) != nil else {
+                continue
+            }
+            let caption = directory.appendingPathComponent("extraction-voiceover-caption.png")
+            guard (try? FileManager.default.moveItem(at: image, to: caption)) != nil else { continue }
+            record["caption_captured"] = true
+            record["cancel_caption_verified"] = true
+            record["button_role_in_caption"] = text.range(
+                of: #"\bbutton\b"#, options: [.caseInsensitive, .regularExpression]
+            ) != nil
+            record["caption_window_id"] = window.uint32Value
+            record["caption_window_title"] = windowTitle
+            record["caption_bounds"] = [bounds.width, bounds.height]
+            return true
+        }
+        return false
     }
-    guard focusArcForge() else {
-        record["reason"] = "ArcForge lost keyboard focus before VoiceOver read the sheet."
-        return
-    }
-    // VO-F4 reads the control with keyboard focus.
-    press(118, with: [.maskControl, .maskAlternate, .maskSecondaryFn])
-    wait(0.8)
-    let candidates = captionCandidates()
-    let named = candidates.filter { window in
+
+    let namedCaption = candidates().contains { window in
         let name = window[kCGWindowName as String] as? String ?? ""
         return name.localizedCaseInsensitiveContains("caption")
     }
-    let selected = named.first ?? candidates.first
-    guard let caption = selected, let window = caption[kCGWindowNumber as String] as? NSNumber else {
-        record["reason"] = "VoiceOver did not expose a visible caption window."
+    if !namedCaption {
+        // VO-Command-F10 toggles the caption panel.
+        press(109, with: [.maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn])
+        wait(0.4)
+    }
+    let voiceOverModifiers: CGEventFlags = [.maskControl, .maskAlternate]
+    // Tab can reach the Cancel button when keyboard navigation is enabled.
+    for _ in 0..<2 {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { break }
+        press(48, with: [])
+        wait(0.12)
+    }
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        record["reason"] = "VoiceOver took the foreground before the sheet could be read."
         return
     }
-    record["caption_window_id"] = window.uint32Value
-    record["caption_window_title"] = caption[kCGWindowName as String] as? String ?? ""
-    record["voiceover_windows"] = candidates.count
-    let image = directory.appendingPathComponent("extraction-voiceover-caption.png")
-    let capture = Process()
-    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "-o", "-l", window.stringValue, image.path]
-    if (try? capture.run()) != nil {
-        capture.waitUntilExit()
-        record["caption_captured"] = capture.terminationStatus == 0
+    press(118, with: voiceOverModifiers.union(.maskSecondaryFn)) // VO-F4 reads the keyboard focus.
+    wait(0.35)
+    if readCaption() { return }
+
+    // A sheet may be a VoiceOver group. Interact with it and read the actual
+    // VoiceOver cursor after each move until its caption names Cancel.
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        record["reason"] = "The sheet lost foreground focus during caption capture."
+        return
     }
+    press(125, with: voiceOverModifiers.union(.maskShift)) // VO-Shift-Down enters a group.
+    wait(0.25)
+    for count in 0..<8 {
+        guard ProcessInfo.processInfo.systemUptime < speechDeadline,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { break }
+        if count > 0 { press(124, with: voiceOverModifiers) } // VO-Right moves to the next control.
+        press(99, with: voiceOverModifiers.union(.maskSecondaryFn)) // VO-F3 reads its cursor.
+        wait(0.25)
+        record["group_positions_read"] = count + 1
+        if readCaption() { return }
+    }
+    record["reason"] = "VoiceOver did not provide a verified caption containing Cancel Extraction."
+
 }
 
 if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
