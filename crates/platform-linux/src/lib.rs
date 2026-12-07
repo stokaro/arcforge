@@ -29,7 +29,7 @@ pub use applications::{Application, Environment, applications_for};
 #[cfg(target_os = "linux")]
 pub use file_chooser::{ChooserFormats, ChooserMode, ChooserRequest, Chosen, choose_files};
 #[cfg(target_os = "linux")]
-pub use file_icons::file_type_icon;
+pub use file_icons::{FileTypeIcon, file_type_icon};
 
 /// Open `file` with the application its desktop file describes, as GIO
 /// launches it: field codes, D-Bus activation and terminal applications
