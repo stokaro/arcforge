@@ -1,16 +1,16 @@
-name: Verify ArcForge General Settings on Windows
+name: Verify the separate ArcForge command catalog on Windows
 
 on:
   push:
-    branches: [probe/windows-general-settings-473]
+    branches: [probe/windows-command-catalog-632]
 
 permissions:
   contents: read
   actions: read
 
 env:
-  SOURCE: 77c4f90f68252c473c5475193300f390337344fa
-  PACKAGE_RUN: 47843362081
+  SOURCE: 2c57d9c6ebb686ae73f7a8b612accb85abf8bd34
+  PACKAGE_RUN: 47935550273
 
 jobs:
   win32:
@@ -80,6 +80,7 @@ jobs:
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
           if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
               -not $report.steps.filename_review_cancel_kept_choice -or -not $report.steps.command_catalog_available -or
+              -not $report.steps.catalog_scroll_and_focus_return -or
               -not $report.steps.reset_cancel_kept_settings -or -not $report.steps.reset_preserved_unknown_setting -or
               -not $report.steps.source_unchanged) {
               throw 'Settings evidence is incomplete.'

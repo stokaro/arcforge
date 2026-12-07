@@ -279,6 +279,14 @@ public static class ArchiveMenuDesktop
         finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
     }
 
+    public static void Scroll(IntPtr owner, int x, int y, int delta)
+    {
+        Move(owner, x, y);
+        if (GetForegroundWindow() != owner || WindowFromPoint(new NativePoint(x, y)) != owner)
+            throw new InvalidOperationException("The catalog is not under the pointer.");
+        mouse_event(0x0800u, 0, 0, unchecked((uint)delta), UIntPtr.Zero);
+    }
+
     public static void Capture(IntPtr hwnd, string file)
     {
         SaveFrame(Frame(hwnd), file);
@@ -562,23 +570,52 @@ try {
     }
     Capture-Window $workspace '05-reset-confirmed'
     $report.stage = 'command-catalog'
-    $settingsWindow = Open-Settings
-    $catalog = Wait-For 'the Settings command availability button' {
-        Visible-Control $settingsWindow 'Command availability' $button
+    function Open-Catalog {
+        $settingsWindow = Open-Settings
+        $catalog = Wait-For 'the Settings command availability button' {
+            Visible-Control $settingsWindow 'Command availability' $button
+        }
+        Click-Visible $settingsWindow $catalog
+        Wait-For 'a separate focused Command Availability window' {
+            $handle = [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge Command Availability')
+            if ($handle -ne [IntPtr]::Zero -and $handle -ne $workspace -and
+                [ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
+                (Visible-Control $handle 'GUI and CLI share this command catalogue.')) { $handle }
+        }
     }
-    Click-Visible $settingsWindow $catalog
-    $null = Wait-For 'the command availability content in the original workspace' {
-        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            (Visible-Control $workspace 'GUI and CLI share this command catalogue.')
+
+    $catalog = Open-Catalog
+    $first = Wait-For 'the first command and its onscreen hit target' {
+        Visible-Control $catalog 'version'
     }
-    Capture-Window $workspace '03-command-availability'
-    $closeCatalog = Visible-Control $workspace 'Close window' $button
-    $closeCatalog.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $null = Wait-For 'the command availability content to close' {
-        -not (Visible-Control $workspace 'GUI and CLI share this command catalogue.')
+    $point = $first.Current.BoundingRectangle
+    Capture-Window $catalog '06-catalog-top'
+    [ArchiveMenuDesktop]::Scroll($catalog, [int]($point.Left + $point.Width / 2),
+        [int]($point.Top + $point.Height / 2), -3600)
+    $null = Wait-For 'the final command description inside the scrolled native window' {
+        $last = Visible-Control $catalog 'Compute or check SHA-256 of ZIP entry bytes in the CLI'
+        if (-not $last) { return }
+        $bounds = $last.Current.BoundingRectangle
+        $frame = [ArchiveMenuDesktop]::Frame($catalog)
+        $bounds.Width -gt 3 -and $bounds.Height -gt 3 -and
+            $bounds.Left -ge $frame.Left -and $bounds.Right -le $frame.Right -and
+            $bounds.Top -ge $frame.Top -and $bounds.Bottom -le $frame.Bottom
+    }
+    Capture-Window $catalog '07-catalog-bottom'
+    [ArchiveMenuDesktop]::Key($catalog, 0x1b, 0)
+    Await-Workspace
+    $null = Wait-For 'Escape to close the catalog' {
+        [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge Command Availability') -eq [IntPtr]::Zero
+    }
+
+    $catalog = Open-Catalog
+    [ArchiveMenuDesktop]::Key($catalog, 0x73, 0x12) # Alt+F4, close the system window.
+    Await-Workspace
+    $null = Wait-For 'the system close command to dismiss the catalog' {
+        [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge Command Availability') -eq [IntPtr]::Zero
     }
     $report.steps.command_catalog_available = $true
-
+    $report.steps.catalog_scroll_and_focus_return = $true
     if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash) { throw 'The original ZIP changed.' }
     $report.steps.source_unchanged = $true
     $report.steps.reset_preserved_unknown_setting = $true
