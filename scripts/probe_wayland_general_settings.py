@@ -81,21 +81,29 @@ def catalog_scrollbar(frame):
     y = int(label["top"]) + int(label["height"]) // 2
     # Sample the narrow scrollbar region at the right of the 640-point
     # catalog client. Its thumb is vertically continuous across this row.
-    left = int(heading["left"]) + 614 * SCALE
-    width = 15 * SCALE
+    left = int(heading["left"]) + 600 * SCALE
+    width = 30 * SCALE
     crop = f"{width}x9+{left}+{y - 4}"
     pixels = subprocess.check_output(["convert", str(frame), "-crop", crop, "+repage",
                                       "-colorspace", "gray", "-depth", "8", "gray:-"], timeout=6)
     if len(pixels) != width * 9:
         raise AssertionError("The expected scrollbar region is outside the desktop frame")
     columns = [sum(pixels[x::width]) / 9 for x in range(width)]
-    support = 3 * SCALE
-    contrast = [abs(columns[x] - (columns[x - support] + columns[x + support]) / 2)
-                for x in range(support, width - support)]
-    score = max(contrast)
-    if score < 15:
+    background = sum(columns[:4 * SCALE]) / (4 * SCALE)
+    spans = []
+    start = None
+    for x, value in enumerate(columns):
+        if abs(value - background) >= 30:
+            if start is None:
+                start = x
+        elif start is not None:
+            if 1 <= x - start <= 12 * SCALE:
+                spans.append((start, x))
+            start = None
+    if not spans:
         raise AssertionError("The catalog scrollbar thumb was not visible")
-    return left + contrast.index(score) + support, y
+    begin, end = max(spans, key=lambda span: span[1] - span[0])
+    return left + (begin + end) // 2, y
 
 
 def run():
@@ -238,9 +246,15 @@ def run():
 
         frame = OUTPUT / "03-command-availability.png"
         x, y = catalog_scrollbar(frame)
+        mouse("mousemove", x, y, "sleep", 0.25)
+        scene("03a-command-availability-hover")
+        # The floating thumb expands inward on hover. Grab the center of
+        # the expanded thumb so the press cannot start a text selection.
+        x, y = catalog_scrollbar(OUTPUT / "03a-command-availability-hover.png")
         mouse("mousemove", x, y, "sleep", 0.18)
         wait("the pointer over the catalog scrollbar",
              lambda: pointer_position(trace, catalog["surface"]))
+        report["catalog_scrollbar_grab"] = [x, y]
         mouse("mousedown", 1)
         try:
             args = []
