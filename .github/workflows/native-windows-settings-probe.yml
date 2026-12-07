@@ -29,6 +29,7 @@ jobs:
       - name: Prepare Windows software OpenGL
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Verify the native dialog in the Windows desktop
+        shell: powershell
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'native-windows-settings'
           ./scripts/check_windows_native_settings_probe.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output

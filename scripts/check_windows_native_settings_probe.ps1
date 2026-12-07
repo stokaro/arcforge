@@ -1,4 +1,4 @@
-# Observe toolbar Settings through real input on an isolated Win32 desktop.
+﻿# Observe toolbar Settings through real input on an isolated Win32 desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -6,26 +6,20 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use an isolated interactive GitHub-hosted desktop.'
 }
 $null = New-Item -ItemType Directory -Path $Output
-Add-Type -AssemblyName System.Drawing.Common
+Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
-$framework = @(
-    [System.Windows.Automation.AutomationElement].Assembly.Location,
-    [System.Windows.Automation.ControlType].Assembly.Location,
-    [System.Windows.Rect].Assembly.Location,
-    [System.Drawing.Bitmap].Assembly.Location
-) + @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([System.Drawing.Bitmap].Assembly.Location)) `
-    -Filter 'System.Private.Windows.*.dll' | ForEach-Object FullName)
-$assemblyNames = @($framework | ForEach-Object { [IO.Path]::GetFileName($_) })
-$references = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
-    Where-Object { $assemblyNames -notcontains $_.Name } | ForEach-Object FullName) + $framework
+# Windows PowerShell supplies the full .NET Framework accessibility proxies
+# for classic Win32 dialogs. The PowerShell 7 observer only saw HWND panes.
+$providers = [Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
+[System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($providers.GetName())
 
-Add-Type -ReferencedAssemblies @($references | Sort-Object -Unique) -TypeDefinition @'
+Add-Type -ReferencedAssemblies 'System.Drawing.dll' -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Drawing;
@@ -74,7 +68,8 @@ public static class ToolbarDesktop
     {
         IntPtr found = IntPtr.Zero;
         EnumWindows((hwnd, state) => {
-            GetWindowThreadProcessId(hwnd, out uint pid);
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
             if (pid != processId || !IsWindowVisible(hwnd)) return true;
             var text = new StringBuilder(240);
             GetWindowText(hwnd, text, text.Capacity);
@@ -87,14 +82,16 @@ public static class ToolbarDesktop
 
     public static Rectangle Frame(IntPtr hwnd)
     {
-        int result = DwmGetWindowAttribute(hwnd, 9, out NativeRect bounds, Marshal.SizeOf<NativeRect>());
+        NativeRect bounds;
+        int result = DwmGetWindowAttribute(hwnd, 9, out bounds, Marshal.SizeOf(typeof(NativeRect)));
         if (result != 0) Marshal.ThrowExceptionForHR(result);
         return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
     }
 
     public static void Compact(IntPtr hwnd)
     {
-        if (!GetWindowRect(hwnd, out NativeRect outer) || !GetClientRect(hwnd, out NativeRect client))
+        NativeRect outer, client;
+        if (!GetWindowRect(hwnd, out outer) || !GetClientRect(hwnd, out client))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         var minimum = new NativeRect { Right = 206, Bottom = 177 };
         if (!MapDialogRect(hwnd, ref minimum)) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -106,7 +103,8 @@ public static class ToolbarDesktop
 
     public static int[] ClientSize(IntPtr hwnd)
     {
-        if (!GetClientRect(hwnd, out NativeRect bounds)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        NativeRect bounds;
+        if (!GetClientRect(hwnd, out bounds)) throw new Win32Exception(Marshal.GetLastWin32Error());
         return new[] { bounds.Right, bounds.Bottom };
     }
 
@@ -124,19 +122,22 @@ public static class ToolbarDesktop
             return false;
         DwmFlush();
         // Sample padding away from the caption buttons and status text.
-        using var bitmap = new Bitmap(2, 1);
-        using var graphics = Graphics.FromImage(bitmap);
-        var pixelSize = new Size(1, 1);
-        graphics.CopyFromScreen(frame.Right - 15, frame.Top + frame.Height * 3 / 4, 0, 0, pixelSize);
-        graphics.CopyFromScreen(frame.Left + frame.Width / 2, frame.Bottom - 9, 1, 0, pixelSize);
-        return IsLight(bitmap.GetPixel(0, 0)) && IsLight(bitmap.GetPixel(1, 0));
+        using (var bitmap = new Bitmap(2, 1))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            var pixelSize = new Size(1, 1);
+            graphics.CopyFromScreen(frame.Right - 15, frame.Top + frame.Height * 3 / 4, 0, 0, pixelSize);
+            graphics.CopyFromScreen(frame.Left + frame.Width / 2, frame.Bottom - 9, 1, 0, pixelSize);
+            return IsLight(bitmap.GetPixel(0, 0)) && IsLight(bitmap.GetPixel(1, 0));
+        }
     }
 
     static bool IsLight(Color pixel) => pixel.R > 175 && pixel.G > 175 && pixel.B > 175;
 
     public static Rectangle Bounds(IntPtr hwnd)
     {
-        if (!GetWindowRect(hwnd, out NativeRect rect)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        NativeRect rect;
+        if (!GetWindowRect(hwnd, out rect)) throw new Win32Exception(Marshal.GetLastWin32Error());
         return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
     }
 
@@ -152,7 +153,7 @@ public static class ToolbarDesktop
         if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         Thread.Sleep(65);
         if (GetAncestor(WindowFromPoint(new Point(x, y)), 2) != hwnd)
-            throw new InvalidOperationException($"Click at {x},{y} would hit a different window.");
+            throw new InvalidOperationException(String.Format("Click at {0},{1} would hit a different window.", x, y));
         mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
         Thread.Sleep(55);
         mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
@@ -172,10 +173,12 @@ public static class ToolbarDesktop
     {
         var frame = Frame(hwnd);
         DwmFlush();
-        using var bitmap = new Bitmap(frame.Width, frame.Height);
-        using var graphics = Graphics.FromImage(bitmap);
-        graphics.CopyFromScreen(frame.Location, Point.Empty, frame.Size);
-        bitmap.Save(file, ImageFormat.Png);
+        using (var bitmap = new Bitmap(frame.Width, frame.Height))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.CopyFromScreen(frame.Location, Point.Empty, frame.Size);
+            bitmap.Save(file, ImageFormat.Png);
+        }
     }
 }
 '@
@@ -187,7 +190,7 @@ $settingsFile = Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'
 [IO.File]::WriteAllText($settingsFile, '{"appearance":"light","window":{"width":920,"height":610}}')
 $report = [ordered]@{
     status = 'failed'; source = $env:GITHUB_SHA; os = [Environment]::OSVersion.VersionString
-    architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    architecture = $env:PROCESSOR_ARCHITECTURE; accessibility_client = '.NET Framework UI Automation'
     stages = @(); reason = $null; compact_client = $null; settings_actions = @(); settings_trees = @()
 }
 
@@ -249,8 +252,9 @@ function Save-Capture([IntPtr]$Window, [string]$Name) {
 }
 
 function Read-Layout {
-    $data = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable
-    return $data['desktop_toolbar']
+    $data = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+    $layout = $data.PSObject.Properties['desktop_toolbar']
+    if ($layout) { return $layout.Value }
 }
 
 
@@ -394,6 +398,6 @@ try {
     $report.reason = $_.Exception.Message
     throw
 } finally {
-    if ($app -and -not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+    if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
     $report | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $Output 'replay.json') -Encoding utf8
 }
