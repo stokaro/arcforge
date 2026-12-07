@@ -97,6 +97,7 @@ pub(super) struct Probe {
 
 pub(super) struct Observation {
     path: PathBuf,
+    cancel: CancellationToken,
     version: Result<Option<EditorVersion>, ArchiveError>,
 }
 
@@ -109,6 +110,7 @@ impl Probe {
             .observe_after(self.previous.as_ref(), &self.cancel);
         Observation {
             path: self.path,
+            cancel: self.cancel,
             version,
         }
     }
@@ -288,6 +290,9 @@ impl EditorWatches {
     }
 
     pub(super) fn observe(&mut self, observation: Observation) -> Option<String> {
+        if observation.cancel.is_cancelled() {
+            return None;
+        }
         let watch = self
             .watches
             .iter_mut()
@@ -372,6 +377,10 @@ impl EditorWatches {
 
     pub(super) fn review_again(&mut self, path: &Path) {
         if let Some(watch) = self.watches.iter_mut().find(|watch| watch.path == path) {
+            watch.cancel.cancel();
+            watch.cancel = CancellationToken::default();
+            watch.observed = None;
+            watch.pending = None;
             watch.offered = None;
         }
     }

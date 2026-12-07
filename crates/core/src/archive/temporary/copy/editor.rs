@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io::{self, Read as _, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Metadata, OpenOptions};
@@ -22,6 +23,10 @@ use crate::archive::{ArchiveError, CancellationToken, DownloadMark};
 pub(super) use completion::completion_binding;
 pub use completion::record_editor_save;
 
+const HASH_BUFFER_SIZE: usize = 64 * 1024;
+const MIN_FINGERPRINT_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+const FINGERPRINT_REFRESH_BYTES_PER_SECOND: u64 = 4 * 1024 * 1024;
+
 /// A read-only reference to the copy handed to an editor. The original
 /// `TemporaryCopy` still owns its lifetime and cleanup.
 #[derive(Clone)]
@@ -39,11 +44,19 @@ pub struct EditorCopy {
 pub struct EditorVersion {
     stamp: InputStamp,
     digest: Option<[u8; 32]>,
+    digest_checked_at: Instant,
     original: Option<bool>,
     completed: bool,
 }
 
 impl EditorVersion {
+    #[cfg(test)]
+    pub(in super::super) fn with_stamp_of(mut self, current: &Self, digest_age: Duration) -> Self {
+        self.stamp = current.stamp;
+        self.digest_checked_at = Instant::now() - digest_age;
+        self
+    }
+
     /// `None` when a large file has no usable change-time baseline and its
     /// other metadata still matches what ArcForge handed to the editor.
     pub fn matches_original(&self) -> Option<bool> {
@@ -96,8 +109,9 @@ impl EditorCopy {
         self.observe_after(None, cancel)
     }
 
-    /// Reuse a previous fingerprint only when a reliable file change time
-    /// and the rest of the stamp agree. `previous` is for this copy only.
+    /// A matching file stamp can survive a quick rewrite. Read small files on
+    /// each observation and periodically recheck larger fingerprints even when
+    /// the stamp stays fixed. `previous` is for this copy only.
     pub fn observe_after(
         &self,
         previous: Option<&EditorVersion>,
@@ -111,18 +125,28 @@ impl EditorCopy {
         let size = metadata.len();
         let stamp = InputStamp::from_file(&file, &Metadata::from_just_metadata(metadata.clone()))?;
         let completion = self.completion_digest(stamp, &metadata);
-        let cached =
-            previous.filter(|old| stamp.change_time.is_some() && same_stamp(stamp, old.stamp));
-        let digest = if let Some(digest) = cached.and_then(|old| old.digest) {
-            Some(digest)
+        let refresh_interval =
+            Duration::from_secs(size.div_ceil(FINGERPRINT_REFRESH_BYTES_PER_SECOND))
+                .max(MIN_FINGERPRINT_REFRESH_INTERVAL);
+        let cached = previous.filter(|old| {
+            size > HASH_BUFFER_SIZE as u64
+                && size <= HASH_LIMIT
+                && old.digest.is_some()
+                && stamp.change_time.is_some()
+                && same_stamp(stamp, old.stamp)
+                && completion.is_none_or(|digest| Some(digest) == old.digest)
+                && old.digest_checked_at.elapsed() < refresh_interval
+        });
+        let (digest, digest_checked_at) = if let Some(old) = cached {
+            (old.digest, old.digest_checked_at)
         } else if size <= HASH_LIMIT {
             let Some(digest) = read_version(&mut file, size, &mut io::sink(), cancel, &mut |_| {})?
             else {
                 return Ok(None);
             };
-            Some(digest)
+            (Some(digest), Instant::now())
         } else {
-            completion
+            (completion, Instant::now())
         };
         cancel.check()?;
         let Some(named) = self.open_payload()? else {
@@ -135,6 +159,7 @@ impl EditorCopy {
         Ok(Some(EditorVersion {
             stamp,
             digest,
+            digest_checked_at,
             original,
             completed: completion.is_some() && completion == digest,
         }))
@@ -383,7 +408,7 @@ fn read_version(
         .ok_or_else(|| ArchiveError::Io("the editor's file size cannot be represented".into()))?;
     let mut reader = file.take(limit);
     let mut digest = Sha256::new();
-    let mut buffer = vec![0; 64 * 1024];
+    let mut buffer = vec![0; HASH_BUFFER_SIZE];
     loop {
         cancel.check()?;
         match reader.read(&mut buffer) {

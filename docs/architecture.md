@@ -260,9 +260,13 @@ cancellation of its system chooser and releases the temporary copy.
 
 The window watches its owned editor copies on the temporary-copy worker, one
 probe at a time. Two matching observations qualify a saved version for review.
-The observation reuses its previous fingerprint only while a strong stamp
-agrees. The review binds the original document token, metadata revision, path,
-entry ID, and projected name. Approval rechecks those bindings and pins the
+Each observation fingerprints files up to 64 KiB. For files above 64 KiB
+within the fingerprint limit, a matching file stamp can reuse a fingerprint.
+An uncached observation periodically rechecks the contents even when the stamp
+has not changed. The interval is at least five seconds and grows by one second
+per 4 MiB. A changed completion receipt or a failed version check at approval
+causes a fresh observation. The review binds the original document token,
+metadata revision, path, entry ID, and projected name. Approval rechecks those bindings and pins the
 approved file in an ArcForge-owned private folder. The normal edit worker
 stages that input by entry ID and the ordinary writer consumes it on Save or
 Save As. Undo history keeps the pinned input alive independently of the editor
