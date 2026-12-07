@@ -1,4 +1,4 @@
-"""Replay inline rename with physical XTEST input and the Anthy XIM server."""
+"""Replay inline rename with physical XTEST input and the Mozc XIM server."""
 
 import json
 import os
@@ -77,7 +77,7 @@ def main(executable, output, source):
             zip_file.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), b"Synthetic editor fixture.\n")
     original = archive.read_bytes()
     report = {"status": "failed", "source_commit": source, "display": "X11/Xvfb with Openbox",
-              "input_method": "IBus Anthy", "input": "XTEST key and mouse events", "frames": []}
+              "input_method": "IBus Mozc", "input": "XTEST key and mouse events", "frames": []}
 
     def capture(name):
         run("import", "-window", "root", str(output / f"{name}.png"))
@@ -103,11 +103,12 @@ def main(executable, output, source):
             def compose(stage):
                 report["stage"] = stage
                 keys("k", "a", "n", "a")
-                wait(f"the actual Anthy candidate in {stage}", lambda: focused_text(pid) == "かな.txt")
+                wait(f"the actual Mozc candidate in {stage}", lambda: focused_text(pid) == "かな.txt")
 
             open_rename(row)
-            run("ibus", "engine", "anthy")
-            wait("Anthy as active engine", lambda: run("ibus", "engine") == "anthy")
+            wait("Mozc registration in IBus", lambda: "mozc-jp" in run("ibus", "list-engine"))
+            run("ibus", "engine", "mozc-jp")
+            wait("Mozc as active engine", lambda: run("ibus", "engine") == "mozc-jp")
             compose("first composition")
             capture("01-pending-candidate")
 

@@ -1,4 +1,4 @@
-name: Replay archive rename with Anthy on X11
+name: Replay archive rename with Mozc on X11
 
 on:
   push:
@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
+      ARCFORGE_PROBE_SOURCE: dd8a4ec5ebca79bdd42c306ba3d95e1d80b1fe87
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,11 +23,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev \
             libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
-            libgtk-4-dev libadwaita-1-dev ibus ibus-anthy python3-pyatspi xvfb xauth xdotool \
+            libgtk-4-dev libadwaita-1-dev ibus ibus-mozc python3-pyatspi xvfb xauth xdotool \
             openbox imagemagick dbus-x11
           rustup toolchain install 1.100.1 --profile minimal
       - name: Build the native workspace
-        run: cargo build --locked -p arcforge
+        run: |
+          git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates vendor Cargo.toml Cargo.lock rust-toolchain.toml
+          cargo build --locked -p arcforge
       - name: Replay cancellation and confirmation with native IBus composition
         env:
           GDK_BACKEND: x11
@@ -37,11 +40,13 @@ jobs:
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/archive-rename-ime-x11"
-          mkdir -p "$output"
+          export XDG_CONFIG_HOME="$output/xdg-config"
+          mkdir -p "$XDG_CONFIG_HOME/mozc"
+          printf '%s\n' 'active_on_launch: true' > "$XDG_CONFIG_HOME/mozc/ibus_config.textproto"
           unset WAYLAND_DISPLAY
           xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- \
             /usr/bin/python3 scripts/probe_linux_x11_rename_ime.py \
-            "$PWD/target/debug/arcforge" "$output" "$(git rev-parse HEAD^)"
+            "$PWD/target/debug/arcforge" "$output" "$ARCFORGE_PROBE_SOURCE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
