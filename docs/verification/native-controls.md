@@ -57,6 +57,12 @@ Quartz Shift+F10 reached the background and row menus in the open archive.
 Escape dismissed each owned AppKit menu. The selected file and source
 bytes were preserved. [Original frames and replay](../../screenshots/archive-context-menu/README.md#keyboard-on-macos)
 
+## Extraction progress keyboard replay on macOS
+
+Escape reached the native AppKit progress sheet and canceled its worker
+while the destination was checked. The archive and destination stayed
+unchanged. [Keyboard result and gallery](../../screenshots/zip-extract-into/README.md#extraction-progress-and-cancellation)
+
 ## Extraction progress screen-reader replays
 
 On the isolated Windows 11 ARM64 desktop, Narrator started with the owned

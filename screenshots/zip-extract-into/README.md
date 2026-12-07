@@ -105,6 +105,14 @@ whose application code matches `dff28ea5`. The [capture
 record](progress/capture-provenance.json) identifies the fixture, exact PNGs,
 window ownership, and cancellation results from scenes 112 and 113.
 
+A separate macOS replay used the physical keyboard path for this sheet.
+Quartz sent Escape only after the observer confirmed the foreground
+ArcForge window and its exact owned progress sheet. The replay disabled
+the observer's button activation so the keyboard event had to cancel the
+worker. The result retained the same archive snapshot and progress stage.
+The ZIP and destination were unchanged. [Keyboard result](progress/macos-keyboard-replay.json) ·
+[Probe source and run](https://github.com/stokaro/arcforge/actions/runs/47822136094)
+
 ## Earlier cross-platform captures
 
 The macOS and Linux images came from [native CI run 46235041272](https://github.com/stokaro/arcforge/actions/runs/46235041272), which
