@@ -58,13 +58,16 @@ impl ArchiveWorkspace {
         self.desktop_settings.attached = attached;
     }
 
+    pub(super) fn can_open_desktop_settings(&self) -> bool {
+        self.workspace_idle() && (!self.desktop_settings.attached || !self.extraction.open)
+    }
+
     /// Take the settings request once, after other pending dialogs have had
     /// the chance to open. Only this window's events are accepted until it closes.
     pub fn take_native_desktop_settings(&mut self) -> Option<DesktopSettingsView> {
         if !self.desktop_settings.attached
             || !std::mem::take(&mut self.show_settings)
-            || !self.workspace_idle()
-            || self.extraction.open
+            || !self.can_open_desktop_settings()
         {
             return None;
         }
