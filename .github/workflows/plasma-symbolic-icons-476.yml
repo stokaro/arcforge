@@ -59,7 +59,7 @@ jobs:
         run: |
           output="$RUNNER_TEMP/plasma-icons"
           result=0
-          for sample in dark-hicolor light-hicolor dark-Adwaita; do
+          for sample in dark-hicolor light-hicolor dark-breeze; do
             appearance=${sample%%-*}
             export ARCFORGE_INVENTORY_APPEARANCE=$appearance ARCFORGE_PROBE_ICON_THEME=${sample#*-}
             bash scripts/run_plasma_symbolic_icon_replay.sh "$PRODUCT" "$output/fixture.zip" \

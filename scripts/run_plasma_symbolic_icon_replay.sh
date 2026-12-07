@@ -22,7 +22,7 @@ if [[ ${6:-} != inner ]]; then
 default=kde
 org.freedesktop.impl.portal.FileChooser=kde
 EOF
-    Xvfb "$DISPLAY" -screen 0 1600x1000x24 -dpi 96 -nolisten tcp >"$output/xvfb.log" 2>&1 &
+    Xvfb "$DISPLAY" -screen 0 1440x900x24 -dpi 96 -nolisten tcp >"$output/xvfb.log" 2>&1 &
     xvfb=$!
     trap 'kill "$xvfb" 2>/dev/null || true' EXIT
     timeout 15 bash -c 'until xdotool getdisplaygeometry >/dev/null 2>&1; do sleep .15; done'
