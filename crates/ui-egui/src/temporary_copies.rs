@@ -1490,6 +1490,11 @@ impl TemporaryWork {
 
 #[cfg(feature = "native-capture")]
 impl TemporaryWork {
+    /// The capture can wait for these jobs through the usual workspace poll.
+    pub(super) fn background_work_pending(&self) -> bool {
+        self.running != 0
+    }
+
     /// The alert on screen, rebuilt as it was presented.
     pub(super) fn shown_alert(
         &self,
