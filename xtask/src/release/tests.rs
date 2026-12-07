@@ -189,7 +189,7 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
         "host_target": target.target,
         "checks": smoke_commands(target).iter().map(|(program, arguments)| json!({
             "program": program, "arguments": arguments, "exit_code": 0,
-            "empty_path": arguments.contains(&SMOKE_CREATED_SEVENZ),
+            "empty_path": smoke_uses_empty_path(arguments),
             "stdout_sha256": "0".repeat(64)
         })).collect::<Vec<_>>()
     })
@@ -322,7 +322,40 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let build = build_info(&manifest, target, Some(COMMIT), false);
     let digest = "a".repeat(64);
     let evidence = evidence_fixture(target, &build, &digest);
-    assert_eq!(smoke_commands(target).len(), 20);
+    let commands = smoke_commands(target);
+    assert_eq!(
+        &commands[20..],
+        &[
+            (
+                target.cli.as_str(),
+                vec!["list", "arcforge-smoke-reference.7z", "--json"]
+            ),
+            (
+                target.cli.as_str(),
+                vec![
+                    "preview",
+                    "arcforge-smoke-reference.7z",
+                    "--entry",
+                    "4",
+                    "--json"
+                ],
+            ),
+            (
+                target.cli.as_str(),
+                vec!["test", "arcforge-smoke-reference.7z", "--json"]
+            ),
+            (
+                target.cli.as_str(),
+                vec![
+                    "extract",
+                    "arcforge-smoke-reference.7z",
+                    "--output",
+                    "arcforge-smoke-reference-7z-output",
+                    "--json",
+                ],
+            ),
+        ]
+    );
     validate_evidence(&evidence, target, &build, &digest)?;
     for key in ["host_target", "evidence_class"] {
         let mut invalid = evidence.clone();
@@ -332,7 +365,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let mut incomplete = evidence.clone();
     incomplete["checks"].as_array_mut().unwrap().pop();
     assert!(validate_evidence(&incomplete, target, &build, &digest).is_err());
-    for index in [SMOKE_SEVENZ_CREATE, SMOKE_SEVENZ_TEST, SMOKE_SEVENZ_EXTRACT] {
+    for index in SMOKE_SEVENZ_CREATE..=SMOKE_REFERENCE_SEVENZ_EXTRACT {
         let mut inherited_path = evidence.clone();
         inherited_path["checks"][index]["empty_path"] = json!(false);
         assert!(validate_evidence(&inherited_path, target, &build, &digest).is_err());
@@ -670,6 +703,41 @@ fn sevenz_smoke_checks_extracted_bytes_and_source_preservation() -> Result<()> {
     fs::write(&archive, created)?;
     fs::write(&input, b"changed")?;
     assert!(validate_sevenz_extraction(&directory.0, created).is_err());
+    Ok(())
+}
+
+#[test]
+fn reference_sevenz_smoke_requires_empty_entries_and_an_unchanged_archive() -> Result<()> {
+    let directory = Directory::new()?;
+    let destination = directory.0.join(SMOKE_REFERENCE_SEVENZ_DESTINATION);
+    let source = directory.0.join(SMOKE_REFERENCE_SEVENZ);
+    let original =
+        decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
+    fs::write(&source, &original)?;
+    fs::create_dir_all(destination.join("Docs"))?;
+    fs::write(
+        destination.join("Docs/Guide.txt"),
+        b"ArcForge 7z reference fixture\n",
+    )?;
+    fs::write(
+        destination.join("README.txt"),
+        b"archive members stay separate\n",
+    )?;
+    fs::write(destination.join("Blank.txt"), [])?;
+    assert!(validate_reference_sevenz_extraction(&directory.0, &original).is_err());
+    fs::create_dir(destination.join("Empty"))?;
+    validate_reference_sevenz_extraction(&directory.0, &original)?;
+    let unexpected = destination.join("Empty/unexpected");
+    fs::create_dir(&unexpected)?;
+    assert!(validate_reference_sevenz_extraction(&directory.0, &original).is_err());
+    fs::remove_dir(unexpected)?;
+    fs::remove_file(destination.join("Blank.txt"))?;
+    assert!(validate_reference_sevenz_extraction(&directory.0, &original).is_err());
+    fs::write(destination.join("Blank.txt"), [])?;
+    let mut changed = original.clone();
+    changed[0] ^= 1;
+    fs::write(source, changed)?;
+    assert!(validate_reference_sevenz_extraction(&directory.0, &original).is_err());
     Ok(())
 }
 
