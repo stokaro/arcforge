@@ -1,8 +1,8 @@
-name: Verify explicit UTF-8 conversion on Windows
+name: Verify grouped archive clipboard actions on Windows
 
 on:
   push:
-    branches: [probe/windows-utf8-review-473]
+    branches: [probe/windows-archive-clipboard-473]
 
 permissions:
   contents: read
@@ -62,39 +62,37 @@ jobs:
           Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $capture 'debug')
       - name: Prepare the CI-only Mesa capture driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Replay conversion, recovery, and native Save As
+      - name: Replay grouped Cut, Copy, and Paste
         run: |
           $application = Join-Path $PWD "target/$env:TARGET/debug/arcforge.exe"
-          $archive = Join-Path $env:RUNNER_TEMP 'Filename Review.zip'
-          $destination = Join-Path $env:RUNNER_TEMP 'Converted Copy.zip'
-          $output = Join-Path $env:RUNNER_TEMP 'utf8-review'
-          python scripts/verify_windows_utf8_review.py $archive
-          if ($LASTEXITCODE -ne 0) { throw 'Could not generate the UTF-8 conversion fixture.' }
-          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_utf8_review_desktop.ps1 -Application $application -Output $output -Archive $archive -Destination $destination
+          $archive = Join-Path $env:RUNNER_TEMP 'Clipboard Review.zip'
+          $output = Join-Path $env:RUNNER_TEMP 'archive-clipboard'
+          python scripts/generate_archive_clipboard_fixture.py $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate the clipboard fixture.' }
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_archive_clipboard_desktop.ps1 -Application $application -Output $output -Archive $archive
           $result = $LASTEXITCODE
           $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
           if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
               Write-Output $desktopLog
               Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18 -ErrorAction Continue
-              throw 'The native Windows conversion replay did not pass.'
+              throw 'The native Windows clipboard replay did not pass.'
           }
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
           if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
-              -not $report.steps.cancel_preserved_archive -or -not $report.steps.single_conversion_undo_redo -or
-              -not $report.steps.saved_copy_through_native_picker -or -not $report.steps.source_unchanged) {
-              throw 'Conversion evidence is incomplete.'
+              -not $report.steps.paste_respected_text_focus -or -not $report.steps.stale_paste_refused -or
+              -not $report.steps.group_move_undo_redo -or -not $report.steps.group_copy_undo_redo -or
+              -not $report.steps.source_unchanged) {
+              throw 'Clipboard evidence is incomplete.'
           }
-          python scripts/verify_windows_utf8_review.py $archive $destination
-          if ($LASTEXITCODE -ne 0) { throw 'The saved copy did not match the reviewed ZIP representation.' }
       - name: Remove the CI-only Mesa driver
         if: always()
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-${{ matrix.arch }}-utf8-review
+          name: windows-${{ matrix.arch }}-archive-clipboard
           path: |
-            ${{ runner.temp }}/utf8-review/**/*.png
-            ${{ runner.temp }}/utf8-review/**/replay.json
-            ${{ runner.temp }}/utf8-review/**/*.log
+            ${{ runner.temp }}/archive-clipboard/**/*.png
+            ${{ runner.temp }}/archive-clipboard/**/replay.json
+            ${{ runner.temp }}/archive-clipboard/**/*.log
           retention-days: 7
