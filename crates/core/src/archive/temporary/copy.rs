@@ -4,6 +4,7 @@ use std::fmt;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Dir, OpenOptions};
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::session::{Session, write_atomic};
-use super::{HASH_LIMIT, RECORD_FORMAT, hex, now_ms, private};
+use super::{RECORD_FORMAT, hex, now_ms, private};
 use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::{
     AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMark,
@@ -24,6 +25,7 @@ pub use editor::{EditorCopy, EditorVersion, record_editor_save};
 
 pub(super) const RECORD_FILE: &str = "copy.json";
 pub(super) const PAYLOAD_DIR: &str = "entry";
+const RELEASE_CHECK_TIME: Duration = Duration::from_secs(10);
 
 /// The document a copy was made from, as the host numbers it. A host
 /// releases a document's sensitive copies when that document closes.
@@ -68,7 +70,7 @@ pub(super) struct Written {
     /// Also records in-place writes when the editor restores mtime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change_time: Option<(i64, i64)>,
-    /// For a copy no larger than [`HASH_LIMIT`].
+    /// Older records may have no fingerprint for a large copy.
     pub sha256: Option<String>,
 }
 
@@ -148,13 +150,14 @@ pub enum Released {
 /// A file ArcForge wrote for another application, in its session's private
 /// folder. Release it with [`Self::release`], [`Self::remove`],
 /// [`Self::keep_at`] or [`Self::retain`]. Dropped without a decision, an
-/// unmodified copy is removed and any other is retained for the next
-/// session's recovery scan.
+/// copy shared with an editor is retained for the next session's recovery
+/// scan. A copy that never left ArcForge can be removed if unchanged.
 pub struct TemporaryCopy {
     session: Arc<Session>,
     directory: String,
     details: Box<Details>,
     open: bool,
+    handed_off: bool,
 }
 
 struct Details {
@@ -244,6 +247,7 @@ impl Session {
                     let relative = Path::new(PAYLOAD_DIR).join(&archive_path);
                     match self.record(
                         &folder, &directory, &relative, snapshot, entry, sensitive, name, origin,
+                        cancel,
                     ) {
                         Ok((record, download_mark)) => {
                             self.hold(record.written.size);
@@ -260,11 +264,12 @@ impl Session {
                                     }),
                                     directory,
                                     open: true,
+                                    handed_off: false,
                                 },
                                 report.download_mark,
                             ));
                         }
-                        Err(error) => Some(ArchiveError::from(error)),
+                        Err(error) => Some(error),
                     }
                 }
                 ExtractionStatus::Cancelled => Some(ArchiveError::Cancelled),
@@ -300,14 +305,15 @@ impl Session {
         sensitive: bool,
         name: Option<String>,
         origin: CopyOrigin,
-    ) -> io::Result<(CopyRecord, Option<DownloadMark>)> {
-        let written = observe(&*self.dir()?, &Path::new(directory).join(relative), true)?;
-        let payload = folder
-            .open_with(
-                relative,
-                OpenOptions::new().read(true).follow(FollowSymlinks::No),
-            )?
-            .into_std();
+        cancel: &CancellationToken,
+    ) -> Result<(CopyRecord, Option<DownloadMark>), ArchiveError> {
+        let mut payload = editor::open_regular_at(folder, relative)?;
+        let mut written = observed_file(&payload)?;
+        let digest = editor::fingerprint_original(&mut payload, cancel)?;
+        if observed_file(&payload)? != written {
+            return Err(ArchiveError::SourceChanged);
+        }
+        written.sha256 = Some(hex(&digest));
         let download_mark =
             DownloadMark::read(&payload, &self.path().join(directory).join(relative))?;
         let session = self.path().file_name().expect("a session directory name");
@@ -339,15 +345,18 @@ fn headers_encrypted(snapshot: &ArchiveSnapshot) -> bool {
 }
 
 /// The state of the regular file at `relative` in `dir`, read through one
-/// handle that does not follow a final link. `hash` adds the SHA-256 of a
-/// file no larger than [`HASH_LIMIT`].
-pub(super) fn observe(dir: &Dir, relative: &Path, hash: bool) -> io::Result<Written> {
+/// handle that does not follow a final link.
+pub(super) fn observe(dir: &Dir, relative: &Path) -> io::Result<Written> {
     let file = dir
         .open_with(
             relative,
             OpenOptions::new().read(true).follow(FollowSymlinks::No),
         )?
         .into_std();
+    observed_file(&file)
+}
+
+fn observed_file(file: &std::fs::File) -> io::Result<Written> {
     let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(io::Error::new(
@@ -355,23 +364,17 @@ pub(super) fn observe(dir: &Dir, relative: &Path, hash: bool) -> io::Result<Writ
             "the temporary copy is not a regular file",
         ));
     }
-    let size = metadata.len();
-    let sha256 = if hash && size <= HASH_LIMIT {
-        Some(sha256(&file)?)
-    } else {
-        None
-    };
     Ok(Written {
-        size,
+        size: metadata.len(),
         modified: modified_nanos(&metadata),
-        identity: identity(&file, &metadata),
+        identity: identity(file, &metadata),
         change_time: crate::archive::inputs::InputStamp::from_file(
-            &file,
+            file,
             &cap_std::fs::Metadata::from_just_metadata(metadata),
         )
         .ok()
         .and_then(|stamp| stamp.change_time),
-        sha256,
+        sha256: None,
     })
 }
 
@@ -397,27 +400,42 @@ fn identity(file: &std::fs::File, _metadata: &std::fs::Metadata) -> Option<Strin
     Some(format!("{volume:x}:{}", hex(&number)))
 }
 
-pub(super) fn sha256(mut file: &std::fs::File) -> io::Result<String> {
+pub(super) fn sha256(
+    file: &std::fs::File,
+    size: u64,
+    expired: &dyn Fn() -> bool,
+) -> io::Result<Option<String>> {
+    let limit = size
+        .checked_add(1)
+        .ok_or_else(|| io::Error::other("the temporary copy's size cannot be represented"))?;
+    let mut reader = file.take(limit);
     let mut digest = Sha256::new();
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
-        match file.read(&mut buffer) {
+        if expired() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "ArcForge could not finish checking the temporary copy in time",
+            ));
+        }
+        match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => digest.update(&buffer[..read]),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
     }
-    Ok(hex(&digest.finalize()))
+    Ok((reader.limit() == 1).then(|| hex(&digest.finalize())))
 }
 
 /// Compare a payload's state now with the state written. `hash` reads the
-/// file again when its size, modification time and identity agree.
+/// file again when its size, modification time and identity agree. The hash
+/// callback reports when the caller's verification time has expired.
 pub(super) fn compare(
     dir: &Dir,
     relative: &Path,
     written: &Written,
-    hash: bool,
+    hash: Option<&dyn Fn() -> bool>,
 ) -> io::Result<CopyState> {
     match dir.symlink_metadata(relative) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(CopyState::Missing),
@@ -427,23 +445,23 @@ pub(super) fn compare(
         }
         Ok(_) => {}
     }
-    let now = observe(dir, relative, false)?;
+    let now = observe(dir, relative)?;
     if now.size != written.size
         || now.modified != written.modified
         || (written.identity.is_some() && now.identity != written.identity)
     {
         return Ok(CopyState::Modified);
     }
-    if hash && let Some(expected) = &written.sha256 {
+    if let (Some(expired), Some(expected)) = (hash, &written.sha256) {
         let file = dir
             .open_with(
                 relative,
                 OpenOptions::new().read(true).follow(FollowSymlinks::No),
             )?
             .into_std();
-        let actual = sha256(&file)?;
-        let latest = observe(dir, relative, false)?;
-        if actual != *expected
+        let actual = sha256(&file, now.size, expired)?;
+        let latest = observe(dir, relative)?;
+        if actual.as_deref() != Some(expected)
             || latest.size != now.size
             || latest.modified != now.modified
             || latest.identity != now.identity
@@ -460,6 +478,11 @@ pub(super) fn compare(
 }
 
 impl TemporaryCopy {
+    /// Record that the system has opened or may have opened this copy.
+    pub fn mark_handed_off(&mut self) {
+        self.handed_off = true;
+    }
+
     /// The file to hand to the other application.
     pub fn path(&self) -> &Path {
         &self.details.path
@@ -519,20 +542,25 @@ impl TemporaryCopy {
     }
 
     /// Compare the file with what was written: size, modification time,
-    /// file identity and, for a file up to 512 MiB, its SHA-256. Blocking.
+    /// file identity and the SHA-256 when recorded. Blocking.
     pub fn state(&self) -> io::Result<CopyState> {
+        self.state_until(&|| false)
+    }
+
+    fn state_until(&self, expired: &dyn Fn() -> bool) -> io::Result<CopyState> {
         compare(
             &*self.session.dir()?,
             &self.payload(),
             &self.details.record.written,
-            true,
+            Some(expired),
         )
     }
 
     /// Remove an unmodified copy; hand back one that changed, or whose
-    /// archive is gone, for a decision. Blocking.
-    pub fn release(self) -> Released {
-        match self.state() {
+    /// archive is gone, for a decision. Copies released together share a
+    /// start time so checking them cannot delay exit for ten seconds each.
+    pub fn release(self, started: Instant) -> Released {
+        match self.state_until(&|| started.elapsed() >= RELEASE_CHECK_TIME) {
             Ok(CopyState::Modified) => Released::Changed(self),
             Ok(CopyState::Unmodified) if !self.source_present() => Released::SourceMissing(self),
             Ok(_) => match self.remove() {
@@ -666,18 +694,17 @@ impl Drop for TemporaryCopy {
         if !self.open {
             return;
         }
-        // Without a decision, only what can be read again from the archive
-        // is removed. Size, time and identity decide; hashing a large file
-        // here could hold up the exit.
-        let removable = match self
-            .session
-            .dir()
-            .and_then(|dir| compare(&dir, &self.payload(), &self.details.record.written, false))
-        {
-            Ok(CopyState::Missing) => true,
-            Ok(CopyState::Unmodified) => self.source_present(),
-            _ => false,
-        };
+        // An editor can change bytes without changing the metadata. Drop
+        // cannot check the whole file, so leave a handed-off copy for recovery.
+        let removable =
+            !self.handed_off
+                && match self.session.dir().and_then(|dir| {
+                    compare(&dir, &self.payload(), &self.details.record.written, None)
+                }) {
+                    Ok(CopyState::Missing) => true,
+                    Ok(CopyState::Unmodified) => self.source_present(),
+                    _ => false,
+                };
         if removable {
             if self.remove_files().is_err() {
                 self.session.leave(self.directory.clone());

@@ -122,6 +122,7 @@ struct Watch {
     copy: EditorCopy,
     cancel: CancellationToken,
     observed: Option<EditorVersion>,
+    last_checked: Option<EditorVersion>,
     offered: Option<EditorVersion>,
     pending: Option<EditorVersion>,
     last_staged: Option<PathBuf>,
@@ -132,7 +133,7 @@ struct Watch {
 impl Watch {
     fn observe(&mut self, version: Option<EditorVersion>) {
         let stable = self
-            .observed
+            .last_checked
             .as_ref()
             .zip(version.as_ref())
             .is_some_and(|(earlier, current)| earlier.same_version(current));
@@ -154,6 +155,9 @@ impl Watch {
                 _ => None,
             }
         });
+        if version.as_ref().is_none_or(EditorVersion::has_fingerprint) {
+            self.last_checked.clone_from(&version);
+        }
         self.observed = version;
     }
 }
@@ -194,6 +198,7 @@ impl EditorWatches {
             copy: copy.editor_copy(),
             cancel: CancellationToken::default(),
             observed: None,
+            last_checked: None,
             offered: None,
             pending: None,
             last_staged: None,
@@ -380,6 +385,7 @@ impl EditorWatches {
             watch.cancel.cancel();
             watch.cancel = CancellationToken::default();
             watch.observed = None;
+            watch.last_checked = None;
             watch.pending = None;
             watch.offered = None;
         }

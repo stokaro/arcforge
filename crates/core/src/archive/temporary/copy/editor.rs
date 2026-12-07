@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{self, Read as _, Write};
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,10 +11,7 @@ use same_file::Handle;
 use sha2::{Digest as _, Sha256};
 
 mod completion;
-use super::{
-    HASH_LIMIT, Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos,
-    private,
-};
+use super::{Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos, private};
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::inputs::{InputStamp, StagedInput};
@@ -24,6 +21,7 @@ pub(super) use completion::completion_binding;
 pub use completion::record_editor_save;
 
 const HASH_BUFFER_SIZE: usize = 64 * 1024;
+const MAX_PROBE_BYTES: u64 = 32 * 1024 * 1024;
 const MIN_FINGERPRINT_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 const FINGERPRINT_REFRESH_BYTES_PER_SECOND: u64 = 4 * 1024 * 1024;
 
@@ -43,37 +41,68 @@ pub struct EditorCopy {
 #[derive(Clone)]
 pub struct EditorVersion {
     stamp: InputStamp,
-    digest: Option<[u8; 32]>,
-    digest_checked_at: Instant,
+    fingerprint: Fingerprint,
     original: Option<bool>,
-    completed: bool,
+    receipt: Option<[u8; 32]>,
+}
+
+#[derive(Clone)]
+enum Fingerprint {
+    Reading(Box<FingerprintRead>),
+    Checked { digest: [u8; 32], at: Instant },
+}
+
+impl Fingerprint {
+    fn checked(digest: [u8; 32]) -> Self {
+        Self::Checked {
+            digest,
+            at: Instant::now(),
+        }
+    }
+
+    fn digest(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Reading(_) => None,
+            Self::Checked { digest, .. } => Some(*digest),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct FingerprintRead {
+    offset: u64,
+    hash: Sha256,
 }
 
 impl EditorVersion {
     #[cfg(test)]
     pub(in super::super) fn with_stamp_of(mut self, current: &Self, digest_age: Duration) -> Self {
         self.stamp = current.stamp;
-        self.digest_checked_at = Instant::now() - digest_age;
+        if let Fingerprint::Checked { at, .. } = &mut self.fingerprint {
+            *at = Instant::now() - digest_age;
+        }
         self
     }
 
-    /// `None` when a large file has no usable change-time baseline and its
-    /// other metadata still matches what ArcForge handed to the editor.
+    /// `None` until the worker has checked the complete contents.
     pub fn matches_original(&self) -> Option<bool> {
         self.original
     }
 
-    /// Treat a repeated save of identical bytes as the same edit when the
-    /// file is small enough to fingerprint in the background.
+    /// Full file contents have been read.
+    pub fn has_fingerprint(&self) -> bool {
+        self.fingerprint.digest().is_some()
+    }
+
+    /// Treat a repeated save of identical checked bytes as the same edit.
     pub fn same_contents(&self, other: &Self) -> bool {
-        match (self.digest, other.digest) {
-            (Some(left), Some(right)) => left == right,
-            _ => self.same_version(other),
-        }
+        self.fingerprint
+            .digest()
+            .is_some_and(|digest| Some(digest) == other.fingerprint.digest())
     }
 
     pub fn same_version(&self, other: &Self) -> bool {
-        same_stamp(self.stamp, other.stamp) && self.digest == other.digest
+        same_stamp(self.stamp, other.stamp) && self.same_contents(other)
     }
 
     pub fn size(&self) -> u64 {
@@ -82,7 +111,8 @@ impl EditorVersion {
 
     /// A cooperating editor reported completion for this exact version.
     pub fn completed(&self) -> bool {
-        self.completed
+        self.receipt
+            .is_some_and(|receipt| Some(receipt) == self.fingerprint.digest())
     }
 }
 
@@ -100,8 +130,8 @@ impl TemporaryCopy {
 }
 
 impl EditorCopy {
-    /// Read the editor's current file on a worker. `None` means it is missing
-    /// or changed while we read it. Large files use metadata during polling.
+    /// Start reading the editor's current file on a worker. `None` means it
+    /// was missing or changed during the read.
     pub fn observe(
         &self,
         cancel: &CancellationToken,
@@ -111,7 +141,8 @@ impl EditorCopy {
 
     /// A matching file stamp can survive a quick rewrite. Read small files on
     /// each observation and periodically recheck larger fingerprints even when
-    /// the stamp stays fixed. `previous` is for this copy only.
+    /// the stamp stays fixed. Each probe reads a bounded part of the file and
+    /// resumes with `previous` only if its stamp still matches.
     pub fn observe_after(
         &self,
         previous: Option<&EditorVersion>,
@@ -128,25 +159,27 @@ impl EditorCopy {
         let refresh_interval =
             Duration::from_secs(size.div_ceil(FINGERPRINT_REFRESH_BYTES_PER_SECOND))
                 .max(MIN_FINGERPRINT_REFRESH_INTERVAL);
-        let cached = previous.filter(|old| {
-            size > HASH_BUFFER_SIZE as u64
-                && size <= HASH_LIMIT
-                && old.digest.is_some()
-                && stamp.change_time.is_some()
-                && same_stamp(stamp, old.stamp)
-                && completion.is_none_or(|digest| Some(digest) == old.digest)
-                && old.digest_checked_at.elapsed() < refresh_interval
-        });
-        let (digest, digest_checked_at) = if let Some(old) = cached {
-            (old.digest, old.digest_checked_at)
-        } else if size <= HASH_LIMIT {
-            let Some(digest) = read_version(&mut file, size, &mut io::sink(), cancel, &mut |_| {})?
-            else {
-                return Ok(None);
-            };
-            (Some(digest), Instant::now())
-        } else {
-            (completion, Instant::now())
+        let previous = previous
+            .filter(|old| same_stamp(stamp, old.stamp) && old.receipt == completion)
+            .map(|old| &old.fingerprint);
+        let fingerprint = match previous {
+            Some(fingerprint @ Fingerprint::Checked { at, .. })
+                if size > HASH_BUFFER_SIZE as u64
+                    && stamp.change_time.is_some()
+                    && at.elapsed() < refresh_interval =>
+            {
+                fingerprint.clone()
+            }
+            previous => {
+                let resume = match previous {
+                    Some(Fingerprint::Reading(partial)) => partial.clone(),
+                    _ => Box::<FingerprintRead>::default(),
+                };
+                let Some(fingerprint) = fingerprint_part(&mut file, size, resume, cancel)? else {
+                    return Ok(None);
+                };
+                fingerprint
+            }
         };
         cancel.check()?;
         let Some(named) = self.open_payload()? else {
@@ -155,13 +188,14 @@ impl EditorCopy {
         if !same_stamp(stamp, read_stamp(&file)?) || !same_stamp(stamp, read_stamp(&named)?) {
             return Ok(None);
         }
-        let original = self.matches_original(&file, &metadata, stamp, digest.as_ref());
+        let digest = fingerprint.digest();
+        let original =
+            digest.and_then(|digest| self.matches_original(&file, &metadata, stamp, &digest));
         Ok(Some(EditorVersion {
             stamp,
-            digest,
-            digest_checked_at,
+            fingerprint,
             original,
-            completed: completion.is_some() && completion == digest,
+            receipt: completion,
         }))
     }
 
@@ -271,6 +305,9 @@ impl EditorCopy {
         cancel: &CancellationToken,
     ) -> Result<Option<(File, std::fs::Metadata)>, ArchiveError> {
         cancel.check()?;
+        if !expected.has_fingerprint() {
+            return Ok(None);
+        }
         let Some(file) = self.open_payload()? else {
             return Ok(None);
         };
@@ -296,7 +333,7 @@ impl EditorCopy {
         let Some(named) = self.open_payload()? else {
             return Ok(false);
         };
-        Ok(expected.digest.is_none_or(|expected| expected == digest)
+        Ok(expected.fingerprint.digest() == Some(digest)
             && same_stamp(expected.stamp, read_stamp(file)?)
             && same_stamp(expected.stamp, read_stamp(&named)?))
     }
@@ -306,9 +343,9 @@ impl EditorCopy {
         file: &File,
         metadata: &std::fs::Metadata,
         stamp: InputStamp,
-        digest: Option<&[u8; 32]>,
+        digest: &[u8; 32],
     ) -> Option<bool> {
-        if let (Some(expected), Some(digest)) = (self.original.sha256.as_deref(), digest) {
+        if let Some(expected) = self.original.sha256.as_deref() {
             return Some(expected == hex(digest));
         }
         if metadata.len() != self.original.size
@@ -339,7 +376,7 @@ impl EditorCopy {
     }
 }
 
-fn open_regular_at(root: &cap_std::fs::Dir, relative: &Path) -> io::Result<File> {
+pub(super) fn open_regular_at(root: &cap_std::fs::Dir, relative: &Path) -> io::Result<File> {
     let mut directory = root.try_clone()?;
     let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
         return Err(io::Error::other("the temporary copy has no file name"));
@@ -395,6 +432,51 @@ fn same_stamp(before: InputStamp, after: InputStamp) -> bool {
     before == after && before.change_time == after.change_time
 }
 
+fn fingerprint_part(
+    file: &mut File,
+    size: u64,
+    mut reading: Box<FingerprintRead>,
+    cancel: &CancellationToken,
+) -> Result<Option<Fingerprint>, ArchiveError> {
+    let remaining = size - reading.offset;
+    let chunk = remaining.min(MAX_PROBE_BYTES);
+    let last = chunk == remaining;
+    if reading.offset != 0 {
+        file.seek(SeekFrom::Start(reading.offset))?;
+    }
+    if !read_span(
+        file,
+        chunk,
+        last,
+        &mut io::sink(),
+        &mut reading.hash,
+        cancel,
+        &mut |_| {},
+    )? {
+        return Ok(None);
+    }
+    if last {
+        Ok(Some(Fingerprint::checked(reading.hash.finalize().into())))
+    } else {
+        reading.offset += chunk;
+        Ok(Some(Fingerprint::Reading(reading)))
+    }
+}
+
+pub(super) fn fingerprint_original(
+    file: &mut File,
+    cancel: &CancellationToken,
+) -> Result<[u8; 32], ArchiveError> {
+    cancel.check()?;
+    let stamp = read_stamp(file)?;
+    let digest = read_version(file, stamp.size(), &mut io::sink(), cancel, &mut |_| {})?;
+    cancel.check()?;
+    let unchanged = same_stamp(stamp, read_stamp(file)?);
+    digest
+        .filter(|_| unchanged)
+        .ok_or(ArchiveError::SourceChanged)
+}
+
 fn read_version(
     file: &mut File,
     expected_size: u64,
@@ -402,20 +484,42 @@ fn read_version(
     cancel: &CancellationToken,
     progress: &mut impl FnMut(u64),
 ) -> Result<Option<[u8; 32]>, ArchiveError> {
-    // Read one byte beyond the observed end to detect a growing file.
+    let mut digest = Sha256::new();
+    let complete = read_span(
+        file,
+        expected_size,
+        true,
+        output,
+        &mut digest,
+        cancel,
+        progress,
+    )?;
+    Ok(complete.then(|| digest.finalize().into()))
+}
+
+fn read_span(
+    file: &mut File,
+    expected_size: u64,
+    ends_file: bool,
+    output: &mut impl Write,
+    digest: &mut Sha256,
+    cancel: &CancellationToken,
+    progress: &mut impl FnMut(u64),
+) -> Result<bool, ArchiveError> {
+    // At the end of the last span, read one more byte to detect growth.
+    let extra = u64::from(ends_file);
     let limit = expected_size
-        .checked_add(1)
+        .checked_add(extra)
         .ok_or_else(|| ArchiveError::Io("the editor's file size cannot be represented".into()))?;
     let mut reader = file.take(limit);
-    let mut digest = Sha256::new();
     let mut buffer = vec![0; HASH_BUFFER_SIZE];
     loop {
         cancel.check()?;
         match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => {
-                if reader.limit() == 0 {
-                    return Ok(None);
+                if ends_file && reader.limit() == 0 {
+                    return Ok(false);
                 }
                 digest.update(&buffer[..read]);
                 output.write_all(&buffer[..read])?;
@@ -425,5 +529,5 @@ fn read_version(
             Err(error) => return Err(error.into()),
         }
     }
-    Ok((reader.limit() == 1).then(|| digest.finalize().into()))
+    Ok(reader.limit() == extra)
 }
