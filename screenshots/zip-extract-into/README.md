@@ -86,6 +86,25 @@ whose application code matches `f31907ee`. The [capture
 record](win32-conflict-review/capture-provenance.json) identifies the original
 dialog pixels at 96 DPI, the app and owner windows, and the workspace result.
 
+## Extraction progress and cancellation
+
+| macOS 26 ARM64 | Windows x64 | Linux x64 |
+| --- | --- | --- |
+| [Owned AppKit progress sheet](progress/01-macos-extraction-progress.png) | [Owned Win32 progress dialog](progress/02-windows-extraction-progress.png) | [Workspace progress form](progress/03-linux-extraction-progress.png) |
+
+ArcForge checks the fixture destination with an indeterminate progress
+indicator. The replay activates the platform's Cancel action. The worker
+returns cancellation for the displayed stage, and the archive stays open
+with its original ZIP and destination bytes intact. macOS and Windows
+show the owned native progress windows. The Linux client image shows the
+workspace form after its opening animation.
+
+The [three-platform run](https://github.com/stokaro/arcforge/actions/runs/47815757007)
+built [checkout `b04da54e`](https://github.com/stokaro/arcforge/commit/b04da54e4b0c5a3363e4eae5555eaa80541ff2c8),
+whose application code matches `dff28ea5`. The [capture
+record](progress/capture-provenance.json) identifies the fixture, exact PNGs,
+window ownership, and cancellation results from scenes 112 and 113.
+
 ## Earlier cross-platform captures
 
 The macOS and Linux images came from [native CI run 46235041272](https://github.com/stokaro/arcforge/actions/runs/46235041272), which
