@@ -466,6 +466,15 @@ part of the list are the platform's own menus where the platform has them:
 an `NSMenu` on macOS and a Win32 pop-up menu on Windows. Linux keeps a menu
 drawn in the window, since a winit window has no toolkit menu.
 
+The per-item extraction conflict control opens the same system menu on macOS
+and Windows. The available options come from the reviewed destination and
+the current choice is marked. The launcher shows that choice after the menu
+closes. The popup keeps the row compact while retaining a separate Extract
+action that authorizes writing. A late choice cannot apply to a later
+destination review. Linux keeps the workspace's conflict popup.
+[Apple pop-up button guidance](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) ·
+[Windows menu guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus-and-context-menus)
+
 - One description of the menu (items, enabled state, check marks) comes from
   the workspace; each shell turns it into its native menu. Items are enabled
   from the same state as the toolbar and menu bar.
@@ -579,6 +588,12 @@ record the window's one-pixel separators, typography and native controls.
 During app zoom, macOS keeps cached system file artwork visible while the
 renderer loads the requested resolution.
 [Native file icon zoom replay](../../screenshots/native-file-icon-zoom/README.md)
+
+Linux uses GTK's themed artwork for folders and file types. A theme can
+return a symbolic glyph when it has no regular icon. ArcForge uses that
+glyph's alpha coverage and the same foreground as the item's name, so it
+stays readable when the appearance or selection changes. Regular icons
+retain their original colors. [GTK icon lookup flags](https://docs.gtk.org/gtk4/flags.IconLookupFlags.html)
 
 ### Windows and Linux desktop controls — 2026-12-02
 

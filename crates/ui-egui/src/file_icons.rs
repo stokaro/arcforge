@@ -81,16 +81,43 @@ fn extension(name: &str) -> Option<String> {
     .then_some(extension)
 }
 
-type Reply = (Key, Option<Vec<u8>>);
+/// Premultiplied RGBA pixels for a system icon.
+pub enum FileIconArtwork {
+    Color(Vec<u8>),
+    /// A white alpha mask drawn with the current row's foreground.
+    ForegroundMask(Vec<u8>),
+}
+
+struct CachedIcon {
+    texture: egui::TextureHandle,
+    foreground_mask: bool,
+}
+
+impl CachedIcon {
+    fn paint_info(&self) -> IconPaint {
+        IconPaint {
+            id: self.texture.id(),
+            foreground_mask: self.foreground_mask,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct IconPaint {
+    id: egui::TextureId,
+    foreground_mask: bool,
+}
+
+type Reply = (Key, Option<FileIconArtwork>);
 
 pub(super) struct FileIcons {
     requests: mpsc::SyncSender<Key>,
     native_fallbacks: bool,
     disk_generation: u64,
-    generic: HashMap<Key, Option<egui::TextureHandle>>,
+    generic: HashMap<Key, Option<CachedIcon>>,
     replies: mpsc::Receiver<Reply>,
     pending: HashSet<Key>,
-    textures: HashMap<Key, Option<egui::TextureHandle>>,
+    textures: HashMap<Key, Option<CachedIcon>>,
     recent: VecDeque<Key>,
     visible: HashSet<Key>,
 }
@@ -99,7 +126,7 @@ impl FileIcons {
     pub(super) fn start(
         context: &egui::Context,
         native_fallbacks: bool,
-        resolve: impl Fn(FileIconSource<'_>, u16) -> Option<Vec<u8>> + Send + 'static,
+        resolve: impl Fn(FileIconSource<'_>, u16) -> Option<FileIconArtwork> + Send + 'static,
     ) -> Option<Self> {
         let (requests, queue) = mpsc::sync_channel::<Key>(MAX_PENDING);
         let (complete, replies) = mpsc::channel();
@@ -136,6 +163,7 @@ impl FileIcons {
         name: Option<&str>,
         path: Option<&Path>,
         has_subfolders: bool,
+        foreground: egui::Color32,
     ) -> bool {
         let large = self.native_fallbacks && path.is_none() && name.is_some();
         let pixels = backing_size(rect.width(), ui.ctx().pixels_per_point(), large);
@@ -154,11 +182,16 @@ impl FileIcons {
         let Some(texture) = texture else {
             return false;
         };
+        let tint = if texture.foreground_mask {
+            foreground
+        } else {
+            egui::Color32::WHITE
+        };
         ui.painter().image(
-            texture,
+            texture.id,
             rect,
             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            egui::Color32::WHITE,
+            tint,
         );
         true
     }
@@ -221,12 +254,12 @@ impl FileIcons {
             .map(Option::is_some)
     }
 
-    fn request_texture(&mut self, key: Key) -> Option<egui::TextureId> {
+    fn request_texture(&mut self, key: Key) -> Option<IconPaint> {
         if self.native_fallbacks && key.source.generic() {
             if let Some(texture) = self.generic.get(&key) {
                 return texture
                     .as_ref()
-                    .map(egui::TextureHandle::id)
+                    .map(CachedIcon::paint_info)
                     .or_else(|| self.cached_native_size(&key));
             }
         } else {
@@ -239,7 +272,7 @@ impl FileIcons {
             if let Some(texture) = self.textures.get(&key) {
                 let texture = texture
                     .as_ref()
-                    .map(egui::TextureHandle::id)
+                    .map(CachedIcon::paint_info)
                     .or_else(|| self.cached_native_size(&key));
                 self.recent.retain(|recent| recent != &key);
                 self.recent.push_back(key);
@@ -256,7 +289,7 @@ impl FileIcons {
         cached
     }
 
-    fn cached_native_size(&mut self, key: &Key) -> Option<egui::TextureId> {
+    fn cached_native_size(&mut self, key: &Key) -> Option<IconPaint> {
         if !self.native_fallbacks {
             return None;
         }
@@ -271,7 +304,7 @@ impl FileIcons {
         let (nearby, texture) = cache
             .iter()
             .filter(|(candidate, _)| candidate.source == key.source)
-            .filter_map(|(candidate, texture)| Some((candidate, texture.as_ref()?.id())))
+            .filter_map(|(candidate, texture)| Some((candidate, texture.as_ref()?.paint_info())))
             .min_by_key(|(candidate, _)| {
                 (
                     candidate.pixels.abs_diff(key.pixels),
@@ -287,25 +320,33 @@ impl FileIcons {
 
     pub(super) fn poll(&mut self, context: &egui::Context) {
         self.visible.clear();
-        while let Ok((key, rgba)) = self.replies.try_recv() {
+        while let Ok((key, artwork)) = self.replies.try_recv() {
             self.pending.remove(&key);
             if matches!(key.source, Source::DiskPath { generation, .. } if generation != self.disk_generation)
             {
                 continue;
             }
             let size = usize::from(key.pixels);
-            let texture = rgba
-                .filter(|pixels| {
-                    pixels.len() == size * size * 4
-                        && pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0)
+            let texture = artwork.and_then(|artwork| {
+                let (pixels, foreground_mask) = match artwork {
+                    FileIconArtwork::Color(pixels) => (pixels, false),
+                    FileIconArtwork::ForegroundMask(pixels) => (pixels, true),
+                };
+                if pixels.len() != size * size * 4
+                    || !pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0)
+                {
+                    return None;
+                }
+                let texture = context.load_texture(
+                    format!("workspace-file-icon/{}", key.pixels),
+                    egui::ColorImage::from_rgba_premultiplied([size, size], &pixels),
+                    egui::TextureOptions::LINEAR,
+                );
+                Some(CachedIcon {
+                    texture,
+                    foreground_mask,
                 })
-                .map(|pixels| {
-                    context.load_texture(
-                        format!("workspace-file-icon/{}", key.pixels),
-                        egui::ColorImage::from_rgba_premultiplied([size, size], &pixels),
-                        egui::TextureOptions::LINEAR,
-                    )
-                });
+            });
             if self.native_fallbacks && key.source.generic() {
                 self.generic.insert(key, texture);
                 continue;
@@ -359,18 +400,75 @@ mod tests {
         name: &str,
         pixels: f32,
     ) -> Option<egui::TextureId> {
+        painted_artwork(icons, context, name, pixels, egui::Color32::WHITE).map(|(id, _)| id)
+    }
+
+    fn painted_artwork(
+        icons: &mut FileIcons,
+        context: &egui::Context,
+        name: &str,
+        pixels: f32,
+        foreground: egui::Color32,
+    ) -> Option<(egui::TextureId, egui::Color32)> {
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
             let rect = egui::Rect::from_min_size(egui::pos2(32.0, 32.0), egui::Vec2::splat(pixels));
-            icons.paint(ui, rect, Some(name), None, false);
+            icons.paint(ui, rect, Some(name), None, false, foreground);
         });
         output.textures_delta.clear();
         output
             .shapes
             .iter()
             .find_map(|clipped| match &clipped.shape {
-                egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
+                egui::Shape::Mesh(mesh) => {
+                    let color = mesh.vertices.first()?.color;
+                    assert!(mesh.vertices.iter().all(|vertex| vertex.color == color));
+                    Some((mesh.texture_id, color))
+                }
                 _ => None,
             })
+    }
+
+    #[test]
+    fn symbolic_artwork_follows_the_row_foreground_without_reloading() {
+        let (mut icons, queued, complete) = mock_icons(false);
+        let context = egui::Context::default();
+        for (name, artwork) in [
+            (
+                "Folder.type1",
+                FileIconArtwork::ForegroundMask(vec![255; 16 * 16 * 4]),
+            ),
+            ("Guide.type2", FileIconArtwork::Color(vec![90; 16 * 16 * 4])),
+        ] {
+            assert!(painted_icon(&mut icons, &context, name, 16.0).is_none());
+            complete
+                .send((queued.recv().unwrap(), Some(artwork)))
+                .unwrap();
+        }
+        icons.poll(&context);
+        let selected_text = egui::Color32::from_rgb(240, 244, 250);
+        let (symbolic_id, color) = painted_artwork(
+            &mut icons,
+            &context,
+            "Folder.type1",
+            16.0,
+            egui::Color32::BLACK,
+        )
+        .unwrap();
+        assert_eq!(color, egui::Color32::BLACK);
+        assert_eq!(
+            painted_artwork(&mut icons, &context, "Folder.type1", 16.0, selected_text),
+            Some((symbolic_id, selected_text))
+        );
+        assert_eq!(
+            painted_artwork(&mut icons, &context, "Guide.type2", 16.0, selected_text)
+                .unwrap()
+                .1,
+            egui::Color32::WHITE
+        );
+        assert!(
+            queued.try_recv().is_err(),
+            "changing foreground keeps both textures"
+        );
     }
 
     #[test]
@@ -380,7 +478,9 @@ mod tests {
         assert_eq!(painted_icon(&mut icons, &context, "Guide.txt", 16.0), None);
         for key in queued.try_iter() {
             assert_eq!(key.pixels, 16);
-            complete.send((key, Some(vec![255; 16 * 16 * 4]))).unwrap();
+            complete
+                .send((key, Some(FileIconArtwork::Color(vec![255; 16 * 16 * 4]))))
+                .unwrap();
         }
         icons.poll(&context);
         let text_icon = painted_icon(&mut icons, &context, "Guide.txt", 16.0).unwrap();
@@ -406,7 +506,10 @@ mod tests {
             .unwrap();
         assert_eq!(enlarged_text.pixels, 38);
         complete
-            .send((enlarged_text, Some(vec![255; 38 * 38 * 4])))
+            .send((
+                enlarged_text,
+                Some(FileIconArtwork::Color(vec![255; 38 * 38 * 4])),
+            ))
             .unwrap();
         icons.poll(&context);
         let new_icon = painted_icon(&mut icons, &context, "Guide.txt", 38.0).unwrap();
@@ -425,10 +528,16 @@ mod tests {
         let generic = queued.recv().unwrap();
         assert_eq!(queued.recv().unwrap(), current);
         complete
-            .send((generic.clone(), Some(vec![255; 16 * 16 * 4])))
+            .send((
+                generic.clone(),
+                Some(FileIconArtwork::Color(vec![255; 16 * 16 * 4])),
+            ))
             .unwrap();
         complete
-            .send((current.clone(), Some(vec![255; 16 * 16 * 4])))
+            .send((
+                current.clone(),
+                Some(FileIconArtwork::Color(vec![255; 16 * 16 * 4])),
+            ))
             .unwrap();
         icons.poll(&context);
         let current_icon = icons.request_texture(current.clone()).unwrap();
@@ -441,7 +550,10 @@ mod tests {
 
         icons.invalidate_disk_icons();
         complete
-            .send((outdated.clone(), Some(vec![255; 32 * 32 * 4])))
+            .send((
+                outdated.clone(),
+                Some(FileIconArtwork::Color(vec![255; 32 * 32 * 4])),
+            ))
             .unwrap();
         icons.poll(&context);
         assert!(icons.request_texture(fallback).is_some());

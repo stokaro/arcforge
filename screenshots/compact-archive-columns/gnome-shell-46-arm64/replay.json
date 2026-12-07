@@ -1,0 +1,102 @@
+{
+  "run": 47757290075,
+  "artifact": 16032238596,
+  "driver_commit": "2ded0a6c229bfb9cd35655a5729bd02d7ab6b366",
+  "build": {
+    "source_commit": "944030f1374f277630620e88c243fadaed8df435",
+    "target": "aarch64-unknown-linux-gnu",
+    "source_dirty": false,
+    "profile": "debug",
+    "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "desktop": "GNOME Shell 46.0 on Ubuntu 24.04.5 LTS ARM64",
+  "wayland_output_pixels": [
+    1440,
+    900
+  ],
+  "wayland_buffer_scale": 1,
+  "appearances": {
+    "light": {
+      "workspace_geometry_points": [
+        900,
+        695
+      ],
+      "column_navigation": {
+        "shortcut": "ctrl+3",
+        "folder_click": {
+          "point": [
+            526,
+            253
+          ],
+          "double": false
+        },
+        "row_label": "Column.txt",
+        "painted_row_point": [
+          740,
+          252
+        ],
+        "parent_row_before": [
+          532,
+          283
+        ],
+        "parent_row_after": [
+          532,
+          283
+        ],
+        "clipboard_bytes": 37,
+        "clipboard_sha256": "d5f48c3fbb22ca3b4a034c969d691ee9243d92388ffec9eb38a369ed1118c659",
+        "focus_restored": true
+      },
+      "archive_unchanged": true,
+      "frame": {
+        "name": "01-light-columns.png",
+        "pixels": [
+          1600,
+          1000
+        ],
+        "sha256": "9512d2f4441611af7abb5d55eef92715e9ea48dde378a0b1ef0c658e1300c13e"
+      }
+    },
+    "dark": {
+      "workspace_geometry_points": [
+        900,
+        695
+      ],
+      "column_navigation": {
+        "shortcut": "ctrl+3",
+        "folder_click": {
+          "point": [
+            525,
+            253
+          ],
+          "double": false
+        },
+        "row_label": "Column.txt",
+        "painted_row_point": [
+          740,
+          252
+        ],
+        "parent_row_before": [
+          532,
+          283
+        ],
+        "parent_row_after": [
+          532,
+          283
+        ],
+        "clipboard_bytes": 37,
+        "clipboard_sha256": "d5f48c3fbb22ca3b4a034c969d691ee9243d92388ffec9eb38a369ed1118c659",
+        "focus_restored": true
+      },
+      "archive_unchanged": true,
+      "frame": {
+        "name": "02-dark-columns.png",
+        "pixels": [
+          1600,
+          1000
+        ],
+        "sha256": "03b356bf14330f9118c3d53c8d50284d1497b0e2671eae08bc4f6c9139b75ae8"
+      }
+    }
+  }
+}
