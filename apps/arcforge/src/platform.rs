@@ -1081,6 +1081,11 @@ impl NativeShell {
         self.extraction_window.window_ids()
     }
 
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub(crate) fn windows_extraction_conflict_ids(&self) -> Option<(u64, u64)> {
+        self.extraction_window.conflict_window_ids()
+    }
+
     /// Jobs and the portable content may have changed capabilities this frame.
     /// Update the destination sheet before presenting a chooser or metadata review.
     #[cfg(target_os = "macos")]

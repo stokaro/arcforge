@@ -26,8 +26,9 @@ pub(super) fn capture(
         .unwrap_or_else(|error| json!({"status": "unavailable", "reason": error.to_string()}))
 }
 
-/// Scene 35 exercises the real Win32 form and its following confirmation
-/// before the app advances to the conflict list in scene 36.
+/// Scene 35 exercises the real Win32 form, confirmation, and conflict
+/// controls. Scene 36 then validates the resulting workspace state and binds
+/// it to the same owned conflict window.
 pub(super) fn capture_windows_extraction_options(
     root: &Path,
     directory: &Path,
@@ -46,67 +47,65 @@ pub(super) fn capture_windows_extraction_options(
     let helper = root.join("scripts/capture_windows_dialog.ps1");
     // Both dialogs are observed while the same scene awaits acknowledgment.
     let deadline = Instant::now() + Duration::from_secs(40);
-    let capture =
-        |stem: &str, title: &str, kind: &str, labels: &[&str], options: bool| -> Result<Value> {
-            let png = directory.join(format!("{stem}.png"));
-            let mut command = Command::new("pwsh");
-            command
-                .args(["-NoProfile", "-NonInteractive", "-File"])
-                .arg(&helper)
-                .arg("-AppProcessId")
-                .arg(app_pid.to_string())
-                .args([
-                    "-Title",
-                    title,
-                    "-Kind",
-                    kind,
-                    "-Buttons",
-                    &labels.join("|"),
-                ])
-                .arg("-ExpectedOwner")
-                .arg(owner.to_string())
-                .arg("-Output")
-                .arg(&png);
-            if options {
+    let capture = |stem: &str, title: &str, kind: &str, labels: &[&str]| -> Result<Value> {
+        let png = directory.join(format!("{stem}.png"));
+        let mut command = Command::new("pwsh");
+        command
+            .args(["-NoProfile", "-NonInteractive", "-File"])
+            .arg(&helper)
+            .arg("-AppProcessId")
+            .arg(app_pid.to_string())
+            .args([
+                "-Title",
+                title,
+                "-Kind",
+                kind,
+                "-Buttons",
+                &labels.join("|"),
+            ])
+            .arg("-ExpectedOwner")
+            .arg(owner.to_string())
+            .arg("-Output")
+            .arg(&png);
+        match kind {
+            "extraction-options" => {
                 command.arg("-ExpectedWindow").arg(window.to_string());
-            } else {
+            }
+            "message-box" => {
                 command.arg("-ConfirmExtraction");
             }
-            command.current_dir(root);
-            let remaining = deadline
-                .checked_duration_since(Instant::now())
-                .filter(|remaining| !remaining.is_zero())
-                .ok_or("the native Windows extraction transition exceeded its capture budget")?;
-            logged_command(&mut command, directory, stem, remaining)?;
-            let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
-            let buttons = labels
-                .iter()
-                .map(|label| (*label).to_owned())
-                .collect::<Vec<_>>();
-            let role = if options {
-                "extraction-options"
-            } else {
-                "alert"
-            };
-            validate_report(
-                &report,
-                app_pid,
-                title,
-                native_png_dimensions(&png, !options)?,
-                "windows",
-                role,
-                &buttons,
-            )?;
-            report["png"] = json!(format!("{stem}.png"));
-            report["sha256"] = json!(file_sha256(&png)?);
-            Ok(report)
-        };
+            _ => {}
+        }
+        command.current_dir(root);
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or("the native Windows extraction transition exceeded its capture budget")?;
+        logged_command(&mut command, directory, stem, remaining)?;
+        let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+        let buttons = labels
+            .iter()
+            .map(|label| (*label).to_owned())
+            .collect::<Vec<_>>();
+        let role = if kind == "message-box" { "alert" } else { kind };
+        validate_report(
+            &report,
+            app_pid,
+            title,
+            native_png_dimensions(&png, role == "alert")?,
+            "windows",
+            role,
+            &buttons,
+        )?;
+        report["png"] = json!(format!("{stem}.png"));
+        report["sha256"] = json!(file_sha256(&png)?);
+        Ok(report)
+    };
     let mut report = capture(
         "35-extract-options-native-window",
         "Extract archive",
         "extraction-options",
         &["Continue…", "Cancel"],
-        true,
     )?;
     if report["window_id"] != window
         || report["parent_window_id"] != owner
@@ -121,7 +120,6 @@ pub(super) fn capture_windows_extraction_options(
         "ArcForge",
         "message-box",
         &["Extract", "Review Metadata…", "Cancel"],
-        false,
     )?;
     if confirmation["parent_window_id"] != owner
         || confirmation["window_id"] == window
@@ -131,8 +129,44 @@ pub(super) fn capture_windows_extraction_options(
             "the observer did not accept the matching Windows extraction confirmation".into(),
         );
     }
+    let conflicts = capture(
+        "36-extract-conflicts-native-window",
+        "Existing items",
+        "extraction-conflicts",
+        &["Extract", "Cancel"],
+    )?;
+    if conflicts["parent_window_id"] != owner
+        || conflicts["window_id"] == window
+        || conflicts["window_id"] == confirmation["window_id"]
+    {
+        return Err(
+            "the native Windows conflict review did not have the same archive owner".into(),
+        );
+    }
     report["extraction_confirmation"] = confirmation;
+    report["extraction_conflicts"] = conflicts;
     Ok(report)
+}
+
+pub(super) fn windows_extraction_conflict_capture<'a>(
+    options_capture: &'a Value,
+    observed: &Value,
+) -> Result<&'a Value> {
+    let capture = &options_capture["extraction_conflicts"];
+    let reported = &observed["native_extraction_conflicts"];
+    if capture["status"] != "captured"
+        || capture["window_id"].as_u64().is_none_or(|id| id == 0)
+        || capture["parent_window_id"]
+            .as_u64()
+            .is_none_or(|id| id == 0)
+        || capture["window_id"] != reported["window_id"]
+        || capture["parent_window_id"] != reported["parent_window_id"]
+    {
+        return Err(
+            "the conflict choices did not come from the captured native Windows review".into(),
+        );
+    }
+    Ok(capture)
 }
 
 fn capture_checked(
@@ -538,13 +572,28 @@ fn validate_report(
     let process = value["process_id"]
         .as_u64()
         .filter(|pid| *pid != 0 && *pid <= u64::from(u32::MAX));
+    let action_verified = if role == "extraction-conflicts" {
+        value["cancellation"].is_null()
+            && value["conflict_choice"] == "Keep both (verified native selection)"
+            && value["owner_disabled_during_review"] == true
+    } else {
+        value["cancellation"]["window_closed"] == true
+            && value["cancellation"]["method"]
+                .as_str()
+                .is_some_and(|method| !method.is_empty())
+    };
     if value["status"] != "captured"
         || value["os"] != os
         || value["capture_kind"] != "native-window"
         || value["native_window_chrome"] != true
         || !matches!(
             role,
-            "save-panel" | "open-panel" | "alert" | "password-prompt" | "extraction-options"
+            "save-panel"
+                | "open-panel"
+                | "alert"
+                | "password-prompt"
+                | "extraction-options"
+                | "extraction-conflicts"
         )
         || value["window_role"] != role
         || value["ownership_verified"] != true
@@ -562,10 +611,7 @@ fn validate_report(
         || value["bounds"]["height"].as_u64() != Some(u64::from(dimensions[1]))
         || value["bounds"]["x"].as_i64().is_none()
         || value["bounds"]["y"].as_i64().is_none()
-        || value["cancellation"]["window_closed"] != true
-        || value["cancellation"]["method"]
-            .as_str()
-            .is_none_or(str::is_empty)
+        || !action_verified
     {
         return Err("native dialog capture lacks verified window, pixels or cancellation".into());
     }
@@ -584,6 +630,15 @@ fn validate_report(
                         && value["extraction_draft_validation"] == true
                         && value["button_labels"] == json!(buttons)
                         && value["button_ids"] == json!([1, 2])))
+                && (role != "extraction-conflicts"
+                    || (value["dialog_backend"] == "DialogBoxIndirectParamW"
+                        && value["button_labels"] == json!(buttons)
+                        && value["button_ids"] == json!([1, 2])
+                        && ["SysListView32", "ComboBox"].iter().all(|class| {
+                            value["native_control_classes"].as_array().is_some_and(|classes| {
+                                classes.iter().any(|entry| entry.as_str() == Some(class))
+                            })
+                        })))
                 // The password dialog is a dialog template with OK and
                 // Cancel under the IDs Enter and Escape send.
                 && (role != "password-prompt"
@@ -641,6 +696,47 @@ mod tests {
         assert!(verify(&form).is_ok());
         form["button_ids"] = json!([100, 2]);
         assert!(verify(&form).is_err());
+    }
+
+    #[test]
+    fn windows_extraction_conflicts_require_native_choice_and_matching_window() {
+        let mut review = report("windows");
+        review["title"] = json!("Existing items");
+        review["window_role"] = json!("extraction-conflicts");
+        review["dialog_backend"] = json!("DialogBoxIndirectParamW");
+        review["button_labels"] = json!(["Extract", "Cancel"]);
+        review["button_ids"] = json!([1, 2]);
+        review["native_control_classes"] = json!(["SysListView32", "ComboBox"]);
+        let buttons = ["Extract".to_owned(), "Cancel".to_owned()];
+        let verify = |value: &Value| {
+            validate_report(
+                value,
+                41,
+                "Existing items",
+                [800, 600],
+                "windows",
+                "extraction-conflicts",
+                &buttons,
+            )
+        };
+        assert!(verify(&review).is_err());
+        review["cancellation"] = Value::Null;
+        review["conflict_choice"] = json!("Keep both (verified native selection)");
+        assert!(verify(&review).is_err());
+        review["owner_disabled_during_review"] = json!(true);
+        assert!(verify(&review).is_ok());
+
+        let mut observed = json!({"native_extraction_conflicts": {
+            "window_id": review["window_id"], "parent_window_id": review["parent_window_id"],
+        }});
+        let options = json!({"extraction_conflicts": review});
+        assert!(windows_extraction_conflict_capture(&options, &observed).is_ok());
+        observed["native_extraction_conflicts"]["window_id"] = json!(999);
+        assert!(windows_extraction_conflict_capture(&options, &observed).is_err());
+
+        let mut missing_list = review;
+        missing_list["native_control_classes"] = json!(["ComboBox"]);
+        assert!(verify(&missing_list).is_err());
     }
 
     #[test]

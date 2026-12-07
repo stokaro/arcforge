@@ -308,13 +308,17 @@ the observer checks the AppKit sheet and its parent, then captures their
 window composite without other applications' windows. Scene 36 activates
 Continue in that sheet and accepts the native Extract confirmation on the same
 archive window. It selects the README in the native conflict table and invokes
-its Keep both action through the AppKit popup. On Windows, the observer verifies native combo boxes and buttons,
-switches placement, checks that an invalid folder name disables Continue, and
-restores the original placement before capturing and accepting the dialog. It
-then confirms Extract in the owned TaskDialog. Linux advances the workspace
-form through the shared command. The extractor stops at the two
-existing files, and the capture chooses Keep both for the README. The validators
-require exactly those rows and choice, with the destination folder untouched.
+its Keep both action through the AppKit popup. On Windows, the observer
+verifies the owned native options, changes placement, and checks that an
+invalid folder name disables Continue. It restores the original placement,
+captures and accepts the dialog, then confirms Extract in the owned
+TaskDialog. It chooses Keep both through the Windows conflict review's
+native combo box, confirms Extract stays disabled, and captures that dialog.
+Scene 36 matches the HWND and archive owner to the review observed by Windows.
+Linux advances the workspace form through the shared command. The extractor
+stops at the two existing files, and the capture chooses Keep both for the
+README. The validators require exactly those rows and choice, with the
+destination folder untouched.
 
 Scene 37 cancels that conflict list, selects the moved `Documents/README.txt`,
 chooses Copy, selects `Documents` and chooses Paste. `Documents` already holds

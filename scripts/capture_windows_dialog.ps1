@@ -13,6 +13,8 @@ Use standard|Use large archives|Cancel in sentence case; the helper cancels it.
 With -Kind extraction-options, verify the identified form, exercise
 new-folder validation, restore the original placement, and choose Continue.
 With -ConfirmExtraction, capture and confirm the resulting owned TaskDialog.
+With -Kind extraction-conflicts, choose Keep both through the selected row's
+native combo box, verify Extract stays disabled, and leave the review open.
 With -MacMetadata the alert is macOS Metadata in Archives with Leave Out active,
 whose buttons must be Leave out|Keep as ._ files|Cancel; the helper cancels it.
 
@@ -29,7 +31,7 @@ param(
     [uint32]$AppProcessId = 0,
     [string]$Title = '',
     [string]$Output = '',
-    [ValidateSet('save-panel', 'open-panel', 'message-box', 'extraction-options')]
+    [ValidateSet('save-panel', 'open-panel', 'message-box', 'extraction-options', 'extraction-conflicts')]
     [string]$Kind = 'save-panel',
     [string]$Buttons = "Save|Don't Save|Cancel",
     [switch]$WaitForExpiry,
@@ -151,6 +153,12 @@ try {
         $ExpectedWindow -eq 0 -or $ExpectedOwner -eq 0 -or $ExpectedWindow -eq $ExpectedOwner -or
         $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or $CreationAction)) {
         throw 'Extraction options require exact Continue and Cancel buttons and both native window identities.'
+    }
+    $ExtractionConflicts = $Kind -eq 'extraction-conflicts'
+    if ($ExtractionConflicts -and ($Title -cne 'Existing items' -or $Buttons -cne 'Extract|Cancel' -or
+        $ExpectedOwner -eq 0 -or $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or
+        $PasswordPrompt -or $CreationAction -or $UpdateArchive)) {
+        throw 'Extraction conflicts require the owned review with Extract and Cancel.'
     }
     if ($ConfirmExtraction) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'Extract|Review Metadata…|Cancel' -or
@@ -282,6 +290,8 @@ namespace ArcForge.Capture
         // Cancel with the IDOK and IDCANCEL IDs.
         private static bool PasswordPrompt = false;
         private static bool ExtractionOptions = false;
+        private static bool ExtractionConflicts = false;
+        private static bool CustomExtractionDialog => ExtractionOptions || ExtractionConflicts;
         private static ulong ExpectedWindow, ExpectedOwner;
         private const long EsPassword = 0x20;
 
@@ -470,7 +480,8 @@ namespace ArcForge.Capture
                 classes.Add(childClass);
                 if (childClass == "DirectUIHWND" || childClass == "DUIViewWndClassName" ||
                     childClass == "SHELLDLL_DefView" || childClass == "Button" ||
-                    (ExtractionOptions && (childClass == "ComboBox" || childClass == "Edit" || childClass == "Static")))
+                    (CustomExtractionDialog && (childClass == "ComboBox" || childClass == "Edit" ||
+                        childClass == "Static" || childClass == "SysListView32")))
                 {
                     if (WindowProcess(child) != appProcessId) foreignControl = true;
                 }
@@ -498,7 +509,7 @@ namespace ArcForge.Capture
             bool passwordField = false;
             if (childCount > 1024 || foreignControl)
                 throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
-            if (alert && (PasswordPrompt || ExtractionOptions))
+            if (alert && (PasswordPrompt || CustomExtractionDialog))
             {
                 // One secure field, no confirmation field, and the dialog
                 // manager's OK and Cancel buttons, whose text is read
@@ -506,6 +517,7 @@ namespace ArcForge.Capture
                 if (classes.Contains("DirectUIHWND") || !classes.Contains("Static") ||
                     (PasswordPrompt && passwordFields.Count != 1) ||
                     (ExtractionOptions && (!classes.Contains("ComboBox") || !classes.Contains("Edit"))) ||
+                    (ExtractionConflicts && (!classes.Contains("ComboBox") || !classes.Contains("SysListView32"))) ||
                     acceptButtons.Count != 1 || cancelButtons.Count != 1)
                     throw new InvalidOperationException("The owned dialog's controls are not ready or verified: " +
                         String.Join(",", classes) + "; secure fields " + passwordFields.Count);
@@ -514,7 +526,7 @@ namespace ArcForge.Capture
                     ControlText(cancelButtons[0]).Replace("&", "")
                 };
                 if (String.Join("\n", buttonLabels) != String.Join("\n", AlertLabels))
-                    throw new InvalidOperationException("The password dialog does not show " +
+                    throw new InvalidOperationException("The native dialog does not show " +
                         String.Join(", ", AlertLabels) + ": " + String.Join(", ", buttonLabels));
                 buttonIds = new int[] { 1, 2 };
                 passwordField = PasswordPrompt;
@@ -541,7 +553,7 @@ namespace ArcForge.Capture
             sortedClasses.Sort(StringComparer.Ordinal);
             return new Dialog {
                 Window = window, Owner = owner, CancelButton = cancelButtons[0],
-                AcceptButton = alert && !passwordField && !ExtractionOptions ? IntPtr.Zero : acceptButtons[0],
+                AcceptButton = alert && !passwordField && !CustomExtractionDialog ? IntPtr.Zero : acceptButtons[0],
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
                 ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
                 TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds,
@@ -753,7 +765,7 @@ namespace ArcForge.Capture
             if (IsWindowEnabled(dialog.Owner) || IsWindowEnabled(name) || !IsWindowEnabled(dialog.AcceptButton))
                 throw new InvalidOperationException("Existing-folder placement should allow Continue with the name disabled.");
 
-            SelectExtractionPlacement(dialog, placement, Placement, 1);
+            SelectExtractionCombo(dialog, placement, Placement, 1);
             AwaitExtractionControl(dialog, appProcessId, title, () => IsWindowEnabled(name));
             SetExtractionName(name, ".");
             AwaitExtractionControl(dialog, appProcessId, title, () => !IsWindowEnabled(dialog.AcceptButton) &&
@@ -764,7 +776,7 @@ namespace ArcForge.Capture
             SetExtractionName(name, originalName);
             AwaitExtractionControl(dialog, appProcessId, title, () => IsWindowEnabled(dialog.AcceptButton) &&
                 ControlText(name) == originalName);
-            SelectExtractionPlacement(dialog, placement, Placement, 0);
+            SelectExtractionCombo(dialog, placement, Placement, 0);
             AwaitExtractionControl(dialog, appProcessId, title, () => !IsWindowEnabled(name) &&
                 IsWindowEnabled(dialog.AcceptButton));
 
@@ -791,6 +803,28 @@ namespace ArcForge.Capture
             });
         }
 
+        private static void VerifyConflictChoice(Dialog dialog, uint pid, string title)
+        {
+            const int Summary = 102, List = 104, Choice = 106;
+            ExtractionControl(dialog, pid, List, "SysListView32");
+            IntPtr choice = ExtractionControl(dialog, pid, Choice, "ComboBox");
+            IntPtr summary = ExtractionControl(dialog, pid, Summary, "Static");
+            if (IsWindowEnabled(dialog.Owner) || IsWindowEnabled(dialog.AcceptButton) ||
+                !IsWindowEnabled(choice) ||
+                !ControlText(summary).EndsWith("0 of 2 decided", StringComparison.Ordinal))
+                throw new InvalidOperationException("The modal conflict review must start at zero choices.");
+            SelectExtractionCombo(dialog, choice, Choice, 3, "Keep both");
+            AwaitExtractionControl(dialog, pid, title, () => {
+                UIntPtr count;
+                // The selected row may no longer present the unresolved
+                // placeholder, which would mask a decision still in effect.
+                return ControlText(summary).EndsWith("1 of 2 decided", StringComparison.Ordinal) &&
+                    ControlText(choice) == "Keep both" && !IsWindowEnabled(dialog.AcceptButton) &&
+                    SendMessageTimeoutW(choice, 0x0146, UIntPtr.Zero, IntPtr.Zero,
+                        2, 2000, out count) != IntPtr.Zero && count.ToUInt64() == 4;
+            });
+        }
+
         private static IntPtr ExtractionControl(Dialog dialog, uint pid, int id, string expectedClass)
         {
             IntPtr control = GetDlgItem(dialog.Window, id);
@@ -801,15 +835,16 @@ namespace ArcForge.Capture
             return control;
         }
 
-        private static void SelectExtractionPlacement(Dialog dialog, IntPtr combo, int id, int index)
+        private static void SelectExtractionCombo(Dialog dialog, IntPtr combo, int id, int index, string expectedChoice = null)
         {
             // CB_SETCURSEL does not notify the parent. Send the same selection
             // notification the native list sends after changing its value.
             UIntPtr result;
             if (SendMessageTimeoutW(combo, 0x014E, new UIntPtr((uint)index), IntPtr.Zero,
                     2, 2000, out result) == IntPtr.Zero || result.ToUInt64() != (uint)index ||
+                (expectedChoice != null && ControlText(combo) != expectedChoice) ||
                 !PostMessageW(dialog.Window, 0x0111, new UIntPtr((uint)id | (1u << 16)), combo))
-                throw new InvalidOperationException("Could not change the native extraction placement.");
+                throw new InvalidOperationException("Could not change the expected native extraction choice.");
         }
 
         private static void SetExtractionName(IntPtr edit, string name)
@@ -844,7 +879,8 @@ namespace ArcForge.Capture
 
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
             string[] alertLabels, bool waitForExpiry, bool openPanel, string openPath, string actionLabel,
-            bool passwordPrompt, bool extractionOptions, ulong expectedWindow, ulong expectedOwner)
+            bool passwordPrompt, bool extractionOptions, bool extractionConflicts, ulong expectedWindow,
+            ulong expectedOwner)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
@@ -853,6 +889,7 @@ namespace ArcForge.Capture
                 throw new ArgumentException("The password prompt is only observed and canceled.");
             PasswordPrompt = passwordPrompt;
             ExtractionOptions = extractionOptions;
+            ExtractionConflicts = extractionConflicts;
             ExpectedWindow = expectedWindow;
             ExpectedOwner = expectedOwner;
             AlertLabels = alertLabels;
@@ -879,6 +916,8 @@ namespace ArcForge.Capture
                         out screenCopy, out screenCaptureUnavailableReason);
                     if (ExtractionOptions)
                         VerifyExtractionEdits(dialog, appProcessId, title);
+                    if (ExtractionConflicts)
+                        VerifyConflictChoice(dialog, appProcessId, title);
                     Console.Error.WriteLine("Native capture stage: stable dialog; mode=" +
                         (screenCopy ? "desktop-copy" : "window-render") + "; HWND=" + HandleValue(dialog.Window));
                     Revalidate(dialog, appProcessId, title, alert);
@@ -890,7 +929,7 @@ namespace ArcForge.Capture
                     IntPtr startingForeground = waitForExpiry ? GetForegroundWindow() : IntPtr.Zero;
                     uint startingForegroundProcess = startingForeground == IntPtr.Zero ? 0 : WindowProcess(startingForeground);
                     bool dialogWasForeground = screenCopy || startingForeground == dialog.Window;
-                    bool ownerDisabled = waitForExpiry && !IsWindowEnabled(dialog.Owner);
+                    bool ownerDisabled = (waitForExpiry || ExtractionConflicts) && !IsWindowEnabled(dialog.Owner);
                     if (waitForExpiry && !ownerDisabled)
                         throw new InvalidOperationException("The native Save review did not disable its archive owner.");
                     using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
@@ -951,8 +990,9 @@ namespace ArcForge.Capture
                     // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
                     // Other dialogs use WM_COMMAND/IDCANCEL.
                     // Neither sends global input or targets another window.
-                    string completion = "observed application dismissal";
-                    if (!waitForExpiry)
+                    string completion = ExtractionConflicts ? "Keep both (verified native selection)" :
+                        "observed application dismissal";
+                    if (!waitForExpiry && !ExtractionConflicts)
                     {
                         Revalidate(dialog, appProcessId, title, alert);
                         bool acceptOpen = !String.IsNullOrEmpty(openPath);
@@ -988,7 +1028,7 @@ namespace ArcForge.Capture
                     // captured. Observe HWND closure without querying its UIA provider again.
                     var closing = Stopwatch.StartNew();
                     int waitMilliseconds = waitForExpiry ? 22000 : 5000;
-                    while (IsWindow(dialog.Window) && closing.ElapsedMilliseconds < waitMilliseconds)
+                    while (!ExtractionConflicts && IsWindow(dialog.Window) && closing.ElapsedMilliseconds < waitMilliseconds)
                     {
                         uint processId = WindowProcess(dialog.Window);
                         if (processId == 0 && !IsWindow(dialog.Window))
@@ -997,12 +1037,15 @@ namespace ArcForge.Capture
                             throw new InvalidOperationException("Dialog handle was reassigned before closure was observed.");
                         Thread.Sleep(50);
                     }
-                    if (IsWindow(dialog.Window))
+                    if (!ExtractionConflicts && IsWindow(dialog.Window))
                         throw new TimeoutException("Closure of the verified native dialog was not observed.");
+                    if (ExtractionConflicts)
+                        Revalidate(dialog, appProcessId, title, alert);
                     if (application.HasExited || !IsWindow(dialog.Owner) ||
                         WindowProcess(dialog.Owner) != appProcessId)
                         throw new InvalidOperationException("The owner application did not remain open after dialog closure.");
-                    Console.Error.WriteLine("Native capture stage: dialog closure observed");
+                    Console.Error.WriteLine(ExtractionConflicts ? "Native capture stage: verified dialog remains open" :
+                        "Native capture stage: dialog closure observed");
                     bool ownerEnabled = false, ownerForeground = false, foreignForegroundUnchanged = false;
                     if (waitForExpiry)
                     {
@@ -1033,7 +1076,7 @@ namespace ArcForge.Capture
                         ControlClasses = dialog.ControlClasses, ScreenCopy = screenCopy,
                         ScreenCaptureUnavailableReason = screenCaptureUnavailableReason,
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" :
-                            dialog.PasswordField || ExtractionOptions ? "DialogBoxIndirectParamW" :
+                            dialog.PasswordField || CustomExtractionDialog ? "DialogBoxIndirectParamW" :
                             openPanel ? "IFileOpenDialog" : "IFileSaveDialog",
                         SelectedFixture = String.IsNullOrEmpty(openPath) ? null : Path.GetFileName(openPath),
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
@@ -1057,8 +1100,8 @@ namespace ArcForge.Capture
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
     $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath,
-        ($Kind -eq 'message-box' -or $ExtractionOptions), $AlertLabels, [bool]$WaitForExpiry,
-        $Kind -eq 'open-panel', $OpenPath, $ActionLabel, [bool]$PasswordPrompt, [bool]$ExtractionOptions,
+        ($Kind -eq 'message-box' -or $ExtractionOptions -or $ExtractionConflicts), $AlertLabels, [bool]$WaitForExpiry,
+        $Kind -eq 'open-panel', $OpenPath, $ActionLabel, [bool]$PasswordPrompt, [bool]$ExtractionOptions, [bool]$ExtractionConflicts,
         $ExpectedWindow, $ExpectedOwner)
     $Evidence = [ordered]@{
         status = 'captured'
@@ -1080,7 +1123,7 @@ namespace ArcForge.Capture
         button_labels = $Captured.ButtonLabels
         button_ids = $Captured.ButtonIds
         button_automation_ids = $Captured.ButtonAutomationIds
-        button_inspection = if ($PasswordPrompt -or $ExtractionOptions) { 'GetDlgCtrlID and GetWindowTextW of the dialog buttons' } elseif ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
+        button_inspection = if ($PasswordPrompt -or $ExtractionOptions -or $ExtractionConflicts) { 'GetDlgCtrlID and GetWindowTextW of the dialog buttons' } elseif ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
         password_field_verified = $Captured.PasswordFieldVerified
         extraction_draft_validation = [bool]$ExtractionOptions
         window_id = $Captured.WindowId
@@ -1096,7 +1139,8 @@ namespace ArcForge.Capture
         dpi_awareness = 'per-monitor-v2'
         dpi = $Captured.Dpi
         native_control_classes = $Captured.ControlClasses
-        cancellation = [ordered]@{ method = $Captured.Cancellation; window_closed = $true }
+        cancellation = if ($ExtractionConflicts) { $null } else { [ordered]@{ method = $Captured.Cancellation; window_closed = $true } }
+        conflict_choice = if ($ExtractionConflicts) { $Captured.Cancellation } else { $null }
         owner_disabled_during_review = $Captured.OwnerDisabledDuringReview
         owner_enabled_after_close = $Captured.OwnerEnabledAfterClose
         owner_foreground_after_close = $Captured.OwnerForegroundAfterClose

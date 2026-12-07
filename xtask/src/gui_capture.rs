@@ -1104,6 +1104,17 @@ fn capture(
                     let options = read_json(&clients.join("35-extract-options.json"))?;
                     validate_macos_extraction_replay(&options, &observed)?;
                 }
+                if cfg!(windows) && *scene == "36-extract-conflicts" {
+                    let options = captured
+                        .iter()
+                        .find(|status| status["scene"] == "35-extract-options")
+                        .ok_or("missing Windows extraction options capture")?;
+                    recorded["native_window"] = native_dialog::windows_extraction_conflict_capture(
+                        &options["native_window"],
+                        &observed,
+                    )?
+                    .clone();
+                }
                 let appkit_sheet = match *scene {
                     "19-filename-group-preview"
                     | "24-filename-conversion-preview"

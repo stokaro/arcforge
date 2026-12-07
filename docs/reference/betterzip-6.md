@@ -512,6 +512,13 @@ cannot apply to a later destination review. Linux keeps workspace popups.
 [Apple pop-up button guidance](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) ·
 [Windows menu guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus-and-context-menus)
 
+The conflict review is an attached AppKit sheet on macOS and an owned dialog
+with a system list on Windows. The Arrow keys select an item in the table.
+Tab reaches its action selector and the bulk choices. Back returns to the
+options, Escape cancels, and Extract remains unavailable until the review can
+proceed. Linux uses the same choices in the workspace form. [Extraction
+options and conflict captures](../../screenshots/zip-extract-into/README.md)
+
 - One description of the menu (items, enabled state, check marks) comes from
   the workspace; each shell turns it into its native menu. Items are enabled
   from the same state as the toolbar and menu bar.

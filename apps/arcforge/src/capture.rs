@@ -498,6 +498,8 @@ impl Session {
         let extraction_conflict_window_ids = shell.extraction_conflict_window_ids();
         #[cfg(windows)]
         let extraction_form_window_ids = shell.windows_extraction_form_ids();
+        #[cfg(windows)]
+        let extraction_conflict_window_ids = shell.windows_extraction_conflict_ids();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -1133,7 +1135,7 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
@@ -1177,12 +1179,15 @@ impl Session {
                         "options_window_id": options_window,
                         "confirmation_window_id": alert_window,
                     });
-                    if let Some((sheet, parent)) = extraction_conflict_window_ids {
-                        metadata["native_extraction_conflicts"] = json!({
-                            "window_id": sheet,
-                            "parent_window_id": parent,
-                        });
-                    }
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractConflicts
+                    && let Some((sheet, parent)) = extraction_conflict_window_ids
+                {
+                    metadata["native_extraction_conflicts"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
+                    });
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
                 metadata["native_titlebar_inset_points"] =

@@ -11,6 +11,7 @@
 mod command_catalog;
 mod contrast;
 mod dialog_template;
+mod extraction_conflicts;
 mod extraction_form;
 mod menu_bar;
 mod open_path;
@@ -21,6 +22,11 @@ mod title_bar;
 
 pub use command_catalog::show_command_catalog;
 pub use contrast::system_contrast_colors;
+pub use extraction_conflicts::{
+    ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
+    ExtractionConflictExit, ExtractionConflictForm, ExtractionConflictRow,
+    ExtractionConflictUpdate, show_extraction_conflicts,
+};
 pub use extraction_form::{
     ExtractionForm, ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit,
     ExtractionPolicyControl, show_extraction_form,

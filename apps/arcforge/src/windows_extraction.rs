@@ -1,4 +1,6 @@
-//! Connect the Windows dialog thread to ArcForge's current extraction draft.
+//! Connect Windows dialog threads to ArcForge's current extraction.
+
+mod conflicts;
 
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
@@ -25,6 +27,7 @@ struct Session {
 
 #[derive(Default)]
 pub(crate) struct ExtractionWindow {
+    conflicts: conflicts::ConflictsWindow,
     session: Option<Session>,
     unavailable: bool,
 }
@@ -32,6 +35,7 @@ pub(crate) struct ExtractionWindow {
 impl ExtractionWindow {
     pub(crate) fn attach(&self, workspace: &mut ArchiveWorkspace) {
         workspace.set_native_extraction_form_attached(!self.unavailable);
+        self.conflicts.attach(workspace);
     }
 
     #[cfg(feature = "native-capture")]
@@ -40,8 +44,23 @@ impl ExtractionWindow {
         Some((u64::try_from(window).ok()?, u64::try_from(owner).ok()?))
     }
 
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn conflict_window_ids(&self) -> Option<(u64, u64)> {
+        self.conflicts.window_ids()
+    }
+
     /// Returns whether another native presenter may use the owner now.
     pub(crate) fn service(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+        frame: &eframe::Frame,
+    ) -> bool {
+        (self.conflicts.active() || self.service_options(workspace, context, frame))
+            && self.conflicts.service(workspace, context, frame)
+    }
+
+    fn service_options(
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &egui::Context,
