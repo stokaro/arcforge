@@ -485,7 +485,7 @@ do {
         ])
         exit(0)
     }
-    output([
+    var report: [String: Any] = [
         "status": "captured",
         "capture_kind": "native-window",
         "native_window_chrome": true,
@@ -505,7 +505,41 @@ do {
         "visibility_wait_seconds": ProcessInfo.processInfo.systemUptime - visibilityStarted,
         "window_bounds": window[kCGWindowBounds as String] ?? NSNull(),
         "screen_recording_permission": "already granted; unchanged",
-    ])
+    ]
+    let environment = ProcessInfo.processInfo.environment
+    if environment["ARCFORGE_PROBE_MACOS_PROGRESS_ESCAPE"] == "1",
+       URL(fileURLWithPath: CommandLine.arguments[2]).lastPathComponent == "112-extract-progress-native-window.png" {
+        let onScreen = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+        ) as? [[String: Any]] ?? []
+        let parent = onScreen.first { candidate in
+            (candidate[kCGWindowNumber as String] as? NSNumber)?.uint32Value == windowID.uint32Value
+                && (candidate[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+        }
+        guard environment["GITHUB_ACTIONS"] == "true",
+              environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+              captureWorkspaceByWindow, let sheet = workspaceSheetID, let parent,
+              showsSheet(over: parent, in: onScreen), CGPreflightPostEventAccess(),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+            output(["status": "unavailable", "reason": "Escape requires the identified progress sheet in the foreground on the hosted desktop."])
+            exit(1)
+        }
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false) else {
+            output(["status": "unavailable", "reason": "Quartz could not create the Escape key events."])
+            exit(1)
+        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        report["keyboard_escape"] = [
+            "key": "Escape",
+            "method": "Quartz HID keyboard event",
+            "sheet_window_id": sheet,
+            "parent_window_id": windowID,
+            "foreground_verified": true,
+        ] as [String: Any]
+    }
+    output(report)
 } catch {
     output(["status": "unavailable", "reason": "screencapture could not start: \(error)"])
 }

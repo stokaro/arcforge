@@ -1,0 +1,63 @@
+name: Cancel native extraction with Escape
+
+on:
+  push:
+    branches: [probe/macos-extraction-escape-166]
+
+concurrency:
+  group: extraction-progress-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
+      ARCFORGE_PROBE_MACOS_PROGRESS_ESCAPE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native-gui-macos-26
+          save-if: "false"
+      - name: Capture the native archive workflow
+        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-macos-extraction"
+      - name: Verify that the keyboard event canceled the real destination check
+        run: |
+          python3 - "$RUNNER_TEMP/arcforge-macos-extraction/capture-run.json" <<'PYTHON'
+          import json
+          import sys
+          from pathlib import Path
+          capture = json.loads(Path(sys.argv[1]).read_bytes())
+          scenes = {scene["scene"]: scene for scene in capture["scenes"]}
+          progress = scenes["112-extract-progress"]["native_window"]
+          key = progress["keyboard_escape"]
+          assert key["key"] == "Escape" and key["foreground_verified"], key
+          assert key["sheet_window_id"] == progress["visible_sheet_id"], key
+          assert key["parent_window_id"] == progress["window_id"], key
+          assert scenes["113-extract-progress-canceled"]["fixture_and_destination_unchanged"]
+          print("Escape canceled the owned AppKit progress sheet and preserved the fixtures.")
+          PYTHON
+      - name: Retain the extraction progress and cancellation records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-extraction-escape
+          path: |
+            ${{ runner.temp }}/arcforge-macos-extraction/112-extract-progress-native-*
+            ${{ runner.temp }}/arcforge-macos-extraction/113-extract-progress-canceled-native-*
+            ${{ runner.temp }}/arcforge-macos-extraction/client/112-extract-progress.*
+            ${{ runner.temp }}/arcforge-macos-extraction/client/113-extract-progress-canceled.*
+            ${{ runner.temp }}/arcforge-macos-extraction/capture-run.json
+            ${{ runner.temp }}/arcforge-macos-extraction/app.stderr.log
+          retention-days: 7

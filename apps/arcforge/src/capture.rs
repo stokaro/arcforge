@@ -605,9 +605,12 @@ impl Session {
                     let current = Scene::ALL[self.scene_index];
                     if current == Scene::ExtractProgress {
                         #[cfg(target_os = "macos")]
-                        if !extraction_progress_window_ids.is_some_and(|(window, _)| {
-                            shell.capture_cancel_extraction_progress(window)
-                        }) {
+                        if !std::env::var("ARCFORGE_PROBE_MACOS_PROGRESS_ESCAPE")
+                            .is_ok_and(|value| value == "1")
+                            && !extraction_progress_window_ids.is_some_and(|(window, _)| {
+                                shell.capture_cancel_extraction_progress(window)
+                            })
+                        {
                             self.finish(
                                 Err("could not activate the observed AppKit Cancel button".into()),
                                 context,
