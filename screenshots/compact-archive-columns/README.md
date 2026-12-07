@@ -35,8 +35,28 @@ positions and the committed frame digests. The
 also retains the detached Preview frames and reports for List, Flat List, and
 Icons.
 
+## Plasma Wayland at 1×
+
+| Appearance | Workspace |
+| --- | --- |
+| Light | [Selected child and complete parent column](plasma-6.6-x64/01-light-columns.png) |
+| Dark client | [Selected child and complete parent column](plasma-6.6-x64/02-dark-columns.png) |
+
+Plasma and KWin 6.6.7 on Ubuntu 26.04.1 x64 ran the same interaction and
+clipboard checks in a 900 × 660 point workspace on a 1440 × 900 Wayland
+output at scale 1. The capture canvas includes the actual KWin window
+decorations and the Plasma panel. The system decorations use the same light
+appearance in both captures.
+
+The [pinned workflow](https://github.com/stokaro/arcforge/blob/6fed6b79d6162358debaf1d3ec4af0374b275a6b/.github/workflows/plasma-archive-views-probe.yml)
+builds the exact Linux x64 source and runs the fixture in an isolated Plasma
+session. The [replay record](plasma-6.6-x64/replay.json) includes the observed
+parent position and committed frame digests. The
+[original artifact](https://github.com/stokaro/arcforge/actions/runs/47758150069/artifacts/16032652749)
+includes the desktop version, Wayland trace, and detached Preview frames.
+
 ## Other desktops
 
-The native macOS, Windows, and Plasma replays for this source snapshot are
-pending. The [earlier Windows replay](../windows-archive-views/README.md#packaged-windows-replay-at-125)
+The native macOS and Windows replays for this source snapshot are pending.
+The [earlier Windows replay](../windows-archive-views/README.md#packaged-windows-replay-at-125)
 records the clipped icon at 125% before this change.
