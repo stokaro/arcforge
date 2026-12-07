@@ -39,8 +39,10 @@ impl DestinationCheck {
         while !cancel.is_cancelled() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
-        self.canceled
-            .store(cancel.is_cancelled(), Ordering::Release);
+    }
+
+    pub(crate) fn record_worker_cancellation(&self) {
+        self.canceled.store(true, Ordering::Release);
     }
 }
 
