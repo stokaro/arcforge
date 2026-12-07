@@ -18,6 +18,7 @@ $references = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.
     Where-Object { $replacementNames -notcontains $_.Name } | ForEach-Object { $_.FullName }) + $dependencies
 Add-Type -ReferencedAssemblies ($references | Sort-Object -Unique) -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -82,7 +83,7 @@ public sealed class CaptionMenuGeometry : Form
 
     protected override void WndProc(ref Message message)
     {
-        if (mode != "standard" && message.Msg == NcHitTest &&
+        if (message.Msg == NcHitTest &&
             DwmDefWindowProc(message.HWnd, (uint)message.Msg, message.WParam, message.LParam, out IntPtr hit))
         {
             message.Result = hit;
@@ -155,16 +156,23 @@ public sealed class CaptionMenuGeometry : Form
                     int width = caption.Right - caption.Left;
                     int center = frame.Top + (caption.Top + caption.Bottom) / 2;
                     report.CaptionBounds = new [] { left, frame.Top + caption.Top, left + width, frame.Top + caption.Bottom };
-                    report.CaptionHitTargets = new [] { Hit(window, left + width / 6, center),
-                        Hit(window, left + width / 2, center), Hit(window, left + 5 * width / 6, center) };
-                    report.CaptionButtonsHit = report.CaptionHitTargets[0] == 8 &&
-                        report.CaptionHitTargets[1] == 9 && report.CaptionHitTargets[2] == 20;
+                    // DWM may include a drag area inside the reported band.
+                    // Sample the real hit codes across it instead of assuming thirds.
+                    var targets = new SortedSet<int>();
+                    for (int x = left; x < left + width; x += 3)
+                        targets.Add(Hit(window, x, center));
+                    report.CaptionHitTargets = new List<int>(targets).ToArray();
+                    report.CaptionButtonsHit = targets.Contains(8) && targets.Contains(9) && targets.Contains(20);
                     report.CaptionSameRow = report.MenuBounds != null && item.Top <= center && center < item.Bottom;
                 }
-                using (var image = new Bitmap(frame.Right - frame.Left, frame.Bottom - frame.Top, PixelFormat.Format24bppRgb))
+                if (DwmGetWindowAttribute(window, 9, out Rect visibleFrame, Marshal.SizeOf<Rect>()) != 0)
+                    throw new InvalidOperationException("DWM did not report the actual visible frame.");
+                // Exclude the invisible resize margins where another window is visible.
+                using (var image = new Bitmap(visibleFrame.Right - visibleFrame.Left,
+                    visibleFrame.Bottom - visibleFrame.Top, PixelFormat.Format24bppRgb))
                 {
                     using (var graphics = Graphics.FromImage(image))
-                        graphics.CopyFromScreen(frame.Left, frame.Top, 0, 0, image.Size);
+                        graphics.CopyFromScreen(visibleFrame.Left, visibleFrame.Top, 0, 0, image.Size);
                     if (GetForegroundWindow() != window)
                         throw new InvalidOperationException("The probe lost the foreground during capture.");
                     using (var png = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
