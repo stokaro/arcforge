@@ -71,7 +71,9 @@ def run():
     def workspace_ready(dirty=False):
         name, item = workspace()
         expected = f"*{title}" if dirty else title
-        return name == expected and item.get("keyboard_focus") and selected()
+        conversion = showing(root, "1 pending UTF-8 conversion")
+        return (name == expected and item.get("keyboard_focus") and selected()
+                and bool(conversion) == dirty)
 
     def untouched():
         return hashlib.sha256(fixture.read_bytes()).hexdigest() == original
