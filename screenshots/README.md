@@ -87,6 +87,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |
+| [Symbolic file icons in Plasma](linux-symbolic-file-icons/README.md) | Light and dark folder icons before and after selection in an actual Plasma Wayland workspace |
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
 | [Compact archive views](archive-views/README.md) | List, Flat List, Columns, and Icons on GNOME and Plasma Wayland, plus native icon name clicks on macOS and Windows |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
