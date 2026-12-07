@@ -1,5 +1,6 @@
 """Verify General Settings review, command catalog, and workspace reset on Wayland."""
 
+import csv
 import json
 import os
 import platform
@@ -9,7 +10,7 @@ import pyatspi
 from gi.repository import GLib
 
 from check_wayland_archive_close import active_helper, click
-from check_wayland_archive_go import tokens, walk
+from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from generate_filename_workflow_fixture import archive as zip_bytes
 from probe_wayland_column_settings import (APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE,
@@ -60,6 +61,41 @@ def activate(control):
             assert action.doAction(index), (control.name, name)
             return name
     raise AssertionError(f"No activation action for {control.name!r} ({control.getRoleName()})")
+
+
+def catalog_scrollbar(frame):
+    # Use raw OCR in both appearances. A global dark-text threshold can
+    # erase a small light label in Breeze Dark.
+    output = subprocess.check_output(
+        ["tesseract", str(frame), "stdout", "--psm", "11", "tsv"],
+        text=True, stderr=subprocess.DEVNULL, timeout=9)
+    records = list(csv.DictReader(output.splitlines(), delimiter="\t"))
+    heading = next((record for record in records if record["text"].casefold() == "gui"), None)
+    if heading is None:
+        raise AssertionError("The composed window does not show the catalog header")
+    heading_y = int(heading["top"])
+    label = next((record for record in records if record["text"].casefold() == "version"
+                  and 20 * SCALE < int(record["top"]) - heading_y < 60 * SCALE), None)
+    if label is None:
+        raise AssertionError("The composed catalog does not show the first command")
+    y = int(label["top"]) + int(label["height"]) // 2
+    # Sample the narrow scrollbar region at the right of the 640-point
+    # catalog client. Its thumb is vertically continuous across this row.
+    left = int(heading["left"]) + 614 * SCALE
+    width = 15 * SCALE
+    crop = f"{width}x9+{left}+{y - 4}"
+    pixels = subprocess.check_output(["convert", str(frame), "-crop", crop, "+repage",
+                                      "-colorspace", "gray", "-depth", "8", "gray:-"], timeout=6)
+    if len(pixels) != width * 9:
+        raise AssertionError("The expected scrollbar region is outside the desktop frame")
+    columns = [sum(pixels[x::width]) / 9 for x in range(width)]
+    support = 3 * SCALE
+    contrast = [abs(columns[x] - (columns[x - support] + columns[x + support]) / 2)
+                for x in range(support, width - support)]
+    score = max(contrast)
+    if score < 15:
+        raise AssertionError("The catalog scrollbar thumb was not visible")
+    return left + contrast.index(score) + support, y
 
 
 def run():
@@ -200,22 +236,27 @@ def run():
         control("GUI and CLI share this command catalogue.", enabled=False)
         scene("03-command-availability")
 
-        # Wayland does not provide global geometry for the application.
-        # Locate a visible row in the composed frame and verify that the
-        # pointer reaches the catalog's own surface before scrolling.
-        versions = [(x, y) for word, x, y in tokens(OUTPUT) if word == "version"]
-        for x, y in versions:
-            mouse("mousemove", x, y, "sleep", 0.15)
-            if pointer_position(trace, catalog["surface"]):
-                break
-        else:
-            raise AssertionError("Could not place the pointer over a catalog row")
-        mouse("click", "--repeat", 34, "--delay", 25, 5)
-        wait("the last command exposed by catalog scrolling",
-             lambda: matching(desktop, "Compute or check SHA-256 of ZIP entry bytes in the CLI",
-                              pid=app.pid))
+        frame = OUTPUT / "03-command-availability.png"
+        x, y = catalog_scrollbar(frame)
+        mouse("mousemove", x, y, "sleep", 0.18)
+        wait("the pointer over the catalog scrollbar",
+             lambda: pointer_position(trace, catalog["surface"]))
+        mouse("mousedown", 1)
+        try:
+            args = []
+            for step in range(1, 13):
+                args.extend(("mousemove", x, y + 22 * SCALE * step, "sleep", 0.06))
+            mouse(*args)
+        finally:
+            mouse("mouseup", 1)
+        report["catalog_scroll_source"] = "native vertical scrollbar drag"
         scene("03b-command-availability-bottom")
-        assert any(word == "hash" for word, _, _ in tokens(OUTPUT))
+        composed = subprocess.check_output(
+            ["tesseract", str(OUTPUT / "03b-command-availability-bottom.png"), "stdout", "--psm", "11"],
+            text=True, stderr=subprocess.DEVNULL, timeout=9).casefold()
+        assert "compute or check sha-256" in " ".join(composed.split()), (
+            "The composed catalog does not show the last command after dragging the scrollbar")
+        control("Compute or check SHA-256 of ZIP entry bytes in the CLI", enabled=False)
         key("Escape")
         wait("the catalog to close and restore archive focus",
              lambda: CATALOG not in window_state(trace) and workspace())
