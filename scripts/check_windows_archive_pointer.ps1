@@ -159,6 +159,8 @@ public static class ArchiveMenuDesktop
         return new[] { bounds.Right, bounds.Bottom };
     }
 
+    public static int[] DisplaySize() => new[] { GetSystemMetrics(0), GetSystemMetrics(1) };
+
     public static void MoveWorkspaceIntoCaptureArea(IntPtr hwnd)
     {
         if (!SetWindowPos(hwnd, IntPtr.Zero, 12, 12, 0, 0, 0x0015))
@@ -210,7 +212,7 @@ public static class ArchiveMenuDesktop
         GetWindowThreadProcessId(GetForegroundWindow(), out uint foregroundPid);
         if (ownerPid == 0 || foregroundPid != ownerPid)
             throw new InvalidOperationException("The menu owner lost focus.");
-        if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetCursorPos did not move the pointer.");
         Thread.Sleep(60);
     }
 
@@ -259,6 +261,13 @@ public static class ArchiveMenuDesktop
     public static void Capture(IntPtr hwnd, string file)
     {
         SaveFrame(Frame(hwnd), file);
+    }
+
+    public static void CaptureVisibleFrame(IntPtr hwnd, string file)
+    {
+        var screen = new Rectangle(0, 0, GetSystemMetrics(0), GetSystemMetrics(1));
+        var visible = Rectangle.Intersect(Frame(hwnd), screen);
+        if (visible.Width > 0 && visible.Height > 0) SaveFrame(visible, file);
     }
 
     static void SaveFrame(Rectangle frame, string file)
@@ -336,7 +345,8 @@ function Find-Control([IntPtr]$Window, [string]$Name, [System.Windows.Automation
 [ArchiveMenuDesktop]::SetNativeScale()
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
-$settings = @{ appearance = 'light'; window = @{ width = 900; height = 660 }
+# Keep the fixture within the same hosted work area as the native marquee.
+$settings = @{ appearance = 'light'; window = @{ width = 880; height = 540 }
                pane_sizes = @{ favorites = 180; inspector = 300 } }
 $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
 $name = [IO.Path]::GetFileName($Archive)
@@ -421,10 +431,12 @@ try {
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
             (Archive-Row $handle $alpha) -and (Archive-Row $handle $beta)) { $handle }
     }
+    $report.stage = 'composition'
     [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
-    $null = Wait-For 'a composed workspace image' { [ArchiveMenuDesktop]::FrameReady($workspace, $false) }
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
+    $report.display_pixels = [ArchiveMenuDesktop]::DisplaySize()
+    $null = Wait-For 'a composed workspace image' { [ArchiveMenuDesktop]::FrameReady($workspace, $false) }
 
     $report.stage = 'secondary-release'
     $first = Point-InRow $alpha
@@ -497,7 +509,22 @@ try {
     $report.steps.source_unchanged = $true
     $report.status = 'passed'
 } catch {
-    $report.reason = $_.Exception.Message
+    $failure = $_.Exception.GetBaseException()
+    if ($failure -is [ComponentModel.Win32Exception] -and
+        $failure.Message -match '^(SendInput did not deliver the pointer button|SetCursorPos did not move the pointer)') {
+        $report.status = 'blocked'
+    }
+    $report.reason = $failure.Message
+    if ($workspace -ne [IntPtr]::Zero -and $report.stage -eq 'composition') {
+        try {
+            $frame = [ArchiveMenuDesktop]::Frame($workspace)
+            $report.workspace_bounds = @($frame.Left, $frame.Top, $frame.Right, $frame.Bottom)
+            $report.workspace_foreground = [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
+            [ArchiveMenuDesktop]::CaptureVisibleFrame($workspace, (Join-Path $Output '00-composition-failure.png'))
+        } catch {
+            $report.composition_capture_error = $_.Exception.Message
+        }
+    }
     throw
 } finally {
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
