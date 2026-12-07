@@ -53,6 +53,37 @@ ran Test Archive from File on GNOME and Plasma Wayland in both appearances.
 The status confirmed both entries were intact and the selected row and
 source bytes were preserved.
 
+## Clean test and Stop on Windows
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47897135403)
+verified the package digest and clean main revision `77c4f90f68252c473c5475193300f390337344fa`
+before launching ArcForge on an isolated Win32 input desktop. These Light
+captures are 902 × 661 pixels with the native frame at 96 DPI and a
+900 × 660 pixel client area. The driver verified that the original desktop was restored.
+
+Open `Checksum Replay.zip`, select `notes.txt`, and choose **File >
+Test archive** through the native menu. Windows Server 2025 x64 and
+Windows 11 ARM64 both report two intact entries. For Stop, open
+`Stop Replay.zip`, select the same text entry and start the same command.
+The fixture adds three intact 1 GiB Deflate members to give the button time
+to appear. The driver locates the enabled Stop button through UI Automation
+and clicks in its bounds with native pointer input.
+
+| Desktop | Clean ZIP | Stop during Test Archive |
+| --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Intact result](windows-x64/01-clean-test.png) · [Report](windows-x64/clean-replay.json) | [Canceled result](windows-x64/02-canceled-test.png) · [Report](windows-x64/stop-replay.json) |
+| Windows 11 ARM64, build 26200 | [Report](windows-arm64/clean-replay.json) | [Stop during the read](windows-arm64/02-testing-with-stop.png) · [Canceled result](windows-arm64/03-canceled-test.png) · [Report](windows-arm64/stop-replay.json) |
+
+Each passing case retained the selected text file, returned to the
+workspace, and preserved the original ZIP bytes. On x64 the first replay
+observed Stop while the test was reading, captured that state, and then
+observed the normal intact result. A [follow-up replay](https://github.com/stokaro/arcforge/actions/runs/47897786205)
+clicked Stop before capturing the frame. Both x64 and ARM64 then reported
+cancellation. [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/47897135403/artifacts/16093354044) ·
+[Successful x64 follow-up artifact](https://github.com/stokaro/arcforge/actions/runs/47897786205/artifacts/16092489801) ·
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/47897135403/artifacts/16093563268) ·
+[Fixture source](https://github.com/stokaro/arcforge/blob/63bc010077cde5a3e4e060f329be68911d419b31/scripts/generate_windows_test_archive_fixtures.py)
+
 ## Modal regression build
 
 [Native CI run 46929061313](https://github.com/stokaro/arcforge/actions/runs/46929061313)
