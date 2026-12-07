@@ -17,7 +17,7 @@ from probe_wayland_column_settings import (
 
 
 ARCHIVE = "Clipboard Review.zip"
-SOURCES = ("Alpha.txt", "Bravo.txt")
+SOURCES = ("Amber", "Bravo")
 TARGET = "Target"
 DESTINATIONS = tuple(f"{TARGET}/{name}" for name in SOURCES)
 MOVE_COUNT = "2 pending renames or moves"
@@ -134,14 +134,17 @@ def run():
                          and (not focused or (node.getState().contains(pyatspi.STATE_FOCUSED)
                                               and node.getState().contains(pyatspi.STATE_EDITABLE)))), None)
 
-        def edit_text():
-            edit = search_edit(focused=False)
-            if edit is None:
-                return None
-            value = edit.queryText()
-            text = value.getText(0, value.characterCount)
-            report["observed_search_text"] = text
-            return text
+        def displayed_search(region, expected):
+            frame = OUTPUT / "00-search-received-paste.png"
+            subprocess.run(["import", "-window", "root", str(frame)], check=True, timeout=8)
+            cropped = subprocess.check_output(
+                ["convert", str(frame), "-crop", region, "+repage", "-resize", "300%", "png:-"],
+                timeout=6)
+            recognition = subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "7"],
+                                                  input=cropped, stderr=subprocess.DEVNULL, timeout=6)
+            observed = " ".join(recognition.decode().split())
+            report["observed_search_text"] = observed
+            return observed.strip("[]| ") == expected
 
         def select_destination():
             click_control(wait("destination folder row", lambda: row(TARGET)))
@@ -150,16 +153,22 @@ def run():
 
         cut_text = prepare_group("Cut", "ctrl+x")
         key("ctrl+f")
-        wait("editable archive search focus", search_edit)
+        search = wait("editable archive search focus", search_edit)
+        x, y, width, height = rect(search)
+        assert width > 0 and height > 0
+        region = (f"{round(width * SCALE / unit)}x{round(height * SCALE / unit)}"
+                  f"+{round((origin[0] + x / unit) * SCALE)}+{round((origin[1] + y / unit) * SCALE)}")
         key("ctrl+v")
-        expected_search = cut_text.replace("\n", " ")
-        wait("both paths in the archive search", lambda: edit_text() == expected_search)
+        expected_search = " ".join(cut_text.splitlines())
+        wait("both rendered paths in the archive search", lambda:
+             showing(root, "0 visible rows · 3 archive entries · Search active")
+             and displayed_search(region, expected_search))
         assert workbench() and not showing(root, MOVE_COUNT)
         key("ctrl+f")
         wait("archive search focus before clearing", search_edit)
         key("ctrl+a")
         key("BackSpace")
-        wait("cleared archive search", lambda: edit_text() == "")
+        wait("cleared archive search", lambda: all(row(name) for name in SOURCES))
         key("Escape")
         report["paste_respected_text_focus"] = True
 
