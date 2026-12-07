@@ -545,13 +545,15 @@ try {
 
     $report.stage = 'reset-confirm'
     $alert = Open-Reset
-    $resetButton = Find-Control $alert 'Reset Settings'
-    $invoke = $resetButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
     if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $alert -or
-        -not [ArchiveMenuDesktop]::IsOwnedFileDialog($alert, $workspace)) {
+        -not [ArchiveMenuDesktop]::IsOwnedFileDialog($alert, $workspace) -or
+        -not (Find-Control $alert 'Cancel')) {
         throw 'Reset must be confirmed in the original owned Task Dialog.'
     }
-    $invoke.Invoke()
+    # The native confirmation initially focuses Cancel. Shift+Tab moves to Reset.
+    [ArchiveMenuDesktop]::Key($alert, 0x09, 0, $true)
+    Capture-Window $alert '04b-reset-focused'
+    [ArchiveMenuDesktop]::Key($alert, 0x0d, 0)
     Await-Workspace
     $null = Wait-For 'the default name order and preserved unknown setting after reset' {
         $saved = Read-Settings
