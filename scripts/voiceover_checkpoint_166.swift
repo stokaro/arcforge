@@ -131,7 +131,7 @@ func pressUtilityElement(_ element: AXUIElement, pid: pid_t) -> Bool {
     return true
 }
 
-func enableCaptionInUtility(report: inout [String: Any]) throws {
+func enableCaptionInUtility(output: URL, report: inout [String: Any]) throws {
     let path = "/System/Applications/Utilities/VoiceOver Utility.app"
     let identifier = "com.apple.VoiceOverUtility"
     try require(NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty,
@@ -153,6 +153,10 @@ func enableCaptionInUtility(report: inout [String: Any]) throws {
     guard let utility else { throw ProbeFailure(message: "The expected Apple VoiceOver Utility did not launch.") }
     defer { _ = utility.terminate() }
     let pid = utility.processIdentifier
+    _ = utility.activate()
+    let focusDeadline = Date().addingTimeInterval(4)
+    while activePID() != pid && Date() < focusDeadline { pause(0.1) }
+    report["caption_setup_utility_foreground"] = activePID() == pid
     let root = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(root, 0.4)
     func find(_ name: String, role: String? = nil) -> AXUIElement? {
@@ -165,6 +169,9 @@ func enableCaptionInUtility(report: inout [String: Any]) throws {
     }
     report["caption_setup_stage"] = "visuals"
     guard let visuals = find("Visuals"), pressUtilityElement(visuals, pid: pid) else {
+        let visible = voiceWindows(utility)
+        report["caption_setup_utility_windows"] = visible.count
+        _ = saving(output.appendingPathComponent("voiceover-utility"), windows: visible)
         throw ProbeFailure(message: "VoiceOver Utility did not expose its Visuals category.")
     }
     report["caption_setup_stage"] = "panels-and-menus"
@@ -330,7 +337,7 @@ func runObserver(_ output: URL) throws {
     _ = acceptQuickStart()
     let modifiers: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
     do {
-        try enableCaptionInUtility(report: &report)
+        try enableCaptionInUtility(output: output, report: &report)
     } catch {
         report["caption_setup_error"] = String(describing: error)
         throw error
