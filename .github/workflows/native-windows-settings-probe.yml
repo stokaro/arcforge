@@ -24,6 +24,9 @@ jobs:
         with:
           key: extraction-options-menu-x86_64-pc-windows-msvc
           save-if: "false"
+      - name: Compile the accessibility observer
+        shell: powershell
+        run: ./scripts/check_windows_native_settings_probe.ps1 -Application unused -Output unused -CompileOnly
       - name: Build the native application
         run: cargo build --locked --target $env:TARGET -p arcforge
       - name: Prepare Windows software OpenGL

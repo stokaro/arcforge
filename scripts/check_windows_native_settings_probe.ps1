@@ -1,7 +1,8 @@
 ﻿# Observe toolbar Settings through real input on an isolated Win32 desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$CompileOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,7 +10,6 @@ Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use an isolated interactive GitHub-hosted desktop.'
 }
-$null = New-Item -ItemType Directory -Path $Output
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -129,7 +129,10 @@ public static class ToolbarDesktop
         }
     }
 
-    static bool IsLight(Color pixel) => pixel.R > 175 && pixel.G > 175 && pixel.B > 175;
+    static bool IsLight(Color pixel)
+    {
+        return pixel.R > 175 && pixel.G > 175 && pixel.B > 175;
+    }
 
     public static Rectangle Bounds(IntPtr hwnd)
     {
@@ -180,6 +183,8 @@ public static class ToolbarDesktop
 }
 '@
 
+if ($CompileOnly) { return }
+$null = New-Item -ItemType Directory -Path $Output
 [ToolbarDesktop]::SetNativeScale()
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
