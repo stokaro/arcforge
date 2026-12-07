@@ -13,6 +13,7 @@ mod disk_drop;
 mod edits;
 mod entry_views;
 mod extract_into;
+mod extraction_form;
 mod extraction_metadata;
 mod extraction_report;
 mod file_icons;
@@ -117,10 +118,10 @@ use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
-    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
-    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId,
-    NameProvenance, NameState, Placement, UpdateMode, escape_display,
+    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase,
+    ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
+    FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance,
+    NameState, Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -5123,21 +5124,14 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
-        if self.extraction.destination.as_os_str().is_empty()
-            || (self.extraction.placement == Placement::NewDirectory
-                && !valid_new_folder_name(&self.extraction.name_input))
-        {
-            self.error = Some("Enter a name for the new folder.".into());
+        if let Some(error) = self.extraction.input_error(self.archive_selection_count()) {
+            self.error = Some(error.into());
             return;
         }
         let selection = match self.extraction.scope {
             ExtractionScope::All => ExtractionSelection::All,
-            ExtractionScope::Selected if self.archive_selection_count() > 0 => {
-                ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
-            }
             ExtractionScope::Selected => {
-                self.error = Some("Select one or more archive entries to extract.".into());
-                return;
+                ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
             }
         };
         self.dismiss_extraction_options_menu();
@@ -10091,20 +10085,13 @@ impl ArchiveWorkspace {
         self.refresh_extraction_proposal();
         let can_extract = self.can_run_extraction();
         let running = self.extraction_active();
-        let selected = self.archive_selection_count();
-        let total = self
-            .document
-            .as_ref()
-            .map_or(0, |document| document.totals.entries as usize);
         let document = self.document.clone();
         let mut visible = true;
-        let mut start = false;
         let mut cancel = false;
         let mut edit = false;
         let mut dismiss = false;
-        let mut change_parent = false;
         let mut conflict_step = extract_into::ConflictStep::Stay;
-        let mut policy_menu = None;
+        let mut form_actions = extraction_form::FormActions::default();
         let mut window = egui::Window::new("Extract")
             .id(egui::Id::unique("extraction_sheet"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 100.0])
@@ -10132,145 +10119,7 @@ impl ArchiveWorkspace {
             match &self.extraction.state {
                 ExtractionState::Conflicts(_) => {}
                 ExtractionState::Editing => {
-                    ui.heading(match self.extraction.scope {
-                        ExtractionScope::Selected => format!("Extract {}", counted(selected as u64, "selected item", "selected items")),
-                        ExtractionScope::All => "Extract archive".into(),
-                    });
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Scope");
-                        ui.add_enabled_ui(selected > 0, |ui| {
-                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, appearance::window_text(ui, format!("Selected ({selected})")));
-                        });
-                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, appearance::window_text(ui, format!("All entries ({total})")));
-                    });
-                    ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
-                    if !self.selected_staged.is_empty() {
-                        ui.small("Save to include newly staged items in extraction.");
-                    }
-                    if self.document.as_ref().is_some_and(|document| !document.edits.files().replaced.is_empty()) {
-                        ui.small("Extraction reads the saved contents. Save to include staged replacements.");
-                    }
-                    ui.add_space(12.0);
-                    let parent = self.extraction.destination.parent().unwrap_or(Path::new("")).to_path_buf();
-                    ui.horizontal(|ui| {
-                        ui.label("Where");
-                        let width = (ui.available_width() - 95.0).max(60.0);
-                        // Cut the path at its start, so the folder's own name stays visible.
-                        let shown = extract_into::tail_to_fit(ui, &native_path::bounded(&parent), width);
-                        ui.allocate_ui_with_layout(egui::vec2(width, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.set_min_width(width);
-                            ui.label(shown)
-                        })
-                        .inner
-                        .on_hover_text(native_path::display(&parent));
-                        change_parent = ui.button("Choose…").clicked();
-                    });
-                    ui.add_space(6.0);
-                    let parent_name = extract_into::folder_name(&parent);
-                    self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, appearance::window_text(ui, format!("Directly in “{parent_name}”"))).clicked();
-                    let field = ui.horizontal(|ui| {
-                        self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, appearance::window_text(ui, "In a new folder")).clicked();
-                        let new_folder = self.extraction.placement == Placement::NewDirectory;
-                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input).text_color_opt(appearance::editor_color(ui))
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Folder name"))
-                    }).inner;
-                    appearance::editor_outline(ui, &field);
-                    let new_folder = self.extraction.placement == Placement::NewDirectory;
-                    let name_valid = valid_new_folder_name(&self.extraction.name_input);
-                    if field.changed() && name_valid {
-                        self.extraction.destination = parent.join(&self.extraction.name_input);
-                    }
-                    if new_folder && !name_valid {
-                        ui.colored_label(ui.visuals().error_fg_color, "Use one folder name without / or \\, other than . or ..");
-                    } else if new_folder && self.extraction.destination.file_name().is_some_and(|name| name.to_str().is_none()) {
-                        ui.small("Editing the name replaces characters that cannot be displayed.");
-                    }
-                    match &self.extraction.top_level {
-                        extract_into::TopLevel::One { folder: false, .. } => {
-                            ui.small("One file, so no extra folder is needed.");
-                        }
-                        extract_into::TopLevel::One { .. } if self.extraction_defaults.flatten => {
-                            ui.small("Leaving out the archive's folders spreads the files out; a new folder keeps them together.");
-                        }
-                        extract_into::TopLevel::One { name, .. } => {
-                            ui.small(format!("Everything is inside “{}”, so no extra folder is needed.", bounded_display(name)));
-                        }
-                        extract_into::TopLevel::Several => {
-                            ui.small("There are several top-level items; a new folder keeps them together.");
-                        }
-                        extract_into::TopLevel::Nothing => {}
-                    }
-                    if !new_folder {
-                        ui.add_space(8.0);
-                        egui::Grid::new("extraction_conflict_choices").num_columns(2).show(ui, |ui| {
-                            for policy in [ExtractionPolicy::ExistingFile, ExtractionPolicy::ExistingFolder] {
-                                ui.label(policy.title());
-                                if let Some(button) = extract_into::option_picker(
-                                    ui, policy, &mut self.extraction_defaults, self.native_context_menus,
-                                ) {
-                                    policy_menu = Some((policy, button));
-                                }
-                                ui.end_row();
-                            }
-                        });
-                    }
-                    ui.add_space(6.0);
-                    ui.checkbox(&mut self.extraction_defaults.flatten, appearance::window_text(ui, "Leave out the archive's folders"));
-                    if new_folder && self.extraction_defaults.flatten {
-                        // Nothing exists in a new folder, so only files of the
-                        // same name can meet; there is no list to ask with.
-                        ui.indent("extraction_duplicates", |ui| {
-                            ui.horizontal(|ui| {
-                                let policy = ExtractionPolicy::DuplicateName;
-                                ui.label(policy.title());
-                                if let Some(button) = extract_into::option_picker(
-                                    ui, policy, &mut self.extraction_defaults, self.native_context_menus,
-                                ) {
-                                    policy_menu = Some((policy, button));
-                                }
-                            });
-                        });
-                    }
-                    ui.add_enabled_ui(!self.extraction_defaults.flatten, |ui| {
-                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, appearance::window_text(ui, "Leave out empty folders"));
-                    });
-                    ui.add_space(8.0);
-                    ui.small(if new_folder {
-                        "The new folder must not exist yet. The source archive stays unchanged. If extraction fails or is cancelled, completed files and partial output remain in the new folder."
-                    } else {
-                        "Nothing is written while an existing item has no action; with Ask, ArcForge lists those items first. The source archive is never replaced. If extraction fails or is cancelled, files written before it remain in the folder."
-                    });
-                    let limits = ExtractionLimits::default();
-                    ui.collapsing("Extraction limits", |ui| {
-                        egui::Grid::new("extraction_limits").num_columns(2).show(ui, |ui| {
-                            // No count, size or time limit: Stop ends it,
-                            // and the disk keeps the reserve free.
-                            property(ui, "Entries", "No limit");
-                            property(ui, "File size", "No limit");
-                            property(ui, "Time", "No limit");
-                            property(ui, "Kept free on disk", &format!("Up to {}", format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE)));
-                            property(ui, "Path depth", &limits.max_path_depth.to_string());
-                            property(ui, "Path bytes", &limits.max_path_bytes.to_string());
-                            property(ui, "Output paths", &limits.max_output_paths.to_string());
-                        });
-                    });
-                    ui.add_space(10.0);
-                    let action = if self.extraction.metadata_review_unavailable {
-                        ui.small("The native metadata review is unavailable. Extract uses the destination’s usual settings.");
-                        "Extract"
-                    } else {
-                        "Continue…"
-                    };
-                    let allowed = (name_valid || !new_folder) && !self.extraction.destination.as_os_str().is_empty()
-                        && (self.extraction.scope == ExtractionScope::All || selected > 0)
-                        && can_extract;
-                    dialog_actions(ui, |ui| {
-                        start = ui.add_enabled(allowed, egui::Button::new(action)).clicked();
-                        dismiss = ui.button("Cancel").clicked();
-                    });
-                    start |= allowed && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    form_actions = self.show_extraction_form(ui, can_extract);
                 }
                 ExtractionState::Running { progress, cancel_requested } => {
                     ui.heading(if *cancel_requested {
@@ -10376,20 +10225,20 @@ impl ArchiveWorkspace {
                 }
             }
         });
-        if !running && (!visible || dismiss) {
+        if !running && (!visible || dismiss || form_actions.dismiss) {
             self.close_extraction_sheet();
         }
         if edit {
             self.extraction.state = ExtractionState::Editing;
         }
-        if let Some((policy, button)) = policy_menu {
+        if let Some((policy, button)) = form_actions.policy_menu {
             self.open_extraction_policy_menu(policy, &button);
         }
         self.apply_conflict_step(conflict_step, context);
-        if change_parent {
+        if form_actions.change_parent {
             self.request_extraction_parent(self.extraction.scope, true);
         }
-        if start {
+        if form_actions.start {
             self.start_extraction(context);
         }
         if cancel {

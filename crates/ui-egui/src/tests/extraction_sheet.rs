@@ -1,7 +1,9 @@
 //! The extraction sheet: proposed placement, conflict choices, the list of
 //! items that need a choice, and the report for an existing folder.
 
-use arcforge_core::archive::{BlockReason, ConflictChoice, ExistingKind, OutputAction};
+use arcforge_core::archive::{
+    BlockReason, ConflictChoice, ExistingKind, ExtractionLimits, OutputAction,
+};
 
 use super::super::extract_into::{ConflictStep, Conflicts, TopLevel, allowed};
 use super::*;
@@ -63,6 +65,37 @@ fn extract(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         frame(workspace);
         finish_job(workspace);
     }
+}
+
+#[test]
+fn extraction_form_and_start_agree_when_the_folder_or_selection_is_invalid() {
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let parent = folder(&fixture);
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+    assert_eq!(workspace.extraction.input_error(0), None);
+
+    workspace.extraction.name_input = "nested/output".into();
+    let name_error = workspace.extraction.input_error(0).expect("invalid folder");
+    workspace.start_extraction(&context);
+    assert_eq!(workspace.error.as_deref(), Some(name_error));
+    assert!(workspace.extraction.request.is_none());
+
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.scope = ExtractionScope::Selected;
+    let selection_error = workspace
+        .extraction
+        .input_error(0)
+        .expect("empty selection");
+    assert_ne!(name_error, selection_error);
+    workspace.start_extraction(&context);
+    assert_eq!(workspace.error.as_deref(), Some(selection_error));
+    assert!(workspace.extraction.request.is_none());
+    assert!(fs::read_dir(parent).unwrap().next().is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
 }
 
 #[test]
