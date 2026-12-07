@@ -17,10 +17,17 @@ fixture = Path("tests/fixtures/packaged-sevenz-writer-probe.hex")
 with TemporaryDirectory(prefix="arcforge-7z-reader-") as directory:
     archive = Path(directory) / "written.7z"
     archive.write_bytes(bytes.fromhex(fixture.read_text()))
-    extracted = subprocess.run(
-        [reader, "-xOf", archive, "--", expected_name],
-        capture_output=True, check=True, timeout=15,
+    for arguments in (["-tf", archive], ["-xOf", archive, "--", expected_name]):
+        result = subprocess.run([reader, *arguments], capture_output=True, timeout=15)
+        print(f"Reader exit {result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}")
+    destination = archive.parent / "output"
+    destination.mkdir()
+    result = subprocess.run(
+        [reader, "-xf", archive, "-C", destination], capture_output=True, timeout=15,
     )
-    if extracted.stderr or extracted.stdout != expected:
-        raise RuntimeError(f"Unexpected extraction output: {extracted!r}")
+    if result.returncode or result.stderr:
+        raise RuntimeError(f"Extraction failed with {result.returncode}: {result.stderr!r}")
+    paths = sorted(path.name for path in destination.iterdir())
+    if paths != [expected_name] or (destination / expected_name).read_bytes() != expected:
+        raise RuntimeError(f"Unexpected extraction output: {paths!r}")
     print(f"Independent reader returned all {len(expected)} expected bytes.")
