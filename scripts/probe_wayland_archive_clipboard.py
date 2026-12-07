@@ -1,5 +1,6 @@
 """Replay a grouped archive move and copy through the Wayland clipboard."""
 
+import csv
 import json
 import os
 import platform
@@ -134,17 +135,26 @@ def run():
                          and (not focused or (node.getState().contains(pyatspi.STATE_FOCUSED)
                                               and node.getState().contains(pyatspi.STATE_EDITABLE)))), None)
 
-        def displayed_search(region, expected):
+        def displayed_search(expected):
             frame = OUTPUT / "00-search-received-paste.png"
             subprocess.run(["import", "-window", "root", str(frame)], check=True, timeout=8)
-            cropped = subprocess.check_output(
-                ["convert", str(frame), "-crop", region, "+repage", "-resize", "300%", "png:-"],
-                timeout=6)
-            recognition = subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "7"],
-                                                  input=cropped, stderr=subprocess.DEVNULL, timeout=6)
-            observed = " ".join(recognition.decode().split())
-            report["observed_search_text"] = observed
-            return observed.strip("[]| ") == expected
+            recognition = subprocess.check_output(
+                ["tesseract", str(frame), "stdout", "--psm", "11", "tsv"],
+                text=True, stderr=subprocess.DEVNULL, timeout=8)
+            words = [item for item in csv.DictReader(recognition.splitlines(), delimiter="\t")
+                     if item["text"] and item["text"].strip()]
+            for close in (item for item in words if item["text"] == "Close"):
+                left, top = int(close["left"]), int(close["top"])
+                line = sorted(
+                    (item for item in words if abs(int(item["top"]) - top) <= 6 * SCALE
+                     and left - 415 * SCALE < int(item["left"]) < left),
+                    key=lambda item: int(item["left"]))
+                observed = " ".join(item["text"] for item in line)
+                if observed.strip("[]| ") == expected:
+                    report["observed_search_text"] = expected
+                    return True
+                report["observed_search_text"] = observed
+            return False
 
         def select_destination():
             click_control(wait("destination folder row", lambda: row(TARGET)))
@@ -153,16 +163,12 @@ def run():
 
         cut_text = prepare_group("Cut", "ctrl+x")
         key("ctrl+f")
-        search = wait("editable archive search focus", search_edit)
-        x, y, width, height = rect(search)
-        assert width > 0 and height > 0
-        region = (f"{round(width * SCALE / unit)}x{round(height * SCALE / unit)}"
-                  f"+{round((origin[0] + x / unit) * SCALE)}+{round((origin[1] + y / unit) * SCALE)}")
+        wait("editable archive search focus", search_edit)
         key("ctrl+v")
         expected_search = " ".join(cut_text.splitlines())
         wait("both rendered paths in the archive search", lambda:
              showing(root, "0 visible rows · 3 archive entries · Search active")
-             and displayed_search(region, expected_search))
+             and displayed_search(expected_search))
         assert workbench() and not showing(root, MOVE_COUNT)
         close_search = wait("enabled Close search action", lambda: next(
             (node for node in walk(root) if node.name == "Close search"
