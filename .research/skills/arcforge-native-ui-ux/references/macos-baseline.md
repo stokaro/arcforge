@@ -24,6 +24,14 @@ The [#329 native matrix](https://github.com/stokaro/arcforge/actions/runs/467697
 - **Native file handling and document lifecycle.** Open, Save and destination panels are native. Open With uses Launch Services associations and system application icons. Verified bytes go to a temporary copy for the external application. Staged edits, source conflicts and pending extraction stay actionable. A nonblocking preview must not insert the idle status bar and move a row under a double-click. Save, Discard and Cancel preserve the transactional document workflow. [Open file evidence](../../../../screenshots/zip-file-open/README.md) · [Lifecycle evidence](../../../../screenshots/zip-document-lifecycle/README.md) · [Archive contract](../../../../docs/zip-browser.md)
 
 
+
+## Packaged material regression on macOS 26
+
+Both side panes use an opaque, stable tint on the packaged `77c4f90f`
+workspace, even when the background and foreground app change. In the same
+Retina session, a plain AppKit sidebar effect responds to the background.
+This leaves the material criterion of #474 open. [Original frames and measured control](../../../../screenshots/macos-sidebar-material/README.md)
+
 ## Packaged document replacement
 
 On hosted macOS 26.7.2 at measured Retina 2×, both appearances of the clean
