@@ -75,9 +75,10 @@ AppKit exposed the three Appearance choices with Light marked, and
 Settings owned the Command Availability sheet. The Openbox X11 replay
 recorded Appearance, the checksum picker, and the workspace catalog.
 The original catalog fit the rows at 1280 × 800. At 1100 × 620 it clipped
-its trailing rows and could not scroll. A workspace regression test now
-scrolls to the last row and closes the catalog with Escape while retaining
-the selected file.
+its trailing rows and could not scroll. The compact workspace regression
+test and the hosted X11 replay both scroll to the last row, close the
+catalog with Escape, and retain the selected file. The X11 replay also
+verifies selection highlighting and unchanged ZIP bytes.
 [Original captures and replay reports](../../screenshots/native-controls/README.md)
 
 ## Archive context menus on macOS
