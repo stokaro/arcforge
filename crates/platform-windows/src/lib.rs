@@ -16,10 +16,11 @@ pub use windows::{
     DesktopMenuBar, ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
     ExtractionConflictExit, ExtractionConflictForm, ExtractionConflictRow,
     ExtractionConflictUpdate, ExtractionForm, ExtractionFormChange, ExtractionFormEvent,
-    ExtractionFormExit, ExtractionPolicyControl, SettingsDialog, SettingsExit, SettingsLabelMode,
-    SettingsToolbarChange, SettingsToolbarItem, TitleBar, TitleBarMetrics,
-    attach_command_line_console, file_type_icon, open_path, reduce_motion, show_command_catalog,
-    show_extraction_conflicts, show_extraction_form, show_settings, system_contrast_colors,
+    ExtractionFormExit, ExtractionPolicyControl, ExtractionProgressForm, SettingsDialog,
+    SettingsExit, SettingsLabelMode, SettingsToolbarChange, SettingsToolbarItem, TitleBar,
+    TitleBarMetrics, attach_command_line_console, file_type_icon, open_path, reduce_motion,
+    show_command_catalog, show_extraction_conflicts, show_extraction_form,
+    show_extraction_progress, show_settings, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.

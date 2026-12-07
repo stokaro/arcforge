@@ -525,6 +525,18 @@ pub struct ExtractionConflictForm<'a> {
     pub rows: ExtractionConflictRows,
 }
 
+pub struct ExtractionProgressForm<'a> {
+    pub serial: u64,
+    pub heading: &'a str,
+    pub destination: &'a str,
+    pub phase: &'a str,
+    pub fraction: Option<u16>,
+    pub counts: Option<&'a str>,
+    pub item: Option<&'a str>,
+    pub notice: &'a str,
+    pub can_cancel: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -577,6 +589,7 @@ pub enum Command {
         serial: u64,
         action: ExtractionFormAction,
     },
+    CancelExtractionProgress(u64),
     ExtractionConflict {
         serial: u64,
         intent: ExtractionConflictIntent,

@@ -1,0 +1,162 @@
+//! Keep the Windows progress dialog bound to one extraction stage.
+
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+
+use arcforge_platform_windows as windows;
+use arcforge_ui_egui::{ArchiveWorkspace, ExtractionProgressView};
+use eframe::egui;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+enum Event {
+    Cancel,
+    Finished(Result<(), String>),
+}
+
+struct Session {
+    serial: u64,
+    events: Receiver<Event>,
+    updates: Option<Sender<windows::ExtractionProgressForm>>,
+    shown: windows::ExtractionProgressForm,
+}
+
+#[derive(Default)]
+pub(super) struct ProgressWindow {
+    session: Option<Session>,
+    unavailable: bool,
+}
+
+impl ProgressWindow {
+    pub(super) fn attach(&self, workspace: &mut ArchiveWorkspace) {
+        workspace.set_native_extraction_progress_attached(!self.unavailable);
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.session.is_some()
+    }
+
+    pub(super) fn poll(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+        if let Some(session) = &mut self.session {
+            loop {
+                match session.events.try_recv() {
+                    Ok(Event::Cancel) if session.updates.is_some() => {
+                        workspace.cancel_native_extraction_progress(session.serial, context);
+                    }
+                    Ok(Event::Cancel) => {}
+                    Ok(Event::Finished(result)) => {
+                        self.session = None;
+                        if let Err(error) = result {
+                            self.fallback(workspace, context, &error);
+                        }
+                        return;
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        self.session = None;
+                        self.fallback(workspace, context, "the dialog thread stopped");
+                        return;
+                    }
+                    Err(TryRecvError::Empty) => return,
+                }
+            }
+        }
+    }
+
+    pub(super) fn service(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+        frame: &eframe::Frame,
+    ) -> bool {
+        if let Some(session) = &mut self.session {
+            session.refresh(workspace);
+            return false;
+        }
+
+        let Some(view) = workspace.native_extraction_progress() else {
+            return true;
+        };
+        let Some(RawWindowHandle::Win32(owner)) =
+            frame.window_handle().ok().map(|handle| handle.as_raw())
+        else {
+            self.fallback(workspace, context, "the archive window is unavailable");
+            return true;
+        };
+        match Session::start(context.clone(), owner.hwnd.get(), view) {
+            Ok(session) => {
+                self.session = Some(session);
+                false
+            }
+            Err(error) => {
+                self.fallback(workspace, context, &error.to_string());
+                true
+            }
+        }
+    }
+
+    fn fallback(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context, error: &str) {
+        self.unavailable = true;
+        self.attach(workspace);
+        eprintln!("arcforge: native Windows extraction progress unavailable: {error}");
+        context.request_repaint();
+    }
+}
+
+impl Session {
+    fn start(
+        repaint: egui::Context,
+        owner: windows::OwnerWindow,
+        view: ExtractionProgressView,
+    ) -> std::io::Result<Self> {
+        let serial = view.serial;
+        let shown = native_form(view);
+        let initial = shown.clone();
+        let (sender, events) = mpsc::channel();
+        let (updates, receiver) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("arcforge-extraction-progress".into())
+            .spawn(move || {
+                let result = windows::show_extraction_progress(owner, initial, receiver, || {
+                    let posted = sender.send(Event::Cancel).is_ok();
+                    repaint.request_repaint();
+                    posted
+                });
+                let _ = sender.send(Event::Finished(result));
+                repaint.request_repaint();
+            })?;
+        Ok(Self {
+            serial,
+            events,
+            updates: Some(updates),
+            shown,
+        })
+    }
+
+    fn refresh(&mut self, workspace: &ArchiveWorkspace) {
+        let Some(updates) = &self.updates else { return };
+        let Some(view) = workspace
+            .native_extraction_progress()
+            .filter(|view| view.serial == self.serial)
+        else {
+            // Let the modal loop finish before a report or chooser takes the owner.
+            self.updates = None;
+            return;
+        };
+        let next = native_form(view);
+        if next != self.shown {
+            let _ = updates.send(next.clone());
+            self.shown = next;
+        }
+    }
+}
+
+fn native_form(view: ExtractionProgressView) -> windows::ExtractionProgressForm {
+    windows::ExtractionProgressForm {
+        heading: view.heading,
+        destination: view.destination,
+        phase: view.phase,
+        fraction: view.fraction,
+        counts: view.counts,
+        item: view.item,
+        notice: view.notice,
+        can_cancel: view.can_cancel,
+    }
+}

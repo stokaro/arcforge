@@ -16,6 +16,7 @@ mod extract_into;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_metadata;
+mod extraction_progress;
 mod extraction_report;
 mod file_icons;
 mod file_picker;
@@ -80,6 +81,7 @@ pub use extraction_conflicts::{
     ExtractionConflictRows, extraction_choice_label,
 };
 pub use extraction_form::{ExtractionFormAction, ExtractionFormPolicy, ExtractionFormView};
+pub use extraction_progress::ExtractionProgressView;
 pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
@@ -707,6 +709,8 @@ pub struct ArchiveWorkspace {
     native_filename_review_attached: bool,
     native_extraction_form_attached: bool,
     native_extraction_conflicts_attached: bool,
+    native_extraction_progress_attached: bool,
+    extraction_progress_serial: u64,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
     native_workspace_colors: Option<NativeWorkspaceColors>,
@@ -1094,6 +1098,8 @@ impl ArchiveWorkspace {
             native_filename_review_attached: false,
             native_extraction_form_attached: false,
             native_extraction_conflicts_attached: false,
+            native_extraction_progress_attached: false,
+            extraction_progress_serial: 0,
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
             native_workspace_colors: None,
@@ -5264,11 +5270,7 @@ impl ArchiveWorkspace {
         // Only a new ticket means the worker took this request.
         let submitted = self.current.is_some_and(|ticket| ticket.request != before);
         if submitted {
-            self.extraction.checking = check;
-            self.extraction.state = ExtractionState::Running {
-                progress: None,
-                cancel_requested: false,
-            };
+            self.begin_extraction_progress(check);
         }
         submitted
     }
@@ -10102,12 +10104,12 @@ impl ArchiveWorkspace {
             && matches!(self.extraction.state, ExtractionState::Editing))
             || (self.native_extraction_conflicts_attached
                 && matches!(self.extraction.state, ExtractionState::Conflicts(_)))
+            || (self.native_extraction_progress_attached && self.extraction_active())
         {
             return;
         }
         let can_extract = self.can_run_extraction();
         let running = self.extraction_active();
-        let document = self.document.clone();
         let mut visible = true;
         let mut cancel = false;
         let mut edit = false;
@@ -10143,48 +10145,27 @@ impl ArchiveWorkspace {
                 ExtractionState::Editing => {
                     form_actions = self.show_extraction_form(ui, can_extract);
                 }
-                ExtractionState::Running { progress, cancel_requested } => {
-                    ui.heading(if *cancel_requested {
-                        "Cancelling extraction…"
-                    } else if self.extraction.checking {
-                        "Checking the destination…"
-                    } else {
-                        "Extracting…"
-                    });
+                ExtractionState::Running { .. } => {
+                    let view = self.extraction_progress_view().expect("running extraction has progress");
+                    ui.heading(view.heading);
                     ui.add_space(8.0);
-                    ui.label(native_path::bounded(&target));
-                    if let Some(progress) = progress {
-                        ui.label(match progress.phase {
-                            ExtractionPhase::Checking => "Checking filenames and destination",
-                            ExtractionPhase::ReadingMetadata => "Reading macOS metadata",
-                            ExtractionPhase::Extracting => "Writing and checking files",
-                            ExtractionPhase::Finalizing => "Finalizing output",
-                        });
-                        if progress.total_bytes > 0 {
-                            ui.add(egui::ProgressBar::new((progress.bytes_written as f64 / progress.total_bytes as f64).clamp(0.0, 1.0) as f32).show_percentage());
-                        } else {
-                            ui.spinner();
-                        }
-                        ui.label(format!("{} of {} entries · {}", progress.completed_entries, progress.total_entries, bytes_progress(progress.bytes_written, progress.total_bytes)));
-                        if let Some(entry) = progress.current_entry.and_then(|id| document.as_ref().and_then(|document| document.entry(id))) {
-                            ui.add(egui::Label::new(display_name(entry)).truncate());
-                        }
+                    ui.label(view.destination);
+                    ui.label(view.phase);
+                    if let Some(fraction) = view.fraction {
+                        ui.add(egui::ProgressBar::new(f32::from(fraction) / 1000.0).show_percentage());
                     } else {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label("Checking filenames and destination…");
-                        });
+                        ui.spinner();
+                    }
+                    if let Some(counts) = view.counts {
+                        ui.label(counts);
+                    }
+                    if let Some(item) = view.item {
+                        ui.add(egui::Label::new(item).truncate());
                     }
                     ui.add_space(8.0);
-                    if self.extraction.checking {
-                        ui.small("Nothing is written while the folder is checked.");
-                    } else if *cancel_requested {
-                        ui.small("Waiting for the worker to report what was written. Completed and partial output will be retained.");
-                    } else {
-                        ui.small("Cancelling retains output already written to this folder.");
-                    }
+                    ui.small(view.notice);
                     dialog_actions(ui, |ui| {
-                        cancel = ui.add_enabled(!*cancel_requested, egui::Button::new("Cancel extraction")).clicked();
+                        cancel = ui.add_enabled(view.can_cancel, egui::Button::new("Cancel extraction")).clicked();
                     });
                 }
                 ExtractionState::Finished(Ok(report)) => {

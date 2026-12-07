@@ -43,6 +43,7 @@ use crate::{
 mod alert;
 mod extraction_conflicts;
 mod extraction_form;
+mod extraction_progress;
 mod file_icons;
 mod filename_review;
 mod open_path;
@@ -694,6 +695,7 @@ struct TargetIvars {
     filename_review: OnceCell<filename_review::FilenameReviewSheet>,
     extraction_form: OnceCell<extraction_form::ExtractionSheet>,
     extraction_conflicts: OnceCell<extraction_conflicts::ConflictSheet>,
+    extraction_progress: OnceCell<extraction_progress::ProgressSheet>,
     open_path: RefCell<Option<open_path::OpenPathPrompt>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
@@ -848,10 +850,12 @@ define_class!(
             }
             let conflict_sheet = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.is_key());
             let options_sheet = self.ivars().extraction_form.get().filter(|sheet| sheet.is_key());
-            if conflict_sheet.is_some() || options_sheet.is_some() {
+            let progress_sheet = self.ivars().extraction_progress.get().filter(|sheet| sheet.is_key());
+            if conflict_sheet.is_some() || options_sheet.is_some() || progress_sheet.is_some() {
                 if matches!(action, Action::Close) {
                     let cancel = conflict_sheet.and_then(extraction_conflicts::ConflictSheet::cancel_command)
-                        .or_else(|| options_sheet.and_then(extraction_form::ExtractionSheet::cancel_command));
+                        .or_else(|| options_sheet.and_then(extraction_form::ExtractionSheet::cancel_command))
+                        .or_else(|| progress_sheet.and_then(extraction_progress::ProgressSheet::cancel_command));
                     if let Some(command) = cancel {
                         self.enqueue(command);
                     }
@@ -1139,6 +1143,14 @@ define_class!(
             }
         }
 
+        // SAFETY: Only the progress sheet's NSButton sends this selector.
+        #[unsafe(method(cancelExtractionProgress:))]
+        fn cancel_extraction_progress(&self, sender: &NSButton) {
+            if let Some(command) = self.ivars().extraction_progress.get().and_then(|sheet| sheet.pressed(sender)) {
+                self.enqueue(command);
+            }
+        }
+
         #[unsafe(method(showSettingsCommands:))]
         fn show_settings_commands(&self, _sender: &NSControl) {
             self.enqueue(Command::SettingsCommandAvailability);
@@ -1161,6 +1173,7 @@ impl ShellTarget {
             filename_review: OnceCell::new(),
             extraction_form: OnceCell::new(),
             extraction_conflicts: OnceCell::new(),
+            extraction_progress: OnceCell::new(),
             open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
@@ -2918,6 +2931,17 @@ impl NativeShell {
             .is_some_and(|sheet| sheet.capture_choice(row, choice))
     }
 
+    pub fn update_extraction_progress(&self, form: Option<crate::ExtractionProgressForm<'_>>) {
+        let sheet = &self.target.ivars().extraction_progress;
+        if let Some(form) = form {
+            sheet
+                .get_or_init(|| extraction_progress::ProgressSheet::new(&self.target))
+                .update(&self.window, form);
+        } else if let Some(sheet) = sheet.get() {
+            sheet.dismiss();
+        }
+    }
+
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {
         let sheet = &self.target.ivars().filename_review;
         if let Some(form) = form {
@@ -3054,7 +3078,13 @@ impl NativeShell {
                     .ivars()
                     .extraction_conflicts
                     .get()
-                    .is_some_and(extraction_conflicts::ConflictSheet::is_visible);
+                    .is_some_and(extraction_conflicts::ConflictSheet::is_visible)
+                || self
+                    .target
+                    .ivars()
+                    .extraction_progress
+                    .get()
+                    .is_some_and(extraction_progress::ProgressSheet::is_visible);
             let closes_extraction_form = extraction_form_active && matches!(action, Action::Close);
             let edits_text = action.edit_selector().is_some();
             item.setEnabled(
@@ -3638,6 +3668,12 @@ impl NativeShell {
                 .extraction_conflicts
                 .get()
                 .is_some_and(|form| form.owns_window(&sheet))
+            || self
+                .target
+                .ivars()
+                .extraction_progress
+                .get()
+                .is_some_and(|form| form.owns_window(&sheet))
         {
             return None;
         }
@@ -3775,6 +3811,7 @@ impl Drop for NativeShell {
         }
         self.update_extraction_form(None);
         self.update_extraction_conflicts(None);
+        self.update_extraction_progress(None);
         self.update_filename_review(None);
         let open_path_window = self
             .target

@@ -1958,3 +1958,51 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
         alerts[0].detail
     );
 }
+
+#[test]
+fn native_extraction_progress_cancels_only_its_current_stage() {
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let target = folder(&fixture);
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, target.clone(), false);
+    workspace.set_native_extraction_progress_attached(true);
+
+    workspace.begin_extraction_progress(true);
+    let checking = workspace.native_extraction_progress().unwrap();
+    assert_eq!(checking.heading, "Checking the destination…");
+    assert_eq!(checking.fraction, None);
+    assert!(checking.can_cancel);
+
+    // A held worker can resume on the same ticket. The second stage must
+    // still reject a click made against the first stage's progress window.
+    workspace.begin_extraction_progress(false);
+    let writing = workspace.native_extraction_progress().unwrap();
+    assert_ne!(writing.serial, checking.serial);
+    workspace.cancel_native_extraction_progress(checking.serial, &context);
+    assert!(workspace.native_extraction_progress().unwrap().can_cancel);
+
+    let ExtractionState::Running { progress, .. } = &mut workspace.extraction.state else {
+        panic!("writing stage has no progress view");
+    };
+    *progress = Some(arcforge_core::archive::ExtractionProgress {
+        phase: ExtractionPhase::Extracting,
+        completed_entries: 5,
+        total_entries: 10,
+        bytes_written: u64::MAX / 2 + 1,
+        total_bytes: u64::MAX,
+        current_entry: None,
+    });
+    let view = workspace.native_extraction_progress().unwrap();
+    assert_eq!(view.fraction, Some(500));
+    assert!(view.counts.unwrap().starts_with("5 of 10 entries"));
+
+    workspace.cancel_native_extraction_progress(writing.serial, &context);
+    let stopping = workspace.native_extraction_progress().unwrap();
+    assert_eq!(stopping.heading, "Canceling extraction…");
+    assert!(!stopping.can_cancel);
+    assert!(stopping.notice.contains("retained"));
+    assert!(fs::read_dir(target).unwrap().next().is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}

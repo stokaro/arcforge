@@ -88,6 +88,13 @@ and COM interfaces on the same thread.
   revision. The dialog shows the full review notice in a scrollable,
   read-only edit field. [Virtual list-view controls](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview)
 
+- Extraction progress uses an owned dialog with a native progress-bar
+  control and Cancel button. A workspace stage owns each dialog session.
+  Cancel signals the workspace once and keeps the modal loop active until
+  the stage ends. The session closes before the next extraction dialog can
+  take the archive owner.
+  [Windows progress bar controls](https://learn.microsoft.com/en-us/windows/win32/controls/progress-bar-controls)
+
 - Archive passwords (#49) are asked in a modal dialog built from an in-memory
   `DLGTEMPLATE` and run by `DialogBoxIndirectParamW`. CredUI was rejected:
   `CredUIPromptForWindowsCredentialsW` and `CredUIPromptForCredentialsW` ask

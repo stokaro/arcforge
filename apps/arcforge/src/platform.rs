@@ -785,6 +785,9 @@ impl NativeShell {
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
             workspace.set_native_open_path_attached(true);
             self.extraction_window.attach(workspace);
+            // Let an already posted Cancel reach the worker before drawing
+            // the workspace drains any ready destination review.
+            self.extraction_window.poll_progress(workspace, context);
             self.finish_windows_open_path(workspace, context);
             let contrast = arcforge_platform_windows::system_contrast_colors();
             workspace.set_system_contrast(contrast.map(|colors| {
@@ -834,6 +837,7 @@ impl NativeShell {
                         workspace.set_native_filename_review_attached(true);
                         workspace.set_native_extraction_form_attached(true);
                         workspace.set_native_extraction_conflicts_attached(true);
+                        workspace.set_native_extraction_progress_attached(true);
                         const DISCLOSURE_PIXELS: u16 = 32;
                         if let Some(icons) =
                             arcforge_platform_macos::disclosure_icons(DISCLOSURE_PIXELS)
@@ -882,6 +886,9 @@ impl NativeShell {
                             );
                         }
 
+                        arcforge_platform_macos::Command::CancelExtractionProgress(serial) => {
+                            workspace.cancel_native_extraction_progress(serial, context);
+                        }
                         arcforge_platform_macos::Command::ExtractionConflict { serial, intent } => {
                             workspace.answer_native_extraction_conflict(
                                 serial,
@@ -1087,17 +1094,38 @@ impl NativeShell {
     }
 
     /// Jobs and the portable content may have changed capabilities this frame.
-    /// Update the destination sheet before presenting a chooser or metadata review.
+    /// Update the extraction sheets before presenting another owned window.
     #[cfg(target_os = "macos")]
-    pub(crate) fn sync_extraction_form(&self, workspace: &ArchiveWorkspace) {
-        use arcforge_platform_macos::{ExtractionForm, ExtractionPolicyControl};
+    pub(crate) fn sync_extraction_sheets(&self, workspace: &ArchiveWorkspace) {
+        use arcforge_platform_macos::{
+            ExtractionForm, ExtractionPolicyControl, ExtractionProgressForm,
+        };
         use arcforge_ui_egui::ExtractionPolicy;
         let Some(shell) = &self.inner else {
             return;
         };
+        let progress = workspace.native_extraction_progress();
+        if progress.is_none() {
+            shell.update_extraction_progress(None);
+        }
         let Some(view) = workspace.native_extraction_form() else {
             shell.update_extraction_form(None);
-            sync_extraction_conflicts(shell, workspace);
+            if let Some(progress) = &progress {
+                shell.update_extraction_conflicts(None);
+                shell.update_extraction_progress(Some(ExtractionProgressForm {
+                    serial: progress.serial,
+                    heading: progress.heading,
+                    destination: &progress.destination,
+                    phase: progress.phase,
+                    fraction: progress.fraction,
+                    counts: progress.counts.as_deref(),
+                    item: progress.item.as_deref(),
+                    notice: progress.notice,
+                    can_cancel: progress.can_cancel,
+                }));
+            } else {
+                sync_extraction_conflicts(shell, workspace);
+            }
             return;
         };
         shell.update_extraction_conflicts(None);
@@ -1926,6 +1954,7 @@ fn workspace_command(
         | Native::FilenameReview(_)
         | Native::ExtractionForm { .. }
         | Native::ExtractionConflict { .. }
+        | Native::CancelExtractionProgress(_)
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
         | Native::ConfirmedSettingsReset => return None,

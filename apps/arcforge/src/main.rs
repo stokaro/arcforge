@@ -266,7 +266,7 @@ impl eframe::App for DesktopApp {
         #[cfg(not(feature = "native-capture"))]
         let show_native_picker = true;
         #[cfg(target_os = "macos")]
-        self.native_shell.sync_extraction_form(&self.workspace);
+        self.native_shell.sync_extraction_sheets(&self.workspace);
         #[cfg(windows)]
         let show_native_picker =
             self.native_shell

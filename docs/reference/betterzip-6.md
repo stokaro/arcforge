@@ -519,6 +519,14 @@ options, Escape cancels, and Extract remains unavailable until the review can
 proceed. Linux uses the same choices in the workspace form. [Extraction
 options and conflict captures](../../screenshots/zip-extract-into/README.md)
 
+Checking and extraction use the system progress indicator in an AppKit sheet
+or an owned Win32 dialog. ArcForge uses an indeterminate indicator until it
+knows the byte total and shows the entry count when it is available. Cancel
+requests that the current stage stop. The progress window stays open until
+the worker returns an outcome, and the extraction report accounts for any
+output already written. Linux shows the same progress and cancellation
+state in the workspace.
+
 - One description of the menu (items, enabled state, check marks) comes from
   the workspace; each shell turns it into its native menu. Items are enabled
   from the same state as the toolbar and menu bar.

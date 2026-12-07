@@ -1,6 +1,7 @@
 //! Connect Windows dialog threads to ArcForge's current extraction.
 
 mod conflicts;
+mod progress;
 
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
@@ -28,6 +29,7 @@ struct Session {
 #[derive(Default)]
 pub(crate) struct ExtractionWindow {
     conflicts: conflicts::ConflictsWindow,
+    progress: progress::ProgressWindow,
     session: Option<Session>,
     unavailable: bool,
 }
@@ -36,6 +38,15 @@ impl ExtractionWindow {
     pub(crate) fn attach(&self, workspace: &mut ArchiveWorkspace) {
         workspace.set_native_extraction_form_attached(!self.unavailable);
         self.conflicts.attach(workspace);
+        self.progress.attach(workspace);
+    }
+
+    pub(crate) fn poll_progress(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+    ) {
+        self.progress.poll(workspace, context);
     }
 
     #[cfg(feature = "native-capture")]
@@ -56,8 +67,12 @@ impl ExtractionWindow {
         context: &egui::Context,
         frame: &eframe::Frame,
     ) -> bool {
+        if self.progress.active() {
+            return self.progress.service(workspace, context, frame);
+        }
         (self.conflicts.active() || self.service_options(workspace, context, frame))
             && self.conflicts.service(workspace, context, frame)
+            && self.progress.service(workspace, context, frame)
     }
 
     fn service_options(
