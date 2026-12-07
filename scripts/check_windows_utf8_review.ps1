@@ -462,7 +462,6 @@ function Save-Copy {
             (Find-Control $active 'Save')) { $active }
     }
     [ArchiveMenuDesktop]::Capture($dialog, (Join-Path $Output '05-owned-save-as.png'))
-    $types = [System.Windows.Automation.ControlType]
     $automation = [System.Windows.Automation.AutomationElement]
     # The shell picker reports different UIA structures across Windows
     # builds. Use its File name mnemonic and the normal keyboard path.
@@ -484,11 +483,13 @@ function Save-Copy {
     if (-not (Read-Controls $review | Where-Object { $_ -like "Destination`n$Destination`n*" })) {
         throw 'The ZIP copy confirmation did not show the chosen path.'
     }
-    $accept = Wait-For 'the enabled Save Copy confirmation button' {
-        $button = Find-Control $review 'Save Copy' $types::Button
-        if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) { $button }
+    if (-not (Find-Control $review 'Save Copy') -or -not (Find-Control $review 'Cancel')) {
+        throw 'The ZIP copy confirmation did not expose Save Copy and Cancel.'
     }
-    $accept.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # The native confirmation initially focuses Cancel. Move to Save Copy.
+    [ArchiveMenuDesktop]::Key($review, 0x09, 0, $true)
+    [ArchiveMenuDesktop]::Capture($review, (Join-Path $Output '06b-save-copy-focused.png'))
+    [ArchiveMenuDesktop]::Key($review, 0x0d, 0)
     $null = Wait-For 'the saved copy reopened in the original window' {
         $app = $automation::FromHandle($workspace)
         (Test-Path -LiteralPath $Destination -PathType Leaf) -and
