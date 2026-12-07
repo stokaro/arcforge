@@ -767,6 +767,28 @@ namespace ArcForge.Capture
             SelectExtractionPlacement(dialog, placement, Placement, 0);
             AwaitExtractionControl(dialog, appProcessId, title, () => !IsWindowEnabled(name) &&
                 IsWindowEnabled(dialog.AcceptButton));
+
+            IntPtr toggle = ExtractionControl(dialog, appProcessId, 113, "Button");
+            IntPtr limits = GetDlgItem(dialog.Window, 114);
+            if (limits == IntPtr.Zero || WindowProcess(limits) != appProcessId ||
+                GetAncestor(limits, 2) != dialog.Window || WindowClass(limits) != "Static" || IsWindowVisible(limits))
+                throw new InvalidOperationException("The extraction limits did not start collapsed.");
+            Rect collapsed;
+            if (!GetWindowRect(dialog.Window, out collapsed) || !PostMessageW(toggle, 0x00F5, UIntPtr.Zero, IntPtr.Zero))
+                throw new InvalidOperationException("Could not expand the owned extraction limits.");
+            AwaitExtractionControl(dialog, appProcessId, title, () => {
+                Rect expanded, limitsBounds, buttonBounds;
+                return IsWindowVisible(limits) && GetWindowRect(dialog.Window, out expanded) &&
+                    expanded.Height > collapsed.Height && GetWindowRect(limits, out limitsBounds) &&
+                    GetWindowRect(dialog.AcceptButton, out buttonBounds) && limitsBounds.Bottom <= buttonBounds.Top;
+            });
+            if (!PostMessageW(toggle, 0x00F5, UIntPtr.Zero, IntPtr.Zero))
+                throw new InvalidOperationException("Could not collapse the owned extraction limits.");
+            AwaitExtractionControl(dialog, appProcessId, title, () => {
+                Rect restored;
+                return !IsWindowVisible(limits) && GetWindowRect(dialog.Window, out restored) &&
+                    restored.Same(collapsed);
+            });
         }
 
         private static IntPtr ExtractionControl(Dialog dialog, uint pid, int id, string expectedClass)
