@@ -142,6 +142,36 @@ fn an_editor_replacing_the_file_with_identical_bytes_has_no_edit_to_import() {
 }
 
 #[test]
+fn editor_poll_observes_new_bytes_when_a_quick_rewrite_reuses_the_stamp() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+
+    use std::time::Duration;
+
+    for (size, digest_age) in [(8, Duration::ZERO), (65_537, Duration::from_secs(5))] {
+        fs::write(copy.path(), vec![b'a'; size]).unwrap();
+        let earlier = editor.observe(&cancel).unwrap().unwrap();
+        fs::write(copy.path(), vec![b'b'; size]).unwrap();
+        let actual = editor.observe(&cancel).unwrap().unwrap();
+
+        // File identity, size and timestamps can all match across quick rewrites.
+        let cached = earlier.with_stamp_of(&actual, digest_age);
+        let observed = editor
+            .observe_after(Some(&cached), &cancel)
+            .unwrap()
+            .unwrap();
+        assert!(actual.same_contents(&observed), "file size {size}");
+        assert!(!cached.same_contents(&observed));
+    }
+}
+
+#[test]
 fn an_editor_repeating_an_atomic_save_keeps_the_same_content_version() {
     let scratch = Scratch::new();
     let archive = scratch.0.join("notes.zip");
