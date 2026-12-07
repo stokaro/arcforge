@@ -5,7 +5,6 @@ import json
 import os
 import platform
 import subprocess
-import time
 from zipfile import ZipFile, ZipInfo
 
 import pyatspi
@@ -14,7 +13,9 @@ from check_wayland_archive_close import click
 from check_wayland_archive_go import walk
 from check_wayland_detached_preview import activate, clipboard
 from check_wayland_window_captions import capture, key, wait, window_state
-from probe_wayland_column_settings import APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, showing
+from probe_wayland_column_settings import (
+    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, client_origin, rect, showing,
+)
 
 
 ARCHIVE = "Checksum Replay.zip"
@@ -49,7 +50,7 @@ def run():
     title = f"{ARCHIVE} — ArcForge"
     report = {"status": "failed", "source_commit": SOURCE, "desktop": os.environ["XDG_CURRENT_DESKTOP"],
               "appearance": APPEARANCE, "display_scale": SCALE, "architecture": platform.machine(),
-              "input": "XTEST and AT-SPI", "frames": [], "actions": [], "menu_focus": []}
+              "input": "XTEST and AT-SPI", "frames": [], "actions": []}
 
     with trace.open("wb") as stream:
         app = subprocess.Popen([APPLICATION, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
@@ -82,12 +83,40 @@ def run():
             capture(OUTPUT, scene)
             report["frames"].append(scene)
 
+        name_header = wait("the archive Name header", lambda: showing(root, "Name", "column header"))
+        unit = rect(name_header)[3] / 27
+        origin = client_origin(trace, state["surface"])
+        report["client_origin"] = origin
+
+        def click_control(control):
+            x, y, width, height = rect(control)
+            assert width > 0 and height > 0, control.name
+            point = (round((origin[0] + (x + width / 2) / unit) * SCALE),
+                     round((origin[1] + (y + height / 2) / unit) * SCALE))
+            report["actions"].append({"name": control.name, "role": control.getRoleName(),
+                                      "action": "pointer", "point": point})
+            click(point)
+
+        def copy_checksum(label, expected):
+            control = wait(f"the enabled {label} control", lambda: find_enabled(root, label, None))
+            offset = trace.stat().st_size
+            click_control(control)
+
+            def published():
+                with trace.open(errors="replace") as events:
+                    events.seek(offset)
+                    return ".set_selection(" in events.read()
+
+            wait(f"the {label} Wayland selection request", published)
+            wait(f"the exact {label} on the Wayland clipboard", lambda: clipboard() == expected)
+            wait("the archive regains keyboard focus after clipboard readback",
+                 lambda: workspace()["keyboard_focus"])
+
         key("Down")
         wait("Checksum.txt to be selected", selected)
         press("Info")
         wait("the checksum algorithm and its original value", lambda: showing(root, "CRC32"))
-        press("Copy CRC32")
-        wait("the recorded CRC32 on the Wayland clipboard", lambda: clipboard() == CRC32)
+        copy_checksum("Copy CRC32", CRC32)
         report["crc32_copied"] = True
 
         press("CRC32")
@@ -96,30 +125,22 @@ def run():
         press("SHA-256")
         press("Compute")
         wait("the exact rendered SHA-256", lambda: showing(root, SHA256.decode()))
-        press("Copy SHA-256")
-        wait("the exact SHA-256 on the Wayland clipboard", lambda: clipboard() == SHA256)
+        copy_checksum("Copy SHA-256", SHA256)
         report["sha256_copied"] = True
         assert selected()
         frame("02-computed-sha256")
 
         key("alt+f")
-        wait("the File menu", lambda: any(
-            node.name.casefold() == "test archive" and node.getState().contains(pyatspi.STATE_SHOWING)
-            for node in walk(root) if node.name))
-        for _ in range(45):
-            labels = [node.name for node in walk(root) if node.name
-                      and node.getState().contains(pyatspi.STATE_SHOWING)
-                      and node.getState().contains(pyatspi.STATE_FOCUSED)]
-            if not report["menu_focus"] or labels != report["menu_focus"][-1]:
-                report["menu_focus"].append(labels)
-            if any(label.casefold() == "test archive" for label in labels):
-                frame("03-test-archive-command")
-                key("Return")
-                break
-            key("Down")
-            time.sleep(0.13)
-        else:
-            raise AssertionError("File menu did not focus Test Archive")
+
+        def test_archive_menu_item():
+            return next((node for node in walk(root) if node.name
+                         and node.name.casefold() == "test archive"
+                         and node.getState().contains(pyatspi.STATE_SHOWING)
+                         and node.getState().contains(pyatspi.STATE_ENABLED)), None)
+
+        test_command = wait("Test Archive in the File menu", test_archive_menu_item)
+        frame("03-test-archive-command")
+        click_control(test_command)
 
         wait("the clean two-entry result", lambda: showing(root, CLEAN_STATUS))
         assert workspace()["keyboard_focus"] and selected()
