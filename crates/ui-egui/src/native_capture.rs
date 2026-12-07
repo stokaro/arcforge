@@ -3795,8 +3795,8 @@ impl ArchiveWorkspace {
         let folder = extraction_capture_folder(document.source.path())?;
         if scene == Scene::ExtractOptions {
             if !self.extraction.open {
-                if self.inline_rename.take().is_some() {
-                    super::rename::release_editor_focus(context);
+                if self.inline_rename.is_some() {
+                    self.finish_inline_rename(context, false);
                     return Ok(None);
                 }
                 let parent = format!("{MOVE_TARGET}/");

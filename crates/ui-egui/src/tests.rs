@@ -10762,6 +10762,48 @@ fn archive_views_preserve_path_list_and_browse_at_distinct_levels() {
 }
 
 #[test]
+fn compact_columns_keep_the_parent_lane_aligned_when_opening_a_child() {
+    let fixture = Fixture::new(b"guide.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"Docs/Column.txt", b"child"), (b"Root.txt", b"root")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    workspace.sidebar_width = 185.0;
+    workspace.inspector_width = 300.0;
+    workspace.dispatch_command(WorkspaceCommand::ViewColumns, &context);
+    finish_job(&mut workspace);
+
+    let size = egui::vec2(890.0, 620.0);
+    let root = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (folder, _) = painted_text_rect(&root, "Docs").expect("folder in the parent column");
+    let (parent, _) = painted_text_rect(&root, "Root.txt").expect("file in the parent column");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        folder.center(),
+        egui::PointerButton::Primary,
+        2,
+    );
+    finish_job(&mut workspace);
+
+    let columns = native_workspace_frame(&context, &mut workspace, size, 5, vec![]);
+    let (after, _) = painted_text_rect(&columns, "Root.txt").expect("parent column stays visible");
+    let (child, clip) =
+        painted_text_rect(&columns, "Column.txt").expect("opened folder shows a second column");
+    assert!(clip.contains_rect(child), "{child:?} outside {clip:?}");
+    assert!(
+        (after.left() - parent.left()).abs() <= 1.0,
+        "opening the folder moved the parent column from {parent:?} to {after:?}"
+    );
+}
+
+#[test]
 fn preview_select_all_and_copy_use_the_payload_without_changing_archive_selection() {
     let fixture = Fixture::new(b"guide.txt");
     fs::write(
