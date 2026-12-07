@@ -318,6 +318,7 @@ and Windows. The current codec is marked. A different choice opens the
 entry-scoped review before it affects the document. Escape returns focus to
 the trigger. Linux uses the workspace dropdown because its winit window has
 no shared toolkit menu host.
+[Native popup captures and verification scope](../../screenshots/inspector-filename-encoding/README.md)
 
 ### Command availability
 

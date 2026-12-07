@@ -16,6 +16,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact Inspector properties](compact-inspector-properties/README.md) | Stacked property labels at 2.4× app zoom, scroll access, and restoration of the ordinary layout |
 | [Compact Inspector property labels](compact-inspector-property-labels/README.md) | Whole-word macOS captions and compact overview checks on Windows, GNOME, and Plasma |
 | [Exact Inspector byte counts](inspector-exact-byte-counts/README.md) | Complete Size and Compressed values in the Inspector alongside a selected image preview |
+| [Inspector filename encoding](inspector-filename-encoding/README.md) | AppKit and Win32 popup pixels and the Linux X11 workspace dropdown |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Pinned folders in Files](files-pinned-locations/README.md) | Pin, reorder in both directions, unpin, and restore the order after restart on Windows, GNOME Wayland, and Plasma Wayland |
 | [Pinned folder status](files-row-status/README.md) | The unavailable message fits next to the folder name in a narrow Files pane |
