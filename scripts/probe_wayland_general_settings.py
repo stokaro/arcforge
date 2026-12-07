@@ -151,7 +151,9 @@ def run():
             def reset_button():
                 if workspace() or not matching(desktop, "Reset ArcForge settings?", pid=pid):
                     return None
-                return matching(desktop, "Reset Settings", BUTTON_ROLES, enabled=True, pid=pid)
+                # The GTK button exposes the native action even when the
+                # bridge reports sensitivity without the enabled state.
+                return matching(desktop, "Reset Settings", BUTTON_ROLES, pid=pid)
 
             return wait("the Reset Settings button in the focused native confirmation", reset_button)
 
