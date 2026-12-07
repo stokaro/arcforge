@@ -424,6 +424,7 @@ try {
     Open-FileMenu
     $command = Navigate-Menu 'Test archive' -Maximum 45
     [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $command, (Join-Path $Output '01-file-test-archive.png'))
+    $operationTime = [Diagnostics.Stopwatch]::StartNew()
     [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
 
     if ($Stop) {
@@ -439,8 +440,8 @@ try {
                 }
             }
         }
-        [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '02-testing-with-stop.png'))
         Click-Control $button
+        $report.elapsed_from_menu_to_stop_ms = $operationTime.Elapsed.TotalMilliseconds
         $expected = "The test of $quotedName was cancelled."
         $report.stage = 'canceled-test'
     } else {
