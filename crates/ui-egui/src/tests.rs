@@ -7011,6 +7011,120 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
 }
 
 #[test]
+fn native_desktop_settings_updates_and_persists_toolbar_without_a_drawn_window() {
+    use arcforge_core::settings::ToolbarLabels;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.path.with_file_name("native-toolbar-settings.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings.clone(), &context);
+    workspace.set_native_desktop_settings_attached(true);
+
+    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
+    assert!(!frame(&mut workspace).contains("Button labels"));
+    let request = workspace
+        .take_native_desktop_settings()
+        .expect("native window request");
+    assert_eq!(request.page, SettingsPage::Toolbar);
+    assert!(!request.can_choose_filename);
+    assert!(workspace.modal_archive_alert_pending());
+
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    workspace.request_open_archive();
+    assert!(workspace.take_native_desktop_settings().is_none());
+    assert!(!workspace.native_picker_pending());
+
+    for change in [
+        ToolbarSetting::Move {
+            item: ToolbarItem::Files,
+            earlier: true,
+        },
+        ToolbarSetting::Move {
+            item: ToolbarItem::Open,
+            earlier: true,
+        },
+        ToolbarSetting::Show(ToolbarItem::Files, false),
+        ToolbarSetting::Labels(ToolbarLabels::Text),
+        ToolbarSetting::Select(ToolbarItem::Inspector),
+    ] {
+        workspace.apply_native_toolbar_setting(change, &context);
+    }
+    assert_eq!(
+        workspace.desktop_toolbar_layout.items()[..2],
+        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
+    );
+    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
+    workspace.finish_native_desktop_settings(Ok(DesktopSettingsExit::Close), &context);
+    assert!(!workspace.modal_archive_alert_pending());
+
+    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
+    assert_eq!(
+        workspace.desktop_toolbar_layout.labels,
+        ToolbarLabels::Text,
+        "a late event is ignored"
+    );
+    drop(workspace);
+
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings, &context);
+    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
+    assert_eq!(
+        workspace.desktop_toolbar_layout.items()[..2],
+        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
+    );
+    workspace.set_native_desktop_settings_attached(true);
+    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
+    workspace.take_native_desktop_settings().unwrap();
+    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
+    assert_eq!(workspace.desktop_toolbar_layout, DesktopToolbar::default());
+}
+
+#[test]
+fn native_desktop_settings_reuses_the_generation_bound_filename_review() {
+    let fixture = Fixture::new(b"unused");
+    let original = stored_zip_entries(&[(b"S\x9bren.txt", b"legacy")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_desktop_settings_attached(true);
+
+    let generation = workspace.generation;
+    for selected_generation in [generation.wrapping_add(1), generation] {
+        workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+        let request = workspace
+            .take_native_desktop_settings()
+            .expect("native Settings");
+        assert_eq!(request.page, SettingsPage::General);
+        assert!(request.can_choose_filename);
+        assert_eq!(request.generation, generation);
+        workspace.finish_native_desktop_settings(
+            Ok(DesktopSettingsExit::ReviewFilename {
+                generation: selected_generation,
+                encoding: Some(FilenameEncoding::Cp850),
+                recovery: false,
+            }),
+            &context,
+        );
+        assert_eq!(
+            workspace.filename_review.open,
+            generation == selected_generation
+        );
+        assert_eq!(workspace.policy, FilenamePolicy::default());
+    }
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.filename_review.choice.encoding,
+        Some(FilenameEncoding::Cp850)
+    );
+    workspace.cancel_filename_review();
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(workspace.policy, FilenamePolicy::default());
+}
+
+#[test]
 fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore() {
     use arcforge_core::settings::ToolbarLabels;
 

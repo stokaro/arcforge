@@ -60,6 +60,7 @@ pub mod typography;
 pub mod zenity;
 
 mod desktop_menu;
+mod desktop_settings;
 mod desktop_toolbar;
 
 use appearance::ContrastScroll as _;
@@ -68,6 +69,9 @@ pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
 pub use command_catalog::command_catalog_text;
+pub use desktop_settings::{
+    DesktopSettingsExit, DesktopSettingsView, SettingsPage, ToolbarSetting,
+};
 pub use extract_into::ExtractionPolicy;
 pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
@@ -666,6 +670,7 @@ pub struct ArchiveWorkspace {
     inspector_width: f32,
     show_search: bool,
     show_settings: bool,
+    desktop_settings: desktop_settings::DesktopSettings,
     settings_toolbar_page: bool,
     settings_toolbar_selection: ToolbarItem,
     desktop_toolbar_layout: DesktopToolbar,
@@ -1049,6 +1054,7 @@ impl ArchiveWorkspace {
             inspector_width: 0.0,
             show_search: false,
             show_settings: false,
+            desktop_settings: desktop_settings::DesktopSettings::default(),
             settings_toolbar_page: false,
             settings_toolbar_selection: ToolbarItem::Files,
             desktop_toolbar_layout: DesktopToolbar::default(),
@@ -1924,7 +1930,7 @@ impl ArchiveWorkspace {
             {
                 self.settings_toolbar_page = command == WorkspaceCommand::OpenToolbarSettings;
                 self.show_settings = true;
-                if !cfg!(target_os = "macos") {
+                if !cfg!(target_os = "macos") && !self.desktop_settings.attached {
                     context
                         .send_viewport_cmd_to(settings_window_id(), egui::ViewportCommand::Focus);
                 }
@@ -4854,6 +4860,7 @@ impl ArchiveWorkspace {
             || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
             || self.command_catalog.active()
+            || self.desktop_settings.active
             || self.temporary.on_screen()
     }
 
@@ -10403,7 +10410,7 @@ impl ArchiveWorkspace {
     }
 
     fn settings_window(&mut self, context: &egui::Context) {
-        if !self.show_settings {
+        if !self.show_settings || self.desktop_settings.attached {
             return;
         }
         if cfg!(target_os = "macos") || context.embed_viewports() {

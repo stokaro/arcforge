@@ -15,6 +15,7 @@ mod menu_bar;
 mod open_path;
 mod password;
 mod save_dialog;
+mod settings;
 mod title_bar;
 
 pub use command_catalog::show_command_catalog;
@@ -23,6 +24,10 @@ pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
 pub(crate) use password::ask_password;
 pub(crate) use save_dialog::save_file;
+pub use settings::{
+    SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange, SettingsToolbarItem,
+    show_settings,
+};
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;

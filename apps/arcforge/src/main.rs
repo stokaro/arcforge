@@ -14,6 +14,8 @@ mod platform;
 #[cfg(feature = "native-capture")]
 mod type_capture;
 mod window_size;
+#[cfg(windows)]
+mod windows_settings;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {

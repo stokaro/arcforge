@@ -14,7 +14,16 @@ pub(super) struct Template {
 }
 
 impl Template {
-    pub(super) fn new(title: &str, [width, height]: [u16; 2], items: u16) -> Self {
+    pub(super) fn new(title: &str, size: [u16; 2], items: u16) -> Self {
+        Self::with_style(title, size, items, 0)
+    }
+
+    pub(super) fn with_style(
+        title: &str,
+        [width, height]: [u16; 2],
+        items: u16,
+        style: u32,
+    ) -> Self {
         let mut template = Self::default();
         template.dword(
             WS_POPUP
@@ -22,7 +31,8 @@ impl Template {
                 | WS_SYSMENU
                 | DS_CENTER as u32
                 | DS_MODALFRAME as u32
-                | DS_SETFONT as u32,
+                | DS_SETFONT as u32
+                | style,
         );
         template.dword(0);
         // Item count, position and dimensions in dialog units, then no menu
@@ -47,15 +57,26 @@ impl Template {
         extended: u32,
         text: &str,
     ) {
+        self.item_header(id, rect, style, extended);
+        self.push_words(&[u16::MAX, class]);
+        self.string(text);
+        self.push_word(0);
+    }
+
+    pub(super) fn named_item(&mut self, class: &str, id: u16, rect: [u16; 4], style: u32) {
+        self.item_header(id, rect, style, 0);
+        self.string(class);
+        self.push_words(&[0, 0]); // No text or creation data.
+    }
+
+    fn item_header(&mut self, id: u16, rect: [u16; 4], style: u32, extended: u32) {
         if self.high_word {
             self.push_word(0);
         }
         self.dword(WS_CHILD | WS_VISIBLE | style);
         self.dword(extended);
         self.push_words(&rect);
-        self.push_words(&[id, u16::MAX, class]);
-        self.string(text);
-        self.push_word(0);
+        self.push_word(id);
     }
 
     fn dword(&mut self, value: u32) {

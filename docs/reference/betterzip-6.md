@@ -295,6 +295,22 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
+### Windows Settings
+
+**Settings…** and **Ctrl+,** open a resizable Win32 dialog owned by the
+archive window. The General page uses a native encoding dropdown and a
+recovery checkbox. **Review…** closes Settings and opens the ordinary
+filename review for the current archive. The command catalog and workspace
+reset use their existing dialogs after Settings closes.
+
+**Customize toolbar…** opens the same window on its Toolbar tab. Choose a
+label mode, select a command, and use **Show**, **Move up**, or **Move
+down**. **Restore defaults** restores the original order, visibility, and
+label mode. The toolbar updates and settings are saved as each change is
+made. Escape or Close returns to the archive. The platform supplies the
+tab, list, buttons, and keyboard focus.
+[Windows tab controls](https://learn.microsoft.com/en-us/windows/win32/controls/tab-controls)
+
 ### Inspector filename encoding
 
 The filename override in the Inspector opens the system popup menu on macOS

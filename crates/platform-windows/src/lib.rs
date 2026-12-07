@@ -13,8 +13,9 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
-    DesktopMenuBar, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
-    open_path, reduce_motion, show_command_catalog, system_contrast_colors,
+    DesktopMenuBar, SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange,
+    SettingsToolbarItem, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
+    open_path, reduce_motion, show_command_catalog, show_settings, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.

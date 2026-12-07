@@ -196,6 +196,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));
         workspace.set_command_catalog_presenter(windows_alerts::command_catalog);
+        workspace.set_native_desktop_settings_attached(true);
         workspace.set_native_password_prompt(Box::new(windows_alerts::ask_password));
         // Context menus are Win32 popup menus, shown in `after_frame`.
         workspace.set_native_context_menus(true);
@@ -636,6 +637,8 @@ pub(crate) struct NativeShell {
     /// The last appearance applied to Win32 popup menus.
     #[cfg(windows)]
     menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
+    #[cfg(windows)]
+    settings_window: crate::windows_settings::SettingsWindow,
     #[cfg(windows)]
     open_path_dialog: Option<
         std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
@@ -1149,6 +1152,8 @@ impl NativeShell {
         }
         #[cfg(windows)]
         self.present_windows_open_path(workspace, context, frame);
+        #[cfg(windows)]
+        self.settings_window.service(workspace, context, frame);
         #[cfg(windows)]
         if let Some(menu) = workspace.take_context_menu() {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
