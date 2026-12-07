@@ -30,6 +30,7 @@ func preflight() throws {
         "can_read_accessibility": AXIsProcessTrusted(),
         "can_record_test_window": CGPreflightScreenCaptureAccess(),
         "can_read_input_sources": installed != nil && enabled != nil,
+        "current_input_source": currentSource().flatMap(sourceID) ?? "",
         "installed_romaji_sources": installed?.compactMap(sourceID) ?? [],
         "enabled_romaji_sources": enabled?.compactMap(sourceID) ?? [],
     ]
@@ -194,10 +195,6 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "The display must be isolated")
     try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
                 "Native desktop permissions unavailable")
-    guard let original = currentSource(), let selected = romajiInputSources(includeDisabled: false)?.first,
-          let selectedID = sourceID(selected) else {
-        throw ProbeError(description: "An enabled Japanese Romaji input source is required")
-    }
     let reference = try Data(contentsOf: fixture)
     let preferences = output.appendingPathComponent("settings", isDirectory: true)
     try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
@@ -221,7 +218,23 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     let ax = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(ax, 2)
     _ = try waitForElement(ax, named: "notes.txt")
-    defer { _ = TISSelectInputSource(original) }
+    try preflight()
+    guard let original = currentSource() ?? TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
+        throw ProbeError(description: "No restorable keyboard input source after focusing ArcForge")
+    }
+    let enabled = romajiInputSources(includeDisabled: false) ?? []
+    guard let selected = enabled.first ?? romajiInputSources(includeDisabled: true)?.first,
+          let selectedID = sourceID(selected) else {
+        throw ProbeError(description: "Japanese Romaji input is unavailable after focusing ArcForge")
+    }
+    let needsEnable = enabled.isEmpty
+    if needsEnable {
+        try require(TISEnableInputSource(selected) == noErr, "Could not enable Japanese Romaji input")
+    }
+    defer {
+        _ = TISSelectInputSource(original)
+        if needsEnable { _ = TISDisableInputSource(selected) }
+    }
     try require(TISSelectInputSource(selected) == noErr, "Could not select Japanese Romaji input")
     pause(0.5)
     try require(currentSource().flatMap(sourceID) == selectedID, "The selected input source did not change")
