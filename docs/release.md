@@ -19,6 +19,15 @@ Packaging always uses the release profile. Each archive has one root directory n
 
 For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on the existing macOS 15 runners for ARM64 and Intel. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target remains independent of the linked SDK. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
+### Application identity
+
+The macOS application's `CFBundleIdentifier` is `com.stokaro.arcforge`, matching
+its Apple Developer App ID under V-Media's team `G663WAP3L2`. The signing smoke
+probe uses the separate `com.stokaro.arcforge.signing-probe` identifier.
+Linux desktop integration retains `org.stokaro.arcforge`; stored-password
+service names and internal native-control identifiers are independent of the
+macOS bundle ID.
+
 ### Application icon
 
 The macOS bundle declares the `ArcForge` catalog icon and its
