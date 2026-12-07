@@ -1913,7 +1913,15 @@ impl ArchiveWorkspace {
                     self.reopen_as(&path, self.generation, id, context);
                 }
             }
-            WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
+            WorkspaceCommand::ShowCommandAvailability => {
+                if self.show_commands && !context.embed_viewports() {
+                    context.send_viewport_cmd_to(
+                        command_catalog_window_id(),
+                        egui::ViewportCommand::Focus,
+                    );
+                }
+                self.show_commands = true;
+            }
             WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
                 if self.toolbar_state().can_open =>
             {
@@ -2952,6 +2960,8 @@ impl ArchiveWorkspace {
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
                 desktop_menu::restore_menu_keyboard_focus(ui.ctx());
+            } else if self.show_commands && ui.ctx().embed_viewports() {
+                self.show_commands = false;
             } else if self.preview_window.is_some() {
                 self.close_preview_window();
             } else if self.filename_review.open {
@@ -6470,7 +6480,7 @@ impl ArchiveWorkspace {
             }
         });
         if ui.button("Command availability…").clicked() {
-            self.show_commands = true;
+            self.dispatch_command(WorkspaceCommand::ShowCommandAvailability, ui.ctx());
             ui.close();
         }
         ui.separator();
@@ -10450,25 +10460,29 @@ impl ArchiveWorkspace {
             .with_transparent(false)
             .with_app_id("org.stokaro.arcforge");
         context.show_viewport_immediate(settings_window_id(), builder, |ui, _| {
-            if ui.input(|input| input.viewport().close_requested())
+            let focus_archive = if ui.input(|input| input.viewport().close_requested())
                 || !egui::Popup::is_any_open(ui.ctx())
                     && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                    })
-            {
+                    }) {
                 self.show_settings = false;
+                true
             } else {
-                egui::CentralPanel::default().show(ui, |ui| self.settings_contents(ui));
-            }
+                !egui::CentralPanel::default()
+                    .show(ui, |ui| self.settings_contents(ui))
+                    .inner
+            };
             if !self.show_settings {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                ui.ctx()
-                    .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+                if focus_archive {
+                    ui.ctx()
+                        .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+                }
             }
         });
     }
 
-    fn settings_contents(&mut self, ui: &mut egui::Ui) {
+    fn settings_contents(&mut self, ui: &mut egui::Ui) -> bool {
         if !cfg!(target_os = "macos") {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.settings_toolbar_page, false, "General");
@@ -10477,7 +10491,7 @@ impl ArchiveWorkspace {
             ui.separator();
             if self.settings_toolbar_page {
                 self.toolbar_settings(ui);
-                return;
+                return false;
             }
         }
         ui.label(appearance::strong(ui, "Archive filename fallback"));
@@ -10499,11 +10513,12 @@ impl ArchiveWorkspace {
         }
         ui.small("Interpretation does not rewrite the source archive.");
         ui.separator();
-        if ui.button("Command availability…").clicked() {
+        let catalog_requested = ui.button("Command availability…").clicked();
+        if catalog_requested {
             if !cfg!(target_os = "macos") {
                 self.show_settings = false;
             }
-            self.show_commands = true;
+            self.dispatch_command(WorkspaceCommand::ShowCommandAvailability, ui.ctx());
         }
         ui.separator();
         if ui.button("Reset Workspace Settings…").clicked() {
@@ -10512,30 +10527,89 @@ impl ArchiveWorkspace {
             }
             self.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, ui.ctx());
         }
+        catalog_requested
     }
 
     fn commands_window(&mut self, context: &egui::Context) {
-        egui::Window::new("Command availability")
-            .open(&mut self.show_commands)
-            .default_width(560.0)
-            .show(context, |ui| {
-                ui.label("GUI and CLI share this command catalogue.");
-                ui.separator();
-                egui::Grid::new("command_catalog")
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for command in COMMANDS {
-                            ui.monospace(command.name);
-                            ui.label(match command.availability {
-                                Availability::Implemented => "Available",
-                                Availability::Planned => "Planned",
-                            });
-                            ui.label(command.description);
-                            ui.end_row();
-                        }
-                    });
-            });
+        if !self.show_commands {
+            return;
+        }
+        if context.embed_viewports() {
+            let bounds = context.content_rect();
+            let maximum = (bounds.size() - egui::vec2(24.0, 52.0)).max(egui::Vec2::ZERO);
+            egui::Window::new("Command availability")
+                .open(&mut self.show_commands)
+                .collapsible(false)
+                .constrain_to(bounds)
+                .default_size(egui::vec2(560.0, 440.0).min(maximum))
+                .max_size(maximum)
+                .show(context, command_catalog_contents);
+            return;
+        }
+
+        let builder = egui::ViewportBuilder::default()
+            .with_title("ArcForge Command Availability")
+            .with_inner_size([640.0, 456.0])
+            .with_min_inner_size([360.0, 240.0])
+            .with_app_id("org.stokaro.arcforge");
+        let archive_window = context.viewport_id();
+        context.show_viewport_immediate(command_catalog_window_id(), builder, |ui, _| {
+            if ui.input(|input| input.viewport().close_requested())
+                || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                self.show_commands = false;
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                ui.ctx()
+                    .send_viewport_cmd_to(archive_window, egui::ViewportCommand::Focus);
+            } else {
+                egui::CentralPanel::default().show(ui, command_catalog_contents);
+            }
+        });
     }
+}
+
+fn command_catalog_contents(ui: &mut egui::Ui) {
+    ui.label("GUI and CLI share this command catalogue.");
+    ui.separator();
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if ui.available_width() < 300.0 {
+                for command in COMMANDS {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.monospace(command.name);
+                        ui.label(command_status(command.availability));
+                    });
+                    ui.label(command.description);
+                    ui.separator();
+                }
+                return;
+            }
+
+            egui::Grid::new("command_catalog")
+                .num_columns(3)
+                .max_col_width(ui.available_width())
+                .striped(true)
+                .show(ui, |ui| {
+                    for command in COMMANDS {
+                        ui.monospace(command.name);
+                        ui.label(command_status(command.availability));
+                        ui.label(command.description);
+                        ui.end_row();
+                    }
+                });
+        });
+}
+
+fn command_status(availability: Availability) -> &'static str {
+    match availability {
+        Availability::Implemented => "Available",
+        Availability::Planned => "Planned",
+    }
+}
+
+fn command_catalog_window_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("arcforge-command-catalog")
 }
 
 fn settings_window_id() -> egui::ViewportId {

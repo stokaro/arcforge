@@ -3821,6 +3821,92 @@ fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() 
 }
 
 #[test]
+fn command_catalog_scrolls_to_the_last_command_and_escape_returns_to_the_archive() {
+    for width in [375.0, 180.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace::default();
+        let fixture = Fixture::new(b"guide.txt");
+        workspace.document = Some(fixture.document());
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 275.0));
+        let render = |workspace: &mut ArchiveWorkspace, events| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show(ui),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let visible_text = |output, text| {
+            painted_text_rect(output, text)
+                .filter(|(rect, clip)| {
+                    // Clip rectangles and glyph bounds can snap to neighboring pixels.
+                    screen
+                        .intersect(clip.expand(1.0 / context.pixels_per_point()))
+                        .contains_rect(*rect)
+                })
+                .map(|(rect, _)| rect.center())
+        };
+
+        workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+        let first = COMMANDS.first().unwrap().name;
+        let last = COMMANDS.last().unwrap();
+        let mut initial = render(&mut workspace, vec![]);
+        for _ in 0..3 {
+            initial = render(&mut workspace, vec![]);
+        }
+        let pointer = visible_text(&initial, first).unwrap_or_else(|| {
+            panic!(
+                "the first command fits at width {width}: {:?}",
+                painted_text_rect(&initial, first)
+            );
+        });
+        assert!(visible_text(&initial, last.name).is_none());
+        render(&mut workspace, vec![egui::Event::PointerMoved(pointer)]);
+        render(
+            &mut workspace,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -4000.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            }],
+        );
+        let mut last_frame = render(&mut workspace, vec![]);
+        for _ in 0..12 {
+            last_frame = render(&mut workspace, vec![]);
+        }
+        assert!(
+            visible_text(&last_frame, last.description).is_some(),
+            "the final command description fits at width {width}, name {:?}, description {:?}",
+            painted_text_rect(&last_frame, last.name),
+            painted_text_rect(&last_frame, last.description),
+        );
+
+        render(
+            &mut workspace,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!workspace.show_commands, "Escape closed the catalog");
+        assert_eq!(
+            workspace.document.as_ref().unwrap().snapshot.path(),
+            fixture.path,
+        );
+    }
+}
+
+#[test]
 fn settings_actions_gate_filename_review_and_request_native_reset_confirmation() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
