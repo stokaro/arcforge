@@ -21,6 +21,7 @@ ARCHIVE = "Before Creation.zip"
 INPUT = "Meeting.txt"
 DESTINATION = "Meeting Pack.tar"
 BODY = b"Synthetic meeting agenda.\n"
+INPUT_TIME = 1_700_000_000
 
 
 def run():
@@ -42,6 +43,7 @@ def run():
     original = fixture.read_bytes()
     source = OUTPUT / INPUT
     source.write_bytes(BODY)
+    os.utime(source, (INPUT_TIME, INPUT_TIME))
     destination = OUTPUT / DESTINATION
     trace = OUTPUT / "wayland-client.log"
     env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(profile), "TMPDIR": str(scratch),
@@ -128,6 +130,8 @@ def run():
             assert fixture.read_bytes() == original and source.read_bytes() == BODY
             assert not destination.exists()
             assert not (OUTPUT / (DESTINATION + ".zip")).exists()
+            assert not (OUTPUT / f"{INPUT}.zip").exists()
+            assert workspace()[0] == title
 
         key("ctrl+n")
         activate(alert("New Archive", ("0 items selected",), "Add Files…"))
@@ -181,6 +185,7 @@ def run():
             members = archive.getmembers()
             assert len(members) == 1 and members[0].name == INPUT and members[0].isfile()
             assert archive.extractfile(members[0]).read() == BODY
+            assert float(members[0].pax_headers["mtime"]) == INPUT_TIME
         assert fixture.read_bytes() == original and source.read_bytes() == BODY
         assert sorted(path.name for path in OUTPUT.glob("Meeting Pack*")) == [DESTINATION]
         capture(OUTPUT, "07-created-tar")
