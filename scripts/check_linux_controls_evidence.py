@@ -74,8 +74,15 @@ with (output / "application.log").open("wb") as log:
         screen.wait("Command availability at bottom", ("command availability", "zip entry bytes in the cli"))
         capture("04-command-availability-scrolled")
         xdotool("key", "--clearmodifiers", "Escape")
-        screen.wait("catalog dismissed and file still selected", ("checksum.txt", "archive metadata"),
-                    exclude=("command availability", "zip entry bytes in the cli"))
+        # The pointer is over the Files pane after dismissal. Avoid its tooltip
+        # obscuring the selected row while observing the restored workspace.
+        xdotool("mousemove", "1500", "950")
+        dismissed = screen.wait(
+            "catalog dismissed and file still selected", ("previewed 3 bytes", "archive metadata"),
+            exclude=("command availability", "zip entry bytes in the cli"),
+        )
+        screen.label("checksum.txt", dismissed, (360, 240, 650, 290))
+        capture("05-command-availability-dismissed")
         report["command_catalog_scrolled_to_end"] = True
         report["command_catalog_dismissed_with_escape"] = True
         assert fixture.read_bytes() == original_archive, "The fixture archive changed"
