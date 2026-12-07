@@ -88,6 +88,104 @@ func axElement(_ root: AXUIElement, _ key: String) -> AXUIElement? {
     return (value as! AXUIElement)
 }
 
+func namedUtilityElement(_ root: AXUIElement, _ name: String, role: String? = nil) -> AXUIElement? {
+    var queue = [root]
+    var seen = Set<AXUIElement>()
+    while let element = queue.popLast(), seen.count < 330 {
+        guard seen.insert(element).inserted else { continue }
+        if role == nil || axAttribute(element, kAXRoleAttribute as String) as? String == role {
+            let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+            if names.contains(where: {
+                (axAttribute(element, $0 as String) as? String)?.caseInsensitiveCompare(name) == .orderedSame
+            }) { return element }
+        }
+        if let children = axAttribute(element, kAXChildrenAttribute as String) as? [AXUIElement] {
+            queue.append(contentsOf: children.reversed())
+        }
+    }
+    return nil
+}
+
+func pressUtilityElement(_ element: AXUIElement, pid: pid_t) -> Bool {
+    guard activePID() == pid else { return false }
+    if AXUIElementPerformAction(element, kAXPressAction as CFString) == .success { return true }
+    guard let pos = axAttribute(element, kAXPositionAttribute as String),
+          let dim = axAttribute(element, kAXSizeAttribute as String),
+          CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(dim) == AXValueGetTypeID() else { return false }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(pos as! AXValue, .cgPoint, &point), AXValueGetValue(dim as! AXValue, .cgSize, &size),
+          size.width > 0, size.height > 0 else { return false }
+    point.x += size.width / 2
+    point.y += size.height / 2
+    var hit: AXUIElement?
+    var actual: pid_t = 0
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+          let hit, AXUIElementGetPid(hit, &actual) == .success, actual == pid, activePID() == pid,
+          let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
+          let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
+        return false
+    }
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+    return true
+}
+
+func enableCaptionInUtility(report: inout [String: Any]) throws {
+    let path = "/System/Applications/Utilities/VoiceOver Utility.app"
+    let identifier = "com.apple.VoiceOverUtility"
+    try require(NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty,
+                "A VoiceOver Utility window was already open on this runner.")
+    let launch = Process()
+    launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    launch.arguments = ["-a", path]
+    try launch.run()
+    launch.waitUntilExit()
+    try require(launch.terminationStatus == 0, "Could not open Apple's VoiceOver Utility.")
+    report["caption_setup_stage"] = "launch"
+    let launchDeadline = Date().addingTimeInterval(4)
+    var utility: NSRunningApplication?
+    repeat {
+        utility = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .first { $0.bundleURL?.path == path }
+        if utility == nil { pause(0.1) }
+    } while utility == nil && Date() < launchDeadline
+    guard let utility else { throw ProbeFailure(message: "The expected Apple VoiceOver Utility did not launch.") }
+    defer { _ = utility.terminate() }
+    let pid = utility.processIdentifier
+    let root = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(root, 0.4)
+    func find(_ name: String, role: String? = nil) -> AXUIElement? {
+        let deadline = Date().addingTimeInterval(3)
+        repeat {
+            if activePID() == pid, let item = namedUtilityElement(root, name, role: role) { return item }
+            pause(0.1)
+        } while Date() < deadline
+        return nil
+    }
+    report["caption_setup_stage"] = "visuals"
+    guard let visuals = find("Visuals"), pressUtilityElement(visuals, pid: pid) else {
+        throw ProbeFailure(message: "VoiceOver Utility did not expose its Visuals category.")
+    }
+    report["caption_setup_stage"] = "panels-and-menus"
+    guard let panels = find("Panels and Menus"), pressUtilityElement(panels, pid: pid) else {
+        throw ProbeFailure(message: "VoiceOver Utility did not expose the Panels and Menus tab.")
+    }
+    report["caption_setup_stage"] = "caption-checkbox"
+    guard let check = find("Show caption panel", role: kAXCheckBoxRole) else {
+        throw ProbeFailure(message: "VoiceOver Utility did not expose Show caption panel.")
+    }
+    func checked() -> Bool { (axAttribute(check, kAXValueAttribute as String) as? NSNumber)?.intValue == 1 }
+    report["caption_checked_before"] = checked()
+    if !checked() {
+        try require(pressUtilityElement(check, pid: pid), "Could not activate Show caption panel.")
+    }
+    let deadline = Date().addingTimeInterval(2)
+    while !checked() && Date() < deadline { pause(0.1) }
+    try require(checked(), "The caption checkbox did not stay selected.")
+    report["caption_setup_stage"] = "caption-enabled"
+}
+
 func activePID() -> pid_t? {
     NSWorkspace.shared.frontmostApplication?.processIdentifier
 }
@@ -231,17 +329,18 @@ func runObserver(_ output: URL) throws {
     }
     _ = acceptQuickStart()
     let modifiers: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
+    do {
+        try enableCaptionInUtility(report: &report)
+    } catch {
+        report["caption_setup_error"] = String(describing: error)
+        throw error
+    }
     var matches = [String]()
     for attempt in 1...3 {
         _ = acceptQuickStart()
         guard activateCheckpoint() else { break }
         let focused = axElement(ax, kAXFocusedUIElementAttribute as String)
         report["checkpoint_focus_role"] = focused.flatMap { axAttribute($0, kAXRoleAttribute as String) as? String } ?? ""
-        _ = key(109, modifiers.union(.maskCommand)) // VO-Command-F10 toggles captions.
-        pause(0.3)
-        report["foreground_after_caption_toggle"] = frontmostKind(checkpoint: pid)
-        if acceptQuickStart() { continue }
-        guard activateCheckpoint() else { break }
         _ = key(118, modifiers) // VO-F4 reads the keyboard focus.
         pause(0.55)
         let visible = voiceWindows(voiceOver)
