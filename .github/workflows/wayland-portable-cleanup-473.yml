@@ -1,0 +1,99 @@
+name: Verify Portable Cleanup on Wayland
+
+on:
+  push:
+    branches: [probe/wayland-portable-cleanup-473]
+    paths:
+      - .github/workflows/wayland-portable-cleanup-473.yml
+      - scripts/*portable_cleanup*
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 77c4f90f68252c473c5475193300f390337344fa
+  PACKAGE_RUN: 47843362081
+
+jobs:
+  portable-cleanup:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+            appearance: both
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            desktop: plasma
+            appearance: both
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install a disposable GNOME desktop
+        if: matrix.desktop == 'gnome'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick tesseract-ocr libgtk-4-1 libadwaita-1-0 \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell
+      - name: Install a disposable Plasma desktop
+        if: matrix.desktop == 'plasma'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick python3-gi python3-pyatspi \
+            at-spi2-core libegl-mesa0 libgl1-mesa-dri tesseract-ocr libgtk-4-1 libadwaita-1-0
+      - name: Verify the exact packaged application
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/package"
+          output="$RUNNER_TEMP/portable-cleanup"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$dist" "$output"
+          cd "$dist"
+          for ((attempt = 1; attempt <= 36; attempt++)); do
+            if gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"; then
+              break
+            fi
+            sleep 15
+          done
+          sha256sum -c "$bundle.tar.gz.sha256"
+          tar -xzf "$bundle.tar.gz"
+          test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
+          cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
+          printf 'WORKSPACE_APP=%s/%s/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
+      - name: Replay File and the Portable Cleanup review on GNOME at 200 percent
+        if: matrix.desktop == 'gnome'
+        run: bash scripts/run_gnome_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/portable-cleanup" "$SOURCE"
+      - name: Replay File and the Portable Cleanup review on Plasma
+        if: matrix.desktop == 'plasma'
+        run: |
+          result=0
+          for appearance in light dark; do
+            bash scripts/run_plasma_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/portable-cleanup/$appearance" "$SOURCE" "$appearance" || result=1
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: portable-cleanup-${{ matrix.desktop }}-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/portable-cleanup/**/*.png
+            ${{ runner.temp }}/portable-cleanup/**/*.log
+            ${{ runner.temp }}/portable-cleanup/**/replay.json
+            ${{ runner.temp }}/portable-cleanup/**/Portable Review.zip
+            ${{ runner.temp }}/portable-cleanup/**/versions.txt
+            ${{ runner.temp }}/portable-cleanup/**/wayland-info.txt
+            ${{ runner.temp }}/portable-cleanup/**/display-config.txt
+            ${{ runner.temp }}/portable-cleanup/build-info.json
+          retention-days: 7
