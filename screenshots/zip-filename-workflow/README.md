@@ -105,9 +105,9 @@ change, the same display name, and the local and central flag change to
 original file stayed selected. The replay reopened the review, staged the
 conversion, undid it with Ctrl+Z, and redid it with Ctrl+Shift+Z. The status
 showed one pending conversion after Stage and Redo and cleared after Undo.
-The original ZIP stayed byte-identical in all four cases. This replay covers
-review, staging, and recovery. The [Save As evidence above](#actual-native-save-as-panels)
-records its separately qualified paths.
+The original ZIP stayed byte-identical in all four cases. The
+[follow-up below](#saved-conversion-on-gnome-and-plasma-wayland) also verifies
+saving through both system file choosers.
 
 | Desktop | Original composed frames | Reports |
 | --- | --- | --- |
@@ -163,3 +163,26 @@ the dialog-close fade, so the gallery uses the settled x64 image for the
 result. An earlier replay reached the picker with matching behavior but
 stopped at its UI Automation lookup. The keyboard path exercised the
 visible picker and confirmed Save Copy on both architectures.
+
+## Saved conversion on GNOME and Plasma Wayland
+
+A [follow-up native replay](https://github.com/stokaro/arcforge/actions/runs/47909376046)
+repeated the selected conversion on the same clean main packages. Ctrl+Shift+S
+opened the GTK portal Save As on GNOME and the KDE portal Save As on Plasma.
+The replay accepted the suggested ZIP filename and confirmed Save Copy in the
+owned native alert. The new archive reopened on the original Wayland surface
+and regained keyboard focus. The independent ZIP verifier matched the changed
+local and central records, the unconverted entry, both payloads, and CRCs.
+The source stayed byte-identical across all four runs.
+
+| Session | System Save As | Save Copy in Light and Dark | Reports and original artifact |
+| --- | --- | --- | --- |
+| GNOME Shell 46, Mutter 46.2, ARM64 at 200% | [GTK picker](gnome-wayland-arm64/light-save-as.png) | [Light](gnome-wayland-arm64/light-save-review.png) · [Dark](gnome-wayland-arm64/dark-save-review.png) | [Light](gnome-wayland-arm64/light-save-replay.json) · [Dark](gnome-wayland-arm64/dark-save-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47909376046/artifacts/16100760242) |
+| Plasma and KWin 6.6.7, x64 at 100% | [KDE picker](plasma-wayland-x64/light-save-as.png) | [Light](plasma-wayland-x64/light-save-review.png) · [Dark](plasma-wayland-x64/dark-save-review.png) | [Light](plasma-wayland-x64/light-save-replay.json) · [Dark](plasma-wayland-x64/dark-save-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47909376046/artifacts/16100462137) |
+
+The original composed frames include the desktop and window controls
+at 3000 × 1940 pixels on GNOME and 1600 × 1000 on Plasma. The GTK portal picker
+kept its light surface in the dark-app run. The owned GTK confirmation and
+the ArcForge window followed Dark. The KDE picker and confirmation both
+followed the Plasma appearance. The artifacts include both picker appearances
+and the reopened copy for each run.
