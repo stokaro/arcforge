@@ -1199,6 +1199,30 @@ fn capture(
                         )
                         .into());
                     }
+                    if role == "extraction-conflicts"
+                        && let Some(observer) = std::env::var_os("ARCFORGE_PROBE_EXTRACTION_CHOICE")
+                    {
+                        let stem = "36-extract-conflicts-native-choice";
+                        let png = directory.join(format!("{stem}.png"));
+                        let mut command = Command::new(observer);
+                        command
+                            .arg(child.0.id().to_string())
+                            .arg(sheet.ok_or("missing verified conflict sheet")?.to_string())
+                            .arg(&png);
+                        logged_command(&mut command, directory, stem, Duration::from_secs(15))?;
+                        let report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+                        if report["status"] != "captured"
+                            || report["process_id"] != child.0.id()
+                            || report["sheet_id"].as_u64() != sheet.map(u64::from)
+                            || report["escape_dismissed_menu_only"] != true
+                            || !png.is_file()
+                        {
+                            return Err(
+                                "the observed menu did not belong to the AppKit conflict sheet"
+                                    .into(),
+                            );
+                        }
+                    }
                     capture["window_role"] = json!(role);
                     recorded["native_window"] = capture;
                 }

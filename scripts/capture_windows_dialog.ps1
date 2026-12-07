@@ -252,6 +252,8 @@ namespace ArcForge.Capture
         public int[] ButtonIds;
         public string[] ButtonAutomationIds;
         public bool PasswordFieldVerified;
+        public string[] OpenConflictChoices;
+        public ulong ConflictListWindowId;
     }
 
     public static class WindowsNativeDialog
@@ -267,6 +269,15 @@ namespace ArcForge.Capture
                 return Left == other.Left && Top == other.Top &&
                     Right == other.Right && Bottom == other.Bottom;
             }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ComboInfo
+        {
+            public uint Size;
+            public Rect Item, Button;
+            public uint ButtonState;
+            public IntPtr Combo, Edit, List;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -379,6 +390,8 @@ namespace ArcForge.Capture
         private static extern int GetDlgCtrlID(IntPtr window);
         [DllImport("user32.dll")]
         private static extern IntPtr GetDlgItem(IntPtr window, int id);
+        [DllImport("user32.dll")]
+        private static extern bool GetComboBoxInfo(IntPtr combo, ref ComboInfo info);
         [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
         private static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, UIntPtr word,
             IntPtr value, uint flags, uint milliseconds, out UIntPtr result);
@@ -845,6 +858,61 @@ namespace ArcForge.Capture
             });
         }
 
+        private static (ulong, string[]) CaptureOpenConflictChoices(Dialog dialog, string destination)
+        {
+            const int Choice = 106;
+            const uint ShowDropdown = 0x014F, GetListText = 0x0148;
+            IntPtr choice = ExtractionControl(dialog, dialog.ProcessId, Choice, "ComboBox");
+            var info = new ComboInfo { Size = (uint)Marshal.SizeOf<ComboInfo>() };
+            if (GetForegroundWindow() != dialog.Window || !GetComboBoxInfo(choice, ref info) ||
+                info.Combo != choice || info.List == IntPtr.Zero || WindowClass(info.List) != "ComboLBox" ||
+                WindowProcess(info.List) != dialog.ProcessId)
+                throw new InvalidOperationException("The active conflict combo does not own a native list window.");
+            UIntPtr result;
+            if (SendMessageTimeoutW(choice, ShowDropdown, new UIntPtr(1), IntPtr.Zero,
+                    2, 2000, out result) == IntPtr.Zero)
+                throw new InvalidOperationException("Could not expand the verified conflict combo.");
+            string[] labels = { "Replace", "Replace if newer", "Keep both", "Skip" };
+            try
+            {
+                var opening = Stopwatch.StartNew();
+                while (!IsWindowVisible(info.List) && opening.ElapsedMilliseconds < 1500)
+                    Thread.Sleep(25);
+                Rect bounds;
+                if (!IsWindowVisible(info.List) || !GetWindowRect(info.List, out bounds) ||
+                    bounds.Width < 80 || bounds.Height < 40 || DwmFlush() != 0)
+                    throw new InvalidOperationException("The native list did not show its four choices.");
+                for (uint index = 0; index < labels.Length; index++)
+                {
+                    var label = new StringBuilder(160);
+                    if (ReadMessageTextTimeoutW(choice, GetListText, new UIntPtr(index), label,
+                            2, 2000, out result) == IntPtr.Zero || label.ToString() != labels[index])
+                        throw new InvalidOperationException("Unexpected conflict action at index " + index + ": " + label);
+                }
+                foreach (int y in new int[] { bounds.Top + 8, bounds.Top + bounds.Height / 2, bounds.Bottom - 8 })
+                    if (WindowFromPoint(new NativePoint(bounds.Left + bounds.Width / 2, y)) != info.List)
+                        throw new InvalidOperationException("Another window covers the native conflict list.");
+                using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
+                {
+                    using (Graphics graphics = Graphics.FromImage(bitmap))
+                        graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, new Size(bounds.Width, bounds.Height));
+                    if (GetForegroundWindow() != dialog.Window || WindowProcess(info.List) != dialog.ProcessId ||
+                        !IsWindowVisible(info.List) || !GetWindowRect(info.List, out Rect still) || !still.Same(bounds))
+                        throw new InvalidOperationException("Native list ownership changed during screenshot capture.");
+                    using (var png = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        bitmap.Save(png, ImageFormat.Png);
+                }
+            }
+            finally
+            {
+                if (WindowProcess(choice) == dialog.ProcessId)
+                    SendMessageTimeoutW(choice, ShowDropdown, UIntPtr.Zero, IntPtr.Zero, 2, 2000, out result);
+            }
+            if (IsWindowVisible(info.List) || ControlText(choice) != "Keep both" || IsWindowEnabled(dialog.AcceptButton))
+                throw new InvalidOperationException("Closing the choice list unexpectedly changed the partial decision.");
+            return (HandleValue(info.List), labels);
+        }
+
         private static IntPtr ExtractionControl(Dialog dialog, uint pid, int id, string expectedClass)
         {
             IntPtr control = GetDlgItem(dialog.Window, id);
@@ -1008,6 +1076,10 @@ namespace ArcForge.Capture
 
                     if (application.HasExited)
                         throw new InvalidOperationException("The application exited during native window capture.");
+                    var choiceList = (0ul, (string[])null);
+                    if (ExtractionConflicts && Environment.GetEnvironmentVariable("ARCFORGE_PROBE_EXTRACTION_CHOICE") == "1")
+                        choiceList = CaptureOpenConflictChoices(dialog,
+                            Path.Combine(Path.GetDirectoryName(output), "36-extract-conflicts-native-choice.png"));
                     // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
                     // Other dialogs use WM_COMMAND/IDCANCEL.
                     // Neither sends global input or targets another window.
@@ -1104,6 +1176,8 @@ namespace ArcForge.Capture
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
                         PasswordFieldVerified = dialog.PasswordField,
+                        OpenConflictChoices = choiceList.Item2,
+                        ConflictListWindowId = choiceList.Item1,
                         OwnerDisabledDuringReview = ownerDisabled,
                         OwnerEnabledAfterClose = ownerEnabled,
                         OwnerForegroundAfterClose = ownerForeground,
@@ -1163,6 +1237,8 @@ namespace ArcForge.Capture
         native_control_classes = $Captured.ControlClasses
         cancellation = if ($ExtractionConflicts) { $null } else { [ordered]@{ method = $Captured.Cancellation; window_closed = $true } }
         conflict_choice = if ($ExtractionConflicts) { $Captured.Cancellation } else { $null }
+        open_conflict_choices = $Captured.OpenConflictChoices
+        conflict_list_window_id = $Captured.ConflictListWindowId
         owner_disabled_during_review = $Captured.OwnerDisabledDuringReview
         owner_enabled_after_close = $Captured.OwnerEnabledAfterClose
         owner_foreground_after_close = $Captured.OwnerForegroundAfterClose

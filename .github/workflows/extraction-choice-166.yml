@@ -1,0 +1,104 @@
+name: Record the open native extraction conflict choices
+
+on:
+  push:
+    branches: [probe/extraction-choice-166]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: ${{ matrix.platform }} conflict choices
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            cache: windows-extraction-options
+          - platform: macos
+            runner: macos-26
+            target: aarch64-apple-darwin
+            cache: native-gui-macos-26
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted ${{ matrix.platform }} desktop session
+      ARCFORGE_PROBE_SOURCE: a10abb15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Confirm the product tree
+        shell: bash
+        run: git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.cache }}
+          save-if: false
+      - name: Compile the isolated AppKit observer
+        if: runner.os == 'macOS'
+        run: swiftc scripts/probe_macos_extraction_choice.swift -o "$RUNNER_TEMP/arcforge-probe-extraction-choice"
+      - name: Replay the AppKit extraction workflow
+        if: runner.os == 'macOS'
+        run: |
+          export ARCFORGE_PROBE_EXTRACTION_CHOICE="$RUNNER_TEMP/arcforge-probe-extraction-choice"
+          cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-extraction-choice"
+      - name: Build the Windows capture application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare the capture renderer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay the Win32 extraction workflow
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARCFORGE_PROBE_EXTRACTION_CHOICE: "1"
+        run: cargo xtask gui-capture --target $env:TARGET --directory "$env:RUNNER_TEMP/arcforge-native-extraction-choice"
+      - name: Require an owned native list capture
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/arcforge-native-extraction-choice"
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
+          "$python_cmd" - "$output" "${{ matrix.platform }}" <<'PYTHON'
+          import json
+          from pathlib import Path
+          import sys
+
+          output = Path(sys.argv[1])
+          choices = ["Replace", "Replace if newer", "Keep both", "Skip"]
+          assert (output / "36-extract-conflicts-native-choice.png").stat().st_size > 300
+          if sys.argv[2] == "macos":
+              evidence = json.loads((output / "36-extract-conflicts-native-choice.stdout.log").read_text())
+              assert evidence["status"] == "captured" and evidence["choices"] == choices
+              assert evidence["sheet_id"] and evidence["menu_id"] != evidence["sheet_id"]
+              assert evidence["escape_dismissed_menu_only"]
+          else:
+              evidence = json.loads((output / "36-extract-conflicts-native-window.stdout.log").read_text())
+              assert evidence["status"] == "captured" and evidence["open_conflict_choices"] == choices
+              assert evidence["conflict_list_window_id"] and evidence["conflict_list_window_id"] != evidence["window_id"]
+          PYTHON
+      - name: Keep the original frames and observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extraction-choice-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/arcforge-native-extraction-choice/35-extract-*-native-window.*
+            ${{ runner.temp }}/arcforge-native-extraction-choice/36-extract-conflicts-native-*.*
+            ${{ runner.temp }}/arcforge-native-extraction-choice/client/36-extract-conflicts.json
+            ${{ runner.temp }}/arcforge-native-extraction-choice/capture-run.json
+            ${{ runner.temp }}/arcforge-native-extraction-choice/app.stderr.log
+          retention-days: 7
