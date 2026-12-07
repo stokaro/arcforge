@@ -179,11 +179,17 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         if self.capture_temporary_scene != Some(scene) {
-            if self.has_unsaved_changes() || !self.temporary.settled() {
+            if self.has_unsaved_changes() {
                 return Err(format!(
-                    "{}: quitting must start from a clean, idle window",
+                    "{}: quitting must start from a clean archive",
                     scene.name()
                 ));
+            }
+            if self.temporary.background_work_pending() {
+                return Ok(None);
+            }
+            if !self.temporary.settled() {
+                return Err(format!("{}: an unrelated prompt is pending", scene.name()));
             }
             let [unchanged, changed] = self.temporary.copies() else {
                 return Err(format!(
@@ -244,8 +250,17 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         if self.capture_temporary_scene != Some(scene) {
-            if !self.temporary.settled() || self.temporary.quitting() {
-                return Err(format!("{}: the window is not idle", scene.name()));
+            if self.temporary.quitting() {
+                return Err(format!(
+                    "{}: the preceding quit is still pending",
+                    scene.name()
+                ));
+            }
+            if self.temporary.background_work_pending() {
+                return Ok(None);
+            }
+            if !self.temporary.settled() {
+                return Err(format!("{}: an unrelated prompt is pending", scene.name()));
             }
             let name = self
                 .leave_crashed_session()
@@ -477,6 +492,27 @@ fn append(path: &Path) -> std::io::Result<()> {
 mod editor_capture_tests {
     use super::{EDIT, EditorCaptureCopy, append};
     use std::fs;
+
+    #[test]
+    fn temporary_alert_capture_waits_for_a_background_session_scan() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut workspace = super::ArchiveWorkspace::default();
+        workspace
+            .temporary
+            .set_root(directory.path().join("recovery"));
+        workspace.begin_temporary_session(&context);
+        // The worker's response is queued for the normal workspace poll.
+        // Capture checks can run during that interval.
+        assert!(!workspace.temporary.settled());
+        assert!(workspace.prepare_changed_copy_capture().unwrap().is_none());
+        assert!(
+            workspace
+                .prepare_recovery_capture(&context)
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn editor_capture_checks_the_saved_payload_before_restoring_its_copy() {
