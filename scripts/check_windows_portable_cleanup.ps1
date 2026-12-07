@@ -366,7 +366,7 @@ $settings = @{ appearance = 'light'; window = @{ width = 900; height = 660 }
 $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
 $archive = $env:ARCFORGE_PORTABLE_FIXTURE
 $fixtureHash = (Get-FileHash -LiteralPath $archive).Hash
-$stageButton = 'Stage removals'
+$stageButton = 'Stage Removals'
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
@@ -379,7 +379,7 @@ function Wait-OwnedReview {
     Wait-For 'the owned task dialog with Stage removals' {
         $active = [ArchiveMenuDesktop]::GetForegroundWindow()
         if ($active -ne $workspace -and [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace) -and
-            (Find-Control $active $stageButton)) { $active }
+            (Read-Controls $active | Where-Object { ($_ -replace '&', '') -ieq $stageButton })) { $active }
     }
 }
 
@@ -430,14 +430,15 @@ try {
     $dialog = Open-CleanupReview '04-stage'
     for ($index = 0; $index -lt 12; $index++) {
         $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-        if ($focused -and $focused.Current.Name -ieq $stageButton) { break }
+        if ($focused -and ($focused.Current.Name -replace '&', '') -ieq $stageButton) { break }
         [ArchiveMenuDesktop]::Key($dialog, 0x09, 0)
     }
     if ($index -ge 12) { throw 'Tab did not reach Stage removals.' }
     [ArchiveMenuDesktop]::Key($dialog, 0x0d, 0)
     $null = Wait-For 'the archive with only the verified metadata removed' {
         [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            (Find-Control $workspace 'notes.txt') -and -not (Find-Control $workspace '__MACOSX')
+            (Find-Control $workspace 'notes.txt') -and (Find-Control $workspace '.DS_Store') -and
+            -not (Find-Control $workspace '__MACOSX')
     }
     [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '05-staged.png'))
     [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
@@ -457,7 +458,10 @@ try {
     if ($workspace -ne [IntPtr]::Zero) {
         $active = [ArchiveMenuDesktop]::GetForegroundWindow()
         if ($active -eq $workspace -or [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace)) {
-            try { [ArchiveMenuDesktop]::Capture($active, (Join-Path $Output '00-replay-failure.png')) } catch { }
+            try {
+                [ArchiveMenuDesktop]::Capture($active, (Join-Path $Output '00-replay-failure.png'))
+                $report.active_controls = @(Read-Controls $active)
+            } catch { }
         }
     }
     throw
