@@ -36,6 +36,19 @@ const SMOKE_SEVENZ_MAX_BYTES: u64 = 64 * 1024;
 const SMOKE_SEVENZ_CREATE: usize = 17;
 const SMOKE_SEVENZ_TEST: usize = 18;
 const SMOKE_SEVENZ_EXTRACT: usize = 19;
+const SMOKE_REFERENCE_SEVENZ: &str = "arcforge-smoke-reference.7z";
+const SMOKE_REFERENCE_SEVENZ_DESTINATION: &str = "arcforge-smoke-reference-7z-output";
+const SMOKE_REFERENCE_SEVENZ_ENTRIES: [(&str, &str, &str); 5] = [
+    ("Docs/", "directory", ""),
+    ("Empty/", "directory", ""),
+    ("Blank.txt", "file", ""),
+    ("Docs/Guide.txt", "file", "ArcForge 7z reference fixture\n"),
+    ("README.txt", "file", "archive members stay separate\n"),
+];
+const SMOKE_REFERENCE_SEVENZ_LIST: usize = 20;
+const SMOKE_REFERENCE_SEVENZ_PREVIEW: usize = 21;
+const SMOKE_REFERENCE_SEVENZ_TEST: usize = 22;
+const SMOKE_REFERENCE_SEVENZ_EXTRACT: usize = 23;
 const SMOKE_SHA256: &str = "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d";
 const SMOKE_EXTRACT_BYTES: u64 =
     (b"Hello from ArcForge.\n".len() + "Привет из ZIP.\n".len()) as u64;
@@ -559,7 +572,27 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "--json",
             ],
         ),
+        (&target.cli, vec!["list", SMOKE_REFERENCE_SEVENZ, "--json"]),
+        (
+            &target.cli,
+            vec!["preview", SMOKE_REFERENCE_SEVENZ, "--entry", "4", "--json"],
+        ),
+        (&target.cli, vec!["test", SMOKE_REFERENCE_SEVENZ, "--json"]),
+        (
+            &target.cli,
+            vec![
+                "extract",
+                SMOKE_REFERENCE_SEVENZ,
+                "--output",
+                SMOKE_REFERENCE_SEVENZ_DESTINATION,
+                "--json",
+            ],
+        ),
     ]
+}
+
+fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
+    arguments.contains(&SMOKE_CREATED_SEVENZ) || arguments.contains(&SMOKE_REFERENCE_SEVENZ)
 }
 
 /// Run each bundled helper without a request: it must load its libraries
@@ -582,16 +615,26 @@ fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
     Ok(())
 }
 
-fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
-    // Independent Python writer fixture, installed only after inventory validation.
-    let hex: String = include_str!("../../../tests/fixtures/python-zipfile.hex")
-        .split_whitespace()
-        .collect();
-    let fixture: Vec<_> = (0..hex.len())
+fn decode_smoke_fixture(hex: &str) -> Result<Vec<u8>> {
+    let hex: String = hex.split_whitespace().collect();
+    (0..hex.len())
         .step_by(2)
-        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16))
-        .collect::<std::result::Result<_, _>>()?;
+        .map(|index| {
+            Ok(u8::from_str_radix(
+                hex.get(index..index + 2).ok_or("incomplete hex byte")?,
+                16,
+            )?)
+        })
+        .collect()
+}
+
+fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
+    // Materialize the independently authored fixtures after inventory validation.
+    let fixture = decode_smoke_fixture(include_str!("../../../tests/fixtures/python-zipfile.hex"))?;
+    let reference_sevenz =
+        decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
     fs::write(directory.join("arcforge-smoke.zip"), &fixture)?;
+    fs::write(directory.join(SMOKE_REFERENCE_SEVENZ), &reference_sevenz)?;
     fs::write(directory.join(SMOKE_CREATE_INPUT), SMOKE_CREATE_TEXT)?;
     fs::write(directory.join(SMOKE_SEVENZ_INPUT), SMOKE_CREATE_TEXT)?;
     let mut checks = Vec::new();
@@ -599,7 +642,7 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
     for (index, (program, arguments)) in smoke_commands(target).iter().enumerate() {
         let stdout_path = directory.join(format!("smoke-{index}.stdout"));
         let stderr_path = directory.join(format!("smoke-{index}.stderr"));
-        let empty_path = arguments.contains(&SMOKE_CREATED_SEVENZ);
+        let empty_path = smoke_uses_empty_path(arguments);
         let mut command = Command::new(directory.join(program));
         if empty_path {
             command.env("PATH", "");
@@ -668,6 +711,9 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
                     .as_deref()
                     .ok_or("missing created 7z fixture")?,
             )?,
+            SMOKE_REFERENCE_SEVENZ_EXTRACT => {
+                validate_reference_sevenz_extraction(directory, &reference_sevenz)?;
+            }
             _ => {}
         }
         checks.push(json!({
@@ -702,6 +748,115 @@ fn validate_sevenz_extraction(directory: &Path, created: &[u8]) -> Result<()> {
         return Err("unpacked CLI changed the 7z archive or its disk input".into());
     }
     Ok(())
+}
+
+fn validate_reference_sevenz_extraction(directory: &Path, original: &[u8]) -> Result<()> {
+    let destination = directory.join(SMOKE_REFERENCE_SEVENZ_DESTINATION);
+    if !fs::symlink_metadata(&destination)?.is_dir() {
+        return Err("unpacked CLI did not create the reference 7z destination".into());
+    }
+    for (name, kind, contents) in SMOKE_REFERENCE_SEVENZ_ENTRIES {
+        let path = destination.join(name.trim_end_matches('/'));
+        if kind == "directory" {
+            if !fs::symlink_metadata(path)?.is_dir() {
+                return Err(
+                    format!("unpacked CLI did not extract reference 7z directory {name}").into(),
+                );
+            }
+        } else if read_small(&path, contents.len() as u64)? != contents.as_bytes() {
+            return Err(
+                format!("unpacked CLI extracted unexpected reference 7z bytes for {name}").into(),
+            );
+        }
+    }
+    for (path, expected_count) in [("", 4), ("Docs", 1), ("Empty", 0)] {
+        let entries = fs::read_dir(destination.join(path))?
+            .take(expected_count + 1)
+            .collect::<std::io::Result<Vec<_>>>()?;
+        if entries.len() != expected_count {
+            return Err("unpacked CLI extracted unexpected paths from the reference 7z".into());
+        }
+    }
+    if read_small(
+        &directory.join(SMOKE_REFERENCE_SEVENZ),
+        original.len() as u64,
+    )? != original
+    {
+        return Err("unpacked CLI changed the independent 7z fixture".into());
+    }
+    Ok(())
+}
+
+fn validate_reference_sevenz_output(index: usize, value: &Value) -> Result<()> {
+    let matches_entries = |entries: &Value| {
+        entries.as_array().is_some_and(|entries| {
+            entries.len() == SMOKE_REFERENCE_SEVENZ_ENTRIES.len()
+                && entries
+                    .iter()
+                    .zip(SMOKE_REFERENCE_SEVENZ_ENTRIES)
+                    .enumerate()
+                    .all(|(id, (entry, (name, kind, contents)))| match index {
+                        SMOKE_REFERENCE_SEVENZ_LIST => {
+                            entry["id"] == id
+                                && entry["name"]["display"] == name
+                                && entry["kind"] == kind
+                                && entry["size"] == contents.len()
+                        }
+                        _ => {
+                            entry["entry_id"] == id
+                                && entry["name"] == name
+                                && entry["bytes"] == contents.len()
+                                && entry["result"] == "verified"
+                        }
+                    })
+        })
+    };
+    let data = &value["data"];
+    let report = &data["report"];
+    let preview = &data["preview"];
+    let bytes: usize = SMOKE_REFERENCE_SEVENZ_ENTRIES
+        .iter()
+        .map(|(_, _, contents)| contents.len())
+        .sum();
+    let valid = match index {
+        SMOKE_REFERENCE_SEVENZ_LIST => value["kind"] == "list" && matches_entries(&data["entries"]),
+        SMOKE_REFERENCE_SEVENZ_PREVIEW => {
+            value["kind"] == "preview"
+                && preview["entry_id"] == 4
+                && preview["crc32_verified"] == true
+                && preview["data_hex"]
+                    == "61726368697665206d656d6265727320737461792073657061726174650a"
+        }
+        SMOKE_REFERENCE_SEVENZ_TEST => {
+            value["kind"] == "test"
+                && report["whole_archive"] == true
+                && report["outcome"] == "verified"
+                && report["verified"] == SMOKE_REFERENCE_SEVENZ_ENTRIES.len()
+                && report["bytes_verified"] == bytes
+                && matches_entries(&report["entries"])
+        }
+        SMOKE_REFERENCE_SEVENZ_EXTRACT => {
+            value["kind"] == "extract"
+                && report["status"] == "completed"
+                && report["destination_created"] == true
+                && report["completed_entries"] == json!([0, 1, 2, 3, 4])
+                && report["directories_created"] == 2
+                && report["files_written"] == 3
+                && report["bytes_written"] == bytes
+                && report["crc32_verified"] == true
+                && report["incomplete"].is_null()
+                && report["error"].is_null()
+        }
+        _ => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "unpacked CLI reported unexpected reference 7z results for smoke command {index}"
+        )
+        .into())
+    }
 }
 
 fn validate_extracted_fixture(directory: &Path, original: &[u8]) -> Result<()> {
@@ -741,6 +896,12 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
         }
     } else {
         let value: Value = serde_json::from_slice(stdout)?;
+        if matches!(
+            index,
+            SMOKE_REFERENCE_SEVENZ_LIST..=SMOKE_REFERENCE_SEVENZ_EXTRACT
+        ) {
+            return validate_reference_sevenz_output(index, &value);
+        }
         if index == 1 {
             let commands = value["data"]
                 .as_array()
@@ -1110,7 +1271,7 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
         if check["program"] != program
             || check["arguments"] != json!(arguments)
             || check["exit_code"] != 0
-            || check["empty_path"] != arguments.contains(&SMOKE_CREATED_SEVENZ)
+            || check["empty_path"] != smoke_uses_empty_path(&arguments)
             || hash.len() != 64
             || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
