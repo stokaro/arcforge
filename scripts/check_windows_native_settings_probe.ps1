@@ -188,7 +188,7 @@ $settingsFile = Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'
 $report = [ordered]@{
     status = 'failed'; source = $env:GITHUB_SHA; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    stages = @(); reason = $null; compact_client = $null; settings_actions = @()
+    stages = @(); reason = $null; compact_client = $null; settings_actions = @(); settings_trees = @()
 }
 
 function Wait-For([string]$Description, [scriptblock]$Probe, [int]$Seconds = 10) {
@@ -274,8 +274,30 @@ function Click-SettingsControl([IntPtr]$Window, [string]$Name) {
         if ($control -and $control.Current.IsEnabled) { $control }
     }
     $bounds = $item.Current.BoundingRectangle
+    $role = $item.Current.ControlType.ProgrammaticName
     [ToolbarDesktop]::Click($Window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
-    $report.settings_actions += @{ name = $Name; role = $item.Current.ControlType.ProgrammaticName; pattern = 'Pointer input' }
+    $report.settings_actions += @{ name = $Name; role = $role; pattern = 'Pointer input' }
+}
+
+function Read-UiaTree([IntPtr]$Window) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
+    $children = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    return @($children | ForEach-Object {
+        $current = $_.Current
+        @{ name = $current.Name; role = $current.ControlType.ProgrammaticName; offscreen = $current.IsOffscreen }
+    })
+}
+
+function Show-ToolbarPage([IntPtr]$Window) {
+    $tabs = [ToolbarDesktop]::GetDlgItem($Window, 100)
+    $report.settings_trees += @{ page = 'General'; window = @(Read-UiaTree $Window); tabs = @(Read-UiaTree $tabs) }
+    # The General tab takes focus when Settings opens. Right selects Toolbar
+    # through the tab control's normal native keyboard behavior.
+    [ToolbarDesktop]::Key($Window, 0x27, 0)
+    $null = Wait-For 'the Toolbar page after Right arrow' {
+        Find-Control $Window 'Restore defaults'
+    }
+    $report.settings_trees += @{ page = 'Toolbar'; window = @(Read-UiaTree $Window); tabs = @(Read-UiaTree $tabs) }
 }
 
 function Await-Owner([IntPtr]$Main) {
@@ -306,7 +328,7 @@ try {
     }
     Save-Capture $settings '01-general'
 
-    Click-SettingsControl $settings 'Toolbar'
+    Show-ToolbarPage $settings
     $null = Wait-For 'the toolbar checkbox named Show Files' { Find-Control $settings 'Show Files' }
     Save-Capture $settings '02-toolbar'
     Click-SettingsControl $settings 'Open'
@@ -324,7 +346,7 @@ try {
     Await-Owner $main
 
     $settings = Show-Settings $main $app.Id
-    Click-SettingsControl $settings 'Toolbar'
+    Show-ToolbarPage $settings
     $null = Wait-For 'the selected hidden toolbar item' { Find-Control $settings 'Files (hidden)' }
     [ToolbarDesktop]::Compact($settings)
     $tabs = [ToolbarDesktop]::Bounds([ToolbarDesktop]::GetDlgItem($settings, 100))
@@ -342,7 +364,8 @@ try {
             -not ($value.items | Where-Object { -not $_.visible })) { $value }
     }
 
-    Click-SettingsControl $settings 'General'
+    $tabs = [ToolbarDesktop]::Bounds([ToolbarDesktop]::GetDlgItem($settings, 100))
+    [ToolbarDesktop]::Click($settings, $tabs.Left + 26, $tabs.Top + 11)
     Click-SettingsControl $settings 'Command availability…'
     $catalog = Wait-For 'the separate command catalog after closing Settings' {
         $handle = [ToolbarDesktop]::Find($app.Id, 'Command availability')
