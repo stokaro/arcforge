@@ -1,7 +1,7 @@
 {
-  "workflow_run": 47836036458,
+  "workflow_run": 47837712632,
   "application_source": "a10abb15",
-  "observer_commit": "f9a226a01b90b5ebed4de63f6a4239f4278710c1",
+  "observer_commit": "2cc747bcbcf84302d0c6a2ec20919286ace24412",
   "platform": "macOS 26 ARM64",
   "capture_api": "/usr/sbin/screencapture -x -R",
   "window_role": "AppKit NSPopUpButton menu",
@@ -23,6 +23,6 @@
   "selected": "Keep both",
   "destination_unchanged_before_opening_menu": true,
   "menu_labels_visually_reviewed": true,
-  "menu_labels_ocr_verified": false,
-  "escape_dismissal_verified": false
+  "menu_labels_ocr_verified": true,
+  "escape_dismissal_verified": true
 }

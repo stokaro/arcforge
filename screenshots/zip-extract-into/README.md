@@ -56,8 +56,9 @@ The [open AppKit choice menu](appkit-conflict-review/02-appkit-conflict-choice.p
 shows all four file actions and the check mark beside Keep both. The observer
 captured the menu owned by the active AppKit conflict sheet from product
 source `a10abb15`. The 182 × 130 pixel light frame passed visual inspection.
-The OCR gate missed the checked label, leaving automated Escape verification
-pending for this run. [Hosted capture](https://github.com/stokaro/arcforge/actions/runs/47836036458) ·
+The observer verified the four choices and pressed Escape. The menu closed
+and the conflict sheet stayed open with the destination untouched.
+[Hosted capture](https://github.com/stokaro/arcforge/actions/runs/47837712632) ·
 [Choice provenance](appkit-conflict-review/choice-provenance.json)
 
 ## Win32 extraction options
