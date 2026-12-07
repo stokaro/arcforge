@@ -155,13 +155,23 @@ func paintedName(_ name: String, in area: CGRect) -> CGRect? {
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(url: frame).perform([request])
         let hits = request.results ?? []
-        guard let hit = hits.first(where: {
-            $0.topCandidates(1).first?.string.filter { !$0.isWhitespace } == name
-        }) else {
+        let wordBox = hits.lazy.compactMap { hit -> CGRect? in
+            guard let candidate = hit.topCandidates(1).first,
+                  let range = candidate.string.range(of: name, options: [.anchored, .backwards]) else {
+                return nil
+            }
+            // Vision can read part of a document icon as a separate prefix.
+            let prefix = candidate.string[..<range.lowerBound]
+            guard !prefix.contains(where: { $0.isLetter || $0.isNumber }),
+                  let observation = try? candidate.boundingBox(for: range) else {
+                return nil
+            }
+            return observation.boundingBox
+        }.first
+        guard let box = wordBox else {
             report["last_ocr_candidates"] = hits.compactMap { $0.topCandidates(1).first?.string }
             return nil
         }
-        let box = hit.boundingBox
         return CGRect(x: region.minX + box.minX * region.width,
                       y: region.minY + (1 - box.maxY) * region.height,
                       width: box.width * region.width, height: box.height * region.height)
