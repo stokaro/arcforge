@@ -70,11 +70,6 @@ pub use session::{Session, SessionError, in_recovery_root, recovery_root};
 /// is never taken as one of this version's.
 const RECORD_FORMAT: u32 = 1;
 
-/// The largest copy whose SHA-256 is recorded when it is written and checked
-/// before it is removed. A larger copy is compared by size, modification
-/// time and file identity.
-const HASH_LIMIT: u64 = 512 * 1024 * 1024;
-
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::new(), |mut text, byte| {

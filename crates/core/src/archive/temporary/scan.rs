@@ -415,7 +415,7 @@ fn examine(
             Ok(_) => continue,
             Err(_) => return Examined::Unexamined,
         }
-        match found_copy(&dir, directory, limits, hash_budget) {
+        match found_copy(&dir, directory, limits, hash_budget, expired) {
             Ok(Some(found)) => copies.push(found),
             Ok(None) => {}
             Err(()) => return Examined::Unexamined,
@@ -448,6 +448,7 @@ fn found_copy(
     directory: &str,
     limits: &ScanLimits,
     hash_budget: &mut u64,
+    expired: &dyn Fn() -> bool,
 ) -> Result<Option<FoundCopy>, ()> {
     let folder = dir.open_dir_nofollow(directory).map_err(|_| ())?;
     let Some(payload) = find_payload(&folder, limits)? else {
@@ -491,10 +492,10 @@ fn found_copy(
     let source_missing = source.as_ref().is_some_and(|source| {
         matches!(std::fs::symlink_metadata(source), Err(error) if error.kind() == io::ErrorKind::NotFound)
     });
-    let state = match compare(&folder, &payload, written, hash) {
+    let state = match compare(&folder, &payload, written, hash.then_some(expired)) {
         Ok(CopyState::Missing) => return Ok(None),
         Ok(CopyState::Modified) => FoundState::Changed,
-        Ok(CopyState::Unmodified) if written.sha256.is_some() && !hash => FoundState::Unverified,
+        Ok(CopyState::Unmodified) if !hash => FoundState::Unverified,
         Ok(CopyState::Unmodified) if source_missing || source.is_none() => FoundState::Unchanged,
         // The archive still has it.
         Ok(CopyState::Unmodified) => return Ok(None),
