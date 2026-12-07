@@ -11,7 +11,126 @@ Official guidance reviewed on 2026-12-02. Treat design guidance and observed Arc
 
 Use the [FileChooser portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html) and [Settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html) where available. Discover the active backend and supported interface version. Verify a missing portal or unsupported setting takes a working fallback. A GTK-backed portal in Openbox establishes that backend’s behavior in Openbox.
 
-At the frozen baseline, Windows uses the native Win32 command bar, menu bar, context menus and Shell associations. Linux uses an egui menu and toolbar because the current eframe X11/Wayland content surface cannot embed the equivalent toolkit widgets. The native GTK alert helper and desktop portal remain separate. Any proposal to change the window boundary needs a specific failing scenario and a way to replay the working panels and archive operations. [Windows adapter](../../../../crates/platform-windows/README.md) · [Linux adapter](../../../../crates/platform-linux/README.md)
+Windows uses native Win32 popups and Shell associations, with an attached Win32 menu on the standard-frame path. In the extended DWM caption, client menu headings open the same native popups. The Windows and Linux command strips use egui. Linux also uses egui for its in-window menus. The desktop file picker, native alert helpers, and compositor decorations remain separate. [Windows adapter](../../../../crates/platform-windows/README.md) · [Linux adapter](../../../../crates/platform-linux/README.md)
+
+
+## Desktop presentation review for #476
+
+Reviewed the original composed captures on 2026-12-07 against the workspace
+implementation and [design reference](../../../../docs/reference/betterzip-6.md#workspace-contract)
+at `77c4f90f68252c473c5475193300f390337344fa`. Each gallery identifies its own
+build and fixture. The review covers installed window controls, the command
+and menu placement, file and folder icons, and the difference between archive
+selection and keyboard focus.
+
+### macOS
+
+The hosted AppKit replay at 2× shows the integrated caption, window buttons,
+grouped commands, Search, and native overflow at 900 and 960 points. The
+light and dark captures keep the selected PNG below its filename, followed by
+the property card and closed metadata disclosure. The table scrolls to Ratio
+while keeping the selected file. The focused Files field has a single focus
+ring. A full-row highlight identifies the active archive entry in the
+selection captures. AppKit supplies the toolbar and global menu. `NSWorkspace`
+supplies archive icons from content types and Files icons from disk paths.
+[Composed Retina workspace](../../../../screenshots/desktop-workspace/macos-retina-main/README.md) ·
+[Focus and View menu](../../../../screenshots/workspace-pane-focus/README.md) ·
+[Icon bridge](../../../../crates/platform-macos/src/macos/file_icons.rs) ·
+[Apple toolbar guidance](https://developer.apple.com/design/human-interface-guidelines/toolbars) ·
+[Apple focus and selection](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection)
+
+### Windows 11
+
+At 120 DPI the DWM buttons and archive title remain visible with the menu
+headings on the caption row. The next row groups Files, Open, Add files, and
+Extract before View, Search, and Inspector. The selected file and Shell icons
+remain visible in both appearances. A shortened table name keeps its full
+spelling in the path and Inspector, and horizontal scrolling reaches Ratio.
+In the compact overflow, a separate focus outline identifies Inspector and
+its check mark identifies pane visibility. Enter closes the pane with the
+archive selection retained. The pane focus replay on Server 2025 corroborates
+the F6 route with UI Automation. The Windows 11 overflow capture supplies the
+consumer-desktop focus evidence.
+[Windows 11 at 125%](../../../../screenshots/desktop-workspace/windows-11-layout-125/README.md) ·
+[Owned Win32 overflow](../../../../screenshots/compact-toolbar-overflow/README.md#windows-11-arm64) ·
+[Microsoft title bar guidance](https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design) ·
+[Command bars](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
+[Keyboard focus](https://learn.microsoft.com/en-us/windows/apps/develop/input/keyboard-interactions) ·
+[Shell icons](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow)
+
+### GNOME Wayland
+
+At 200% Mutter supplies the title and window controls above the client menu
+and command rows. Open and Add files sit with the leading actions. Search and
+Inspector sit at the trailing edge. The file icons and selected PNG read
+clearly in either appearance. The preview and property card remain visible
+when scrolling to Ratio. At high app zoom the overflow preserves the primary
+commands and the disabled state of Save changes. The focus replay verifies
+F6, Files search, and return to the archive through AT-SPI. The client keeps
+a visible menu row and compositor chrome, with the primary and utility
+controls grouped as in GNOME's guidance for header bars.
+[GNOME at 200%](../../../../screenshots/gnome-hidpi-workspace/README.md) ·
+[Compact overflow](../../../../screenshots/compact-toolbar-overflow/README.md#gnome-and-plasma-wayland) ·
+[Focus and View menu](../../../../screenshots/workspace-pane-focus/README.md) ·
+[GNOME header bars](https://developer.gnome.org/hig/patterns/containers/header-bars.html) ·
+[GNOME keyboard guidance](https://developer.gnome.org/hig/guidelines/keyboard.html)
+
+### KDE Plasma Wayland
+
+At 200% the Breeze caption and window buttons surround the visible menu,
+command row, leading Files pane, and trailing contextual preview. The
+compact replay reaches Ratio without losing the selected PNG. The focus
+replay shows View above the command row and verifies focus in Files, archive,
+and Inspector through AT-SPI. The live appearance replay shows KWin and the
+workspace following Breeze Light and Dark together. An explicit ArcForge
+appearance can differ from the compositor's caption color.
+
+The earlier compact dark replay showed low-contrast symbolic folder icons.
+[#610](https://github.com/stokaro/arcforge/pull/610) applies the row foreground
+to the GTK helper's symbolic artwork. In the passing Plasma replay, the
+unselected dark row used `#DFDFE1` on `#1E1E1E`. Selecting it used `#FFFFFF` on
+`#1870E8`. A regular Breeze icon retained its own pixels across selection.
+Both Linux desktops obtain file and folder artwork through GTK icon-theme
+lookup. The workspace renderer applies selection-dependent color to symbolic
+icons because it draws the rows and their focus state.
+[Plasma at 200%](../../../../screenshots/plasma-hidpi-workspace/README.md) ·
+[Live Breeze appearance](../../../../screenshots/plasma-live-appearance/README.md) ·
+[Original icon contrast captures](../../../../screenshots/linux-symbolic-file-icons/README.md) ·
+[KDE layout and navigation](https://develop.kde.org/hig/layout_and_nav/) ·
+[Freedesktop icon theme specification](https://specifications.freedesktop.org/icon-theme/latest/)
+
+### Workspace controls drawn by ArcForge
+
+- The archive table, its selection and focus visuals, and the Inspector's
+  preview and properties use the shared renderer. These views combine virtual
+  archive entries, staged edit identity, metadata columns, and bounded image,
+  text, and Hex previews. The visual presentation follows the selection and
+  layout guidance above. Accessibility exposes the logical table and focus
+  state separately from the rendered pixels.
+- The Windows command strip is a client control. `ToolbarWindow32` clipped
+  disabled labels even at explicit DPI-adjusted widths. The client strip
+  lays out with the workspace, uses the same command model, and sends overflow
+  to a native Win32 popup. The extended-caption menu headings are also client
+  controls so they fit alongside the title in the integrated frame while DWM
+  keeps the window buttons and caption hit testing.
+- GNOME and Plasma use client menus and command rows within a shared eframe
+  surface that does not host embedded GTK or Qt widgets. Their popups keep the
+  enabled state, submenus, keyboard focus, and shortcuts of the workspace
+  commands. The native portal and alert helpers supply the separate system
+  windows. The Windows and Linux Toolbar Settings page uses the shared
+  renderer to edit the same saved layout that drives the command strip.
+  [Command strip and Settings](../../../../docs/reference/betterzip-6.md#workspace-contract)
+
+The sampled scale, selection, focus, and command paths satisfy the scoped
+presentation review in [#476](https://github.com/stokaro/arcforge/issues/476).
+The shared compact workspace review was completed in
+[#475](https://github.com/stokaro/arcforge/issues/475). The remaining capability
+variants are tracked in [#473](https://github.com/stokaro/arcforge/issues/473).
+Physical Retina cadence,
+strict typography comparisons, and spoken output remain scoped to
+[#478](https://github.com/stokaro/arcforge/issues/478),
+[#186](https://github.com/stokaro/arcforge/issues/186), and
+[#41](https://github.com/stokaro/arcforge/issues/41).
 
 ## Replay a changed path
 
