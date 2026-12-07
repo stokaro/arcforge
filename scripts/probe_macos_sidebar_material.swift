@@ -124,7 +124,8 @@ var report: [String: Any] = ["status": "failed", "source_commit": environment["R
 var frames: [String: [String: Double]] = [:]
 var failure: String?
 do {
-    try require(CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(), "The hosted observer needs capture and accessibility")
+    try require(CGPreflightScreenCaptureAccess() && CGPreflightPostEventAccess() && AXIsProcessTrusted(),
+                "The hosted observer needs capture, pointer input, and accessibility")
     try require(!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency, "The host must allow translucent materials")
     try "light".write(to: request, atomically: true, encoding: .utf8)
     backdrop.executableURL = URL(fileURLWithPath: arguments[0])
@@ -162,6 +163,30 @@ do {
         }
     }
 
+    func focusBackdrop() throws {
+        let owner = AXUIElementCreateApplication(backdrop.processIdentifier)
+        AXUIElementSetMessagingTimeout(owner, 0.7)
+        let control = try wait("The backdrop did not expose its activation window") {
+            let windows = attribute(owner, "AXWindows") as? [AXUIElement] ?? []
+            return windows.first { attribute($0, "AXTitle") as? String == "Material control" }.flatMap(bounds)
+        }
+        try require(display.contains(control) && !frame.intersects(control),
+                    "The activation window must stay outside the ArcForge capture")
+        let point = CGPoint(x: control.midX, y: control.midY)
+        CGWarpMouseCursorPosition(point)
+        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                      mouseCursorPosition: point, mouseButton: .left) else {
+                throw ProbeFailure(description: "Could not construct a pointer event for the backdrop window")
+            }
+            event.post(tap: .cghidEventTap)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        }
+        _ = try wait("Clicking the control window did not deactivate ArcForge") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == backdrop.processIdentifier ? true : nil
+        }
+    }
+
     func collect(_ name: String, front: Process) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.45))
         let control = try capture(name + "-backdrop", rect: backdropRect)
@@ -181,7 +206,7 @@ do {
         }
         try activate(application)
         try collect(color + "-active", front: application)
-        try activate(backdrop)
+        try focusBackdrop()
         try collect(color + "-inactive", front: backdrop)
     }
     try activate(application)
