@@ -1,0 +1,65 @@
+name: Trace native macOS 26 outline scrolling
+
+on:
+  push:
+    branches: [probe/macos-outline-input-615]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-outline:
+    runs-on: macos-26
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: full
+            outline_only: "0"
+            attempts: "1"
+          - mode: focused
+            outline_only: "1"
+            attempts: "12"
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
+      ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
+      ARCFORGE_PROBE_OUTLINE_ONLY: ${{ matrix.outline_only }}
+      ATTEMPTS: ${{ matrix.attempts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native-gui-macos-26
+          save-if: "false"
+      - name: Replay the native sequence and observe each boundary
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-outline-input"
+          mkdir -p "$output"
+          failures=0
+          git rev-parse HEAD "HEAD^{tree}" > "$output/snapshot.txt"
+          for ((attempt=1; attempt<=ATTEMPTS; attempt++)); do
+            if ! cargo xtask gui-capture --target "$TARGET" --directory "$output/$attempt"; then
+              failures=$((failures + 1))
+            fi
+          done
+          printf 'Total attempts: %s\nFailed attempts: %s\n' "$ATTEMPTS" "$failures" > "$output/results.txt"
+          cat "$output/results.txt"
+          test "$failures" -eq 0
+      - name: Retain every original scene and trace
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-outline-input-traces-${{ matrix.mode }}
+          path: ${{ runner.temp }}/arcforge-outline-input/
+          retention-days: 7

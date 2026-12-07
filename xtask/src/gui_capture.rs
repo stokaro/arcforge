@@ -625,6 +625,13 @@ fn capture(
     let binary = build_capture_binary(root, target, target_directory)?;
     evidence["binary_sha256"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
 
+    #[cfg(target_os = "macos")]
+    if std::env::var("ARCFORGE_PROBE_OUTLINE_ONLY").as_deref() == Ok("1") {
+        let mac_helper = prepare_mac_helper(root, directory);
+        evidence["display_configuration"] = configure_mac_display(&mac_helper, directory);
+        return outline_scroll::capture(root, &binary, directory, &mac_helper, evidence);
+    }
+
     let fixture = directory.join("workspace-demo.zip");
     let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });
     generate
