@@ -316,7 +316,7 @@ func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
     }
 
     let directory = URL(fileURLWithPath: screenshot).deletingLastPathComponent()
-    let speechDeadline = ProcessInfo.processInfo.systemUptime + 8.5
+    let speechDeadline = ProcessInfo.processInfo.systemUptime + 10
     var record: [String: Any] = [
         "process_id": pid,
         "voiceover_started": false,
@@ -425,6 +425,16 @@ func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
         }
         wait(0.12)
     }
+    func acceptQuickStart() -> Bool {
+        guard let foreground = NSWorkspace.shared.frontmostApplication,
+              foreground.bundleIdentifier == "com.apple.VoiceOverQuickstart",
+              foreground.bundleURL?.path.hasPrefix("/System/Library/") == true else { return false }
+        press(36, with: []) // Apple's documented Return confirms the welcome dialog.
+        wait(0.5)
+        record["quickstart_return_sent"] = true
+        return true
+    }
+    _ = acceptQuickStart()
     guard focusArcForge() else {
         record["reason"] = "Could not return from VoiceOver to the observed ArcForge dialog."
         return
@@ -496,9 +506,15 @@ func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
         return name.localizedCaseInsensitiveContains("caption")
     }
     if !namedCaption {
-        // VO-Command-F10 toggles the caption panel.
-        press(109, with: [.maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn])
+        // The first caption shortcut can put the separate Apple welcome
+        // process in front. Retry only after confirming that exact window.
+        let captionShortcut: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
+        press(109, with: captionShortcut)
         wait(0.4)
+        if acceptQuickStart(), focusArcForge() {
+            press(109, with: captionShortcut)
+            wait(0.4)
+        }
     }
     let voiceOverModifiers: CGEventFlags = [.maskControl, .maskAlternate]
     // Tab can reach the Cancel button when keyboard navigation is enabled.
