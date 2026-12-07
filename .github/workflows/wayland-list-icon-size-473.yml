@@ -1,0 +1,100 @@
+name: Replay large archive list icons on Wayland
+
+on:
+  push:
+    branches: [probe/wayland-list-icon-size-473]
+    paths:
+      - .github/workflows/wayland-list-icon-size-473.yml
+      - scripts/*list_icon_size*
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 77c4f90f68252c473c5475193300f390337344fa
+  PACKAGE_RUN: 47843362081
+
+jobs:
+  list-icons:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+            appearance: both
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            desktop: plasma
+            appearance: light
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            desktop: plasma
+            appearance: dark
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install a disposable GNOME desktop
+        if: matrix.desktop == 'gnome'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell
+      - name: Install a disposable Plasma desktop
+        if: matrix.desktop == 'plasma'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick python3-gi python3-pyatspi \
+            at-spi2-core libegl-mesa0 libgl1-mesa-dri
+      - name: Verify the exact packaged application
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/package"
+          output="$RUNNER_TEMP/list-icons"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$dist" "$output"
+          cd "$dist"
+          for ((attempt = 1; attempt <= 36; attempt++)); do
+            if gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"; then
+              break
+            fi
+            sleep 15
+          done
+          sha256sum -c "$bundle.tar.gz.sha256"
+          tar -xzf "$bundle.tar.gz"
+          test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
+          cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
+          printf 'WORKSPACE_APP=%s/%s/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
+      - name: Replay View and archive row sizing on GNOME at 200 percent
+        if: matrix.desktop == 'gnome'
+        run: bash scripts/run_gnome_list_icon_size.sh "$WORKSPACE_APP" "$RUNNER_TEMP/list-icons" "$SOURCE"
+      - name: Replay View and archive row sizing on Plasma
+        if: matrix.desktop == 'plasma'
+        env:
+          APPEARANCE: ${{ matrix.appearance }}
+        run: bash scripts/run_plasma_list_icon_size.sh "$WORKSPACE_APP" "$RUNNER_TEMP/list-icons" "$SOURCE" "$APPEARANCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: list-icons-${{ matrix.desktop }}-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/list-icons/**/*.png
+            ${{ runner.temp }}/list-icons/**/*.log
+            ${{ runner.temp }}/list-icons/**/replay.json
+            ${{ runner.temp }}/list-icons/**/IconSize.zip
+            ${{ runner.temp }}/list-icons/**/versions.txt
+            ${{ runner.temp }}/list-icons/**/wayland-info.txt
+            ${{ runner.temp }}/list-icons/**/display-config.txt
+            ${{ runner.temp }}/list-icons/build-info.json
+          retention-days: 7
