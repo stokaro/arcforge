@@ -85,13 +85,16 @@ pub fn wake_x11_ime(window: u32) {
         Ok(())
     }
 
-    let _ = std::thread::Builder::new()
+    if let Err(error) = std::thread::Builder::new()
         .name("arcforge-x11-ime".into())
         .spawn(move || {
             if let Err(error) = notify(window) {
                 eprintln!("arcforge: could not wake the X11 input method: {error}");
             }
-        });
+        })
+    {
+        eprintln!("arcforge: could not start the X11 input method wake: {error}");
+    }
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
