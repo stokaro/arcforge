@@ -69,6 +69,14 @@ own source checkouts and verified interactions. Use this checklist to
 record missing combinations. A result stays pending until the relevant
 control and action were exercised on that desktop.
 
+## Appearance and command surfaces
+
+AppKit exposed the three Appearance choices with Light marked, and
+Settings owned the Command Availability sheet. The Openbox X11 replay
+recorded Appearance, the checksum picker, and the workspace catalog.
+At 1280 × 800 the Linux catalog clipped its trailing rows.
+[Original captures and replay reports](../../screenshots/native-controls/README.md)
+
 ## Archive context menus on macOS
 
 Quartz Shift+F10 reached the background and row menus in the open archive.
