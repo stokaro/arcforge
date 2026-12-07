@@ -17,6 +17,16 @@ func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
     return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
 }
 
+func descendants(_ root: AXUIElement) -> [AXUIElement] {
+    var nodes = [root]
+    for index in 0..<768 {
+        guard index < nodes.count else { break }
+        let children = attribute(nodes[index], "AXChildren") as? [AXUIElement] ?? []
+        nodes += children.prefix(max(0, 768 - nodes.count))
+    }
+    return nodes
+}
+
 func awaitState<T>(_ description: String, _ state: () -> T?) throws -> T {
     let deadline = Date().addingTimeInterval(12)
     while Date() < deadline {
@@ -185,6 +195,27 @@ do {
     stage = "open the selected file menu"
     try keyboardMenu("02-entry-menu")
     _ = try capture("03-workspace-after-escape", frame: frame)
+
+    stage = "focus the Name column heading"
+    let header = try awaitState("The Name column heading was not visible through AppKit accessibility") {
+        descendants(window).first { node in
+            guard let rect = bounds(node), frame.contains(rect), rect.midY < frame.minY + 190,
+                  rect.midX < frame.midX else { return false }
+            return ["AXTitle", "AXDescription", "AXValue"].contains { attribute(node, $0) as? String == "Name" }
+        }
+    }
+    let focusResult = AXUIElementSetAttributeValue(header, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    try require(focusResult == .success, "Could not focus the Name heading through AppKit accessibility")
+    _ = try awaitState("The Name heading did not receive keyboard focus") {
+        attribute(header, "AXFocused") as? Bool == true ? true : nil
+    }
+    stage = "open the Name column menu"
+    try keyboardMenu("04-column-menu")
+    _ = try awaitState("Escape did not restore focus to the Name heading") {
+        attribute(header, "AXFocused") as? Bool == true ? true : nil
+    }
+    report["column_header_focus_restored"] = true
+    _ = try capture("05-heading-after-escape", frame: frame)
     let after = try Data(contentsOf: fixture)
     try require(after == initial, "Opening the archive menus modified the archive")
     report["status"] = "passed"
