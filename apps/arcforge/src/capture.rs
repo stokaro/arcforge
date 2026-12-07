@@ -770,6 +770,22 @@ impl Session {
                 {
                     self.queue_key(key, egui::Modifiers::NONE, false);
                 }
+                if scene == Scene::ExtractConflicts
+                    && std::env::var("ARCFORGE_CAPTURE_CONFLICT_MENU").as_deref() == Ok("1")
+                    && self.pending_input.is_empty()
+                    && let Some(position) = context.data_mut(|data| {
+                        let clicked = egui::Id::new("capture-extraction-conflict-clicked");
+                        if data.get_temp::<bool>(clicked).is_some() {
+                            return None;
+                        }
+                        let picker = egui::Id::new("capture-extraction-conflict-picker");
+                        let position = data.get_temp::<egui::Pos2>(picker)?;
+                        data.insert_temp(clicked, true);
+                        Some(position)
+                    })
+                {
+                    self.queue_click(position, egui::PointerButton::Primary);
+                }
                 if scene == Scene::EntryMenu
                     && !self.entry_menu_click_sent
                     && !workspace.capture_menu_pending()
@@ -1468,6 +1484,12 @@ fn scene_metadata(
             value["extraction_state"] = json!(extraction.state);
             value["extraction_conflicts"] = json!(extraction.conflicts);
             value["extraction_chosen"] = json!(extraction.chosen);
+            if let Some((native, items)) = &extraction.conflict_menu {
+                value["extraction_conflict_menu"] = json!({
+                    "presentation": if *native { "native" } else { "drawn" },
+                    "items": items,
+                });
+            }
             value["extraction_nothing_written"] = json!(extraction.nothing_written);
             value["workspace_status"] = json!(extraction.status);
             value["workspace_error"] = json!(extraction.error);

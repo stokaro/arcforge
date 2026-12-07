@@ -579,6 +579,18 @@ pub(super) fn labeled_picker(
     label: fn(ConflictChoice) -> &'static str,
 ) -> bool {
     let previous = *current;
+    show_picker(ui, id, current, choices, width, label);
+    *current != previous
+}
+
+fn show_picker(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    current: &mut Option<ConflictChoice>,
+    choices: &[ConflictChoice],
+    width: f32,
+    label: fn(ConflictChoice) -> &'static str,
+) -> egui::Response {
     egui::ComboBox::from_id_salt(id)
         .width(width)
         .selected_text(current.map_or("Choose…", label))
@@ -586,8 +598,20 @@ pub(super) fn labeled_picker(
             for choice in choices {
                 ui.selectable_value(current, Some(*choice), label(*choice));
             }
+        })
+        .response
+}
+
+#[cfg(feature = "native-capture")]
+fn record_capture_picker(ui: &egui::Ui, response: &egui::Response) {
+    if ui.clip_rect().contains(response.rect.center()) {
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new("capture-extraction-conflict-picker"),
+                response.rect.center(),
+            );
         });
-    *current != previous
+    }
 }
 
 /// `text` in the body font, cut at its start with "…" to fit `width`. A
@@ -729,6 +753,10 @@ pub(super) fn conflicts_ui(
                                     egui::vec2(140.0, ui.spacing().interact_size.y),
                                     egui::Button::new(label).right_text(disclosure),
                                 );
+                                #[cfg(feature = "native-capture")]
+                                if choice == Some(ConflictChoice::KeepBoth) {
+                                    record_capture_picker(ui, &button);
+                                }
                                 button.widget_info(|| {
                                     egui::WidgetInfo::labeled(
                                         egui::Role::ComboBox,
@@ -742,15 +770,25 @@ pub(super) fn conflicts_ui(
                                         anchor: button.rect.left_bottom(),
                                     };
                                 }
-                            } else if choice_picker(
-                                ui,
-                                ("extraction_conflict", row),
-                                &mut choice,
-                                choices,
-                                140.0,
-                            ) && let Some(choice) = choice
-                            {
-                                conflicts.set(row, choice);
+                            } else {
+                                let previous = choice;
+                                let _picker = show_picker(
+                                    ui,
+                                    ("extraction_conflict", row),
+                                    &mut choice,
+                                    choices,
+                                    140.0,
+                                    choice_label,
+                                );
+                                #[cfg(feature = "native-capture")]
+                                if previous == Some(ConflictChoice::KeepBoth) {
+                                    record_capture_picker(ui, &_picker);
+                                }
+                                if choice != previous
+                                    && let Some(choice) = choice
+                                {
+                                    conflicts.set(row, choice);
+                                }
                             }
                         });
                     }

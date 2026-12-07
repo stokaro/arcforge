@@ -1133,6 +1133,7 @@ pub struct ReadyExtraction {
     pub chosen: Vec<String>,
     /// The chosen folder still holds exactly what the capture put there.
     pub nothing_written: bool,
+    pub conflict_menu: Option<(bool, Vec<String>)>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -3841,6 +3842,22 @@ impl ArchiveWorkspace {
         if !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
+        let conflict_menu = if scene == Scene::ExtractConflicts
+            && std::env::var("ARCFORGE_CAPTURE_CONFLICT_MENU").as_deref() == Ok("1")
+        {
+            if self.native_context_menus {
+                let Some(menu) = self.capture_open_menu() else {
+                    return Ok(None);
+                };
+                Some(menu)
+            } else if egui::Popup::is_any_open(context) {
+                Some((false, Vec::new()))
+            } else {
+                return Ok(None);
+            }
+        } else {
+            None
+        };
         let (state, conflicts, chosen) = match &self.extraction.state {
             ExtractionState::Conflicts(list) => {
                 let mut conflicts: Vec<String> = (0..list.rows.len())
@@ -3876,6 +3893,7 @@ impl ArchiveWorkspace {
             conflicts,
             chosen,
             nothing_written: extraction_capture_untouched(&self.extraction.parent()),
+            conflict_menu,
             status: self.status.clone(),
             error: self.error.clone(),
         })))

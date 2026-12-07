@@ -1285,6 +1285,24 @@ fn capture(
                     recorded["native_menu"] = menu;
                 }
             }
+            if *scene == "36-extract-conflicts"
+                && std::env::var("ARCFORGE_CAPTURE_CONFLICT_MENU").as_deref() == Ok("1")
+            {
+                if observed["extraction_nothing_written"] != true
+                    || !observed["extraction_conflict_menu"]["presentation"].is_string()
+                {
+                    return Err(
+                        "the extraction choice was not shown on an unchanged destination".into(),
+                    );
+                }
+                if cfg!(any(target_os = "macos", windows))
+                    && recorded["native_menu"]["status"] != "captured"
+                {
+                    return Err("the native extraction choice window was not captured".into());
+                }
+                evidence["extraction_conflict_menu"] = recorded;
+                return Ok(());
+            }
             if matches!(
                 *scene,
                 "47-before-add" | "48-add-review" | "49-add-cancelled"
