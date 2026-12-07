@@ -400,7 +400,6 @@ $workspace = [IntPtr]::Zero
 $entry = 'Café.txt'
 $other = 'Outside-élan.txt'
 $heading = 'Convert filenames to UTF-8'
-$menuLabel = $heading + [char]0x2026
 $stageLabel = 'Stage UTF-8 conversion'
 $title = "$name - ArcForge"
 $destinationName = [IO.Path]::GetFileName($Destination)
@@ -420,7 +419,7 @@ function Workspace-Ready([string]$ExpectedTitle) {
 
 function Open-Conversion([string]$Scene) {
     Open-FileMenu
-    $command = Navigate-Menu $menuLabel -Maximum 45
+    $command = Navigate-Menu $heading -Maximum 45
     [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $command, (Join-Path $Output "$Scene-menu.png"))
     [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
     $null = Wait-For 'the conversion review' { Find-Control $workspace $heading }
