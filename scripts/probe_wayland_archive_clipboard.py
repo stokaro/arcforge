@@ -164,12 +164,12 @@ def run():
              showing(root, "0 visible rows · 3 archive entries · Search active")
              and displayed_search(region, expected_search))
         assert workbench() and not showing(root, MOVE_COUNT)
-        key("ctrl+f")
-        wait("archive search focus before clearing", search_edit)
-        key("ctrl+a")
-        key("BackSpace")
-        wait("cleared archive search", lambda: all(row(name) for name in SOURCES))
-        key("Escape")
+        close_search = wait("enabled Close search action", lambda: next(
+            (node for node in walk(root) if node.name == "Close search"
+             and node.getState().contains(pyatspi.STATE_SHOWING)
+             and node.getState().contains(pyatspi.STATE_ENABLED)), None))
+        click_control(close_search)
+        wait("the archive rows return after closing search", lambda: all(row(name) for name in SOURCES))
         report["paste_respected_text_focus"] = True
 
         select_destination()
