@@ -80,6 +80,26 @@ include both navigation stages and the detached Preview. The
 [earlier Windows replay](../windows-archive-views/README.md#packaged-windows-replay-at-125)
 records the clipped icon before this change.
 
-## macOS
+## Packaged macOS 26 replay at 1×
 
-The native macOS replay for this source snapshot is pending.
+| Appearance | Workspace |
+| --- | --- |
+| Light | [Open folder and complete parent column](macos-26-arm64/01-light-columns.png) |
+| Dark | [Open folder and complete parent column](macos-26-arm64/02-dark-columns.png) |
+
+Both appearances used the same unsigned ARM64 bundle from the
+[exact source build](https://github.com/stokaro/arcforge/actions/runs/47756850362)
+on macOS 26.7.2. The 900 × 660 point window captures include the AppKit toolbar
+and titlebar controls. The hosted display reported a 1× backing scale.
+
+The native input driver opened Columns and clicked `Docs`. The `Top.txt` icon
+and name stayed visible in the parent column, and `Column.txt` appeared in the
+next column. Both passing appearance runs opened detached Preview, restored
+row focus with Escape, and left the ZIP byte-identical. The
+[replay record](macos-26-arm64/replay.json) links the original artifacts and
+records the measured positions and committed frame digests.
+
+The dark appearance passed in the first workflow run. The light appearance
+passed in the second run, which checked the parent entry in a smaller Vision
+recognition region. Each workflow reported a recognition failure in its other
+appearance, so the two passing appearance records come from separate runs.
