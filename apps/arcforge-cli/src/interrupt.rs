@@ -141,9 +141,8 @@ impl Drop for TerminalHold {
     }
 }
 
-/// Put the terminal back, restore the copies and the session from the
-/// handler and end the process at once. The guard is held until the
-/// process ends, so no new copy is made in between.
+/// Restore the terminal and remove private copies, the session, and on Unix
+/// listing stages before ending the process. Hold the cleanup guards until exit.
 fn end_now() -> ! {
     if let Some(restore) = TERMINAL
         .lock()
@@ -152,6 +151,8 @@ fn end_now() -> ! {
     {
         restore();
     }
+    #[cfg(unix)]
+    let _listings = arcforge_core::archive::remove_active_listing_stages();
     let _held = remove_session();
     end_by(shared().signal.load(Ordering::Acquire))
 }
@@ -296,3 +297,207 @@ fn console_interrupt() {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn install() {}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use std::ffi::OsString;
+    use std::fs;
+    use std::io::Read as _;
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use arcforge_core::archive::{
+        ArchiveLimits, FilenamePolicy, ListingFormat, ListingLimits, ListingRequest, OpenRequest,
+        TraversalBudget, TraversalLimits, WorkPhase, WorkProgressSink, builtin_registry,
+        export_listing_with_progress,
+    };
+    use rustix::process::{Pid, Signal, kill_process};
+
+    const CHILD_FIXTURE: &str = "ARCFORGE_TEST_INTERRUPTED_LISTING_FIXTURE";
+
+    fn write_zip(input: &Path, output: &Path) {
+        let result = crate::run(
+            &[
+                OsString::from("create"),
+                input.as_os_str().to_owned(),
+                OsString::from("--output"),
+                output.as_os_str().to_owned(),
+                OsString::from("--compression"),
+                OsString::from("stored"),
+            ],
+            &mut Vec::new(),
+        );
+        assert_eq!(result.code, 0, "{}", result.text);
+    }
+
+    fn interrupt_nested_export(root: &Path, blocked: bool) {
+        super::install();
+        let cancel = super::cancellation();
+        let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+        let policy = FilenamePolicy::default();
+        let archive_limits = ArchiveLimits::default();
+        let request = OpenRequest::new(&policy, &archive_limits, &budget);
+        let registry = builtin_registry();
+        let outer = registry
+            .open_request(&root.join("outer.zip"), &request)
+            .unwrap();
+        let inner = registry
+            .open_nested(&outer, outer.entries[0].id, &request)
+            .unwrap();
+        let ready = root.join("stage-ready");
+        let progress_cancel = cancel.clone();
+        let progress = WorkProgressSink::new(move |step| {
+            if step.phase == WorkPhase::Entries {
+                // At this point both the stage and the private inner ZIP exist.
+                fs::write(&ready, []).unwrap();
+                if blocked {
+                    let mut byte = [0];
+                    std::io::stdin().read_exact(&mut byte).unwrap();
+                } else {
+                    while !progress_cancel.is_cancelled() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            }
+        });
+        let result = export_listing_with_progress(
+            &inner,
+            &ListingRequest::all(&inner),
+            ListingFormat::Csv,
+            &root.join("out/listing.csv"),
+            &ListingLimits::default(),
+            &cancel,
+            &progress,
+        );
+        assert!(!blocked, "the blocked export returned: {result:?}");
+        drop(inner);
+        drop(outer);
+        let output = crate::archive_error(result.unwrap_err(), true);
+        super::finish();
+        eprint!("{}", output.text);
+        super::end_if_interrupted();
+        panic!("the export was not stopped by a signal");
+    }
+
+    #[test]
+    fn blocked_listing_stops_by_sigint_without_leaving_its_stage() {
+        check_interrupted_listing(
+            "interrupt::tests::blocked_listing_stops_by_sigint_without_leaving_its_stage",
+            true,
+        );
+    }
+
+    #[test]
+    fn cooperative_listing_reports_cancellation_and_removes_its_stage() {
+        check_interrupted_listing(
+            "interrupt::tests::cooperative_listing_reports_cancellation_and_removes_its_stage",
+            false,
+        );
+    }
+
+    fn check_interrupted_listing(test_name: &str, blocked: bool) {
+        if let Some(root) = std::env::var_os(CHILD_FIXTURE) {
+            interrupt_nested_export(Path::new(&root), blocked);
+            return;
+        }
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path();
+        let content = root.join("notes.txt");
+        fs::write(&content, b"Listing test").unwrap();
+        let inner = root.join("inner.zip");
+        let outer = root.join("outer.zip");
+        write_zip(&content, &inner);
+        write_zip(&inner, &outer);
+        let original = fs::read(&outer).unwrap();
+        let temporary = root.join("tmp");
+        let destination = root.join("out");
+        fs::create_dir(&temporary).unwrap();
+        fs::create_dir(&destination).unwrap();
+        let unrelated = destination.join(".arcforge-listing-unrelated");
+        fs::create_dir(&unrelated).unwrap();
+        fs::write(unrelated.join("listing"), b"Keep me").unwrap();
+
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test_name, "--nocapture"])
+            .env(CHILD_FIXTURE, root)
+            .env("TMPDIR", &temporary)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let ready = root.join("stage-ready");
+        let staged = loop {
+            if ready.is_file() {
+                break true;
+            }
+            if child.try_wait().unwrap().is_some() || Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let stage_count = fs::read_dir(&destination).unwrap().count();
+        let inner_copy = fs::read_dir(&temporary).unwrap().flatten().any(|holder| {
+            fs::read_dir(holder.path())
+                .unwrap()
+                .flatten()
+                .any(|session| {
+                    fs::read_dir(session.path())
+                        .unwrap()
+                        .flatten()
+                        .any(|folder| folder.path().join("inner.zip").is_file())
+                })
+        });
+        if staged {
+            kill_process(Pid::from_child(&child), Signal::INT).unwrap();
+        } else {
+            let _ = child.kill();
+        }
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                child.kill().unwrap();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        drop(input);
+        assert!(staged, "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(
+            stage_count, 2,
+            "the process did not create its listing stage"
+        );
+        assert!(inner_copy, "the process did not open a private inner ZIP");
+        assert_eq!(output.status.signal(), Some(2), "{}", output.status);
+        if blocked {
+            assert!(
+                output.stderr.is_empty(),
+                "the blocked command must not report an outcome"
+            );
+        } else {
+            let error: serde_json::Value =
+                serde_json::from_slice(&output.stderr).unwrap_or_else(|error| {
+                    panic!("{error}: {}", String::from_utf8_lossy(&output.stderr))
+                });
+            assert_eq!(error["data"]["error"]["kind"], "cancelled");
+            assert_eq!(error["data"]["exit_code"], 130);
+        }
+        let sessions = fs::read_dir(&temporary)
+            .unwrap()
+            .flatten()
+            .flat_map(|holder| fs::read_dir(holder.path()).unwrap().flatten());
+        assert_eq!(sessions.count(), 0, "the private session remained");
+        assert_eq!(fs::read(&outer).unwrap(), original);
+        assert_eq!(fs::read(unrelated.join("listing")).unwrap(), b"Keep me");
+        assert_eq!(
+            fs::read_dir(&destination).unwrap().count(),
+            1,
+            "the interrupted listing left an output or stage"
+        );
+    }
+}
