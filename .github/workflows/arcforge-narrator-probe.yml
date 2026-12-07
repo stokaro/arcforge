@@ -1,0 +1,53 @@
+name: Read the ArcForge extraction action with Narrator
+
+on:
+  push:
+    branches: [probe/arcforge-narrator-166]
+
+permissions:
+  contents: read
+
+jobs:
+  narrator:
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
+      ARCFORGE_PROBE_NARRATOR: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Build the native capture application
+        shell: pwsh
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare the capture renderer
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Read and cancel extraction on the isolated desktop
+        shell: pwsh
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/arcforge-narrator"
+      - name: Retain the ArcForge Narrator speech and cancellation record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extraction-narrator
+          path: |
+            ${{ runner.temp }}/arcforge-narrator/extraction-narrator.json
+            ${{ runner.temp }}/arcforge-narrator/112-extract-progress-native-window.*
+            ${{ runner.temp }}/arcforge-narrator/client/112-extract-progress.*
+            ${{ runner.temp }}/arcforge-narrator/client/113-extract-progress-canceled.*
+            ${{ runner.temp }}/arcforge-narrator/capture-run.json
+            ${{ runner.temp }}/arcforge-narrator/app.stderr.log
+            ${{ runner.temp }}/arcforge-narrator/capture-desktop.log
+            ${{ runner.temp }}/arcforge-narrator/capture-command.log
+          retention-days: 7
+      - name: Remove the CI capture renderer before caching
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup

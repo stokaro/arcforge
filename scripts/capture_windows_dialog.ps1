@@ -1118,6 +1118,12 @@ namespace ArcForge.Capture
     }
 }
 '@
+    if ($ExtractionProgress -and $env:ARCFORGE_PROBE_NARRATOR -eq '1') {
+        $SpeechReport = [IO.Path]::Combine([IO.Path]::GetDirectoryName($CapturePath), 'extraction-narrator.json')
+        & pwsh -NoProfile -STA -File "$PSScriptRoot/probe_arcforge_narrator_166.ps1" -Report $SpeechReport `
+            -AppProcessId $AppProcessId -ExpectedWindow $ExpectedWindow -ExpectedOwner $ExpectedOwner
+        if ($LASTEXITCODE -ne 0) { throw 'The ArcForge Narrator speech replay failed.' }
+    }
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
