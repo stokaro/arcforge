@@ -494,10 +494,16 @@ impl ArchiveWorkspace {
         let entries = std::iter::once(None)
             .chain(FilenameEncoding::ALL.iter().copied().map(Some))
             .map(|encoding| MenuEntry::Item {
-                title: encoding
-                    .map(FilenameEncoding::label)
-                    .unwrap_or(super::AUTOMATIC_ENCODING)
-                    .into(),
+                title: match encoding {
+                    None => super::AUTOMATIC_ENCODING,
+                    // The Win32 menu's UI Automation provider returned an
+                    // empty name when this label began with "Shift JIS".
+                    Some(FilenameEncoding::ShiftJis) if cfg!(windows) => {
+                        "Japanese (Shift JIS, WHATWG)"
+                    }
+                    Some(encoding) => encoding.label(),
+                }
+                .into(),
                 enabled: true,
                 checked: Some(previous.representation.is_none() && previous.encoding == encoding),
                 radio: true,
