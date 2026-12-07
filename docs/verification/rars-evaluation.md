@@ -375,7 +375,8 @@ whole dictionary: rars peaks 28 MiB above it, UnRAR 13 MiB. UnRAR refuses
 with "5 GB dictionary exceeds 4 GB limit and needs more than 5 GB memory to
 unpack. Use -md5g or -mdx5g switches to extract anyway."; it rounds 4224
 MiB up to 5 GB, and its help does not list `-md`, which it accepts. rars
-with `with_rar50_dictionary_size_limit(4 GiB)` refuses before it allocates:
+with `with_max_rar50_dictionary_bytes(4 GiB)` (named
+`with_rar50_dictionary_size_limit` before 0.13.3) refuses before it allocates:
 "RAR 5 member declares a 4429185024-byte dictionary, above the configured
 limit of 4294967296 bytes" (`ResourceLimit`). On `rar-4g`, exactly 4 GiB
 passes that limit (0.82 s, 4,125 MiB).

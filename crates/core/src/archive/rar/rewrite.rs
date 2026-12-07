@@ -682,7 +682,7 @@ impl Plan {
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_max_member_output_bytes(COMMENT_MEMORY)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
+                    .with_max_rar50_dictionary_bytes(DICTIONARY_MAX),
                 password.as_ref(),
             ))
             .map_err(|error| match error.root_cause() {
@@ -699,7 +699,7 @@ impl Plan {
             .rewrite_builder_copying(with_password(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
+                    .with_max_rar50_dictionary_bytes(DICTIONARY_MAX),
                 password.as_ref(),
             ))
             .map_err(|error| rewrite_error(&error))?;
@@ -1531,7 +1531,7 @@ fn check_save_password(
                 ArchiveReadOptions::new()
                     .with_cancellation(&token)
                     .with_solid_skip_budget(u64::MAX)
-                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
+                    .with_max_rar50_dictionary_bytes(DICTIONARY_MAX),
                 Some(&password),
             ),
             |_member| {
@@ -1684,7 +1684,7 @@ fn decode_copies(
             ArchiveReadOptions::new()
                 .with_cancellation(&token)
                 .with_solid_skip_budget(u64::MAX)
-                .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
+                .with_max_rar50_dictionary_bytes(DICTIONARY_MAX),
             password.as_ref(),
         ),
         |_member| {
@@ -1836,7 +1836,7 @@ fn write(
         ArchiveReadOptions::new()
             .with_cancellation(&token)
             .with_solid_skip_budget(u64::MAX)
-            .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
+            .with_max_rar50_dictionary_bytes(DICTIONARY_MAX),
         password.as_ref(),
     );
     let written = session.archive.with_rewrite_payloads(
@@ -2097,7 +2097,7 @@ fn verify(
             ArchiveReadOptions::new()
                 .with_cancellation(&token)
                 .with_solid_skip_budget(u64::MAX)
-                .with_rar50_dictionary_size_limit(DICTIONARY_MAX),
+                .with_max_rar50_dictionary_bytes(DICTIONARY_MAX),
             password.as_ref(),
         ),
         |member| {

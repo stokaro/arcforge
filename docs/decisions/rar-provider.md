@@ -79,7 +79,7 @@ as UnRAR reads such a file as an unknown version.
 
 ArcForge creates RAR 5 archives with rars and keeps its output as close to
 official RAR as it can, without pretending to be RAR: the producer record
-rars adds names ArcForge's build (`rars/0.13.2+arcforge`), and official RAR
+rars adds names ArcForge's build (`rars/0.13.3+arcforge`), and official RAR
 drops it when it updates the archive.
 
 - **Levels follow RAR.** The default `CompressionTuning::RarLike`, which

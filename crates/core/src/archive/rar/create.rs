@@ -1525,7 +1525,7 @@ fn verify_set(
         .with_solid_skip_budget(u64::MAX)
         // The writer fitted each dictionary to the data, at most 16 MiB,
         // and packing took more memory than reading back takes.
-        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
+        .with_max_rar50_dictionary_bytes(DICTIONARY_MAX);
     extract.password = password.map(ArchivePassword::expose);
     let mut done = 0_u64;
     let mut bytes = 0_u64;
@@ -1767,7 +1767,7 @@ fn verify(
         .with_solid_skip_budget(u64::MAX)
         // The writer fitted each dictionary to the data, at most 16 MiB,
         // and packing took more memory than reading back takes.
-        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
+        .with_max_rar50_dictionary_bytes(DICTIONARY_MAX);
     extract.password = password.map(ArchivePassword::expose);
     let result = archive.extract_with_control_and_errors(
         extract,
