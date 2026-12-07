@@ -81,6 +81,21 @@ catalog with Escape, and retain the selected file. The X11 replay also
 verifies selection highlighting and unchanged ZIP bytes.
 [Original captures and replay reports](../../screenshots/native-controls/README.md)
 
+## Windows application menu placement
+
+The Windows 11 integrated ArcForge title bar exposes Win32 menus below
+its workspace-rendered menu headings. The standard menu adapter attaches
+an `HMENU` to the archive window. Windows displays its menu items on a
+separate row below the title and caption buttons. [ArcForge comparison](https://github.com/stokaro/arcforge/actions/runs/47830363469)
+
+A small Win32 window probe compared the standard frame with two DWM frame
+variations. The baseline preserved the system menu hit target and all
+three caption buttons. Clearing the caption style removed the DWM button
+bounds. Shortening the non-client area preserved the buttons and left the
+custom client covering the menu at its original position. Both variations
+failed to produce an operable menu alongside the caption buttons.
+[Geometry report and original frames](https://github.com/stokaro/arcforge/actions/runs/47836941062)
+
 ## Archive context menus on macOS
 
 Quartz Shift+F10 reached the background and row menus in the open archive.
