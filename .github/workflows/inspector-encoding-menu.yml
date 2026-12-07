@@ -2,7 +2,7 @@ name: Capture ArcForge Inspector encoding options on native desktops
 
 on:
   push:
-    branches: [probe/native-extraction-options-166]
+    branches: [probe/native-inspector-encoding-menu-166]
 
 permissions:
   contents: read
