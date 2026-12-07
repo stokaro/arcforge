@@ -86,7 +86,7 @@ pub(super) fn editor_id() -> egui::Id {
     egui::Id::unique("archive-inline-rename")
 }
 
-pub(super) fn release_editor_focus(context: &egui::Context) {
+fn release_editor_focus(context: &egui::Context) {
     context.memory_mut(|memory| memory.surrender_focus(editor_id()));
 }
 
@@ -151,6 +151,7 @@ impl ArchiveWorkspace {
                 .filter(|(stem, _)| !stem.is_empty())
                 .map_or(basename, |(stem, _)| stem)
         };
+        egui::TextEdit::store_state(context, editor_id(), TextEditState::default());
         self.error = None;
         self.inline_rename = Some(InlineRename {
             key,
@@ -299,12 +300,25 @@ impl ArchiveWorkspace {
         true
     }
 
+    /// Tell the desktop shell that closing the editor canceled a composition.
+    pub fn take_inline_rename_ime_discard(&mut self) -> bool {
+        std::mem::take(&mut self.inline_rename_ime_discard)
+    }
+
+    pub(super) fn take_inline_rename(&mut self) -> Option<InlineRename> {
+        let rename = self.inline_rename.take();
+        self.inline_rename_ime_discard |= rename
+            .as_ref()
+            .is_some_and(|rename| rename.preedit_backup.is_some());
+        rename
+    }
+
     /// End the editor. With `commit`, stage the typed name as Return does.
     /// If it cannot be staged, the editor comes back with what was typed:
     /// at once when the edit cannot start, or when the worker refuses the
     /// name (see [`Self::reopen_rename`]).
     pub(super) fn finish_inline_rename(&mut self, context: &egui::Context, commit: bool) {
-        let Some(rename) = self.inline_rename.take() else {
+        let Some(rename) = self.take_inline_rename() else {
             return;
         };
         release_editor_focus(context);

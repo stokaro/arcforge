@@ -478,7 +478,7 @@ impl ArchiveWorkspace {
             ..FilenameReview::default()
         };
         self.show_settings = false;
-        self.inline_rename = None;
+        self.finish_inline_rename(context, false);
         self.pump_filename_review(context);
     }
 
