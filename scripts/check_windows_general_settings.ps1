@@ -544,7 +544,13 @@ try {
 
     $report.stage = 'reset-confirm'
     $alert = Open-Reset
-    Click-Visible $alert (Visible-Control $alert 'Reset settings' $button)
+    $resetButton = Visible-Control $alert 'Reset settings' $button
+    $invoke = $resetButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $alert -or
+        -not [ArchiveMenuDesktop]::IsOwnedFileDialog($alert, $workspace)) {
+        throw 'Reset must be confirmed in the original owned Task Dialog.'
+    }
+    $invoke.Invoke()
     Await-Workspace
     $null = Wait-For 'the default name order and preserved unknown setting after reset' {
         $saved = Read-Settings
