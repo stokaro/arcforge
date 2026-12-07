@@ -43,7 +43,8 @@ jobs:
           output="$RUNNER_TEMP/archive-rename-ime-x11"
           export XDG_CONFIG_HOME="$output/xdg-config"
           mkdir -p "$XDG_CONFIG_HOME/mozc"
-          printf '%s\n' 'active_on_launch: true' > "$XDG_CONFIG_HOME/mozc/ibus_config.textproto"
+          printf '%s\n' 'engines { name: "mozc-jp" longname: "Mozc Replay" layout: "us" rank: 80 }' \
+            'active_on_launch: true' > "$XDG_CONFIG_HOME/mozc/ibus_config.textproto"
           unset WAYLAND_DISPLAY
           xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- \
             /usr/bin/python3 scripts/probe_linux_x11_rename_ime.py \

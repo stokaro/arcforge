@@ -110,6 +110,10 @@ def main(executable, output, source):
                 wait(f"the actual Mozc candidate in {stage}", lambda: focused_text(pid) == "かな.txt")
 
             open_rename(row)
+            report["ibus_engine_lines"] = [
+                line.strip() for line in run("ibus", "list-engine").splitlines()
+                if "Japanese" in line or "mozc" in line
+            ]
             wait("Mozc registration in IBus", lambda: "mozc-jp" in run("ibus", "list-engine"))
             run("ibus", "engine", "mozc-jp")
             wait("Mozc as active engine", lambda: run("ibus", "engine") == "mozc-jp")
