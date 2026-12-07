@@ -1,0 +1,42 @@
+name: Verify the native macOS extraction conflict review
+
+on:
+  push:
+    branches: [probe/macos-extraction-conflicts-166]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native-gui-macos-26
+          save-if: "false"
+      - name: Capture the native archive workflow
+        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-macos-extraction"
+      - name: Retain the extraction sheet, following conflict list, and verification records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-extraction-conflicts
+          path: |
+            ${{ runner.temp }}/arcforge-macos-extraction/35-extract-options-native-*
+            ${{ runner.temp }}/arcforge-macos-extraction/36-extract-conflicts-native-*
+            ${{ runner.temp }}/arcforge-macos-extraction/client/35-extract-options.*
+            ${{ runner.temp }}/arcforge-macos-extraction/client/36-extract-conflicts.*
+            ${{ runner.temp }}/arcforge-macos-extraction/capture-run.json
+            ${{ runner.temp }}/arcforge-macos-extraction/app.stderr.log
+          retention-days: 7
