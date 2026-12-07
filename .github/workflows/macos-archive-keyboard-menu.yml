@@ -13,12 +13,14 @@ jobs:
     timeout-minutes: 30
     env:
       TARGET: aarch64-apple-darwin
+      SOURCE: e489c174458f3a1e1402b8cc6f97423342cac53b
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 8
       - name: Install the pinned toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -27,12 +29,12 @@ jobs:
       - name: Build the normal application and record its source
         run: |
           set -euo pipefail
+          git diff --exit-code "$SOURCE" HEAD -- apps crates vendor Cargo.toml Cargo.lock
           cargo build --locked --target "$TARGET" -p arcforge
           output="$RUNNER_TEMP/archive-keyboard"
           mkdir -p "$output"
-          git rev-parse HEAD^ > "$output/source.txt"
+          git rev-parse "$SOURCE" > "$output/source.txt"
           rustc --version >> "$output/source.txt"
-          test "$(git diff --name-only HEAD^ HEAD -- apps crates)" = ""
           python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1], "x"); z.writestr("Guide.txt", "ArcForge guide.\n"); z.writestr("Notes.txt", "ArcForge notes.\n"); z.close()' "$output/ArchiveKeyboard.zip"
       - name: Open each native context menu and press Escape
         run: |
@@ -55,7 +57,7 @@ jobs:
           swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
           "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$output/display.json"
           swiftc scripts/probe_macos_archive_keyboard_menu.swift -o "$RUNNER_TEMP/arcforge-archive-keyboard-probe"
-          SOURCE="$(git rev-parse HEAD^)" "$RUNNER_TEMP/arcforge-archive-keyboard-probe" "$bundle/Contents/MacOS/arcforge" "$output" "$RUNNER_TEMP/arcforge-window-helper"
+          "$RUNNER_TEMP/arcforge-archive-keyboard-probe" "$bundle/Contents/MacOS/arcforge" "$output" "$RUNNER_TEMP/arcforge-window-helper"
       - name: Retain the original menu and workspace captures
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
