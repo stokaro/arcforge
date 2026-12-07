@@ -1,0 +1,47 @@
+name: Windows native command catalog probe
+
+on:
+  push:
+    branches: [probe/native-command-catalog-166]
+
+permissions:
+  contents: read
+
+jobs:
+  command-catalog:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: extraction-options-menu-x86_64-pc-windows-msvc
+          save-if: "false"
+      - name: Build the native application
+        run: cargo build --locked --target $env:TARGET -p arcforge
+      - name: Prepare Windows software OpenGL
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Verify the native dialog in the Windows desktop
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'native-command-catalog'
+          ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
+          $report = Get-Content -Raw (Join-Path $output 'marquee.json') | ConvertFrom-Json
+          if (-not $report.command_catalog -or -not $report.command_catalog.EscapeRestoredOwner) {
+            throw 'The command catalog was not verified.'
+          }
+      - name: Retain the screenshot and input replay report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-command-catalog-windows-x64
+          path: |
+            ${{ runner.temp }}/native-command-catalog/command-catalog-windows.png
+            ${{ runner.temp }}/native-command-catalog/marquee.json
+          retention-days: 7
