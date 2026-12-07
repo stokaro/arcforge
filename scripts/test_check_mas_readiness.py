@@ -204,11 +204,42 @@ class PreflightTests(unittest.TestCase):
         self.values["ASC_API_KEY"] = self.api_pem.replace("\n", "\r\n")
         self.assertEqual(self.validate(), [])
 
+    def test_api_key_does_not_depend_on_diagnostic_curve_labels(self):
+        def alternative_diagnostic(args, payload=b"", password=None):
+            if "-text" in args:
+                # A human-readable label is not a portable key-format contract.
+                return b"Public-Key: (256 bit)\nNIST CURVE: P-256\n"
+            return self.real_command(args, payload, password)
+
+        with patch.object(checker, "command", side_effect=alternative_diagnostic):
+            checker.api_key(self.api_pem)
+
+    def test_api_key_accepts_compressed_p256_public_representation(self):
+        compressed = self.real_command(
+            ["/usr/bin/openssl", "ec", "-conv_form", "compressed"], self.api_pem.encode(),
+        )
+        pkcs8 = self.real_command(
+            ["/usr/bin/openssl", "pkcs8", "-topk8", "-nocrypt"], compressed,
+        )
+        checker.api_key(pkcs8.decode())
+
     def test_api_key_must_use_p256(self):
         self.values["ASC_API_KEY"] = self.openssl(
             "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:secp384r1",
         ).decode()
         self.assertIn("EC P-256", self.validate()[0])
+
+    def test_api_key_rejects_another_256_bit_curve(self):
+        key = self.openssl(
+            "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:secp256k1",
+        ).decode()
+        with self.assertRaisesRegex(checker.CheckError, "EC P-256"):
+            checker.api_key(key)
+
+    def test_api_key_rejects_rsa(self):
+        key = self.openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048").decode()
+        with self.assertRaises(checker.CheckError):
+            checker.api_key(key)
 
     def test_child_process_gets_no_unrelated_credentials_and_errors_are_private(self):
         result = subprocess.CompletedProcess(["tool"], 1, b"private-stdout", b"private-stderr")

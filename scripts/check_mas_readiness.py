@@ -128,10 +128,15 @@ def api_key(pem):
     if not lines or lines[0] != "-----BEGIN PRIVATE KEY-----" or lines[-1] != "-----END PRIVATE KEY-----":
         raise CheckError("use the original raw PKCS#8 .p8 file text, not Base64")
     public_key = command(["/usr/bin/openssl", "pkey", "-pubout"], stripped.encode())
-    details = command(
-        ["/usr/bin/openssl", "ec", "-pubin", "-text", "-noout"], public_key,
+    der = command(
+        ["/usr/bin/openssl", "ec", "-pubin", "-pubout", "-param_enc", "named_curve",
+         "-conv_form", "uncompressed", "-outform", "DER"], public_key,
     )
-    if b"ASN1 OID: prime256v1" not in details:
+    # Canonical RFC 5480 SubjectPublicKeyInfo: id-ecPublicKey (1.2.840.10045.2.1),
+    # secp256r1 (1.2.840.10045.3.1.7), then an uncompressed 32-byte X/Y point.
+    # Human-readable OpenSSL/LibreSSL curve labels are not a stable interface.
+    prefix = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
+    if len(der) != len(prefix) + 64 or not der.startswith(prefix):
         raise CheckError("App Store Connect requires an EC P-256 API private key")
 
 
