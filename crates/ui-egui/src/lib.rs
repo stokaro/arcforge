@@ -6,6 +6,7 @@ mod appearance;
 mod apple_double_view;
 mod changes;
 mod columns;
+mod command_catalog;
 mod comment;
 mod credentials;
 mod disk_drop;
@@ -66,6 +67,7 @@ pub use appearance::SystemContrast;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
+pub use command_catalog::command_catalog_text;
 pub use extract_into::ExtractionPolicy;
 pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
@@ -915,6 +917,7 @@ pub struct ArchiveWorkspace {
     native_picker_presenter: Option<FilePickerPresenter>,
     show_inspector: bool,
     show_commands: bool,
+    command_catalog: command_catalog::CommandCatalog,
     generation: u64,
     request: u64,
     current: Option<Ticket>,
@@ -1220,6 +1223,7 @@ impl ArchiveWorkspace {
             native_picker_presenter: None,
             show_inspector: true,
             show_commands: false,
+            command_catalog: command_catalog::CommandCatalog::default(),
             generation: 0,
             request: 0,
             current: None,
@@ -1912,7 +1916,9 @@ impl ArchiveWorkspace {
                     self.reopen_as(&path, self.generation, id, context);
                 }
             }
-            WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
+            WorkspaceCommand::ShowCommandAvailability if self.can_show_command_catalog() => {
+                self.show_commands = true;
+            }
             WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
                 if self.toolbar_state().can_open =>
             {
@@ -2246,6 +2252,7 @@ impl ArchiveWorkspace {
         self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
         let window = AlertParent::of(parent);
+        self.service_command_catalog(window, context);
         self.service_open_path_dialog(window, context);
         self.service_open_with_chooser(window, context);
         if self.trash_request.is_some() {
@@ -4846,6 +4853,7 @@ impl ArchiveWorkspace {
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
+            || self.command_catalog.active()
             || self.temporary.on_screen()
     }
 
@@ -6471,8 +6479,14 @@ impl ArchiveWorkspace {
                 ui.close();
             }
         });
-        if ui.button("Command availability…").clicked() {
-            self.show_commands = true;
+        if ui
+            .add_enabled(
+                self.can_show_command_catalog(),
+                egui::Button::new("Command availability…"),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::ShowCommandAvailability, ui.ctx());
             ui.close();
         }
         ui.separator();
@@ -10442,11 +10456,17 @@ impl ArchiveWorkspace {
         }
         ui.small("Interpretation does not rewrite the source archive.");
         ui.separator();
-        if ui.button("Command availability…").clicked() {
+        if ui
+            .add_enabled(
+                self.can_show_command_catalog(),
+                egui::Button::new("Command availability…"),
+            )
+            .clicked()
+        {
             if !cfg!(target_os = "macos") {
                 self.show_settings = false;
             }
-            self.show_commands = true;
+            self.dispatch_command(WorkspaceCommand::ShowCommandAvailability, ui.ctx());
         }
         ui.separator();
         if ui.button("Reset Workspace Settings…").clicked() {
@@ -10458,11 +10478,14 @@ impl ArchiveWorkspace {
     }
 
     fn commands_window(&mut self, context: &egui::Context) {
+        if self.command_catalog.has_presenter() {
+            return;
+        }
         egui::Window::new("Command availability")
             .open(&mut self.show_commands)
             .default_width(560.0)
             .show(context, |ui| {
-                ui.label("GUI and CLI share this command catalogue.");
+                ui.label("GUI and CLI share this command catalog.");
                 ui.separator();
                 egui::Grid::new("command_catalog")
                     .striped(true)

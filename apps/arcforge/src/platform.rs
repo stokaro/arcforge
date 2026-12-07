@@ -178,6 +178,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     #[cfg(windows)]
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));
+        workspace.set_command_catalog_presenter(windows_alerts::command_catalog);
         workspace.set_native_password_prompt(Box::new(windows_alerts::ask_password));
         // Context menus are Win32 popup menus, shown in `after_frame`.
         workspace.set_native_context_menus(true);
@@ -469,6 +470,26 @@ mod windows_alerts {
                 Answer::Button(index) => NativeAlertAnswer::Action(index),
                 Answer::Cancel => NativeAlertAnswer::Cancel,
                 Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+            }
+        })
+    }
+
+    pub(super) fn command_catalog(parent: AlertParent) -> NativeAlertFuture {
+        let Some(RawWindowHandle::Win32(handle)) = parent.window else {
+            return Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(
+                "the archive window is unavailable".into(),
+            )));
+        };
+        let owner = handle.hwnd.get();
+        answer_on_thread(move || {
+            match arcforge_platform_windows::show_command_catalog(
+                owner,
+                "Command availability",
+                "GUI and CLI share this command catalog.",
+                &arcforge_ui_egui::command_catalog_text(),
+            ) {
+                Ok(()) => NativeAlertAnswer::Cancel,
+                Err(reason) => NativeAlertAnswer::Unavailable(reason),
             }
         })
     }
@@ -843,7 +864,9 @@ impl NativeShell {
                             workspace.answer_native_open_path(draft.into(), accepted, context);
                         }
                         arcforge_platform_macos::Command::SettingsCommandAvailability => {
-                            shell.show_settings_command_availability(&settings_commands());
+                            shell.show_settings_command_availability(
+                                &arcforge_ui_egui::command_catalog_text(),
+                            );
                         }
                         arcforge_platform_macos::Command::ResetWorkspaceSettings => {
                             if let Some(alert) = workspace.settings_reset_confirmation() {
@@ -1614,25 +1637,6 @@ fn settings_filename_option(workspace: &ArchiveWorkspace) -> (u64, usize, bool) 
         .position(|encoding| choice.encoding == Some(*encoding))
         .map_or(0, |index| index + 1);
     (generation, option, choice.recovery)
-}
-
-#[cfg(target_os = "macos")]
-fn settings_commands() -> String {
-    use arcforge_core::{Availability, COMMANDS};
-    use std::fmt::Write as _;
-    let mut entries = String::new();
-    for command in COMMANDS {
-        let availability = match command.availability {
-            Availability::Implemented => "Available",
-            Availability::Planned => "Planned",
-        };
-        let _ = writeln!(
-            entries,
-            "{} · {availability}\n{}\n",
-            command.name, command.description
-        );
-    }
-    entries
 }
 
 /// The workspace command for a menu or toolbar intent; None for intents the

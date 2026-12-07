@@ -295,6 +295,17 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
+### Command availability
+
+The Windows Help menu and Settings both open a Win32 dialog owned by the
+archive window. The catalog is a read-only multiline edit control so the
+same text is selectable and can be scrolled with standard keyboard
+commands. Tab moves between the list and Close. Escape dismisses the
+dialog. macOS keeps the AppKit Settings sheet. Linux retains the workspace
+catalog because it has no shared desktop dialog for arbitrary read-only
+content. Both native presenters use the shared command catalog.
+[Windows edit control styles](https://learn.microsoft.com/en-us/windows/win32/controls/edit-control-styles)
+
 ### Open by Path
 
 `File → Open by Path…` presents an AppKit sheet attached to the archive

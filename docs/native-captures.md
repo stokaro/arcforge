@@ -74,6 +74,12 @@ fails the ARM64 job and retains the reason in its report. The standard artifacts
 contain the native frames, check output, and desktop logs. Windows x64, macOS,
 and developer captures keep their existing launch path.
 
+The Windows input check records `command-catalog-windows.png` and the
+`command_catalog` section of `marquee.json`. It opens **Help > Command
+availability…** through the native menu, checks ownership and read-only
+text through UI Automation, scrolls with Ctrl+End, moves focus to Close
+with Tab, and returns to the same archive with Escape.
+
 On Windows, scenes 01, 02, 03, 41, 61, 65, 70, and 71 also attempt a full
 foreground window capture. The observer verifies the process, title, stable
 DWM bounds, and whether the caption is integrated or has the attached fallback

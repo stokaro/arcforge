@@ -10168,6 +10168,97 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
 }
 
 #[test]
+fn command_catalog_uses_one_owned_window_and_never_draws_the_fallback() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let calls = Rc::new(Cell::new(0));
+    let finished = Arc::new(AtomicBool::new(false));
+    workspace.set_command_catalog_presenter({
+        let calls = calls.clone();
+        let finished = finished.clone();
+        move |_| {
+            calls.set(calls.get() + 1);
+            let finished = finished.clone();
+            Box::pin(std::future::poll_fn(move |_| {
+                if finished.load(Ordering::Relaxed) {
+                    Poll::Ready(NativeAlertAnswer::Cancel)
+                } else {
+                    Poll::Pending
+                }
+            }))
+        }
+    });
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 1);
+    assert!(workspace.modal_archive_alert_pending());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 1);
+
+    finished.store(true, Ordering::Relaxed);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.modal_archive_alert_pending());
+    assert!(workspace.error.is_none());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn command_catalog_yields_to_an_archive_owner_dialog() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_command_catalog_presenter(|_| panic!("the picker already owns the window"));
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(workspace.show_commands, "the menu queued the catalog");
+
+    workspace.request_open_archive();
+    assert!(!workspace.can_show_command_catalog());
+    workspace.service_command_catalog(AlertParent::default(), &context);
+    assert!(
+        !workspace.show_commands,
+        "don't reopen later without a request"
+    );
+    assert!(!workspace.command_catalog.active());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(
+        !workspace.show_commands,
+        "Settings can't queue a second dialog"
+    );
+}
+
+#[test]
+fn command_catalog_reports_an_unavailable_native_window() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_command_catalog_presenter(|_| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(
+            "the archive window is unavailable".into(),
+        )))
+    });
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+
+    assert!(!workspace.modal_archive_alert_pending());
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("Could not open Command availability: the archive window is unavailable")
+    );
+    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
+}
+
+#[test]
 fn a_native_alert_asks_the_save_question_and_dont_save_closes() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

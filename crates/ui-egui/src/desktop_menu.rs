@@ -1167,7 +1167,7 @@ impl ArchiveWorkspace {
                 MenuEntry::Separator,
                 action(
                     "Command availability…",
-                    true,
+                    self.can_show_command_catalog(),
                     Command::ShowCommandAvailability,
                 ),
             ])

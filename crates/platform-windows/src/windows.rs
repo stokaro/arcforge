@@ -8,13 +8,16 @@
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
+mod command_catalog;
 mod contrast;
+mod dialog_template;
 mod menu_bar;
 mod open_path;
 mod password;
 mod save_dialog;
 mod title_bar;
 
+pub use command_catalog::show_command_catalog;
 pub use contrast::system_contrast_colors;
 pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
