@@ -131,3 +131,35 @@ The GNOME captures are 3000 × 1940 pixels and the Plasma captures are
 | Failure / saved state | Pending conversion, clean saved copy and case-collision diagnostics are visible; Apply is disabled for collisions. Unfocused native macOS chrome is reported as captured, without altering the pixels. The saved-result footer still uses generic plural wording for a single conversion. |
 
 The [reference inventory](../../docs/reference/betterzip-6.md) retains the wider BetterZip acceptance gaps. This gallery verifies the filename workflow's stated scenes; it does not establish full UI parity, accessibility, drag/drop, every native control path, or unsupported ZIP writing variants.
+
+## Selected conversion and native Save As on Windows
+
+The [native Windows replay](https://github.com/stokaro/arcforge/actions/runs/47907225910)
+used clean development packages from main `77c4f90f68252c473c5475193300f390337344fa`
+and the same two-entry fixture as the Wayland replay. From the Win32 File
+menu, both architectures reviewed one selected change, returned to the
+same selected row on Escape, and staged exactly one conversion. Ctrl+Z
+cleared it and Ctrl+Y restored it.
+
+Ctrl+Shift+S opened the owned system Save As picker. The replay entered
+the destination through the native File name field. The next Task Dialog
+displayed that path and the local and central header changes. The test
+confirmed the copy did not exist before Save Copy. After confirmation,
+the new ZIP reopened on the original workspace. An independent ZIP
+reader checked both UTF-8 flags and filename records, removed Unicode
+Path extras, unchanged data and the other entry's unchanged metadata,
+and valid CRCs. The source stayed byte-identical.
+
+| Native session, light at 96 DPI | Selected review | System Save As | Save Copy in focus | Report and original artifact |
+| --- | --- | --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Workspace](windows-x64/02-conversion-review.png) | [Picker](windows-x64/05-owned-save-as.png) | [Task Dialog](windows-x64/06b-save-copy-focused.png) | [Report](windows-x64/replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47907225910/artifacts/16098149962) |
+| Windows 11 ARM64, build 26200 | [Workspace](windows-arm64/02-conversion-review.png) | [Artifact](https://github.com/stokaro/arcforge/actions/runs/47907225910/artifacts/16097614097) | [Task Dialog](windows-arm64/06b-save-copy-focused.png) | [Report](windows-arm64/replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47907225910/artifacts/16097614097) |
+
+The [reopened x64 copy](windows-x64/07-saved-copy.png) shows both entries
+after saving. The retained frame sizes are 902 × 661 pixels with native
+workspace chrome, 611 × 473 for the picker, and 373 × 269 for the Task Dialog.
+The ARM64 reopening report passed. Its final image was captured during
+the dialog-close fade, so the gallery uses the settled x64 image for the
+result. An earlier replay reached the picker with matching behavior but
+stopped at its UI Automation lookup. The keyboard path exercised the
+visible picker and confirmed Save Copy on both architectures.
