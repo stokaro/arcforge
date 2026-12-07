@@ -721,7 +721,21 @@ public sealed class ArcForgeMarquee
             keys.Add(Key(0, 6, unit));
         }
         Send(keys.ToArray());
-        Until(() => EditValue(first.Item2) == target ? new object() : null, "the exact native Unicode field value");
+        try
+        {
+            Until(() => EditValue(first.Item2) == target ? new object() : null, "the exact native Unicode field value");
+        }
+        catch (TimeoutException error)
+        {
+            string observed = EditValue(first.Item2);
+            int prefix = 0;
+            while (prefix < observed.Length && prefix < target.Length && observed[prefix] == target[prefix])
+                prefix++;
+            throw new InvalidOperationException(
+                $"Expected {target.Length} UTF-16 units, observed {observed.Length}; common prefix {prefix}; " +
+                $"dialog foreground={GetForegroundWindow() == first.Item1}; edit focused={ThreadInfo(dialogThread).Focus == first.Item2}.",
+                error);
+        }
 
         var dialogFrame = Frame(first.Item1);
         if (!frame.Contains(dialogFrame))

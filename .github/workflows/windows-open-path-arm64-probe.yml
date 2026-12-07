@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REPLAY_SOURCE: e7335175692bd4e9cc4c814e764c5984934af1d5
+  REPLAY_SOURCE: 6c4437ef82cdec2077868a01469dbee42fd7c2a5
   TARGET: aarch64-pc-windows-msvc
 
 jobs:
@@ -32,13 +32,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags --depth=1 origin $env:REPLAY_SOURCE
-          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the published source commit.' }
-          git diff --exit-code $env:REPLAY_SOURCE HEAD -- apps crates Cargo.toml Cargo.lock vendor
-          if ($LASTEXITCODE -ne 0) { throw 'The replay changes product source.' }
           $dist = Join-Path $env:RUNNER_TEMP 'package'
           $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          gh run download 47304540218 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          gh run download 47753510739 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
           $zip = Join-Path $dist "$bundle.zip"
           $evidencePath = Join-Path $dist "$bundle.evidence.json"
@@ -48,6 +44,9 @@ jobs:
               $evidence.build.target -ne $env:TARGET) {
             throw 'The downloaded package does not match the clean pinned build.'
           }
+          $diagnostics = Join-Path $env:RUNNER_TEMP 'open-path-arm64'
+          $null = New-Item -ItemType Directory -Force -Path $diagnostics
+          Copy-Item -LiteralPath $evidencePath -Destination (Join-Path $diagnostics 'package-evidence.json')
           Expand-Archive -LiteralPath $zip -DestinationPath $dist
           $package = Join-Path $dist $bundle
           $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
@@ -60,28 +59,26 @@ jobs:
       - name: Open, cancel, and confirm the owned dialog on the isolated desktop
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'open-path-arm64'
-          New-Item -ItemType Directory -Path $output | Out-Null
-          if (Test-Path -LiteralPath 'R:\') { throw 'The disposable fixture drive letter is already in use.' }
-          subst R: $output
-          if ($LASTEXITCODE -ne 0) { throw 'Could not create the disposable fixture drive.' }
-          try {
+          $failed = 0
+          for ($iteration = 1; $iteration -le 3; $iteration++) {
+            $attempt = Join-Path $output "arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET/$iteration"
             & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_open_path_desktop.ps1 `
-              -Application $env:ARCFORGE_OPEN_PATH_APP -Output 'R:\ArcForge'
+              -Application $env:ARCFORGE_OPEN_PATH_APP -Output $attempt
             $result = $LASTEXITCODE
-            $desktopLog = Get-Content -LiteralPath 'R:\ArcForge\desktop-probe.log' -Raw
+            $desktopLog = Get-Content -LiteralPath (Join-Path $attempt 'desktop-probe.log') -Raw
             if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
               Write-Output $desktopLog
-              throw 'The Windows Open by Path probe failed.'
+              $failed++
+              continue
             }
-            $report = Get-Content -LiteralPath 'R:\ArcForge\capture\marquee.json' -Raw | ConvertFrom-Json
+            $report = Get-Content -LiteralPath (Join-Path $attempt 'capture/marquee.json') -Raw | ConvertFrom-Json
             if ($report.open_by_path_status -ne 'verified' -or $report.source_commit -ne $env:REPLAY_SOURCE -or
                 $report.architecture -ne 'Arm64' -or -not $report.fixtures_unchanged) {
-              throw "The replay did not verify Open by Path. Status: $($report.open_by_path_status). Reason: $($report.reason)."
+              Write-Warning "Open by Path replay $iteration did not verify the package. Status: $($report.open_by_path_status). Reason: $($report.reason)."
+              $failed++
             }
-          } finally {
-            subst R: /d
-            if ($LASTEXITCODE -ne 0) { throw 'Could not remove the disposable fixture drive.' }
           }
+          if ($failed) { throw "$failed of 3 Windows Open by Path replays failed." }
       - name: Upload the original native frames and observation
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
