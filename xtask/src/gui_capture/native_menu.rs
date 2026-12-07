@@ -31,6 +31,14 @@ pub(super) struct MenuScene {
     open_with: bool,
 }
 
+const EXTRACTION_POLICY_MENU: MenuScene = MenuScene {
+    scene: "35-extract-options",
+    key: "extraction_policy_menu",
+    required: &["Ask", "Replace", "Replace if newer", "Keep both", "Skip"],
+    dark: false,
+    open_with: false,
+};
+
 const MENU_SCENES: [MenuScene; 4] = [
     MenuScene {
         scene: "11-entry-context-menu",
@@ -83,6 +91,11 @@ const MENU_SCENES: [MenuScene; 4] = [
 
 /// The menu `scene` opens, if it opens one.
 pub(super) fn menu_scene(scene: &str) -> Option<&'static MenuScene> {
+    if scene == EXTRACTION_POLICY_MENU.scene
+        && std::env::var("ARCFORGE_CAPTURE_EXTRACTION_OPTIONS_MENU").as_deref() == Ok("1")
+    {
+        return Some(&EXTRACTION_POLICY_MENU);
+    }
     MENU_SCENES.iter().find(|menu| menu.scene == scene)
 }
 
@@ -140,6 +153,20 @@ pub(super) fn validate_metadata(
         .map(|item| item.as_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>()
         .ok_or("the row menu items are not all text")?;
+    if scene.scene == EXTRACTION_POLICY_MENU.scene {
+        if os != "linux"
+            && items
+                .iter()
+                .map(String::as_str)
+                .ne(scene.required.iter().copied())
+        {
+            return Err(format!(
+                "the extraction options menu offers unexpected choices: {items:?}"
+            )
+            .into());
+        }
+        return Ok(items);
+    }
     let mut remaining = items.iter();
     for required in scene.required {
         let required = super::os_case(os, required);

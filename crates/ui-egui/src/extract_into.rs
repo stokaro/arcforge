@@ -628,7 +628,7 @@ fn choice_picker(
     choices: &[ConflictChoice],
     width: f32,
 ) -> bool {
-    labeled_picker(ui, id, current, choices, width, choice_label)
+    labeled_picker(ui, id, current, choices, width, choice_label).0
 }
 
 fn labeled_picker(
@@ -638,17 +638,18 @@ fn labeled_picker(
     choices: &[ConflictChoice],
     width: f32,
     label: fn(ConflictChoice) -> &'static str,
-) -> bool {
+) -> (bool, egui::Response) {
     let previous = *current;
-    egui::ComboBox::from_id_salt(id)
+    let response = egui::ComboBox::from_id_salt(id)
         .width(width)
         .selected_text(current.map_or("Choose…", label))
         .show_ui(ui, |ui| {
             for choice in choices {
                 ui.selectable_value(current, Some(*choice), label(*choice));
             }
-        });
-    *current != previous
+        })
+        .response;
+    (*current != previous, response)
 }
 
 /// Show the trigger for a system popup and describe its current value to assistive technology.
@@ -685,21 +686,42 @@ pub(super) fn option_picker(
     let current = policy.current(defaults);
     if native_choices {
         let button = native_choice_button(ui, policy.title(), policy.label(current), 160.0);
+        #[cfg(feature = "native-capture")]
+        capture_policy_picker(ui, policy, &button);
         return button.clicked().then_some(button);
     }
     let mut choice = Some(current);
-    if labeled_picker(
+    let (changed, _picker) = labeled_picker(
         ui,
         policy.title(),
         &mut choice,
         policy.choices(),
         160.0,
         policy.labels(),
-    ) && let Some(choice) = choice
-    {
+    );
+    #[cfg(feature = "native-capture")]
+    capture_policy_picker(ui, policy, &_picker);
+    if changed && let Some(choice) = choice {
         policy.set(defaults, choice);
     }
     None
+}
+
+#[cfg(feature = "native-capture")]
+fn capture_policy_picker(ui: &egui::Ui, policy: ExtractionPolicy, picker: &egui::Response) {
+    if policy == ExtractionPolicy::ExistingFile
+        && picker.enabled()
+        && picker.rect.is_positive()
+        && ui.clip_rect().contains(picker.rect.center())
+        && std::env::var("ARCFORGE_CAPTURE_EXTRACTION_OPTIONS_MENU").as_deref() == Ok("1")
+    {
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new("capture-extraction-policy-picker"),
+                picker.rect.center(),
+            );
+        });
+    }
 }
 
 /// `text` in the body font, cut at its start with "…" to fit `width`. A

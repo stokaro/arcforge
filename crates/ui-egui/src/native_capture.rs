@@ -1133,6 +1133,7 @@ pub struct ReadyExtraction {
     pub chosen: Vec<String>,
     /// The chosen folder still holds exactly what the capture put there.
     pub nothing_written: bool,
+    pub policy_menu: Option<(bool, Vec<String>)>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -3841,6 +3842,32 @@ impl ArchiveWorkspace {
         if !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
+        let policy_menu = if scene == Scene::ExtractOptions
+            && std::env::var("ARCFORGE_CAPTURE_EXTRACTION_OPTIONS_MENU").as_deref() == Ok("1")
+        {
+            if self.native_context_menus {
+                let Some(menu) = self.capture_open_menu() else {
+                    return Ok(None);
+                };
+                Some(menu)
+            } else if egui::Popup::is_any_open(context) {
+                let elapsed = context.input(|input| input.time);
+                let opened = context.data_mut(|data| {
+                    let id = egui::Id::unique("capture-linux-extraction-policy-opened");
+                    *data.get_temp_mut_or_insert_with(id, || elapsed)
+                });
+                let animation = f64::from(context.global_style().animation_time);
+                if elapsed - opened < animation {
+                    context.request_repaint_after(std::time::Duration::from_secs_f64(animation));
+                    return Ok(None);
+                }
+                Some((false, Vec::new()))
+            } else {
+                return Ok(None);
+            }
+        } else {
+            None
+        };
         let (state, conflicts, chosen) = match &self.extraction.state {
             ExtractionState::Conflicts(list) => {
                 let mut conflicts: Vec<String> = (0..list.rows.len())
@@ -3876,6 +3903,7 @@ impl ArchiveWorkspace {
             conflicts,
             chosen,
             nothing_written: extraction_capture_untouched(&self.extraction.parent()),
+            policy_menu,
             status: self.status.clone(),
             error: self.error.clone(),
         })))
