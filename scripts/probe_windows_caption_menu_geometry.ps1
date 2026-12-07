@@ -101,7 +101,7 @@ public sealed class CaptionMenuGeometry : Form
         }
     }
 
-    static int[] Bounds(Rect bounds) { return new [] { bounds.Left, bounds.Top, bounds.Right, bounds.Bottom }; }
+    static int[] RectArray(Rect bounds) { return new [] { bounds.Left, bounds.Top, bounds.Right, bounds.Bottom }; }
 
     static int Hit(IntPtr window, int x, int y)
     {
@@ -142,10 +142,10 @@ public sealed class CaptionMenuGeometry : Form
                 if (GetForegroundWindow() != window || !GetWindowRect(window, out Rect frame) || DwmFlush() != 0)
                     throw new InvalidOperationException("The probe window never owned the visible foreground.");
                 var report = new Report { Mode = mode, NativeMenuAttached = GetMenu(window) == menu,
-                    Foreground = true, WindowBounds = Bounds(frame) };
+                    Foreground = true, WindowBounds = RectArray(frame) };
                 if (GetMenuItemRect(window, menu, 2, out Rect item) && item.Right > item.Left && item.Bottom > item.Top)
                 {
-                    report.MenuBounds = Bounds(item);
+                    report.MenuBounds = RectArray(item);
                     report.SystemMenuHit = Hit(window, (item.Left + item.Right) / 2, (item.Top + item.Bottom) / 2) == 5;
                 }
                 if (DwmGetWindowAttribute(window, 5, out Rect caption, Marshal.SizeOf<Rect>()) == 0 &&
