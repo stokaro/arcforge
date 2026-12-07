@@ -36,6 +36,8 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Collections.Generic;
+using System.Windows.Automation;
 
 public static class ArchiveMenuDesktop
 {
@@ -231,6 +233,26 @@ public static class ArchiveMenuDesktop
         keybd_event((byte)key, 0, flags | 2, UIntPtr.Zero);
         if (shift) keybd_event(0x10, 0, 2, UIntPtr.Zero);
         if (modifier != 0) keybd_event((byte)modifier, 0, 2, UIntPtr.Zero);
+    }
+
+    public static ValuePattern FileNameField(IntPtr dialog, int processId)
+    {
+        var root = AutomationElement.FromHandle(dialog);
+        var fields = root.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+        var writable = new List<ValuePattern>();
+        foreach (AutomationElement field in fields)
+        {
+            var info = field.Current;
+            if (info.ProcessId != processId || !info.IsEnabled || info.IsOffscreen) continue;
+            var parent = TreeWalker.RawViewWalker.GetParent(field);
+            bool named = info.AutomationId == "1148" || info.Name == "File name:" ||
+                info.Name == "File name" || (parent != null && parent.Current.AutomationId == "1148");
+            if (named && field.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern) &&
+                !((ValuePattern)pattern).Current.IsReadOnly)
+                writable.Add((ValuePattern)pattern);
+        }
+        return writable.Count == 1 ? writable[0] : null;
     }
 
     public static bool IsOwnedFileDialog(IntPtr dialog, IntPtr owner)
@@ -445,20 +467,7 @@ function Open-NativeRename {
 }
 
 function Name-Field([IntPtr]$Dialog) {
-    $root = $automation::FromHandle($Dialog)
-    $types = @([System.Windows.Automation.ControlType]::Edit, [System.Windows.Automation.ControlType]::ComboBox)
-    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition)) {
-        $current = $node.Current
-        $pattern = $null
-        if ($current.ControlType -notin $types -or -not $current.IsEnabled -or
-            -not $node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-            continue
-        }
-        if (-not $pattern.Current.IsReadOnly -and $pattern.Current.Value.Trim() -cin @($originalName, $originalStem)) {
-            return $pattern
-        }
-    }
+    [ArchiveMenuDesktop]::FileNameField($Dialog, $process.Id)
 }
 
 try {
@@ -479,7 +488,11 @@ try {
 
     $report.stage = 'cancel'
     $dialog = Open-NativeRename
-    $null = Wait-For 'the original name in the picker' { Name-Field $dialog }
+    $initialField = Wait-For 'the unique editable native File name control' { Name-Field $dialog }
+    $report.initial_file_name = $initialField.Current.Value
+    if ($report.initial_file_name -cnotin @($originalName, $originalStem)) {
+        throw 'The native picker did not propose the current filename.'
+    }
     Capture-Window $dialog '01-native-rename-picker'
     [ArchiveMenuDesktop]::Key($dialog, 0x1B, 0)
     $null = Wait-For 'the original archive after Escape' {
