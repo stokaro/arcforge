@@ -55,8 +55,31 @@ parent position and committed frame digests. The
 [original artifact](https://github.com/stokaro/arcforge/actions/runs/47758150069/artifacts/16032652749)
 includes the desktop version, Wayland trace, and detached Preview frames.
 
-## Other desktops
+## Packaged Windows replay at 125%
 
-The native macOS and Windows replays for this source snapshot are pending.
-The [earlier Windows replay](../windows-archive-views/README.md#packaged-windows-replay-at-125)
-records the clipped icon at 125% before this change.
+| Hosted desktop | Light | Dark | Replay record |
+| --- | --- | --- | --- |
+| Windows Server 2025 x64 | [Columns](windows-x64-125/01-light-columns.png) | [Columns](windows-x64-125/02-dark-columns.png) | [Observed results](windows-x64-125/replay.json) |
+| Windows 11 ARM64 | [Columns](windows-arm64-125/01-light-columns.png) | [Columns](windows-arm64-125/02-dark-columns.png) | [Observed results](windows-arm64-125/replay.json) |
+
+Both runners used the unsigned packages from the
+[exact source build](https://github.com/stokaro/arcforge/actions/runs/47756850362).
+The [pinned workflow](https://github.com/stokaro/arcforge/blob/9a38bd716ae6bfaec6d38da008106b481c2f0893/.github/workflows/windows-archive-views-473.yml)
+checked the package digest and set Windows Display Settings to 125%. The two
+workspaces measured 900 × 620 DIP, or 1125 × 775 client pixels at 120 DPI.
+All four captures include Win32 window chrome.
+
+The test measured the parent's left edge at the same coordinate before
+opening the folder and after selecting the child. Both appearances on both
+architectures also passed Alt+Up, detached Preview with all 43 fixture bytes
+copied through the system clipboard, and focus restoration to the selected
+archive row on Escape. Windows restored its original resolution and 96 DPI.
+The [original x64 artifact](https://github.com/stokaro/arcforge/actions/runs/47760327177/artifacts/16034175367)
+and [original ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/47760327177/artifacts/16034395098)
+include both navigation stages and the detached Preview. The
+[earlier Windows replay](../windows-archive-views/README.md#packaged-windows-replay-at-125)
+records the clipped icon before this change.
+
+## macOS
+
+The native macOS replay for this source snapshot is pending.
