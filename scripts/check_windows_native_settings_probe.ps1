@@ -31,10 +31,19 @@ public static class ToolbarDesktop
     struct NativeRect { public int Left, Top, Right, Bottom; }
     delegate bool WindowVisitor(IntPtr hwnd, IntPtr state);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr state);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint flag);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, UIntPtr wparam, IntPtr lparam, uint flags, uint milliseconds, out IntPtr result);
+
+    public static int ControlState(IntPtr hwnd, uint message)
+    {
+        IntPtr result;
+        if (SendMessageTimeout(hwnd, message, UIntPtr.Zero, IntPtr.Zero, 2, 1000, out result) == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return result.ToInt32();
+    }
     [DllImport("user32.dll")] static extern bool MapDialogRect(IntPtr hwnd, ref NativeRect rect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
@@ -193,7 +202,7 @@ $settingsFile = Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'
 $report = [ordered]@{
     status = 'failed'; source = $env:GITHUB_SHA; os = [Environment]::OSVersion.VersionString
     architecture = $env:PROCESSOR_ARCHITECTURE; accessibility_client = '.NET Framework UI Automation'
-    stages = @(); reason = $null; compact_client = $null; settings_actions = @(); settings_trees = @()
+    stages = @(); reason = $null; compact_client = $null; settings_actions = @(); settings_trees = @(); direct_accessibility = @()
 }
 
 function Wait-For([string]$Description, [scriptblock]$Probe, [int]$Seconds = 10) {
@@ -223,25 +232,46 @@ function Find-Control([IntPtr]$Window, [string]$Name, [switch]$Toolbar, [switch]
     return $null
 }
 
-function Activate-AccessibleControl([IntPtr]$Window, [string]$Name) {
-    $item = Wait-For "the Settings accessibility control named $Name" {
-        $control = Find-Control $Window $Name -AutomationOnly
-        if ($control -and $control.Current.IsEnabled) { $control }
+function Read-ControlById([IntPtr]$Window, [int]$Id, [string]$ExpectedClass) {
+    $control = [ToolbarDesktop]::GetDlgItem($Window, $Id)
+    if ($control -eq [IntPtr]::Zero -or [ToolbarDesktop]::ClassName($control) -ne $ExpectedClass) {
+        throw "Expected a native $ExpectedClass control at Settings item $Id."
     }
-    $action = $null
-    if ($item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$action)) {
-        ([System.Windows.Automation.InvokePattern]$action).Invoke()
-        $pattern = 'Invoke'
-    } elseif ($item.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$action)) {
-        ([System.Windows.Automation.TogglePattern]$action).Toggle()
-        $pattern = 'Toggle'
-    } elseif ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$action)) {
-        ([System.Windows.Automation.SelectionItemPattern]$action).Select()
-        $pattern = 'SelectionItem'
-    } else {
-        throw "The Settings control named $Name exposes no activation pattern."
+    return $control
+}
+
+function Click-NativeButton([IntPtr]$Window, [int]$Id) {
+    $handle = Read-ControlById $Window $Id 'Button'
+    if (-not [ToolbarDesktop]::IsWindowVisible($handle) -or -not [ToolbarDesktop]::IsWindowEnabled($handle)) {
+        throw "Settings button $Id is hidden or disabled."
     }
-    $report.settings_actions += @{ name = $Name; pattern = $pattern }
+    $bounds = [ToolbarDesktop]::Bounds($handle)
+    [ToolbarDesktop]::Click($Window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
+    $report.settings_actions += @{ id = $Id; pattern = 'Pointer input' }
+}
+
+function Select-SecondToolbarCommand([IntPtr]$Window) {
+    $list = Read-ControlById $Window 116 'ListBox'
+    if (-not [ToolbarDesktop]::IsWindowVisible($list) -or -not [ToolbarDesktop]::IsWindowEnabled($list)) {
+        throw 'The native toolbar command list is hidden or disabled.'
+    }
+    $bounds = [ToolbarDesktop]::Bounds($list)
+    [ToolbarDesktop]::Click($Window, $bounds.Left + 12, $bounds.Top + 9)
+    [ToolbarDesktop]::Key($Window, 0x24, 0) # Home
+    [ToolbarDesktop]::Key($Window, 0x28, 0) # Down
+    $null = Wait-For 'the second toolbar command to be selected by keyboard' {
+        [ToolbarDesktop]::ControlState($list, 0x188) -eq 1 # LB_GETCURSEL
+    }
+    $report.settings_actions += @{ id = 116; selection = 1; pattern = 'Keyboard input' }
+}
+
+function Record-DirectAccessibility([string]$Name, [IntPtr]$Handle) {
+    $item = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
+    $report.direct_accessibility += @{
+        control = $Name; role = $item.Current.ControlType.ProgrammaticName; name = $item.Current.Name
+        patterns = @($item.GetSupportedPatterns() | ForEach-Object ProgrammaticName)
+        children = @(Read-UiaTree $Handle)
+    }
 }
 
 function Save-Capture([IntPtr]$Window, [string]$Name) {
@@ -337,11 +367,14 @@ try {
     Show-ToolbarPage $settings
     $null = Wait-For 'the toolbar checkbox named Show Files' { Find-Control $settings 'Show Files' }
     Save-Capture $settings '02-toolbar'
-    Click-SettingsControl $settings 'Open'
-    Click-SettingsControl $settings 'Move up'
-    Click-SettingsControl $settings 'Files'
-    Click-SettingsControl $settings 'Show Files'
-    Click-SettingsControl $settings 'Text only'
+    Record-DirectAccessibility 'Command order' (Read-ControlById $settings 116 'ListBox')
+    Record-DirectAccessibility 'Show selected command' (Read-ControlById $settings 117 'Button')
+    Record-DirectAccessibility 'Restore defaults' (Read-ControlById $settings 120 'Button')
+    Select-SecondToolbarCommand $settings
+    Click-NativeButton $settings 118 # Move up
+    Select-SecondToolbarCommand $settings
+    Click-NativeButton $settings 117 # Show Files
+    Click-NativeButton $settings 114 # Text only
     $layout = Wait-For 'the saved Toolbar preferences while Settings is open' {
         $value = Read-Layout
         if ($value -and $value.labels -eq 'text' -and $value.items[0].id -eq 'open' -and
@@ -353,7 +386,11 @@ try {
 
     $settings = Show-Settings $main $app.Id
     Show-ToolbarPage $settings
-    $null = Wait-For 'the selected hidden toolbar item' { Find-Control $settings 'Files (hidden)' }
+    Select-SecondToolbarCommand $settings
+    $show = Read-ControlById $settings 117 'Button'
+    $null = Wait-For 'the hidden Files command after reopening Settings' {
+        [ToolbarDesktop]::ControlState($show, 0x00f0) -eq 0 # BM_GETCHECK
+    }
     [ToolbarDesktop]::Compact($settings)
     $tabs = [ToolbarDesktop]::Bounds([ToolbarDesktop]::GetDlgItem($settings, 100))
     $restore = [ToolbarDesktop]::Bounds([ToolbarDesktop]::GetDlgItem($settings, 120))
@@ -363,7 +400,7 @@ try {
     }
     $report.compact_client = [ToolbarDesktop]::ClientSize($settings)
     Save-Capture $settings '03-compact-toolbar'
-    Activate-AccessibleControl $settings 'Restore defaults'
+    Click-NativeButton $settings 120 # Restore defaults
     $report.reset = Wait-For 'the saved default toolbar layout' {
         $value = Read-Layout
         if ($value -and $value.labels -eq 'automatic' -and $value.items[0].id -eq 'files' -and
