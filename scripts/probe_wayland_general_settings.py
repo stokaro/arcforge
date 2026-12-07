@@ -12,12 +12,13 @@ from check_wayland_archive_close import active_helper, click
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from generate_filename_workflow_fixture import archive as zip_bytes
-from probe_wayland_column_settings import APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE
+from probe_wayland_column_settings import APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, rect
 
 
 ARCHIVE = "General Settings Review.zip"
 SETTINGS = "ArcForge Settings"
 STABLE_ENTRY = "Guide.txt"
+FOLDER = "ZFolder"
 ENCODING = "CP850 (DOS Latin-1)"
 OWNED_SETTINGS = {"appearance": APPEARANCE, "folders_first": True}
 EXTENSION = {"settings_probe": {"keep": True}}
@@ -72,6 +73,7 @@ def run():
     fixture.write_bytes(zip_bytes([
         (b"Legacy-S\x9bren.txt", 0, b"Legacy path\n", b""),
         (STABLE_ENTRY.encode(), 0, b"Stable path\n", b""),
+        (f"{FOLDER}/Child.txt".encode(), 0, b"Nested path\n", b""),
     ]))
     original = fixture.read_bytes()
     trace = OUTPUT / "wayland-client.log"
@@ -107,6 +109,14 @@ def run():
     def control(name, roles=None, enabled=True):
         return wait(f"the visible {name} control", lambda: matching(desktop, name, roles, enabled))
 
+    def folder_precedes_file(expected):
+        folder = matching(desktop, FOLDER, {"table row"})
+        stable = matching(desktop, STABLE_ENTRY, {"table row"})
+        if folder is None or stable is None:
+            return False
+        folder_y, stable_y = rect(folder)[1], rect(stable)[1]
+        return folder_y != stable_y and (folder_y < stable_y) == expected
+
     with trace.open("wb") as stream:
         app = subprocess.Popen([APPLICATION, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
 
@@ -138,7 +148,7 @@ def run():
         if not initial["keyboard_focus"]:
             click((720 * SCALE, 135 * SCALE))
         wait("archive keyboard focus", workspace)
-        control(STABLE_ENTRY, {"table row"}, enabled=False)
+        wait("the seeded folders-first order", lambda: folder_precedes_file(True))
         wait("the seeded settings values", has_markers)
 
         launcher()
@@ -171,6 +181,7 @@ def run():
         wait("the native reset alert to close on Escape", lambda: helper() is None)
         wait("the original archive focus after canceling Reset", workspace)
         assert has_markers(), live_settings()
+        assert folder_precedes_file(True)
         assert fixture.read_bytes() == original
         report["reset_cancel_kept_settings"] = True
 
@@ -178,7 +189,7 @@ def run():
         wait("the native reset alert to close after confirmation", lambda: helper() is None)
         wait("the archive after confirming Reset", workspace)
         wait("the owned settings to be removed and the unknown setting to remain", has_reset)
-        control("ArcForge settings were reset.", enabled=False)
+        wait("the default name order after reset", lambda: folder_precedes_file(False))
         scene("05-reset-confirmed")
         assert fixture.read_bytes() == original
         report.update(status="verified", reset_preserved_unknown_setting=True, source_unchanged=True)
