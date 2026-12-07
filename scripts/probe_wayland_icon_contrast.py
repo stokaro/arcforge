@@ -24,6 +24,7 @@ def run(app, fixture, output, source):
     settings.mkdir()
     appearance = os.environ["ARCFORGE_INVENTORY_APPEARANCE"]
     theme = os.environ["ARCFORGE_PROBE_ICON_THEME"]
+    symbolic = theme == "hicolor"
     (settings / "settings.json").write_text(json.dumps({
         "appearance": appearance,
         "window": {"width": 1080, "height": 700},
@@ -34,12 +35,17 @@ def run(app, fixture, output, source):
     gtk.mkdir(exist_ok=True)
     (gtk / "settings.ini").write_text(f"[Settings]\ngtk-icon-theme-name={theme}\n")
     environment = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings),
-                   "WAYLAND_DEBUG": "client", "GDK_BACKEND": "wayland", "GSETTINGS_BACKEND": "memory"}
-    environment.pop("DISPLAY", None)
+                   "WAYLAND_DEBUG": "client", "GSETTINGS_BACKEND": "memory"}
+    if symbolic:
+        environment["GDK_BACKEND"] = "wayland"
+        environment.pop("DISPLAY", None)
+    else:
+        # The portal supplies the Wayland GTK theme. Use the isolated X11
+        # display for the control so GTK honors the requested settings.ini.
+        environment.update(GDK_BACKEND="x11", GDK_DEBUG="no-portals")
     helper = app.with_name("arcforge-alert-gtk")
     result = subprocess.run([helper, "--file-type-icon", "40"], env=environment,
                             capture_output=True, check=True, timeout=10).stdout
-    symbolic = theme == "hicolor"
     assert len(result) == 1 + 40 * 40 * 4 and result[0] == symbolic, (theme, result[:1])
     original = fixture.read_bytes()
     trace = output / "wayland-client.log"
@@ -62,6 +68,7 @@ def run(app, fixture, output, source):
             (output / "probe.json").write_text(json.dumps({
                 "source": source, "desktop": "Plasma Wayland", "appearance": appearance,
                 "gtk_icon_theme": theme, "gtk_folder_is_symbolic": symbolic,
+                "gtk_icon_backend": environment["GDK_BACKEND"],
                 "selected_row": "Data", "archive_unchanged": True,
             }, indent=2) + "\n")
         finally:

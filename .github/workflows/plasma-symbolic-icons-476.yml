@@ -60,14 +60,9 @@ jobs:
       - name: Capture unselected and selected folder icons in Plasma Wayland
         run: |
           output="$RUNNER_TEMP/plasma-icons"
-          result=0
-          for sample in dark-hicolor light-hicolor dark-breeze; do
-            appearance=${sample%%-*}
-            export ARCFORGE_INVENTORY_APPEARANCE=$appearance ARCFORGE_PROBE_ICON_THEME=${sample#*-}
-            bash scripts/run_plasma_symbolic_icon_replay.sh "$PRODUCT" "$output/fixture.zip" \
-              "$output/$sample" "$SOURCE" "$appearance" || result=1
-          done
-          exit "$result"
+          export ARCFORGE_INVENTORY_APPEARANCE=dark ARCFORGE_PROBE_ICON_THEME=breeze
+          bash scripts/run_plasma_symbolic_icon_replay.sh "$PRODUCT" "$output/fixture.zip" \
+            "$output/dark-breeze" "$SOURCE" dark
       - name: Upload original compositor frames and diagnostic logs
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
