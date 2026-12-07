@@ -833,7 +833,11 @@ the wider saved width.
 [Native restoration replay](../../screenshots/sidebar-resize/README.md#restoring-the-width-from-the-start-of-the-drag)
 
 The macOS Files list uses the workspace renderer to virtualize large trees and
-scroll them horizontally and vertically. Its scrollbar follows the AppKit
+scroll them horizontally and vertically. At the top edge of a scrolled list,
+Files fades the clipped rows into the underlying native material. The fade
+applies to the painted text, icons, and selection, while row positions and hit
+targets keep their existing bounds. Files, Inspector, and the previews inside
+Inspector share the same scrollbar appearance, which follows the AppKit
 [preferred scroller style](https://developer.apple.com/documentation/appkit/nsscroller/preferredscrollerstyle).
 The visible knob stays 6 pt wide while idle, hovered, or dragged. The track
 stays transparent, and hover and drag increase the knob's contrast. In the

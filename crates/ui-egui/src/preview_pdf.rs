@@ -124,7 +124,12 @@ impl PdfPreview {
         }))
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, id: impl egui::AsIdSalt) {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: impl egui::AsIdSalt,
+        pane_scroller: Option<bool>,
+    ) {
         while let Ok(reply) = self.replies.try_recv() {
             match reply {
                 Reply::Document(result) => self.layout = Some(result),
@@ -160,13 +165,19 @@ impl PdfPreview {
         let count = layout.pages;
         let height = ui.available_height().max(48.0);
         ui.scope(|ui| {
-            let scroll = egui::style::ScrollStyle {
-                kinetic: ui.spacing().scroll.kinetic,
-                ..egui::style::ScrollStyle::solid()
+            let content_style = if let Some(always_visible) = pane_scroller {
+                Some(super::side_pane::macos_pane_scroll_style(
+                    ui,
+                    always_visible,
+                ))
+            } else {
+                ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                    kinetic: ui.spacing().scroll.kinetic,
+                    ..egui::style::ScrollStyle::solid()
+                };
+                None
             };
-            let rail = scroll.bar_width + scroll.bar_inner_margin + scroll.bar_outer_margin;
-            ui.spacing_mut().scroll = scroll;
-            let fit_width = (ui.available_width() - rail).max(1.0);
+            let fit_width = (ui.available_width() - ui.spacing().scroll.allocated_width()).max(1.0);
             let image_height = (fit_width * layout.first_page_aspect).clamp(48.0, MAX_SIDE);
             let label_height = if count > 1 {
                 ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y
@@ -179,6 +190,9 @@ impl PdfPreview {
                 .auto_shrink([false, false])
                 .max_height(height)
                 .show_rows_contrasted(ui, page_height, count, |ui, range| {
+                    if let Some(style) = content_style {
+                        ui.set_style(style);
+                    }
                     let font = egui::TextStyle::Body.resolve(ui.style());
                     for index in range {
                         let (row, _) = ui.allocate_exact_size(
@@ -451,7 +465,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| pdf.show(ui, "test-pdf"));
+                    egui::CentralPanel::default().show(ui, |ui| pdf.show(ui, "test-pdf", None));
                 },
             );
             output.textures_delta.clear();

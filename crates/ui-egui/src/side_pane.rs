@@ -81,9 +81,9 @@ pub(super) fn prepare_pointer_input(context: &egui::Context, input: &egui::RawIn
 
 const MIN_ARCHIVE_WIDTH: f32 = 280.0;
 
-/// Style the renderer-owned Files scroll area. Its virtual rows continue to
-/// use the ordinary workspace style.
-pub(super) fn macos_files_scroll_style(ui: &mut Ui, always_visible: bool) -> Arc<egui::Style> {
+/// Style the renderer-owned macOS pane scrollbars. Content keeps the
+/// original colors and control sizes.
+pub(super) fn macos_pane_scroll_style(ui: &mut Ui, always_visible: bool) -> Arc<egui::Style> {
     let rows = ui.style().clone();
     let style = ui.style_mut();
     style.spacing.scroll = egui::style::ScrollStyle {
@@ -117,6 +117,66 @@ pub(super) fn macos_files_scroll_style(ui: &mut Ui, always_visible: bool) -> Arc
         widget.corner_radius = egui::CornerRadius::same(6);
     }
     rows
+}
+
+pub(super) fn next_paint_shape(ui: &Ui) -> egui::layers::ShapeIdx {
+    ui.ctx()
+        .graphics_mut(|layers| layers.entry(ui.layer_id()).next_idx())
+}
+
+/// Lower opacity on the scrolled row's ink and icons, leaving the AppKit
+/// material visible at the edge. Start after the row's layout and hit target.
+pub(super) fn fade_scroll_edge(ui: &Ui, start: egui::layers::ShapeIdx, edge: std::ops::Range<f32>) {
+    use egui::{Color32, Shape, epaint::shape_transform::adjust_colors, layers::ShapeIdx};
+
+    let scale = ui.pixels_per_point();
+    let snapped = |y: f32| (y * scale).round() / scale;
+    let length = edge.end - edge.start;
+    ui.ctx().graphics_mut(|layers| {
+        let list = layers.entry(ui.layer_id());
+        for index in start.0..list.next_idx().0 {
+            let mut item = None;
+            list.mutate_shape(ShapeIdx(index), |shape| {
+                item = Some((
+                    shape.clip_rect,
+                    std::mem::replace(&mut shape.shape, Shape::Noop),
+                ));
+            });
+            let Some((clip, shape)) = item else { continue };
+            let visible = clip.intersect(shape.visual_bounding_rect());
+            if !visible.is_positive() {
+                continue;
+            }
+            // Snap adjacent scissors to display pixels. Keep text as text
+            // so its glyph coordinates use the final atlas size for this frame.
+            const STEPS: usize = 16;
+            let mut top = snapped(edge.start);
+            for step in 1..=STEPS {
+                let bottom = snapped(edge.start + length * step as f32 / STEPS as f32);
+                let band = egui::Rect::from_x_y_ranges(clip.x_range(), top..=bottom);
+                if band.is_positive() && band.intersects(visible) {
+                    let mut faded = shape.clone();
+                    let opacity = (step as f32 - 0.5) / STEPS as f32;
+                    if let Shape::Text(text) = &mut faded {
+                        text.opacity_factor *= opacity;
+                    } else {
+                        adjust_colors(&mut faded, move |color| {
+                            if *color != Color32::PLACEHOLDER {
+                                *color = color.gamma_multiply(opacity);
+                            }
+                        });
+                    }
+                    list.add(clip.intersect(band), faded);
+                }
+                top = bottom;
+            }
+            if visible.bottom() > top {
+                let mut clip = clip;
+                clip.min.y = clip.top().max(top);
+                list.add(clip, shape);
+            }
+        }
+    });
 }
 
 pub(super) fn hairline_width(pixels_per_point: f32) -> f32 {
@@ -543,12 +603,50 @@ mod tests {
     use super::hairline_width;
 
     #[test]
+    fn the_files_edge_fades_the_partial_row_without_covering_the_background() {
+        let context = egui::Context::default();
+        let mut output = context.run_ui(Default::default(), |ui| {
+            let start = super::next_paint_shape(ui);
+            let row = egui::Rect::from_min_max(egui::pos2(8.0, 4.0), egui::pos2(96.0, 40.0));
+            ui.painter().rect_filled(row, 0, egui::Color32::BLACK);
+            ui.painter().text(
+                row.left_top(),
+                egui::Align2::LEFT_TOP,
+                "Document.zip",
+                egui::FontId::proportional(13.0),
+                egui::Color32::WHITE,
+            );
+            super::fade_scroll_edge(ui, start, 8.0..24.0);
+        });
+        output.textures_delta.clear();
+        let samples: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.rect.width() == 88.0 => {
+                    Some((shape.clip_rect.top(), rect.fill.a()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(samples.first().map(|(top, _)| *top), Some(8.0));
+        assert!(samples[0].1 < 16);
+        assert!(samples.windows(2).all(|pair| pair[0].1 < pair[1].1));
+        assert_eq!(samples.last(), Some(&(24.0, 255)));
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(text)
+                if text.galley.text() == "Document.zip" && text.opacity_factor < 1.0
+        )));
+    }
+
+    #[test]
     fn files_scroller_keeps_the_narrow_trackless_style() {
         for always_visible in [false, true] {
             let context = egui::Context::default();
             let mut output = context.run_ui(Default::default(), |ui| {
                 let original = ui.style().clone();
-                let rows = super::macos_files_scroll_style(ui, always_visible);
+                let rows = super::macos_pane_scroll_style(ui, always_visible);
                 assert!(std::sync::Arc::ptr_eq(&rows, &original));
                 let scroll = ui.spacing().scroll;
                 assert_eq!(scroll.floating_width, 6.0);
@@ -585,7 +683,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    super::macos_files_scroll_style(ui, true);
+                    super::macos_pane_scroll_style(ui, true);
                     egui::ScrollArea::vertical()
                         .id_salt("test_files")
                         .auto_shrink([false, false])

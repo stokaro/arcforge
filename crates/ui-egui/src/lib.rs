@@ -500,6 +500,7 @@ enum PreviewDisplay {
 }
 
 pub struct NativeWorkspaceColors {
+    pub label_text: egui::Color32,
     pub selected_background: egui::Color32,
     pub selected_text: egui::Color32,
     pub disclosure: egui::Color32,
@@ -693,7 +694,7 @@ pub struct ArchiveWorkspace {
     native_workspace_colors: Option<NativeWorkspaceColors>,
     system_contrast: Option<SystemContrast>,
     native_text_editing: bool,
-    native_files_scrollbar_always_visible: bool,
+    native_pane_scrollbars_always_visible: bool,
     native_disclosure_icons: Option<[egui::TextureHandle; 2]>,
     /// Height, in egui points, obscured by AppKit's full-size titlebar and
     /// toolbar. Only their background continues through this region.
@@ -1074,7 +1075,7 @@ impl ArchiveWorkspace {
             native_workspace_colors: None,
             system_contrast: None,
             native_text_editing: false,
-            native_files_scrollbar_always_visible: false,
+            native_pane_scrollbars_always_visible: false,
             native_disclosure_icons: None,
             native_titlebar_inset: 0.0,
             native_toolbar_width: 0.0,
@@ -2660,7 +2661,9 @@ impl ArchiveWorkspace {
             // Resolve the color on the titlebar's backing once. Painting the
             // translucent system color on a sidebar would darken the join.
             let separator = titlebar_surface.blend(colors.separator);
-            ui.visuals_mut().widgets.noninteractive.bg_stroke = egui::Stroke::new(width, separator);
+            let labels = &mut ui.visuals_mut().widgets.noninteractive;
+            labels.bg_stroke = egui::Stroke::new(width, separator);
+            labels.fg_stroke.color = colors.label_text;
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
@@ -3070,8 +3073,8 @@ impl ArchiveWorkspace {
         side_pane::restore_click_distance(context);
     }
 
-    pub fn set_native_files_scrollbar_always_visible(&mut self, always_visible: bool) {
-        self.native_files_scrollbar_always_visible = always_visible;
+    pub fn set_native_pane_scrollbars_always_visible(&mut self, always_visible: bool) {
+        self.native_pane_scrollbars_always_visible = always_visible;
     }
 
     fn inline_filename_review(&self) -> bool {
@@ -6979,9 +6982,9 @@ impl ArchiveWorkspace {
                 let mut load_more = None;
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let row_style = cfg!(target_os = "macos").then(|| {
-                    side_pane::macos_files_scroll_style(
+                    side_pane::macos_pane_scroll_style(
                         ui,
-                        self.native_files_scrollbar_always_visible,
+                        self.native_pane_scrollbars_always_visible,
                     )
                 });
                 let scroll = egui::ScrollArea::both()
@@ -7025,6 +7028,11 @@ impl ArchiveWorkspace {
                                 .max(favorites_row_width(ui, row, prioritize_names));
                         }
                         let content_width = self.favorites_content_width.max(ui.available_width());
+                        let clip_top = ui.clip_rect().top();
+                        let scroll_edge = (native_footer
+                            && (range.start > 0
+                                || ui.cursor().top() < clip_top - 0.5 / ui.pixels_per_point()))
+                        .then_some(clip_top..clip_top + 16.0);
                         for index in range {
                             let row = &self.favorites_rows[index];
                             if matches!(row.kind, FavoritesRowKind::LoadMore) {
@@ -7041,6 +7049,10 @@ impl ArchiveWorkspace {
                             }
                             let (_, rect) =
                                 ui.allocate_space(egui::vec2(content_width, METRICS.sidebar_row));
+                            let edge = scroll_edge
+                                .as_ref()
+                                .filter(|edge| rect.top() < edge.end && rect.bottom() > edge.start);
+                            let paint_start = edge.map(|_| side_pane::next_paint_shape(ui));
                             // Scroll virtualization and an arriving directory scan can move
                             // a row. Its keyboard focus follows the path, not its index.
                             let id = ui.make_persistent_id((
@@ -7273,6 +7285,9 @@ impl ArchiveWorkspace {
                                     .galley(position, galley, color);
                             } else {
                                 paint_clipped_cell(ui, text_rect, &label, color);
+                            }
+                            if let Some((edge, start)) = edge.zip(paint_start) {
+                                side_pane::fade_scroll_edge(ui, start, edge.clone());
                             }
                             response.widget_info(|| {
                                 if cfg!(target_os = "macos") {
@@ -8698,13 +8713,19 @@ impl ArchiveWorkspace {
                     .resizable(true)
                     .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(18, 16)))
                     .show(ui, |ui| {
-                        // Keep an overflow affordance visible without covering
-                        // metadata text when the available height is small.
-                        ui.spacing_mut().scroll = egui::style::ScrollStyle {
-                            kinetic: ui.spacing().scroll.kinetic,
-                            ..egui::style::ScrollStyle::solid()
-                        };
+                        if !cfg!(target_os = "macos") {
+                            ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                                kinetic: ui.spacing().scroll.kinetic,
+                                ..egui::style::ScrollStyle::solid()
+                            };
+                        }
+                        let content_style = cfg!(target_os = "macos").then(|| {
+                            side_pane::macos_pane_scroll_style(ui, self.native_pane_scrollbars_always_visible)
+                        });
                         egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show_contrasted(ui, |ui| {
+                            if let Some(style) = content_style {
+                                ui.set_style(style);
+                            }
                             self.inspector_info(ui, &document);
                         });
                     });
@@ -8844,10 +8865,16 @@ impl ArchiveWorkspace {
             return;
         }
 
+        let content_style = cfg!(target_os = "macos").then(|| {
+            side_pane::macos_pane_scroll_style(ui, self.native_pane_scrollbars_always_visible)
+        });
         egui::ScrollArea::vertical()
             .id_salt(("inspector_tab", self.inspector_tab))
             .auto_shrink([false, false])
             .show_contrasted(ui, |ui| {
+                if let Some(style) = &content_style {
+                    ui.set_style(style.clone());
+                }
                 let margin = (ui.available_width() * 0.08).clamp(0.0, 12.0).round() as i8;
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(margin, 16))
@@ -8956,6 +8983,9 @@ impl ArchiveWorkspace {
                         }
                     });
             });
+        if let Some(style) = content_style {
+            ui.set_style(style);
+        }
     }
 
     fn selected_preview_entry<'a>(
@@ -9731,6 +9761,8 @@ impl ArchiveWorkspace {
             return;
         };
         let window = display == PreviewDisplay::Window;
+        let pane_scroller = (cfg!(target_os = "macos") && !window)
+            .then_some(self.native_pane_scrollbars_always_visible);
         let switchable = matches!(display, PreviewDisplay::Switchable | PreviewDisplay::Window);
         if window && ui.input(|input| input.pointer.any_pressed()) {
             self.preview_all_text_selected = false;
@@ -9838,7 +9870,11 @@ impl ArchiveWorkspace {
             }
             match &mut self.pdf_preview {
                 Some(Ok(pdf)) => {
-                    pdf.show(ui, ("pdf-preview", preview.preview.entry_id, window));
+                    pdf.show(
+                        ui,
+                        ("pdf-preview", preview.preview.entry_id, window),
+                        pane_scroller,
+                    );
                 }
                 Some(Err(error)) => {
                     ui.colored_label(ui.visuals().warn_fg_color, error.as_str());
@@ -9901,11 +9937,15 @@ impl ArchiveWorkspace {
             80.0
         };
         let height = ui.available_height().max(minimum_height);
-        let scroll = ui.spacing().scroll;
-        ui.spacing_mut().scroll = egui::style::ScrollStyle {
-            kinetic: scroll.kinetic,
-            ..egui::style::ScrollStyle::solid()
-        };
+        let style = ui.style().clone();
+        if let Some(always_visible) = pane_scroller {
+            side_pane::macos_pane_scroll_style(ui, always_visible);
+        } else {
+            ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                kinetic: style.spacing.scroll.kinetic,
+                ..egui::style::ScrollStyle::solid()
+            };
+        }
         egui::ScrollArea::both()
             .id_salt(("preview", preview.preview.entry_id, show_hex, page.start))
             .auto_shrink([false, true])
@@ -9915,6 +9955,7 @@ impl ArchiveWorkspace {
                 ui.text_style_height(&egui::TextStyle::Monospace),
                 page.len(),
                 |ui, range| {
+                    ui.set_style(style.clone());
                     let range = page.start + range.start..page.start + range.end;
                     let mut visible_text_rows =
                         text_rows.map(|rows| rows.range(&preview.preview.bytes, range.clone()));
@@ -9946,7 +9987,7 @@ impl ArchiveWorkspace {
                     }
                 },
             );
-        ui.spacing_mut().scroll = scroll;
+        ui.set_style(style);
     }
 
     pub fn set_native_open_path_attached(&mut self, attached: bool) {

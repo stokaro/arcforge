@@ -482,9 +482,17 @@ fn select_face(bytes: Arc<Vec<u8>>, weight: f32) -> Option<FontData> {
             if axis.min_value() > axis.max_value() {
                 continue;
             }
-            data.tweak
-                .coords
-                .push(b"opsz", 14.0_f32.clamp(axis.min_value(), axis.max_value()));
+            // Core Text reports opsz=17 for regular and semibold system
+            // fonts at the workspace's 11–17 point sizes on macOS.
+            let optical_size: f32 = if cfg!(target_os = "macos") {
+                17.0
+            } else {
+                14.0
+            };
+            data.tweak.coords.push(
+                b"opsz",
+                optical_size.clamp(axis.min_value(), axis.max_value()),
+            );
         }
         return Some(data);
     }
@@ -598,6 +606,15 @@ mod tests {
         let pair = system_pair().expect("the macOS system font pair");
         assert_eq!(pair.regular_weight, 400.0);
         assert_eq!(pair.semibold_weight, 590.0);
+        for face in [&pair.regular, &pair.semibold] {
+            assert!(
+                face.tweak
+                    .coords
+                    .as_ref()
+                    .iter()
+                    .any(|(tag, value)| { tag == b"opsz" && *value == 17.0 })
+            );
+        }
         assert!(
             pair.regular
                 .tweak

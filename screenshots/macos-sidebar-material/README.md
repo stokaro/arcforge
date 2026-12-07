@@ -52,3 +52,14 @@ and the [Light](candidate/light/replay.json) and [Dark](candidate/dark/replay.js
 reports. A separate [plain AppKit replay](https://github.com/stokaro/arcforge/actions/runs/47861753509)
 measured identical Aqua sidebar samples with the clear and opaque window fills.
 Its Dark Aqua job stopped while locating Reduce Transparency in System Settings.
+
+## AppKit semantic items without the explicit effect view
+
+Candidate `b3137099` used plain pane content views inside the semantic split
+items on macOS 26, with the system window background. Both appearances
+stayed flat in ArcForge. The matching plain Dark Aqua control measured 94.49
+and 46.64 on the two active backdrops, and 47.94 on both when inactive.
+The latter reproduces the clear-window ArcForge values above, including the
+1.30-point difference on the dim backdrop. The clear window still exposed
+an edge around the inset Files sidebar. Neither experiment has been adopted.
+[Same-appearance AppKit control](https://github.com/stokaro/arcforge/actions/runs/47864720211)
