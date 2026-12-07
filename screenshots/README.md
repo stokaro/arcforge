@@ -42,6 +42,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, Settings, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
+| [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Command availability](command-availability/README.md) | Owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |

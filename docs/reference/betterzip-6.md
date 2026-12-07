@@ -825,9 +825,11 @@ after Alt+V returns keyboard focus to the existing search field.
 **Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
-strip so the existing window can arrange and scale them together. Native window
-chrome, menu bar, popup menus, pickers, and dialogs remain on the operating
-system. The original toolbar controls follow the interacting states and action
+strip so the existing window can arrange and scale them together. Windows owns
+the caption buttons, popup menus, pickers, and dialogs. The integrated title
+band draws its application menu headings and opens their Win32 popups. The
+standard frame fallback attaches a system menu bar. The toolbar controls follow
+the interacting states and action
 grouping of [WinUI 3 Gallery](https://github.com/microsoft/WinUI-Gallery) and
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar).
 Review the Linux strip separately under [GNOME](https://developer.gnome.org/hig/patterns/containers/header-bars.html)
