@@ -329,14 +329,16 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--describe-d
 let captureSheetRegion = CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet-region"
 let captureSheet = captureSheetRegion
     || (CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet")
-let captureWorkspace = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet"
+let captureWorkspaceRegion = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet"
+let captureWorkspaceByWindow = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet-window"
+let captureWorkspace = captureWorkspaceRegion || captureWorkspaceByWindow
 // A context menu has no window number the app can report: AppKit owns the
 // menu window. Select the process's one window at the pop-up menu level.
 let captureMenu = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "--menu"
 let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
 guard (3...4).contains(CommandLine.arguments.count) || captureSheet || captureWorkspace,
       let pid = Int32(CommandLine.arguments[1]) else {
-    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet | --sheet-region | --with-sheet SHEET_ID], or --menu"])
+    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet | --sheet-region | --with-sheet SHEET_ID | --with-sheet-window SHEET_ID], or --menu"])
     exit(2)
 }
 let requestedWindowID: UInt32?
@@ -434,10 +436,13 @@ guard let window = selectedWindow,
     ])
     exit(0)
 }
-var captureArguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
+// An AppKit extraction sheet's window ID yields its owned document
+// composite. Unlike a display region, this excludes other apps' windows.
+let captureWindowID = (captureWorkspaceByWindow ? workspaceSheetID : nil) ?? windowID.uint32Value
+var captureArguments = ["-x", "-o", "-l", String(captureWindowID), CommandLine.arguments[2]]
 var captureAPI = "/usr/sbin/screencapture -x -o -l"
 var captureRegion: Any = NSNull()
-if captureMenu || captureWorkspace || captureSheetRegion {
+if captureMenu || captureWorkspaceRegion || captureSheetRegion {
     // A menu or Add review sheet window number can identify a surface whose
     // window-ID screenshot returns the document window. For these captures
     // use the visible display region at the observed bounds.
@@ -494,6 +499,7 @@ do {
         "capture_presentation": captureWorkspace ? "workspace-with-sheet"
             : captureMenu ? "menu" : captureSheet ? "sheet" : "window",
         "visible_sheet_id": workspaceSheetID.map { $0 as Any } ?? NSNull(),
+        "window_capture_id": captureRegion is NSNull ? captureWindowID as Any : NSNull(),
         "window_layer": window[kCGWindowLayer as String] ?? NSNull(),
         "visible_stable_bounds_seconds": 0.15,
         "visibility_wait_seconds": ProcessInfo.processInfo.systemUptime - visibilityStarted,

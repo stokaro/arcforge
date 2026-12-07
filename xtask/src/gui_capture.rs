@@ -1133,18 +1133,26 @@ fn capture(
                         )
                         .into());
                     }
-                    let mut capture = capture_mac_window(
-                        &mac_helper,
-                        directory,
-                        scene,
-                        child.0.id(),
-                        sheet,
-                        None,
-                    );
+                    let mut capture = if role == "extraction-form" {
+                        let parent = parent.and_then(|id| u32::try_from(id).ok());
+                        let capture = capture_mac_window(
+                            &mac_helper,
+                            directory,
+                            scene,
+                            child.0.id(),
+                            parent,
+                            sheet,
+                        );
+                        validate_macos_extraction_capture(&capture, parent, sheet)?;
+                        capture
+                    } else {
+                        capture_mac_window(&mac_helper, directory, scene, child.0.id(), sheet, None)
+                    };
                     if capture["status"] != "captured"
-                        || capture["capture_presentation"] != "sheet"
-                        || capture["window_id"].as_u64() != sheet.map(u64::from)
                         || capture["process_id"].as_u64() != Some(u64::from(child.0.id()))
+                        || (role == "filename-review"
+                            && (capture["capture_presentation"] != "sheet"
+                                || capture["window_id"].as_u64() != sheet.map(u64::from)))
                     {
                         return Err(format!(
                             "the actual {scene} AppKit sheet was not captured: {capture}"
@@ -2009,6 +2017,37 @@ fn validate_extraction_state(value: &Value, conflicts: bool) -> Result<()> {
         Err("extract-conflicts capture lacks the two listed files with one choice".into())
     } else {
         Err("extract-options capture lacks the sheet for extracting directly into Projects".into())
+    }
+}
+
+fn validate_macos_extraction_capture(
+    capture: &Value,
+    parent: Option<u32>,
+    sheet: Option<u32>,
+) -> Result<()> {
+    let bounds = &capture["window_bounds"];
+    let dimensions = &capture["pixel_dimensions"];
+    let workspace_size = [bounds["Width"].as_u64(), bounds["Height"].as_u64()];
+    let pixels = [dimensions[0].as_u64(), dimensions[1].as_u64()];
+    if capture["capture_presentation"] == "workspace-with-sheet"
+        && capture["capture_api"] == "/usr/sbin/screencapture -x -o -l"
+        && capture["capture_region"].is_null()
+        && parent.is_some_and(|id| id > 0)
+        && sheet.is_some_and(|id| id > 0)
+        && parent != sheet
+        && capture["window_id"].as_u64() == parent.map(u64::from)
+        && capture["visible_sheet_id"].as_u64() == sheet.map(u64::from)
+        && capture["window_capture_id"].as_u64() == sheet.map(u64::from)
+        && workspace_size
+            .into_iter()
+            .all(|length| length.is_some_and(|length| length > 0))
+        && [1, 2].into_iter().any(|scale| {
+            workspace_size.map(|size| size.and_then(|size| size.checked_mul(scale))) == pixels
+        })
+    {
+        Ok(())
+    } else {
+        Err(format!("the AppKit extraction sheet and archive window were not isolated from the desktop: {capture}").into())
     }
 }
 
@@ -5609,8 +5648,7 @@ fn new_archive_sheet_scene(scene: &str) -> bool {
 fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
     if matches!(
         scene,
-        "35-extract-options"
-            | "48-add-review"
+        "48-add-review"
             | "50-save-review"
             | "64-write-limits"
             | "76-rar-save-review"
@@ -5674,7 +5712,12 @@ fn capture_mac_window(
         command.arg(window_id.to_string());
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
-            command.arg("--with-sheet").arg(sheet.to_string());
+            let flag = if scene == "35-extract-options" {
+                "--with-sheet-window"
+            } else {
+                "--with-sheet"
+            };
+            command.arg(flag).arg(sheet.to_string());
         } else if let Some(flag) = mac_sheet_flag(scene) {
             command.arg(flag);
         }
@@ -9458,9 +9501,29 @@ mod tests {
     }
 
     #[test]
+    fn macos_extraction_capture_requires_the_owned_composite() {
+        let report = json!({
+            "capture_presentation": "workspace-with-sheet",
+            "capture_api": "/usr/sbin/screencapture -x -o -l",
+            "capture_region": null,
+            "window_id": 9,
+            "visible_sheet_id": 10,
+            "window_capture_id": 10,
+            "window_bounds": {"Width": 1280, "Height": 800},
+            "pixel_dimensions": [2560, 1600],
+        });
+        assert!(validate_macos_extraction_capture(&report, Some(9), Some(10)).is_ok());
+        assert!(validate_macos_extraction_capture(&report, Some(9), Some(11)).is_err());
+        let mut region = report.clone();
+        region["capture_api"] = json!("/usr/sbin/screencapture -x -R");
+        assert!(validate_macos_extraction_capture(&region, Some(9), Some(10)).is_err());
+        let mut clipped = report;
+        clipped["pixel_dimensions"] = json!([516, 382]);
+        assert!(validate_macos_extraction_capture(&clipped, Some(9), Some(10)).is_err());
+    }
+
+    #[test]
     fn macos_extraction_conflicts_require_the_same_form_and_a_native_confirmation() {
-        assert_eq!(mac_sheet_flag("35-extract-options"), Some("--sheet-region"));
-        assert_eq!(mac_sheet_flag("36-extract-conflicts"), None);
         let options = json!({
             "native_window_id": 9,
             "snapshot_id": "demo",
