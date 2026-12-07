@@ -163,6 +163,11 @@ ever replaced. Failure/cancellation before publication
 cleans owned staging work and leaves the requested destination absent. A competing
 writer's destination is preserved. The source archive is never modified.
 
+On Unix, if the CLI has to end an interrupted export before it returns, the
+signal handler removes the staged file through its original directory handle
+and removes the directory only if its identity still matches and it is empty.
+The process ends by the signal without a JSON report in this case.
+
 The lower-level `write_listing` API writes to a caller-owned sink and may leave
 partial bytes on error; only `export_listing` provides the final-file publication
 contract. Source metadata checks are not a whole-file cryptographic hash.
