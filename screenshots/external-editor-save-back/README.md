@@ -11,6 +11,7 @@ watching. **Stop Watching** leaves the edited copy available.
 | --- | --- | --- |
 | macOS 26.7.2 ARM64 | [AppKit sheet](macos-26-aarch64-apple-darwin/01-update-archive.png) | 1280 × 800 window and sheet |
 | Windows Server 2025 x64 | [Win32 TaskDialog](x86_64-pc-windows-msvc/01-update-archive.png) | 485 × 164 native dialog frame |
+| Ubuntu 24.04 x64 | [libadwaita dialog](x86_64-unknown-linux-gnu/01-update-archive.png) | 310 × 381 X11 window frame |
 | Ubuntu 24.04 ARM64 | [libadwaita dialog](aarch64-unknown-linux-gnu/01-update-archive.png) | 310 × 381 X11 window frame |
 
 **Save As** writes a new archive. The Inspector shows the updated
