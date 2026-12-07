@@ -46,7 +46,7 @@ pub struct EditorVersion {
     digest: Option<[u8; 32]>,
     digest_checked_at: Instant,
     original: Option<bool>,
-    completed: bool,
+    receipt: Option<[u8; 32]>,
 }
 
 impl EditorVersion {
@@ -55,6 +55,11 @@ impl EditorVersion {
         self.stamp = current.stamp;
         self.digest_checked_at = Instant::now() - digest_age;
         self
+    }
+
+    #[cfg(test)]
+    pub(in super::super) fn digest_checked_at(&self) -> Instant {
+        self.digest_checked_at
     }
 
     /// `None` when a large file has no usable change-time baseline and its
@@ -82,7 +87,7 @@ impl EditorVersion {
 
     /// A cooperating editor reported completion for this exact version.
     pub fn completed(&self) -> bool {
-        self.completed
+        self.receipt.is_some() && self.receipt == self.digest
     }
 }
 
@@ -124,7 +129,7 @@ impl EditorCopy {
         let metadata = file.metadata()?;
         let size = metadata.len();
         let stamp = InputStamp::from_file(&file, &Metadata::from_just_metadata(metadata.clone()))?;
-        let completion = self.completion_digest(stamp, &metadata);
+        let receipt = self.completion_digest(stamp, &metadata);
         let refresh_interval =
             Duration::from_secs(size.div_ceil(FINGERPRINT_REFRESH_BYTES_PER_SECOND))
                 .max(MIN_FINGERPRINT_REFRESH_INTERVAL);
@@ -134,7 +139,9 @@ impl EditorCopy {
                 && old.digest.is_some()
                 && stamp.change_time.is_some()
                 && same_stamp(stamp, old.stamp)
-                && completion.is_none_or(|digest| Some(digest) == old.digest)
+                // A stale receipt can keep matching the stamp after a
+                // rewrite. Refresh once when the receipt itself changes.
+                && receipt == old.receipt
                 && old.digest_checked_at.elapsed() < refresh_interval
         });
         let (digest, digest_checked_at) = if let Some(old) = cached {
@@ -146,7 +153,7 @@ impl EditorCopy {
             };
             (Some(digest), Instant::now())
         } else {
-            (completion, Instant::now())
+            (receipt, Instant::now())
         };
         cancel.check()?;
         let Some(named) = self.open_payload()? else {
@@ -161,7 +168,7 @@ impl EditorCopy {
             digest,
             digest_checked_at,
             original,
-            completed: completion.is_some() && completion == digest,
+            receipt,
         }))
     }
 
