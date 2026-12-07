@@ -96,7 +96,10 @@ def run():
         return False
 
     def owner():
-        return window_state(trace).get(title, {}).get("keyboard_focus")
+        # A staged edit adds an asterisk to the title. Focus belongs to the
+        # original archive surface across both the title change and Undo.
+        return any(state["surface"] == archive_surface and state["keyboard_focus"]
+                   for state in window_state(trace).values())
 
     def helper():
         return next((name for name in ("arcforge-alert-kde", "arcforge-alert-gtk")
@@ -104,6 +107,7 @@ def run():
 
     try:
         state = wait("the archive's Wayland surface", lambda: window_state(trace).get(title))
+        archive_surface = state["surface"]
         if not state["keyboard_focus"]:
             click((720 * SCALE, 135 * SCALE))
         wait("the archive owns keyboard input", owner)
