@@ -17,7 +17,7 @@ use arcforge_core::archive::{
     InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits,
     ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState,
     NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget, ReviewPoint,
-    Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkProgress, WorkProgressSink,
+    Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
     archive_properties, check_create_batch_options, check_creation_options, check_staged_files,
     create_archive_batch, export_listing_with_progress, extract_archive_reviewed, plan_copy,
     plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs, plan_new_folder,
@@ -1350,6 +1350,8 @@ pub(super) enum Completed {
         changed_only: bool,
     },
     Preview(PreparedPreview),
+    /// The editor copy was saved again before the approved version was pinned.
+    EditorFileChanged,
     /// The copy, and the application it went to (see `Handoff::run`).
     OpenedFile(
         arcforge_core::archive::temporary::TemporaryCopy,
@@ -2285,6 +2287,26 @@ pub(super) fn execute(
                 EditAction::AddInputs(plan) => {
                     edits.add_inputs(plan)?;
                     check_staged_files(&document.source, edits.changes(), &request.cancel)?;
+                    None
+                }
+                EditAction::EditorReplacement(replacement) => {
+                    replacement.check(document)?;
+                    let checked = revalidate_archive_with_progress(
+                        &document.source,
+                        &ArchiveLimits::user_started(),
+                        &request.cancel,
+                        &open_progress(progress),
+                    )?;
+                    let pin_progress = work_progress(progress, "Staging the edited file");
+                    let Some(input) = replacement.pin(&request.cancel, &mut |bytes| {
+                        pin_progress.report(WorkProgress::step(WorkPhase::Writing, 0, 1, bytes));
+                    })?
+                    else {
+                        return Ok(Completed::EditorFileChanged);
+                    };
+                    edits.replace_input(replacement.entry(), input);
+                    check_staged_files(&checked, edits.changes(), &request.cancel)?;
+                    source = Arc::new(checked);
                     None
                 }
                 EditAction::PortableCleanup(approved) => {

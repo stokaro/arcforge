@@ -41,6 +41,7 @@ fn capture_checked(
     let wait_for_expiry = scene == "50-save-review";
     let open_agenda = scene == "52-add-picker";
     let stage_changes = scene == "53-add-picked-review";
+    let update_archive = scene == "110-editor-update";
     // Scene 56's save panel is captured and canceled; the review it returns
     // to opens Options…, Compression… in the application before scene 57.
     // Scenes 73 and 93 are canceled, so nothing is written.
@@ -135,6 +136,12 @@ fn capture_checked(
         } else {
             "--stage-changes"
         });
+    } else if update_archive {
+        command.arg(if cfg!(windows) {
+            "-UpdateArchive"
+        } else {
+            "--update-archive"
+        });
     } else if let Some((action, _)) = &creation_action {
         command
             .arg(if cfg!(windows) {
@@ -195,6 +202,16 @@ fn capture_checked(
         || (stage_changes && report["cancellation"]["method"] != stage_method)
     {
         return Err("the observer did not invoke the expected native Add control".into());
+    }
+    if update_archive {
+        let expected = if cfg!(windows) {
+            "TaskDialog Update Archive"
+        } else {
+            "GTK Update Archive"
+        };
+        if report["cancellation"]["method"] != expected {
+            return Err("the observer did not approve the native editor update".into());
+        }
     }
     if let Some((_, label)) = &creation_action {
         let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
@@ -347,6 +364,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["memory_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
+    if let Some(actions) = observed["editor_update"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["temporary_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -385,6 +405,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["new_archive_review"]["question"] == title
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title
+                || value["editor_update"]["question"] == title
                 || value["temporary_alert"]["question"] == title
                 || value["recovery_alert"]["question"] == title))
 }

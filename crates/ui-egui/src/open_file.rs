@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use super::jobs::check_cancel;
 use super::open_with::ChooserOutcome;
 
 use arcforge_core::archive::temporary::{CopyOrigin, Session, TemporaryCopy};
@@ -12,6 +13,8 @@ use arcforge_core::archive::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum OpenTarget {
     DefaultApp,
+    /// Use the preferred application for the file type, or the system default.
+    PreferredEditor,
     Application(super::open_with::Application),
     /// The platform's application chooser: Open With > Other….
     Chooser,
@@ -20,6 +23,7 @@ pub(super) enum OpenTarget {
 /// How the worker hands the copy over.
 pub(super) enum Handoff {
     DefaultApp,
+    PreferredEditor(Arc<dyn super::open_with::Applications>, String),
     Application(
         std::sync::Arc<dyn super::open_with::Applications>,
         super::open_with::Application,
@@ -39,14 +43,21 @@ impl Handoff {
     pub fn run(&self, path: &Path, cancel: &CancellationToken) -> Result<OpenedIn, ArchiveError> {
         match self {
             Self::DefaultApp => handoff(path).map(|()| OpenedIn::Default),
-            Self::Application(applications, application) => applications
-                .open(
-                    path,
-                    &path.file_name().unwrap_or_default().to_string_lossy(),
-                    application,
-                )
-                .map(|()| OpenedIn::Named(application.name.clone()))
-                .map_err(|error| ArchiveError::Io(format!("{}: {error}", application.name))),
+            Self::PreferredEditor(applications, id) => {
+                check_cancel(cancel)?;
+                let filename = path.file_name().unwrap_or_default().to_string_lossy();
+                let application = applications
+                    .list(&filename, None)
+                    .map_err(|error| ArchiveError::Io(format!("Could not find the preferred editor. {error}")))?
+                    .into_iter()
+                    .find(|app| &app.id == id)
+                    .ok_or_else(|| ArchiveError::Io("The preferred editor is unavailable for this file. Use Open in Default App or choose another editor.".into()))?;
+                check_cancel(cancel)?;
+                open_in(applications.as_ref(), path, &application)
+            }
+            Self::Application(applications, application) => {
+                open_in(applications.as_ref(), path, application)
+            }
             Self::Chooser(chooser) => match chooser(path, cancel) {
                 Ok(ChooserOutcome::Opened) => Ok(OpenedIn::Chosen),
                 Ok(ChooserOutcome::Canceled) => Err(ArchiveError::Cancelled),
@@ -55,6 +66,21 @@ impl Handoff {
             },
         }
     }
+}
+
+fn open_in(
+    applications: &dyn super::open_with::Applications,
+    path: &Path,
+    application: &super::open_with::Application,
+) -> Result<OpenedIn, ArchiveError> {
+    applications
+        .open(
+            path,
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+            application,
+        )
+        .map(|()| OpenedIn::Named(application.name.clone()))
+        .map_err(|error| ArchiveError::Io(format!("{}: {error}", application.name)))
 }
 
 /// Write the regular file `entry` into the session's private folder for

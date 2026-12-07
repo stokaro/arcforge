@@ -21,6 +21,7 @@ type Opened = (String, Vec<u8>);
 #[derive(Default)]
 struct FakeApplications {
     list: Option<Result<Vec<Application>, String>>,
+    basename_handlers: std::collections::BTreeMap<String, Vec<Application>>,
     listed_sizes: Mutex<Vec<u16>>,
     /// Holds back a list until the test lets it through.
     gate: Mutex<Option<mpsc::Receiver<()>>>,
@@ -33,10 +34,21 @@ struct FakeApplications {
 }
 
 impl Applications for FakeApplications {
-    fn list(&self, _name: &str, icon_pixels: Option<u16>) -> Result<Vec<Application>, String> {
+    fn list_key(&self, name: &str) -> String {
+        if self.basename_handlers.is_empty() {
+            crate::open_with::type_key(name)
+        } else {
+            name.rsplit('/').next().unwrap_or(name).into()
+        }
+    }
+
+    fn list(&self, name: &str, icon_pixels: Option<u16>) -> Result<Vec<Application>, String> {
         self.listed_sizes.lock().unwrap().extend(icon_pixels);
         if let Some(gate) = self.gate.lock().unwrap().as_ref() {
             let _ = gate.recv();
+        }
+        if let Some(applications) = self.basename_handlers.get(&self.list_key(name)) {
+            return Ok(applications.clone());
         }
         self.list.clone().unwrap_or_else(|| Ok(Vec::new()))
     }
@@ -83,6 +95,35 @@ impl Applications for FakeApplications {
 
     fn has_chooser(&self) -> bool {
         self.chooser
+    }
+}
+
+#[test]
+fn handler_lookup_keeps_distinct_basenames_when_the_platform_requires_it() {
+    let context = egui::Context::default();
+    let apps = Arc::new(FakeApplications {
+        basename_handlers: [
+            ("notes.txt".into(), vec![editor(true)]),
+            ("special.txt".into(), vec![editor(false)]),
+        ]
+        .into(),
+        ..FakeApplications::default()
+    });
+    let mut open_with = OpenWith::new(apps);
+    for (name, expected) in [
+        ("A/notes.txt", editor(true)),
+        ("B/special.txt", editor(false)),
+    ] {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            open_with.poll();
+            if let Listing::Found(apps) = open_with.listing(name, &context) {
+                assert_eq!(apps, [expected]);
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 }
 
@@ -305,6 +346,101 @@ fn open_with_lists_the_default_first_below_open_and_opens_the_temporary_copy() {
     );
     assert_eq!(workspace.status, "Opened notes.txt in Zed · Temporary copy");
     assert_eq!(workspace.temporary.copies().len(), 1, "the copy is kept");
+}
+
+#[test]
+fn preferred_editor_is_selected_by_extension_and_resolved_again_on_open() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let settings = fixture.directory.join("settings.json");
+    let applications = Arc::new(FakeApplications {
+        list: Some(Ok(vec![editor(true), editor(false)])),
+        ..FakeApplications::default()
+    });
+    let opened = applications.opened.clone();
+    let mut workspace = workspace_with(&fixture, &context, Some(applications.clone()));
+    workspace.load_settings(settings.clone(), &context);
+    open_row_menu(&mut workspace);
+    let menu = take_menu(&mut workspace, &context);
+    let zed = (0..)
+        .map_while(|index| menu.entry(index).map(|item| (index, item)))
+        .find_map(|(index, item)| match item {
+            MenuEntry::Item {
+                command:
+                    MenuCommand::SetPreferredEditor {
+                        application: Some(app),
+                        ..
+                    },
+                checked: Some(false),
+                ..
+            } if app.name == "Zed" => Some(index),
+            _ => None,
+        })
+        .expect("an unchecked preferred-editor choice for Zed");
+    workspace.answer_context_menu(Some(zed), &context);
+    assert_eq!(
+        workspace.preferred_editor("another/FILE.TXT"),
+        Some("/apps/Zed")
+    );
+    assert_eq!(workspace.preferred_editor("file.md"), None);
+    drop(workspace);
+
+    let mut workspace = workspace_with(&fixture, &context, Some(applications));
+    workspace.load_settings(settings, &context);
+    let entry = notes_id(&workspace);
+    workspace.open_file(entry, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        opened.lock().unwrap().as_slice(),
+        [(String::from("/apps/Zed"), b"notes".to_vec())]
+    );
+    open_row_menu(&mut workspace);
+    let menu = take_menu(&mut workspace, &context);
+    assert!(titles(&menu.entries).contains(&shown("Open in Default App").as_str()));
+    let default = (0..)
+        .map_while(|index| menu.entry(index).map(|item| (index, item)))
+        .find_map(|(index, item)| match item {
+            MenuEntry::Item {
+                command:
+                    MenuCommand::SetPreferredEditor {
+                        application: None, ..
+                    },
+                checked: Some(false),
+                ..
+            } => Some(index),
+            _ => None,
+        })
+        .expect("a System Default choice");
+    workspace.answer_context_menu(Some(default), &context);
+    assert_eq!(workspace.preferred_editor("file.txt"), None);
+}
+
+#[test]
+fn an_unregistered_preferred_editor_is_never_launched_from_settings() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let settings = fixture.directory.join("settings.json");
+    arcforge_core::settings::update(&settings, |settings| {
+        settings.set_preferred_editor("txt", Some("/apps/no-longer-installed"));
+    })
+    .unwrap();
+    let applications = Arc::new(FakeApplications {
+        list: Some(Ok(vec![editor(true)])),
+        ..FakeApplications::default()
+    });
+    let mut workspace = workspace_with(&fixture, &context, Some(applications.clone()));
+    workspace.load_settings(settings, &context);
+    workspace.open_file(notes_id(&workspace), &context);
+    finish_job(&mut workspace);
+    assert!(applications.opened.lock().unwrap().is_empty());
+    assert!(workspace.temporary.copies().is_empty());
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("preferred editor is unavailable")
+    );
 }
 
 #[test]

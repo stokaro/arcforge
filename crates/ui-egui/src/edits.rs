@@ -47,6 +47,8 @@ pub(super) enum EditAction {
     },
     /// Apply the reviewed disk-input plan as one undo step.
     AddInputs(InputPlan),
+    /// Pin the approved editor save and replace its original entry.
+    EditorReplacement(Box<super::temporary_copies::EditorReplacement>),
     /// Stage only the verified metadata artifacts approved in the review.
     PortableCleanup(String),
     /// Stage a replacement archive comment; an empty string removes it.
@@ -337,7 +339,23 @@ impl EditHistory {
                 .chain(&change.replaced.added)
                 .map(|(_, input)| input.source.as_os_str().len())
                 .sum::<usize>();
-        Some((Arc::new(change), bytes))
+        let payloads = change
+            .added
+            .removed
+            .iter()
+            .chain(&change.added.added)
+            .map(|(_, input)| input)
+            .chain(
+                change
+                    .replaced
+                    .removed
+                    .iter()
+                    .chain(&change.replaced.added)
+                    .map(|(_, input)| input),
+            )
+            .map(|input| usize::try_from(input.private_payload_bytes()).unwrap_or(usize::MAX))
+            .fold(0_usize, usize::saturating_add);
+        Some((Arc::new(change), bytes.saturating_add(payloads)))
     }
 
     /// Stage the copies of one paste or drop as one undo step.
@@ -453,6 +471,15 @@ impl EditHistory {
             self.record(batch);
         }
         Ok(())
+    }
+
+    /// Keep the approved replacement in the same history as other inputs.
+    pub fn replace_input(&mut self, entry: EntryId, input: StagedInput) {
+        let mut files = self.files.clone();
+        files.replaced.insert(entry, input);
+        if let Some(batch) = self.file_edit(&self.removed, self.new_folders.clone(), &files) {
+            self.record(batch);
+        }
     }
 
     /// Delete entries and keep only the given staged folders and files.

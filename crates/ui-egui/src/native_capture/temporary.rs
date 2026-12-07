@@ -18,7 +18,7 @@ use std::time::SystemTime;
 use arcforge_core::archive::CancellationToken;
 use arcforge_core::archive::temporary::{CopyOrigin, CopyState, ScanLimits, Session};
 
-use super::{ArchiveWorkspace, ReadyScene, Scene, alert_kind};
+use super::{ArchiveWorkspace, DEMO_FIXTURE, ReadyScene, Scene, alert_kind};
 
 /// What scene 83 writes at the end of the copy, as an editor saving it.
 const EDIT: &[u8] = b"\nEdited in another app.\n";
@@ -72,7 +72,105 @@ pub struct CopyEdit {
     unchanged: PathBuf,
 }
 
+/// The original owned copy from scene 109, retained while the driver edits it.
+pub struct EditorCaptureCopy {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    modified: SystemTime,
+    restored: bool,
+}
+
+impl EditorCaptureCopy {
+    pub(super) fn record(path: &Path, expected: &[u8]) -> Result<Self, String> {
+        let file = File::open(path).map_err(|error| error.to_string())?;
+        let modified = file
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .map_err(|error| error.to_string())?;
+        let mut bytes = Vec::new();
+        file.take(expected.len() as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        if bytes != expected {
+            return Err("editor copy differs from the verified original".into());
+        }
+        Ok(Self {
+            path: path.to_owned(),
+            bytes,
+            modified,
+            restored: false,
+        })
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn finish(&mut self, saved: &[u8]) -> Result<(), String> {
+        if saved.strip_prefix(self.bytes.as_slice()) != Some(EDIT) {
+            return Err("the saved archive does not hold the external edit".into());
+        }
+        // Restore only the synthetic working copy so normal shutdown can
+        // remove it. The saved archive is still available to the verifier.
+        if !self.restored {
+            restore_copy(&self.path, &self.bytes, self.modified)
+                .map_err(|error| format!("could not restore the synthetic editor copy: {error}"))?;
+            self.restored = true;
+        }
+        Ok(())
+    }
+}
+
 impl ArchiveWorkspace {
+    pub(super) fn prepare_editor_update_capture(&self) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("editor capture lost its ZIP")?;
+        if !document.snapshot.path().ends_with(DEMO_FIXTURE) || document.edits.is_dirty() {
+            return Err("the editor alert should precede any archive changes".into());
+        }
+        Ok(self
+            .temporary
+            .shown_editor_alert(self.appearance)
+            .map(|alert| ReadyScene::EditorUpdate {
+                snapshot_id: document.snapshot.id.clone(),
+                alert: alert.into(),
+            }))
+    }
+
+    pub(super) fn save_editor_capture(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<bool, String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.current.is_some() || !self.temporary.settled() {
+            return Ok(false);
+        }
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("editor capture lost its ZIP")?;
+        let destination = saved_copy.with_file_name("workspace-editor-saved.zip");
+        if document.snapshot.path() == destination {
+            return Ok(true);
+        }
+        if !document.snapshot.path().ends_with(DEMO_FIXTURE)
+            || !document.edits.is_dirty()
+            || !self.toolbar_state().can_save_as
+        {
+            return Err("the native editor alert did not stage a change that can be saved".into());
+        }
+        self.start_save_as(destination, context);
+        Ok(false)
+    }
+
     /// Scene 83 follows scene 80, whose archive is open and clean. The
     /// window still holds the two copies of scene 10.
     pub(super) fn prepare_changed_copy_capture(&mut self) -> Result<Option<ReadyScene>, String> {
@@ -295,16 +393,8 @@ impl ArchiveWorkspace {
         if copy.path() != edit.path {
             return Err("Cancel kept another copy than the changed one".into());
         }
-        let restored = OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(&edit.path)
-            .and_then(|mut file| {
-                file.write_all(&edit.bytes)?;
-                file.set_modified(edit.modified)?;
-                file.sync_all()
-            });
-        restored.map_err(|error| format!("could not undo the capture's edit: {error}"))?;
+        restore_copy(&edit.path, &edit.bytes, edit.modified)
+            .map_err(|error| format!("could not undo the capture's edit: {error}"))?;
         match copy.state() {
             Ok(CopyState::Unmodified) => Ok(()),
             Ok(state) => Err(format!("the restored copy is {state:?}")),
@@ -370,8 +460,41 @@ fn edit_copy(path: &Path, unchanged: &Path, archive: String) -> std::io::Result<
     })
 }
 
+fn restore_copy(path: &Path, bytes: &[u8], modified: SystemTime) -> std::io::Result<()> {
+    let mut file = OpenOptions::new().write(true).truncate(true).open(path)?;
+    file.write_all(bytes)?;
+    file.set_modified(modified)?;
+    file.sync_all()
+}
+
 fn append(path: &Path) -> std::io::Result<()> {
     let mut file = OpenOptions::new().append(true).open(path)?;
     file.write_all(EDIT)?;
     file.sync_all()
+}
+
+#[cfg(test)]
+mod editor_capture_tests {
+    use super::{EDIT, EditorCaptureCopy, append};
+    use std::fs;
+
+    #[test]
+    fn editor_capture_checks_the_saved_payload_before_restoring_its_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Guide.txt");
+        let original = b"An original file.";
+        fs::write(&path, original).unwrap();
+        let original_time = fs::metadata(&path).unwrap().modified().unwrap();
+        let mut copy = EditorCaptureCopy::record(&path, original).unwrap();
+        append(&path).unwrap();
+        let updated = [original.as_slice(), EDIT].concat();
+        assert!(copy.finish(original).is_err());
+        assert_eq!(fs::read(&path).unwrap(), updated);
+        copy.finish(&updated).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(
+            fs::metadata(&path).unwrap().modified().unwrap(),
+            original_time
+        );
+    }
 }

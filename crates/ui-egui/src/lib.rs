@@ -784,6 +784,8 @@ pub struct ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     capture_copy_edit: Option<native_capture::CopyEdit>,
     #[cfg(feature = "native-capture")]
+    capture_editor_copy: Option<native_capture::EditorCaptureCopy>,
+    #[cfg(feature = "native-capture")]
     capture_crashed_session: Option<String>,
     /// Scene 75 has opened the RAR it edits.
     #[cfg(feature = "native-capture")]
@@ -857,6 +859,7 @@ pub struct ArchiveWorkspace {
     /// The platform's applications for Open With, when the shell supplies
     /// them.
     open_with: Option<open_with::OpenWith>,
+    preferred_editors: std::collections::BTreeMap<String, String>,
     /// Open With > Other… for this entry, waiting for the window to prepare
     /// the platform's chooser.
     open_with_chooser: Option<open_with::PendingChooser>,
@@ -1122,6 +1125,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_copy_edit: None,
             #[cfg(feature = "native-capture")]
+            capture_editor_copy: None,
+            #[cfg(feature = "native-capture")]
             capture_crashed_session: None,
             #[cfg(feature = "native-capture")]
             capture_rar_edit_open_requested: false,
@@ -1174,6 +1179,7 @@ impl ArchiveWorkspace {
             temporary: temporary_copies::TemporaryWork::default(),
             document_token: 0,
             open_with: None,
+            preferred_editors: std::collections::BTreeMap::new(),
             open_with_chooser: None,
             open_with_context: None,
             help: help::Help::default(),
@@ -3258,6 +3264,10 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return;
         };
+        let editor_update = self
+            .temporary
+            .editors
+            .update_finished(reply.ticket, &result);
         // Work the user started that stopped before decoding for memory
         // asks whether it may take it, after the window shows why it
         // stopped.
@@ -3345,6 +3355,11 @@ impl ArchiveWorkspace {
                 }
             },
             Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
+            Ok(Completed::EditorFileChanged) => {
+                self.status =
+                    "The editor file changed during review. Watching for the next settled save."
+                        .into();
+            }
             // An unlock replaced by a later request: its answer is not used.
             Ok(Completed::Unlocked) => {}
             Ok(Completed::Edited {
@@ -3367,6 +3382,9 @@ impl ArchiveWorkspace {
                     }
                 }
                 self.apply_edit(document, rows, folder, expanded, relocation);
+                if editor_update {
+                    self.status = "Staged the edited file. Save to update the archive.".into();
+                }
                 self.created_folder = created;
                 self.select_copies(copies);
                 if changed_only
@@ -3454,7 +3472,12 @@ impl ArchiveWorkspace {
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
-                self.temporary.adopt(copy);
+                let entry_name = self
+                    .document
+                    .as_ref()
+                    .and_then(|document| document.entry(copy.entry()))
+                    .map(|entry| entry.name.display.clone());
+                self.temporary.adopt(copy, entry_name);
             }
             Ok(Completed::Extraction(report)) => {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
@@ -3958,6 +3981,7 @@ impl ArchiveWorkspace {
             }
         }
         self.current = None;
+        self.temporary.editors.cancel_update();
         self.unlock_canceled();
         self.edit_pending = false;
         // A cancelled rename stages nothing, so nothing waits for it.
@@ -4643,7 +4667,7 @@ impl ArchiveWorkspace {
     }
 
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
-        self.open_file_in(entry, open_file::OpenTarget::DefaultApp, context);
+        self.open_file_in(entry, open_file::OpenTarget::PreferredEditor, context);
     }
 
     /// Open `entry` from a temporary copy in the default app, a chosen
@@ -4685,6 +4709,24 @@ impl ArchiveWorkspace {
                 open_file::Handoff::DefaultApp,
                 "Preparing a temporary copy for the default app…".to_owned(),
             ),
+            open_file::OpenTarget::PreferredEditor => {
+                let preferred = document
+                    .entry(entry)
+                    .and_then(|entry| self.preferred_editor(&entry.name.display));
+                match (preferred, self.open_with.as_ref()) {
+                    (Some(id), Some(open_with)) => (
+                        open_file::Handoff::PreferredEditor(
+                            open_with.provider.clone(),
+                            id.to_owned(),
+                        ),
+                        "Preparing a temporary copy for the preferred editor…".to_owned(),
+                    ),
+                    _ => (
+                        open_file::Handoff::DefaultApp,
+                        "Preparing a temporary copy for the default app…".to_owned(),
+                    ),
+                }
+            }
             open_file::OpenTarget::Application(application) => {
                 let Some(open_with) = &self.open_with else {
                     return;

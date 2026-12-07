@@ -2128,6 +2128,15 @@ impl<'a> StagingZip<'a> {
         Ok(open_regular_nofollow(&self.directory, STAGED_FILE)?)
     }
 
+    pub(in crate::archive) fn mark_export_file(
+        &self,
+        file: &cap_std::fs::File,
+        mark: &super::DownloadMark,
+    ) -> Result<(), ArchiveError> {
+        mark.set_on_export_stage(file, &self.directory, STAGED_FILE)?;
+        Ok(())
+    }
+
     /// Create another private file in the stage, for an output of several
     /// files such as a volume set. `name` is a plain file name. As with
     /// [`Self::create_file`], take its identity once it is written.

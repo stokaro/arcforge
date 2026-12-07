@@ -72,6 +72,12 @@ impl PendingChooser {
 /// The platform's applications for a file type. `list` and `open` run on
 /// worker threads, never during a frame.
 pub trait Applications: Send + Sync {
+    /// Names that the platform guarantees have interchangeable handler
+    /// lists may share a cache entry. This method runs on the UI thread.
+    fn list_key(&self, name: &str) -> String {
+        type_key(name)
+    }
+
     /// The applications for a file named `name`, the default first. An
     /// error is a short reason shown in the menu, such as "No desktop
     /// portal". Windows uses `icon_pixels` as the icon side length in native
@@ -149,12 +155,14 @@ pub(super) struct OpenWith {
 /// whole name when it has none.
 pub(super) fn type_key(name: &str) -> String {
     let base = name.rsplit('/').next().unwrap_or(name);
-    match base.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => {
-            format!(".{}", extension.to_lowercase())
-        }
-        _ => base.to_lowercase(),
-    }
+    preferred_key(base).map_or_else(|| base.to_lowercase(), |extension| format!(".{extension}"))
+}
+
+/// Persistent choices use only an extension, including on an encrypted archive.
+pub(super) fn preferred_key(name: &str) -> Option<String> {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let (stem, extension) = base.rsplit_once('.')?;
+    (!stem.is_empty() && !extension.is_empty()).then(|| extension.to_lowercase())
 }
 
 impl OpenWith {
@@ -180,7 +188,7 @@ impl OpenWith {
         context: &egui::Context,
     ) -> Listing {
         let key = ListKey {
-            file_type: type_key(name),
+            file_type: self.provider.list_key(name),
             icon_pixels,
         };
         if let Some(listing) = self.lists.get(&key) {
@@ -213,7 +221,7 @@ impl OpenWith {
 
     pub fn looking(&self, name: &str, context: &egui::Context) -> bool {
         let key = ListKey {
-            file_type: type_key(name),
+            file_type: self.provider.list_key(name),
             icon_pixels: menu_icon_pixels(context),
         };
         self.lists.get(&key) == Some(&Listing::Looking)
@@ -384,12 +392,101 @@ pub(super) fn submenu_entry(entries: &[MenuEntry]) -> Option<EntryId> {
     })
 }
 
+pub(super) fn preferred_submenu_entry(entries: &[MenuEntry]) -> Option<EntryId> {
+    match entries.first() {
+        Some(MenuEntry::Item {
+            command: MenuCommand::SetPreferredEditor { entry, .. },
+            ..
+        }) => Some(*entry),
+        _ => None,
+    }
+}
+
+pub(super) fn preferred_entries(
+    entry: EntryId,
+    listing: &Listing,
+    preferred: Option<&str>,
+) -> Vec<MenuEntry> {
+    let choice = |title: String, application: Option<Application>, checked: bool, enabled: bool| {
+        MenuEntry::Item {
+            title,
+            enabled,
+            checked: enabled.then_some(checked),
+            radio: enabled,
+            shortcut: None,
+            command: MenuCommand::SetPreferredEditor { entry, application },
+        }
+    };
+    let mut entries = vec![
+        choice(
+            platform_case("System Default"),
+            None,
+            preferred.is_none(),
+            true,
+        ),
+        MenuEntry::Separator,
+    ];
+    match listing {
+        Listing::Found(applications) if !applications.is_empty() => {
+            entries.extend(applications.iter().map(|app| {
+                choice(
+                    app.name.clone(),
+                    Some(app.clone()),
+                    preferred == Some(app.id.as_str()),
+                    true,
+                )
+            }));
+        }
+        listing => {
+            let title = match listing {
+                Listing::Looking => platform_case("Looking for Applications…"),
+                Listing::Unavailable(reason) => reason.clone(),
+                Listing::Found(_) => platform_case(NONE_FOUND),
+            };
+            entries.push(choice(title, None, false, false));
+        }
+    }
+    entries
+}
+
 /// When a native menu that waits for a list gives up.
 pub(super) fn wait_over(opened: Instant) -> bool {
     opened.elapsed() >= MENU_WAIT
 }
 
 impl super::ArchiveWorkspace {
+    pub(super) fn preferred_editor(&self, name: &str) -> Option<&str> {
+        self.preferred_editors
+            .get(&preferred_key(name)?)
+            .map(String::as_str)
+    }
+
+    pub(super) fn set_preferred_editor(
+        &mut self,
+        entry: EntryId,
+        application: Option<Application>,
+        context: &egui::Context,
+    ) {
+        let Some(extension) = self
+            .document
+            .as_ref()
+            .and_then(|document| document.entry(entry))
+            .and_then(|entry| preferred_key(&entry.name.display))
+        else {
+            return;
+        };
+        let id = application.map(|app| app.id);
+        if let Some(id) = &id {
+            self.preferred_editors.insert(extension.clone(), id.clone());
+        } else {
+            self.preferred_editors.remove(&extension);
+        }
+        self.save_setting(
+            super::preferences::Change::PreferredEditor { extension, id },
+            context,
+        );
+    }
+
     /// Offer Open With with the platform's applications.
     pub fn set_applications(&mut self, applications: Arc<dyn Applications>) {
         self.open_with = Some(OpenWith::new(applications));

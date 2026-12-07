@@ -34,6 +34,11 @@ use super::lifecycle::{
 };
 use super::{ArchiveWorkspace, PickerRepaint, archive_label, counted};
 
+#[path = "editor_watching.rs"]
+mod editor_watching;
+pub(super) use editor_watching::EditorReplacement;
+use editor_watching::{EditorOffer, EditorWatches, Observation, Probe};
+
 /// What released a group of copies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Why {
@@ -92,6 +97,8 @@ impl Recovery {
 }
 
 enum Job {
+    ObserveEditor(Box<Probe>),
+    ExportEditor(Box<EditorReplacement>, PathBuf, PathBuf),
     Release(Why, Vec<TemporaryCopy>),
     Remove(Why, Vec<TemporaryCopy>),
     KeepAt(Why, (TemporaryCopy, Concern), PathBuf),
@@ -122,6 +129,12 @@ struct Handled {
 }
 
 enum Reply {
+    EditorObserved(Observation),
+    EditorExported {
+        result: Result<bool, arcforge_core::archive::ArchiveError>,
+        copy: PathBuf,
+        destination: PathBuf,
+    },
     Handled(Why, Operation, Handled),
     Scanned(Arc<Session>, RecoveryScan),
     Recovered {
@@ -138,6 +151,14 @@ enum Reply {
 fn run(job: Job) -> Reply {
     let mut handled = Handled::default();
     let (why, operation) = match job {
+        Job::ObserveEditor(probe) => return Reply::EditorObserved(probe.observe()),
+        Job::ExportEditor(replacement, copy, destination) => {
+            return Reply::EditorExported {
+                result: replacement.export(&destination),
+                copy,
+                destination,
+            };
+        }
         Job::Release(why, copies) => {
             for copy in copies {
                 match copy.release() {
@@ -218,6 +239,7 @@ fn run(job: Job) -> Reply {
 
 /// What an alert or panel on screen is about.
 enum Prompt {
+    Editor(Box<EditorOffer>),
     Question(Question),
     /// Copies another app still holds, when ArcForge quits.
     Blocked,
@@ -253,6 +275,7 @@ enum Exit {
 
 /// The temporary copies of one window and the prompts about them.
 pub(super) struct TemporaryWork {
+    pub(super) editors: EditorWatches,
     /// The recovery root, when not the user's default.
     root: Option<PathBuf>,
     session: Option<Result<Arc<Session>, String>>,
@@ -274,6 +297,7 @@ impl Default for TemporaryWork {
         // Tests share a root of their own, never the user's recovery root.
         let root = cfg!(test).then(|| std::env::temp_dir().join("arcforge-test-sessions"));
         Self {
+            editors: EditorWatches::default(),
             root,
             session: None,
             copies: Vec::new(),
@@ -334,7 +358,10 @@ impl TemporaryWork {
     }
 
     /// Own a copy another app was given.
-    pub(super) fn adopt(&mut self, copy: TemporaryCopy) {
+    pub(super) fn adopt(&mut self, copy: TemporaryCopy, entry_name: Option<String>) {
+        if let Some(name) = entry_name {
+            self.editors.add(&copy, name);
+        }
         self.copies.push(copy);
         if self.exit == Exit::Done {
             self.exit = Exit::Idle;
@@ -816,6 +843,7 @@ impl ArchiveWorkspace {
                 copy.sensitivity() == Sensitivity::Sensitive && copy.origin().document == document
             });
         self.temporary.copies = keep;
+        self.temporary.editors.retain_owned(&self.temporary.copies);
         if !release.is_empty() {
             self.temporary.spawn(Job::Release(why, release));
         }
@@ -826,7 +854,10 @@ impl ArchiveWorkspace {
     pub(super) fn hold_exit(&mut self) -> bool {
         match self.temporary.exit {
             Exit::Done => return false,
-            Exit::Idle => self.temporary.exit = Exit::Requested,
+            Exit::Idle => {
+                self.temporary.editors.suspend();
+                self.temporary.exit = Exit::Requested;
+            }
             Exit::Requested | Exit::Releasing | Exit::Ending => {}
         }
         self.poll_temporary_replies();
@@ -880,6 +911,7 @@ impl ArchiveWorkspace {
                     work.exit = Exit::Requested;
                     return false;
                 }
+                work.editors.retain_owned(&work.copies);
                 work.exit = Exit::Done;
                 true
             }
@@ -910,6 +942,32 @@ impl ArchiveWorkspace {
 
     fn apply_temporary_reply(&mut self, reply: Reply) {
         match reply {
+            Reply::EditorObserved(observation) => {
+                if let Some(reason) = self.temporary.editors.observe(observation) {
+                    self.error = Some(reason);
+                }
+            }
+            Reply::EditorExported {
+                result,
+                copy,
+                destination,
+            } => match result {
+                Ok(true) => {
+                    self.error = None;
+                    self.status = format!("Saved a copy as “{}”.", archive_label(&destination));
+                }
+                Ok(false) => {
+                    self.temporary.editors.review_again(&copy);
+                    self.status = "The editor file changed during review. Watching for the next settled save.".into();
+                }
+                Err(error) => {
+                    self.temporary.editors.review_again(&copy);
+                    self.error = Some(format!(
+                        "Could not save the edited copy. {}",
+                        super::native_path::archive_error(&error)
+                    ));
+                }
+            },
             Reply::Handled(why, operation, handled) => {
                 self.temporary_handled(why, operation, handled)
             }
@@ -1051,6 +1109,15 @@ impl ArchiveWorkspace {
         if self.advance_exit() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        let work = &mut self.temporary;
+        if work.exit == Exit::Idle && work.running == 0 {
+            let now = std::time::Instant::now();
+            if let Some(probe) = work.editors.probe(now) {
+                work.spawn(Job::ObserveEditor(Box::new(probe)));
+            } else if let Some(delay) = work.editors.delay(now) {
+                context.request_repaint_after(delay);
+            }
+        }
         if !self.temporary_prompt_allowed() {
             return;
         }
@@ -1063,10 +1130,28 @@ impl ArchiveWorkspace {
             && let Some(recovery) = work.recovery.take()
         {
             Prompt::Recovery(recovery)
+        } else if work.exit == Exit::Idle
+            && self.current.is_none()
+            && self.inline_rename.is_none()
+            && self.context_menu.is_none()
+            && self.drawn_menu.is_none()
+            && let Some(offer) = work.editors.next_offer(
+                &work.copies,
+                self.document_token,
+                self.document.as_deref(),
+                self.source_changed,
+            )
+        {
+            if offer.automatic && offer.problem.is_none() {
+                self.confirm_editor_offer(offer, parent, context);
+                return;
+            }
+            Prompt::Editor(Box::new(offer))
         } else {
             return;
         };
         let alert = match &prompt {
+            Prompt::Editor(offer) => offer.alert(self.appearance),
             Prompt::Question(question) => question.alert(self.appearance),
             Prompt::Blocked => blocked_alert(&self.temporary.blocked, self.appearance),
             Prompt::Recovery(recovery) => recovery_alert(recovery, self.appearance),
@@ -1144,19 +1229,19 @@ impl ArchiveWorkspace {
                 let request = match &prompt {
                     Prompt::Question(question) => question.panel(),
                     Prompt::Recovery(recovery) => recovery_panel(recovery),
-                    Prompt::Blocked => unreachable!("Blocked has no panel"),
+                    Prompt::Editor(_) | Prompt::Blocked => unreachable!("Prompt has no panel"),
                 };
-                let future = self
-                    .native_picker_presenter
-                    .and_then(|present| present(&request, AlertParent::of(parent)))
-                    .unwrap_or_else(|| request.present(parent));
-                self.temporary.on_screen = Some(OnScreen::Panel {
-                    prompt,
-                    future,
-                    waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
-                });
-                context.request_repaint();
+                self.show_temporary_panel(prompt, request, parent, context);
             }
+            (Prompt::Editor(offer), NativeAlertAnswer::Action(0)) => {
+                self.confirm_editor_offer(*offer, parent, context);
+            }
+            (Prompt::Editor(offer), NativeAlertAnswer::Action(1)) => {
+                self.temporary.editors.stop(&offer.path);
+                self.status =
+                    "Stopped watching the edited file. Its temporary copy is kept.".into();
+            }
+            (Prompt::Editor(_), _) => {}
             (Prompt::Question(question), NativeAlertAnswer::Action(_)) => {
                 let copies = question.copies.into_iter().map(|(copy, _)| copy).collect();
                 self.temporary.spawn(Job::Remove(question.why, copies));
@@ -1193,6 +1278,71 @@ impl ArchiveWorkspace {
         }
     }
 
+    fn show_temporary_panel<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        prompt: Prompt,
+        request: FilePickerRequest,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let future = self
+            .native_picker_presenter
+            .and_then(|present| present(&request, AlertParent::of(parent)))
+            .unwrap_or_else(|| request.present(parent));
+        self.temporary.on_screen = Some(OnScreen::Panel {
+            prompt,
+            future,
+            waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+        });
+        context.request_repaint();
+    }
+
+    fn confirm_editor_offer<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        mut offer: EditorOffer,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(copy) = self
+            .temporary
+            .copies
+            .iter()
+            .find(|copy| copy.path() == offer.path)
+        else {
+            return;
+        };
+        if offer.problem.is_some() {
+            let request = FilePickerRequest {
+                title: "Save Edited Copy".into(),
+                directory: copy.source().parent().map(Path::to_path_buf),
+                mode: FilePickerMode::Save {
+                    name: copy
+                        .path()
+                        .file_name()
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+                },
+                filter: None,
+                formats: None,
+            };
+            self.show_temporary_panel(Prompt::Editor(Box::new(offer)), request, parent, context);
+        } else if let Some(problem) = offer.conflict(
+            self.document_token,
+            self.document.as_deref(),
+            self.source_changed,
+        ) {
+            offer.problem = Some(problem);
+            self.temporary.editors.defer(offer);
+        } else {
+            self.edit(
+                super::edits::EditAction::EditorReplacement(Box::new(offer.replacement.clone())),
+                context,
+            );
+            if let Some(ticket) = self.current {
+                self.temporary.editors.start_update(ticket, offer);
+            }
+        }
+    }
+
     fn answer_temporary_panel(
         &mut self,
         prompt: Prompt,
@@ -1208,12 +1358,20 @@ impl ArchiveWorkspace {
                 match prompt {
                     Prompt::Question(question) => self.decide_later(question),
                     Prompt::Recovery(recovery) => drop(recovery),
-                    Prompt::Blocked => {}
+                    Prompt::Blocked | Prompt::Editor(_) => {}
                 }
                 return;
             }
         };
         match (prompt, path) {
+            (Prompt::Editor(offer), Some(destination)) => {
+                self.status = "Saving the edited copy…".into();
+                self.temporary.spawn(Job::ExportEditor(
+                    Box::new(offer.replacement),
+                    offer.path,
+                    destination,
+                ));
+            }
             (Prompt::Question(mut question), Some(path)) => {
                 if question.copies.len() == 1 {
                     let copy = question.copies.pop().expect("one copy");
@@ -1229,7 +1387,7 @@ impl ArchiveWorkspace {
                 self.temporary.spawn(Job::Recover(recovery, folder));
             }
             (Prompt::Recovery(recovery), None) => self.temporary.recovery = Some(recovery),
-            (Prompt::Blocked, _) => {}
+            (Prompt::Blocked | Prompt::Editor(_), _) => {}
         }
         context.request_repaint();
     }
@@ -1256,6 +1414,9 @@ impl ArchiveWorkspace {
         self.temporary
             .copies
             .extend(question.copies.into_iter().map(|(copy, _)| copy));
+        if question.why == Why::Exit {
+            self.temporary.editors.retain_owned(&self.temporary.copies);
+        }
     }
 
     /// No alert could be shown. Nothing is deleted without an answer: the
@@ -1264,6 +1425,16 @@ impl ArchiveWorkspace {
     fn temporary_unavailable(&mut self, prompt: Prompt, reason: &str) {
         eprintln!("arcforge: temporary copy alert: {reason}");
         match prompt {
+            Prompt::Editor(offer) => {
+                let retry = self.temporary.editors.retry_alert(*offer);
+                if let Some(context) = &self.temporary.repaint {
+                    context.request_repaint_after(retry);
+                }
+                self.error = Some(
+                    "ArcForge could not ask about the editor changes. The temporary copy is kept."
+                        .into(),
+                );
+            }
             Prompt::Question(question) if question.why == Why::Exit => {
                 // Dropping marks a changed copy for recovery at the next
                 // start.
@@ -1324,6 +1495,11 @@ impl TemporaryWork {
             return None;
         };
         Some(match prompt {
+            Prompt::Editor(offer) => ShownAlert {
+                alert: offer.alert(appearance),
+                recovery: false,
+                copies: 1,
+            },
             Prompt::Question(question) => ShownAlert {
                 alert: question.alert(appearance),
                 recovery: false,
@@ -1340,6 +1516,27 @@ impl TemporaryWork {
                 copies: recovery.copies().count(),
             },
         })
+    }
+
+    /// The actual editor update prompt, once the platform is presenting it.
+    pub(super) fn shown_editor_alert(
+        &self,
+        appearance: arcforge_core::settings::Appearance,
+    ) -> Option<NativeAlert> {
+        if let Some(OnScreen::Alert {
+            prompt: Prompt::Editor(offer),
+            ..
+        }) = &self.on_screen
+        {
+            Some(offer.alert(appearance))
+        } else {
+            None
+        }
+    }
+
+    /// Avoid interpreting the capture driver's cleanup as another editor save.
+    pub(super) fn stop_capture_editor_watch(&mut self, path: &Path) {
+        self.editors.stop(path);
     }
 
     /// Quitting has started and waits for the copies.

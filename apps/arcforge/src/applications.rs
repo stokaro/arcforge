@@ -147,6 +147,12 @@ impl Platform {
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 impl arcforge_ui_egui::Applications for Platform {
+    fn list_key(&self, name: &str) -> String {
+        // shared-mime-info allows literal names, compound extensions, and
+        // case-sensitive patterns. The last suffix alone is not a cache key.
+        name.rsplit('/').next().unwrap_or(name).to_owned()
+    }
+
     fn list(
         &self,
         name: &str,
