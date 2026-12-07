@@ -46,6 +46,17 @@ class PreflightTests(unittest.TestCase):
         cls.api_pem = cls.openssl(
             "pkcs8", "-topk8", "-nocrypt", "-in", str(cls.root / "app.key"),
         ).decode()
+        # Temporary diagnostics use only the generated test key's public data.
+        # No Apple credential is read by this fixture or this test-only job.
+        public_pem = checker.command(["/usr/bin/openssl", "pkey", "-pubout"], cls.api_pem.encode())
+        raw_der = checker.command(["/usr/bin/openssl", "pkey", "-pubin", "-outform", "DER"], public_pem)
+        normalized_der = checker.command(
+            ["/usr/bin/openssl", "ec", "-pubin", "-pubout", "-param_enc", "named_curve",
+             "-conv_form", "uncompressed", "-outform", "DER"], public_pem,
+        )
+        print("Synthetic fixture crypto version:", cls.openssl("version").decode().strip())
+        print("Synthetic fixture public DER:", len(raw_der), raw_der[:40].hex())
+        print("Synthetic fixture normalized DER:", len(normalized_der), normalized_der[:40].hex())
         cls.now = datetime.datetime.now(datetime.timezone.utc)
 
     @classmethod
