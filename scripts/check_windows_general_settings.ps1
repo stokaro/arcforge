@@ -36,7 +36,6 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Collections.Generic;
 using System.Windows.Automation;
 
 public static class ArchiveMenuDesktop
@@ -235,25 +234,37 @@ public static class ArchiveMenuDesktop
         if (modifier != 0) keybd_event((byte)modifier, 0, 2, UIntPtr.Zero);
     }
 
-    public static ValuePattern FileNameField(IntPtr dialog, string originalName, string originalStem)
+    public static string FocusedSaveFileName(IntPtr dialog)
     {
+        if (GetForegroundWindow() != dialog) return null;
         var root = AutomationElement.FromHandle(dialog);
-        var writable = new List<ValuePattern>();
-        ValuePattern focused = null;
-        foreach (AutomationElement field in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+        // The Common Item Dialog exposes its focused file-name editor as a Pane.
+        var fields = root.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "1001"));
+        foreach (AutomationElement field in fields)
         {
             var info = field.Current;
-            if (!info.IsEnabled || info.IsOffscreen ||
-                !field.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern))
-                continue;
-            var value = (ValuePattern)pattern;
-            var current = value.Current;
-            if (current.IsReadOnly || (current.Value != originalName && current.Value != originalStem))
-                continue;
-            if (info.HasKeyboardFocus) focused = value;
-            writable.Add(value);
+            if (info.HasKeyboardFocus && info.IsEnabled && !info.IsOffscreen)
+                return info.Name;
         }
-        return focused ?? (writable.Count == 1 ? writable[0] : null);
+        return null;
+    }
+
+    public static void TypeFileName(IntPtr dialog, string originalName, string originalStem, string value)
+    {
+        var current = FocusedSaveFileName(dialog);
+        if (current != originalName && current != originalStem)
+            throw new InvalidOperationException("The native file-name editor lost focus.");
+        foreach (char character in value)
+            if (!((character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') ||
+                character == ' ' || character == '.'))
+                throw new ArgumentException("The synthetic filename must contain only ASCII letters, spaces, and periods.");
+        Key(dialog, 0x41, 0x11);
+        foreach (char character in value)
+        {
+            int key = character == ' ' ? 0x20 : character == '.' ? 0xbe : char.ToUpperInvariant(character);
+            Key(dialog, key, 0, char.IsUpper(character));
+        }
     }
 
     public static string DescribeValueControls(IntPtr dialog)
@@ -485,10 +496,6 @@ function Open-NativeRename {
     }
 }
 
-function Name-Field([IntPtr]$Dialog) {
-    [ArchiveMenuDesktop]::FileNameField($Dialog, $originalName, $originalStem)
-}
-
 try {
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
@@ -521,10 +528,14 @@ try {
 
     $report.stage = 'rename'
     $dialog = Open-NativeRename
-    $field = Wait-For 'the editable archive filename' { Name-Field $dialog }
-    $report.initial_file_name = $field.Current.Value
-    $field.SetValue($newName)
-    if ($field.Current.Value -cne $newName) { throw 'The picker did not accept the requested name.' }
+    $report.initial_file_name = Wait-For 'the focused editor with the current archive filename' {
+        $observed = [ArchiveMenuDesktop]::FocusedSaveFileName($dialog)
+        if ($observed -cin @($originalName, $originalStem)) { $observed }
+    }
+    [ArchiveMenuDesktop]::TypeFileName($dialog, $originalName, $originalStem, $newName)
+    $null = Wait-For 'the exact new name in the native chooser' {
+        [ArchiveMenuDesktop]::FocusedSaveFileName($dialog) -ceq $newName
+    }
     Capture-Window $dialog '03-new-archive-name'
     [ArchiveMenuDesktop]::Key($dialog, 0x0D, 0)
     $null = Wait-For 'the renamed archive reopens in the same archive workspace' {
