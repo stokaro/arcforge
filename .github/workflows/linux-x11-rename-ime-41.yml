@@ -24,7 +24,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev \
             libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
-            libgtk-4-dev libadwaita-1-dev ibus ibus-mozc python3-pyatspi xvfb xauth xdotool \
+            libgtk-4-dev libadwaita-1-dev ibus ibus-mozc python3-pyatspi python3-xlib xvfb xauth xdotool \
             openbox imagemagick dbus-x11 libglib2.0-bin
           rustup toolchain install 1.100.1 --profile minimal
       - name: Build the native workspace

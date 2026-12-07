@@ -10,6 +10,7 @@ from zipfile import ZipFile, ZipInfo
 
 from gi.repository import GLib
 import pyatspi
+from Xlib import X, display, error
 
 
 def run(*arguments):
@@ -62,6 +63,24 @@ def click(node):
 
 def keys(*names):
     run("xdotool", "key", "--clearmodifiers", "--delay", "130", *names)
+
+
+def mapped_popup_windows():
+    connection = display.Display()
+    try:
+        windows = set()
+        for window in connection.screen().root.query_tree().children:
+            try:
+                geometry = window.get_geometry()
+                if (window.get_attributes().map_state == X.IsViewable
+                        and 60 <= geometry.width <= 500 and 20 <= geometry.height <= 400):
+                    windows.add(window.id)
+            except error.BadWindow:
+                # The input method can destroy the popup between the two requests.
+                continue
+        return windows
+    finally:
+        connection.close()
 
 
 def main(executable, output, source):
@@ -117,12 +136,17 @@ def main(executable, output, source):
             wait("Mozc registration in IBus", lambda: "mozc-jp" in run("ibus", "list-engine"))
             run("ibus", "engine", "mozc-jp")
             wait("Mozc as active engine", lambda: run("ibus", "engine") == "mozc-jp")
+            before = mapped_popup_windows()
             compose("first composition")
+            popups = wait("the mapped native candidate popup", lambda: mapped_popup_windows() - before or None)
             capture("01-pending-candidate")
 
             click(wait("other.txt", lambda: named(pid, "other.txt")))
             wait("preserved notes.txt after click-away",
                  lambda: focused_text(pid) is None and named(pid, "notes.txt"))
+            report["stage"] = "dismiss the candidate"
+            wait("the native candidate popup to close without further input",
+                 lambda: popups.isdisjoint(mapped_popup_windows()))
             capture("02-click-away")
             open_rename(wait("notes.txt again", lambda: named(pid, "notes.txt")))
             compose("second composition")
@@ -135,7 +159,7 @@ def main(executable, output, source):
             capture("04-staged-name")
             if archive.read_bytes() != original:
                 raise RuntimeError("Inline rename changed the source ZIP")
-            report.update(status="passed", click_away_preserved_original_name=True,
+            report.update(status="passed", click_away_preserved_original_name=True, popup_dismissed=True,
                           staged_name="かな.txt", archive_unchanged=True)
         finally:
             try:
