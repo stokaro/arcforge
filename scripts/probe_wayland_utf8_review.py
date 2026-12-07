@@ -40,7 +40,10 @@ def run():
     fixture = OUTPUT / ARCHIVE
     create_fixture(fixture)
     original = hashlib.sha256(fixture.read_bytes()).hexdigest()
-    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(profile), "WAYLAND_DEBUG": "client"}
+    scratch = OUTPUT / "temp"
+    scratch.mkdir()
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(profile), "TMPDIR": str(scratch),
+           "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
     trace = OUTPUT / "wayland-client.log"
     desktop = pyatspi.Registry.getDesktop(0)
@@ -172,10 +175,13 @@ def run():
             helper_pids = {active_helper(app, name) for name in
                            ("arcforge-alert-kde", "arcforge-alert-gtk")}
             for program in desktop:
-                if program.get_process_id() in helper_pids and showing(program, "Save this ZIP copy?"):
-                    button = showing(program, "Save Copy", "push button")
-                    if button and button.getState().contains(pyatspi.STATE_ENABLED):
-                        return button
+                if program.get_process_id() not in helper_pids or not showing(program, "Save this ZIP copy?"):
+                    continue
+                detail = next((node for node in walk(program) if node.name
+                               and node.name.startswith(f"Destination\n{destination}\n")), None)
+                if detail is not None:
+                    return (showing(program, "Save Copy", "push button")
+                            or showing(program, "Save Copy", "button"))
             return None
 
         destination = OUTPUT / SAVE_NAME
