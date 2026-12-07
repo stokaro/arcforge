@@ -13,6 +13,9 @@ the sheet lists every item in the way with a choice per row.
 
 ![The list of existing items on macOS 26](macos-26-aarch64-apple-darwin/02-extract-existing-items-list.png)
 
+The [per-file action menu gallery](conflict-menu/README.md) shows the native
+choices on macOS and Windows and the in-window menu on Linux.
+
 ## Capture details
 
 The macOS and Linux images came from [native CI run 46235041272](https://github.com/stokaro/arcforge/actions/runs/46235041272), which
