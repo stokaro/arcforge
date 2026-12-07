@@ -235,21 +235,31 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
         _ = TISSelectInputSource(original)
         if needsEnable { _ = TISDisableInputSource(selected) }
     }
-    try require(TISSelectInputSource(selected) == noErr, "Could not select Japanese Romaji input")
-    pause(0.5)
-    try require(currentSource().flatMap(sourceID) == selectedID, "The selected input source did not change")
-
-    func beginComposition() throws -> String {
+    func openNameEditor() throws {
         try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
                     "ArcForge lost the keyboard")
         click(try point(waitForElement(ax, named: "notes.txt")))
         press(36) // Return opens the inline rename field on macOS.
         _ = try waitForRename(ax) { $0 == "notes.txt" }
-        for key in [40, 0, 45, 0] { press(CGKeyCode(key)) } // kana
+    }
+
+    func composeKana() throws -> String {
+        for key in [40, 0, 45, 0] { press(CGKeyCode(key)) }
         return try waitForRename(ax, condition: containsJapanese)
     }
 
-    let pending = try beginComposition()
+    try openNameEditor()
+    let selectionStatus = TISSelectInputSource(selected)
+    pause(0.5)
+    if currentSource().flatMap(sourceID) != selectedID {
+        // Use the system input-source shortcut with the actual name field focused.
+        press(49, flags: .maskControl)
+        pause(0.5)
+    }
+    try require(currentSource().flatMap(sourceID) == selectedID,
+                "Japanese Romaji source did not activate (TIS status \(selectionStatus), current \(currentSource().flatMap(sourceID) ?? "none"))")
+
+    let pending = try composeKana()
     try capture(output.appendingPathComponent("01-pending-candidate.png"), frame: frame)
     click(try point(waitForElement(ax, named: "other.txt")))
     _ = try waitForElement(ax, named: "notes.txt")
@@ -257,7 +267,8 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
                 "The unfinished candidate did not leave the workspace")
     try capture(output.appendingPathComponent("02-click-away.png"), frame: frame)
 
-    _ = try beginComposition()
+    try openNameEditor()
+    _ = try composeKana()
     press(36)
     let committed = try waitForRename(ax, condition: containsJapanese)
     try capture(output.appendingPathComponent("03-confirmed-candidate.png"), frame: frame)
