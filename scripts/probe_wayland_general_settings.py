@@ -83,7 +83,8 @@ def catalog_scrollbar(frame):
     # catalog client. Its thumb is vertically continuous across this row.
     left = int(heading["left"]) + 600 * SCALE
     width = 30 * SCALE
-    crop = f"{width}x9+{left}+{y - 4}"
+    # Sample lower down the grip, away from the composed pointer image.
+    crop = f"{width}x9+{left}+{y + 24 * SCALE - 4}"
     pixels = subprocess.check_output(["convert", str(frame), "-crop", crop, "+repage",
                                       "-colorspace", "gray", "-depth", "8", "gray:-"], timeout=6)
     if len(pixels) != width * 9:
@@ -103,7 +104,12 @@ def catalog_scrollbar(frame):
     if not spans:
         raise AssertionError("The catalog scrollbar thumb was not visible")
     begin, end = max(spans, key=lambda span: span[1] - span[0])
-    return left + (begin + end) // 2, y
+    center = (begin + end) // 2
+    if end - begin <= 3 * SCALE:
+        # The idle line is anchored to the edge of the expanded region.
+        # Approach the control on its content side to engage the full grip.
+        center -= 4 * SCALE
+    return left + center, y
 
 
 def run():
