@@ -467,8 +467,8 @@ function Folder-Order([bool]$FolderFirst) {
     $folderY -ne $guideY -and ($folderY -lt $guideY) -eq $FolderFirst
 }
 
-function Open-Reset {
-    $settingsWindow = Open-Settings
+function Open-Reset([IntPtr]$SettingsWindow = [IntPtr]::Zero) {
+    if ($SettingsWindow -eq [IntPtr]::Zero) { $SettingsWindow = Open-Settings }
     $reset = Wait-For 'the Reset Workspace Settings command' {
         Visible-Control $settingsWindow 'Reset Workspace Settings' $button
     }
@@ -520,11 +520,13 @@ try {
     Click-Visible $settingsWindow $automatic
     $report.steps.filename_review_cancel_kept_choice = $true
 
-    [ArchiveMenuDesktop]::Key($settingsWindow, 0x1b, 0)
-    Await-Workspace
+    $null = Wait-For 'the fallback list to close while Settings keeps focus' {
+        ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $settingsWindow) -and
+            -not (Visible-Control $settingsWindow 'Automatic (use filename evidence)')
+    }
 
     $report.stage = 'reset-cancel'
-    $alert = Open-Reset
+    $alert = Open-Reset $settingsWindow
     Capture-Window $alert '04-reset-confirmation'
     [ArchiveMenuDesktop]::Key($alert, 0x1b, 0)
     Await-Workspace
