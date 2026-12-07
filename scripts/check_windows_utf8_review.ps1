@@ -482,6 +482,22 @@ function Save-Copy {
     if ($value.Current.Value -ne $Destination) { throw 'The Save As dialog did not retain the chosen path.' }
     $button = Find-Control $dialog 'Save'
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $review = Wait-For 'the owned ZIP copy confirmation after Save As' {
+        $active = [ArchiveMenuDesktop]::GetForegroundWindow()
+        if ($active -ne $workspace -and [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace) -and
+            (Find-Control $active 'Save this ZIP copy?')) { $active }
+    }
+    if (Test-Path -LiteralPath $Destination) { throw 'The copy was written before confirmation.' }
+    Check-Original
+    [ArchiveMenuDesktop]::Capture($review, (Join-Path $Output '06-save-review.png'))
+    $reviewRoot = $automation::FromHandle($review)
+    $accept = $reviewRoot.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '100'))
+    if (-not $accept -or $accept.Current.ControlType -ne $types::Button -or
+        ($accept.Current.Name -replace '&', '') -ne 'Save Copy') {
+        throw 'The ZIP copy confirmation did not expose Save Copy.'
+    }
+    $accept.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Wait-For 'the saved copy reopened in the original window' {
         $app = $automation::FromHandle($workspace)
         (Test-Path -LiteralPath $Destination -PathType Leaf) -and
@@ -534,7 +550,7 @@ try {
     Save-Copy
     Check-Original
     [ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
-    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '06-saved-copy.png'))
+    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '07-saved-copy.png'))
     $report.steps.saved_copy_through_native_picker = $true
     $report.steps.source_unchanged = $true
     $report.stage = 'completed'
