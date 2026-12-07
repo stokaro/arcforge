@@ -437,7 +437,7 @@ fn option_checkbox(
     control
 }
 
-fn accessibility_label(view: &NSView, label: &str) {
+pub(super) fn accessibility_label(view: &NSView, label: &str) {
     let label = NSString::from_str(label);
     // SAFETY: The supplied views implement the AppKit accessibility label setter.
     unsafe {

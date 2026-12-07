@@ -466,6 +466,65 @@ pub struct ExtractionForm<'a> {
     pub can_continue: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionConflictChoice {
+    Replace,
+    KeepNewer,
+    KeepBoth,
+    Skip,
+    Merge,
+}
+
+impl ExtractionConflictChoice {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Replace => "Replace",
+            Self::KeepNewer => "Replace if newer",
+            Self::KeepBoth => "Keep both",
+            Self::Skip => "Skip",
+            Self::Merge => "Merge",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionConflictIntent {
+    Choose {
+        row: usize,
+        choice: ExtractionConflictChoice,
+    },
+    ApplyToAll(ExtractionConflictChoice),
+    Back,
+    Cancel,
+    Continue,
+}
+
+pub struct ExtractionConflictRow {
+    pub path: String,
+    pub existing: &'static str,
+    pub allowed: Vec<ExtractionConflictChoice>,
+    pub choice: Option<ExtractionConflictChoice>,
+}
+
+pub struct ExtractionConflictRows {
+    pub serial: u64,
+    pub revision: u64,
+    pub count: usize,
+    pub row: Box<dyn Fn(usize) -> Option<ExtractionConflictRow>>,
+}
+
+pub struct ExtractionConflictForm<'a> {
+    pub heading: &'a str,
+    pub destination: &'a str,
+    pub summary: &'a str,
+    pub notice: &'a str,
+    pub chosen: &'a str,
+    pub action: &'a str,
+    pub can_continue: bool,
+    pub bulk: [bool; 3],
+    pub rows: ExtractionConflictRows,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -517,6 +576,10 @@ pub enum Command {
     ExtractionForm {
         serial: u64,
         action: ExtractionFormAction,
+    },
+    ExtractionConflict {
+        serial: u64,
+        intent: ExtractionConflictIntent,
     },
     ConvertFilenamesToUtf8,
     ExportArchiveCsv,

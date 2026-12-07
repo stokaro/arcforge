@@ -833,6 +833,7 @@ impl NativeShell {
                         workspace.set_native_toolbar_attached(true);
                         workspace.set_native_filename_review_attached(true);
                         workspace.set_native_extraction_form_attached(true);
+                        workspace.set_native_extraction_conflicts_attached(true);
                         const DISCLOSURE_PIXELS: u16 = 32;
                         if let Some(icons) =
                             arcforge_platform_macos::disclosure_icons(DISCLOSURE_PIXELS)
@@ -881,6 +882,13 @@ impl NativeShell {
                             );
                         }
 
+                        arcforge_platform_macos::Command::ExtractionConflict { serial, intent } => {
+                            workspace.answer_native_extraction_conflict(
+                                serial,
+                                extraction_conflict_action(intent),
+                                context,
+                            );
+                        }
                         arcforge_platform_macos::Command::ExtractionForm { serial, action } => {
                             if let Some(action) = extraction_form_action(action) {
                                 workspace.answer_native_extraction_form(serial, action, context);
@@ -1084,8 +1092,10 @@ impl NativeShell {
         };
         let Some(view) = workspace.native_extraction_form() else {
             shell.update_extraction_form(None);
+            sync_extraction_conflicts(shell, workspace);
             return;
         };
+        shell.update_extraction_conflicts(None);
         let policies: Vec<_> = view
             .policies
             .iter()
@@ -1429,6 +1439,23 @@ impl NativeShell {
         })
     }
 
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn extraction_conflict_window_ids(&self) -> Option<(u32, u32)> {
+        let (sheet, parent) = self.inner.as_ref()?.extraction_conflict_window_numbers()?;
+        let ids = (u32::try_from(sheet).ok()?, u32::try_from(parent).ok()?);
+        (ids.0 != 0 && ids.1 != 0).then_some(ids)
+    }
+
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn capture_choose_extraction_conflict(&self, row: usize) -> bool {
+        self.inner.as_ref().is_some_and(|shell| {
+            shell.capture_choose_extraction_conflict(
+                row,
+                arcforge_platform_macos::ExtractionConflictChoice::KeepBoth,
+            )
+        })
+    }
+
     #[cfg(feature = "native-capture")]
     pub(crate) fn filename_review_window_id(&self) -> Option<u32> {
         #[cfg(target_os = "macos")]
@@ -1728,6 +1755,107 @@ fn native_filename_review_action(
 }
 
 #[cfg(target_os = "macos")]
+fn extraction_conflict_choice(
+    choice: arcforge_platform_macos::ExtractionConflictChoice,
+) -> arcforge_core::archive::ConflictChoice {
+    use arcforge_core::archive::ConflictChoice as Shared;
+    use arcforge_platform_macos::ExtractionConflictChoice as Native;
+    match choice {
+        Native::Replace => Shared::Replace,
+        Native::KeepNewer => Shared::KeepNewer,
+        Native::KeepBoth => Shared::KeepBoth,
+        Native::Skip => Shared::Skip,
+        Native::Merge => Shared::Merge,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn native_extraction_conflict_choice(
+    choice: arcforge_core::archive::ConflictChoice,
+) -> Option<arcforge_platform_macos::ExtractionConflictChoice> {
+    use arcforge_core::archive::ConflictChoice as Shared;
+    use arcforge_platform_macos::ExtractionConflictChoice as Native;
+    Some(match choice {
+        Shared::Replace => Native::Replace,
+        Shared::KeepNewer => Native::KeepNewer,
+        Shared::KeepBoth => Native::KeepBoth,
+        Shared::Skip => Native::Skip,
+        Shared::Merge => Native::Merge,
+        Shared::Stop => return None,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn extraction_conflict_action(
+    intent: arcforge_platform_macos::ExtractionConflictIntent,
+) -> arcforge_ui_egui::ExtractionConflictAction {
+    use arcforge_platform_macos::ExtractionConflictIntent as Native;
+    use arcforge_ui_egui::ExtractionConflictAction as Shared;
+    match intent {
+        Native::Choose { row, choice } => Shared::Choose {
+            row,
+            choice: extraction_conflict_choice(choice),
+        },
+        Native::ApplyToAll(choice) => Shared::ApplyToAll(extraction_conflict_choice(choice)),
+        Native::Back => Shared::Back,
+        Native::Cancel => Shared::Cancel,
+        Native::Continue => Shared::Continue,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sync_extraction_conflicts(
+    shell: &arcforge_platform_macos::NativeShell,
+    workspace: &ArchiveWorkspace,
+) {
+    use arcforge_core::archive::ConflictChoice;
+    use arcforge_platform_macos::{
+        ExtractionConflictForm, ExtractionConflictRow, ExtractionConflictRows,
+    };
+    let Some(review) = workspace.native_extraction_conflicts() else {
+        shell.update_extraction_conflicts(None);
+        return;
+    };
+    let count = review.rows.count;
+    let chosen = format!("{} of {count} chosen", review.chosen);
+    let bulk = [
+        ConflictChoice::Replace,
+        ConflictChoice::KeepBoth,
+        ConflictChoice::Skip,
+    ]
+    .map(|choice| review.apply_to_all.contains(&choice));
+    let view = review.rows;
+    let rows = ExtractionConflictRows {
+        serial: view.serial,
+        revision: view.revision,
+        count,
+        row: Box::new(move |index| {
+            view.row(index).map(|row| ExtractionConflictRow {
+                path: row.path,
+                existing: row.existing,
+                allowed: row
+                    .allowed
+                    .iter()
+                    .filter_map(|&choice| native_extraction_conflict_choice(choice))
+                    .collect(),
+                choice: row.choice.and_then(native_extraction_conflict_choice),
+            })
+        }),
+    };
+    shell.update_extraction_conflicts(Some(ExtractionConflictForm {
+        heading: &review.heading,
+        destination: &review.destination,
+        summary: &review.summary,
+        notice: &review.notice,
+        chosen: &chosen,
+        action: review.action,
+        can_continue: review.can_continue,
+        bulk,
+        rows,
+    }));
+}
+
+#[cfg(target_os = "macos")]
 fn sync_filename_review(
     shell: &arcforge_platform_macos::NativeShell,
     workspace: &ArchiveWorkspace,
@@ -1792,6 +1920,7 @@ fn workspace_command(
         | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
         | Native::ExtractionForm { .. }
+        | Native::ExtractionConflict { .. }
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
         | Native::ConfirmedSettingsReset => return None,

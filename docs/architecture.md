@@ -50,6 +50,11 @@ the current draft. The desktop dismisses the options before it presents the
 folder picker, password prompt, or extraction confirmation for that window.
 On Windows, the dialog thread reports edits to the workspace. Its default action
 waits for validation of the latest edit. The Linux workspace draws the form.
+When a destination conflict needs a choice, the macOS window presents a second
+AppKit sheet with a native table. The user selects a row and chooses its action
+from the native popup. The table reads a shared immutable preview on demand.
+Only the current review can apply choices or resume extraction. Back releases
+the held worker and returns to the destination options.
 
 Settings that persist between launches live in `arcforge_core::settings`: a versioned, bounded JSON object in the user configuration folder. Saving reads the current file, changes its keys and replaces the file in one rename, so keys and schema versions from a newer version and changes from another window are kept; a file that cannot be read is never overwritten. The desktop saves on a thread of its own, collapsing quick changes into the newest. The settings include appearance, hidden files and custom places in Favorites, pane visibility and preferred widths, and the list view. Windows and Linux also save the window size, toolbar visibility, and toolbar layout. Toolbar visibility is saved independently of individual button settings. macOS keeps the window frame and toolbar configuration with AppKit's autosave in the user defaults. Native Favorite paths use a platform-tagged, reversible representation separate from their display labels; a settings file copied to another OS ignores only the foreign paths. **Reset Workspace Settings** asks in the platform alert and removes only keys this version owns. `ARCFORGE_PORTABLE_HOME` selects an explicit absolute portable settings directory; an invalid relative value disables persistence instead of falling back to the user profile. egui applies a chosen appearance to the window through winit (`NSWindow.appearance` on macOS, the dark title bar on Windows). The desktop entry point adds what winit leaves out: the Linux portal's color scheme as egui's system theme, and the Win32 menu appearance.
 

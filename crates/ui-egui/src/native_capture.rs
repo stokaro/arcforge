@@ -3770,6 +3770,19 @@ impl ArchiveWorkspace {
         self.prepare_staged_changes_capture(context)
     }
 
+    /// The AppKit observer chooses Keep Both through the native popup.
+    #[cfg(target_os = "macos")]
+    pub fn capture_extraction_conflict_row(&self) -> Option<usize> {
+        let super::ExtractionState::Conflicts(conflicts) = &self.extraction.state else {
+            return None;
+        };
+        if !self.native_extraction_conflicts_attached || conflicts.has_choices() {
+            return None;
+        }
+        let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+        (0..conflicts.rows.len()).find(|&row| conflicts.item(row).path == moved)
+    }
+
     /// Scenes 35 and 36 continue from New Folder. Scene 35 ends the name
     /// editor, selects `MOVE_TARGET` and opens the extraction sheet for a
     /// folder next to the fixture that already holds two of its files, so the
@@ -3827,6 +3840,9 @@ impl ArchiveWorkspace {
                 }
                 ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),
                 ExtractionState::Conflicts(conflicts) if !conflicts.has_choices() => {
+                    if self.native_extraction_conflicts_attached {
+                        return Ok(None);
+                    }
                     let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
                     let row = (0..conflicts.rows.len())
                         .find(|row| conflicts.item(*row).path == moved)
@@ -3840,8 +3856,9 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        let native_options = scene == Scene::ExtractOptions && self.native_extraction_form_attached;
-        if !native_options && !self.extraction_sheet_settled(context) {
+        let native_sheet = (scene == Scene::ExtractOptions && self.native_extraction_form_attached)
+            || (scene == Scene::ExtractConflicts && self.native_extraction_conflicts_attached);
+        if !native_sheet && !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
         let (state, conflicts, chosen) = match &self.extraction.state {

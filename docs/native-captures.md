@@ -307,7 +307,8 @@ shows the proposed Directly in placement with its conflict choices. On macOS,
 the observer checks the AppKit sheet and its parent, then captures their
 window composite without other applications' windows. Scene 36 activates
 Continue in that sheet and accepts the native Extract confirmation on the same
-archive window. On Windows, the observer verifies native combo boxes and buttons,
+archive window. It selects the README in the native conflict table and invokes
+its Keep both action through the AppKit popup. On Windows, the observer verifies native combo boxes and buttons,
 switches placement, checks that an invalid folder name disables Continue, and
 restores the original placement before capturing and accepting the dialog. It
 then confirms Extract in the owned TaskDialog. Linux advances the workspace

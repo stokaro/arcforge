@@ -802,6 +802,75 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
 }
 
 #[test]
+fn native_conflict_review_retains_its_rows_and_rejects_an_older_review_answer() {
+    use ExtractionConflictAction as Action;
+
+    let fixture = archive(&[(b"Project/a.txt", b"new a"), (b"Project/b.txt", b"new b")]);
+    let original = fs::read(&fixture.path).unwrap();
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    let a = out.join("Project/a.txt");
+    let b = out.join("Project/b.txt");
+    fs::write(&a, b"old a").unwrap();
+    fs::write(&b, b"old b").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    extract(&mut workspace, &context);
+
+    let review = workspace.native_extraction_conflicts().unwrap();
+    let serial = review.rows.serial;
+    let initial_request = workspace.request;
+    assert_eq!(review.rows.count, 2);
+    assert_eq!(review.rows.row(0).unwrap().path, "Project/a.txt");
+    assert!(review.rows.row(2).is_none());
+    assert_eq!(review.rows.row(0).unwrap().choice, None);
+    assert!(!review.can_continue);
+    assert!(!frame(&mut workspace).contains("Choose what to do with each one"));
+
+    workspace.answer_native_extraction_conflict(serial, Action::Continue, &context);
+    workspace.answer_native_extraction_conflict(
+        serial,
+        Action::ApplyToAll(ConflictChoice::KeepBoth),
+        &context,
+    );
+    let edited = workspace.native_extraction_conflicts().unwrap();
+    assert_eq!(edited.chosen, 2);
+    assert!(edited.can_continue);
+    assert_eq!(
+        edited.rows.row(1).unwrap().choice,
+        Some(ConflictChoice::KeepBoth)
+    );
+    assert_eq!(
+        review.rows.row(1).unwrap().choice,
+        Some(ConflictChoice::KeepBoth)
+    );
+    assert_ne!(edited.rows.revision, review.rows.revision);
+
+    workspace.answer_native_extraction_conflict(serial, Action::Back, &context);
+    extract(&mut workspace, &context);
+    // A held extraction can reuse the worker request when the review changes.
+    let active_request = std::mem::replace(&mut workspace.request, initial_request);
+    let current = workspace.native_extraction_conflicts().unwrap();
+    assert_ne!(current.rows.serial, serial);
+    workspace.answer_native_extraction_conflict(serial, Action::Cancel, &context);
+    workspace.answer_native_extraction_conflict(
+        serial,
+        Action::ApplyToAll(ConflictChoice::Replace),
+        &context,
+    );
+    assert_eq!(workspace.native_extraction_conflicts().unwrap().chosen, 0);
+    workspace.request = active_request;
+    workspace.answer_native_extraction_conflict(current.rows.serial, Action::Cancel, &context);
+    assert!(workspace.native_extraction_conflicts().is_none());
+    assert_eq!(fs::read(a).unwrap(), b"old a");
+    assert_eq!(fs::read(b).unwrap(), b"old b");
+    assert_eq!(fs::read_dir(out.join("Project")).unwrap().count(), 2);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
 fn existing_items_are_listed_and_nothing_is_written_until_each_has_a_choice() {
     let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
     let out = folder(&fixture);

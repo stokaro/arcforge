@@ -41,6 +41,7 @@ use crate::{
 };
 
 mod alert;
+mod extraction_conflicts;
 mod extraction_form;
 mod file_icons;
 mod filename_review;
@@ -692,6 +693,7 @@ struct TargetIvars {
     settings: OnceCell<settings::SettingsPanel>,
     filename_review: OnceCell<filename_review::FilenameReviewSheet>,
     extraction_form: OnceCell<extraction_form::ExtractionSheet>,
+    extraction_conflicts: OnceCell<extraction_conflicts::ConflictSheet>,
     open_path: RefCell<Option<open_path::OpenPathPrompt>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
@@ -769,22 +771,35 @@ define_class!(
 
     unsafe impl NSTableViewDataSource for ShellTarget {
         #[unsafe(method(numberOfRowsInTableView:))]
-        fn filename_row_count(&self, _table: &NSTableView) -> isize {
+        fn review_row_count(&self, table: &NSTableView) -> isize {
+            if let Some(sheet) = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.owns_table(table)) {
+                return sheet.row_count();
+            }
             self.ivars().filename_review.get().map_or(0, filename_review::FilenameReviewSheet::row_count)
         }
     }
 
     unsafe impl NSTableViewDelegate for ShellTarget {
         #[unsafe(method_id(tableView:viewForTableColumn:row:))]
-        fn filename_path_cell(&self, _table: &NSTableView, column: Option<&NSTableColumn>, row: isize) -> Option<Retained<NSView>> {
-            column.and_then(|column| {
-                let proposed = column.identifier().to_string() == "Proposed Path";
-                self.ivars().filename_review.get().and_then(|review| review.path_cell(row, proposed))
-            })
+        fn review_path_cell(&self, table: &NSTableView, column: Option<&NSTableColumn>, row: isize) -> Option<Retained<NSView>> {
+            if let Some(sheet) = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.owns_table(table)) {
+                column.and_then(|column| sheet.cell(column, row))
+            } else {
+                column.and_then(|column| {
+                    let proposed = column.identifier().to_string() == "Proposed Path";
+                    self.ivars().filename_review.get().and_then(|review| review.path_cell(row, proposed))
+                })
+            }
         }
 
         #[unsafe(method(tableViewSelectionDidChange:))]
-        fn filename_selection_changed(&self, _notification: &NSNotification) {
+        fn review_selection_changed(&self, notification: &NSNotification) {
+            if let Some(table) = notification.object().as_deref().and_then(|object| object.downcast_ref::<NSTableView>())
+                && let Some(sheet) = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.owns_table(table))
+            {
+                sheet.update_action();
+                return;
+            }
             if let Some(review) = self.ivars().filename_review.get() {
                 review.update_details();
             }
@@ -831,9 +846,13 @@ define_class!(
                     return;
                 }
             }
-            if let Some(sheet) = self.ivars().extraction_form.get().filter(|sheet| sheet.is_key()) {
+            let conflict_sheet = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.is_key());
+            let options_sheet = self.ivars().extraction_form.get().filter(|sheet| sheet.is_key());
+            if conflict_sheet.is_some() || options_sheet.is_some() {
                 if matches!(action, Action::Close) {
-                    if let Some(command) = sheet.cancel_command() {
+                    let cancel = conflict_sheet.and_then(extraction_conflicts::ConflictSheet::cancel_command)
+                        .or_else(|| options_sheet.and_then(extraction_form::ExtractionSheet::cancel_command));
+                    if let Some(command) = cancel {
                         self.enqueue(command);
                     }
                 } else if let Some(selector) = action.edit_selector() {
@@ -1105,6 +1124,21 @@ define_class!(
             }
         }
 
+        // SAFETY: Targets are the matching native button and popup controls in the conflict sheet.
+        #[unsafe(method(extractConflictChoice:))]
+        fn change_extraction_conflict_choice(&self, sender: &NSPopUpButton) {
+            if let Some(command) = self.ivars().extraction_conflicts.get().and_then(|sheet| sheet.changed_choice(sender)) {
+                self.enqueue(command);
+            }
+        }
+
+        #[unsafe(method(extractConflictButton:))]
+        fn run_extraction_conflict_button(&self, sender: &NSButton) {
+            if let Some(command) = self.ivars().extraction_conflicts.get().and_then(|sheet| sheet.pressed(sender)) {
+                self.enqueue(command);
+            }
+        }
+
         #[unsafe(method(showSettingsCommands:))]
         fn show_settings_commands(&self, _sender: &NSControl) {
             self.enqueue(Command::SettingsCommandAvailability);
@@ -1126,6 +1160,7 @@ impl ShellTarget {
             settings: OnceCell::new(),
             filename_review: OnceCell::new(),
             extraction_form: OnceCell::new(),
+            extraction_conflicts: OnceCell::new(),
             open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
@@ -2850,6 +2885,39 @@ impl NativeShell {
             .is_some_and(|sheet| sheet.capture_continue(window_number))
     }
 
+    pub fn update_extraction_conflicts(&self, form: Option<crate::ExtractionConflictForm<'_>>) {
+        let sheet = &self.target.ivars().extraction_conflicts;
+        if let Some(form) = form {
+            sheet
+                .get_or_init(|| extraction_conflicts::ConflictSheet::new(&self.target))
+                .update(&self.window, form);
+        } else if let Some(sheet) = sheet.get() {
+            sheet.dismiss();
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn extraction_conflict_window_numbers(&self) -> Option<(isize, isize)> {
+        self.target
+            .ivars()
+            .extraction_conflicts
+            .get()?
+            .window_numbers()
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn capture_choose_extraction_conflict(
+        &self,
+        row: usize,
+        choice: crate::ExtractionConflictChoice,
+    ) -> bool {
+        self.target
+            .ivars()
+            .extraction_conflicts
+            .get()
+            .is_some_and(|sheet| sheet.capture_choice(row, choice))
+    }
+
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {
         let sheet = &self.target.ivars().filename_review;
         if let Some(form) = form {
@@ -2980,7 +3048,13 @@ impl NativeShell {
                 .ivars()
                 .extraction_form
                 .get()
-                .is_some_and(extraction_form::ExtractionSheet::is_visible);
+                .is_some_and(extraction_form::ExtractionSheet::is_visible)
+                || self
+                    .target
+                    .ivars()
+                    .extraction_conflicts
+                    .get()
+                    .is_some_and(extraction_conflicts::ConflictSheet::is_visible);
             let closes_extraction_form = extraction_form_active && matches!(action, Action::Close);
             let edits_text = action.edit_selector().is_some();
             item.setEnabled(
@@ -3558,6 +3632,12 @@ impl NativeShell {
                 .extraction_form
                 .get()
                 .is_some_and(|form| form.owns(&sheet))
+            || self
+                .target
+                .ivars()
+                .extraction_conflicts
+                .get()
+                .is_some_and(|form| form.owns_window(&sheet))
         {
             return None;
         }
@@ -3694,6 +3774,7 @@ impl Drop for NativeShell {
             unsafe { NSEvent::removeMonitor(&monitor) };
         }
         self.update_extraction_form(None);
+        self.update_extraction_conflicts(None);
         self.update_filename_review(None);
         let open_path_window = self
             .target

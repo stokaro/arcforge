@@ -494,6 +494,8 @@ impl Session {
         let filename_review_window_id = shell.filename_review_window_id();
         #[cfg(target_os = "macos")]
         let extraction_form_window_ids = shell.extraction_form_window_ids();
+        #[cfg(target_os = "macos")]
+        let extraction_conflict_window_ids = shell.extraction_conflict_window_ids();
         #[cfg(windows)]
         let extraction_form_window_ids = shell.windows_extraction_form_ids();
         if matches!(self.phase, Phase::Finished) {
@@ -754,7 +756,16 @@ impl Session {
                     context.request_repaint_after(Duration::from_millis(25));
                     return;
                 }
-                ExtractionReplay::Confirmed { .. } => {}
+                ExtractionReplay::Confirmed { .. } => {
+                    if let Some((_, parent)) = extraction_conflict_window_ids
+                        && Some(parent) == native_window_id
+                        && let Some(row) = workspace.capture_extraction_conflict_row()
+                    {
+                        shell.capture_choose_extraction_conflict(row);
+                        context.request_repaint_after(Duration::from_millis(25));
+                        return;
+                    }
+                }
             }
         }
         let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
@@ -1122,6 +1133,11 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
+        #[cfg(target_os = "macos")]
+        if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         match &self.phase {
             Phase::Preparing => {
                 self.phase = Phase::AwaitingPaint(ready);
@@ -1161,6 +1177,12 @@ impl Session {
                         "options_window_id": options_window,
                         "confirmation_window_id": alert_window,
                     });
+                    if let Some((sheet, parent)) = extraction_conflict_window_ids {
+                        metadata["native_extraction_conflicts"] = json!({
+                            "window_id": sheet,
+                            "parent_window_id": parent,
+                        });
+                    }
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
                 metadata["native_titlebar_inset_points"] =

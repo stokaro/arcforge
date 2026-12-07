@@ -321,6 +321,9 @@ impl ArchiveWorkspace {
                 .then(|| super::preferences::mac_metadata_line(self.apple_double_choice));
             self.extraction.metadata_review = Some(Review::preview(preview, mac_metadata));
         } else {
+            // A held worker can return multiple conflict lists on the same
+            // request. Give each list a separate native response identity.
+            self.extraction_conflict_serial = self.extraction_conflict_serial.wrapping_add(1);
             let conflicts = super::extract_into::Conflicts::new(preview);
             self.status = match conflicts.rows.len() {
                 0 => "Nothing in the folder needs a choice now.".into(),

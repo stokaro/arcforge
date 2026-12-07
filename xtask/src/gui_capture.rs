@@ -1111,6 +1111,9 @@ fn capture(
                         Some(("native_filename_review", "filename-review"))
                     }
                     "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
+                    "36-extract-conflicts" => {
+                        Some(("native_extraction_conflicts", "extraction-conflicts"))
+                    }
                     _ => None,
                 };
                 if cfg!(target_os = "macos")
@@ -1133,7 +1136,8 @@ fn capture(
                         )
                         .into());
                     }
-                    let mut capture = if role == "extraction-form" {
+                    let mut capture = if matches!(role, "extraction-form" | "extraction-conflicts")
+                    {
                         let parent = parent.and_then(|id| u32::try_from(id).ok());
                         let capture = capture_mac_window(
                             &mac_helper,
@@ -5720,7 +5724,7 @@ fn capture_mac_window(
         command.arg(window_id.to_string());
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
-            let flag = if scene == "35-extract-options" {
+            let flag = if matches!(scene, "35-extract-options" | "36-extract-conflicts") {
                 "--with-sheet-window"
             } else {
                 "--with-sheet"

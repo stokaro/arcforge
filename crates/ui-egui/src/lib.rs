@@ -13,6 +13,7 @@ mod disk_drop;
 mod edits;
 mod entry_views;
 mod extract_into;
+mod extraction_conflicts;
 mod extraction_form;
 mod extraction_metadata;
 mod extraction_report;
@@ -74,6 +75,10 @@ pub use desktop_settings::{
     DesktopSettingsExit, DesktopSettingsView, SettingsPage, ToolbarSetting,
 };
 pub use extract_into::ExtractionPolicy;
+pub use extraction_conflicts::{
+    ExtractionConflictAction, ExtractionConflictReview, ExtractionConflictRow,
+    ExtractionConflictRows, extraction_choice_label,
+};
 pub use extraction_form::{ExtractionFormAction, ExtractionFormPolicy, ExtractionFormView};
 pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
@@ -701,6 +706,8 @@ pub struct ArchiveWorkspace {
     native_startup_controls: [Option<(egui::Rect, bool)>; 2],
     native_filename_review_attached: bool,
     native_extraction_form_attached: bool,
+    native_extraction_conflicts_attached: bool,
+    extraction_conflict_serial: u64,
     extraction_form_serial: u64,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     system_contrast: Option<SystemContrast>,
@@ -1086,6 +1093,8 @@ impl ArchiveWorkspace {
             native_startup_controls: [None; 2],
             native_filename_review_attached: false,
             native_extraction_form_attached: false,
+            native_extraction_conflicts_attached: false,
+            extraction_conflict_serial: 0,
             extraction_form_serial: 0,
             native_workspace_colors: None,
             system_contrast: None,
@@ -5288,7 +5297,7 @@ impl ArchiveWorkspace {
                             radio: true,
                             shortcut: None,
                             command: MenuCommand::ChooseExtractionConflict {
-                                request: self.request,
+                                serial: self.extraction_conflict_serial,
                                 row,
                                 choice,
                             },
@@ -10089,8 +10098,10 @@ impl ArchiveWorkspace {
             self.run_extraction(true, context);
         }
         self.refresh_extraction_proposal();
-        if self.native_extraction_form_attached
-            && matches!(self.extraction.state, ExtractionState::Editing)
+        if (self.native_extraction_form_attached
+            && matches!(self.extraction.state, ExtractionState::Editing))
+            || (self.native_extraction_conflicts_attached
+                && matches!(self.extraction.state, ExtractionState::Conflicts(_)))
         {
             return;
         }

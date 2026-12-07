@@ -104,7 +104,7 @@ pub enum MenuCommand {
         choice: arcforge_core::archive::ConflictChoice,
     },
     ChooseExtractionConflict {
-        request: u64,
+        serial: u64,
         row: usize,
         choice: arcforge_core::archive::ConflictChoice,
     },
@@ -763,12 +763,12 @@ impl ArchiveWorkspace {
                 }
             }
             MenuCommand::ChooseExtractionConflict {
-                request,
+                serial,
                 row,
                 choice,
             } => {
                 if self.extraction.open
-                    && self.request == request
+                    && self.extraction_conflict_serial == serial
                     && let super::ExtractionState::Conflicts(conflicts) = &mut self.extraction.state
                     && row < conflicts.rows.len()
                 {
