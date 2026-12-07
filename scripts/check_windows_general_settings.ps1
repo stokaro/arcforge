@@ -446,13 +446,18 @@ function Open-NativeRename {
 
 function Name-Field([IntPtr]$Dialog) {
     $root = $automation::FromHandle($Dialog)
-    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Edit)
-    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+    $types = @([System.Windows.Automation.ControlType]::Edit, [System.Windows.Automation.ControlType]::ComboBox)
+    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)) {
+        $current = $node.Current
         $pattern = $null
-        if ($node.Current.HasKeyboardFocus -and $node.TryGetCurrentPattern(
-                [System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
-            $pattern.Current.Value -cin @($originalName, $originalStem)) { return $pattern }
+        if ($current.ControlType -notin $types -or -not $current.IsEnabled -or
+            -not $node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+            continue
+        }
+        if (-not $pattern.Current.IsReadOnly -and $pattern.Current.Value.Trim() -cin @($originalName, $originalStem)) {
+            return $pattern
+        }
     }
 }
 
