@@ -783,8 +783,9 @@ showing the command strip preserves the open search and its query.
 [Close search captures](../../screenshots/close-archive-search/README.md)
 Windows Settings uses an owned Win32 dialog with General and Toolbar tabs.
 The Windows x64 replay shows reorder, visibility, labels, and reset on the
-compact dialog. UI Automation exposes its controls as panes. The command
-list has no accessible item children in that replay. [Native Settings captures](../../screenshots/windows-native-settings/README.md)
+compact dialog. The managed UI Automation observer reports generic panes.
+A direct MSAA query exposes both tabs, the command list with all nine names,
+and the check box and push buttons. [Native Settings captures](../../screenshots/windows-native-settings/README.md)
 
 Linux uses the workspace renderer inside its separate Settings window.
 AppKit owns macOS toolbar customization. Earlier replays record customization,

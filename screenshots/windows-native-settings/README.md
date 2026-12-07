@@ -16,9 +16,13 @@ dialog. A filename fallback choice enables Recovery, and Review opens the
 filename review for the fixture. The probe uses both keyboard and pointer
 input. [Replay report](replay.json)
 
-This replay covers pointer and keyboard input. The inspected Win32 controls
-appear as generic panes in UI Automation. The command list has no accessible
-name, item children, or patterns in the report. Narrator remains unverified.
+The managed UI Automation client reports generic panes for the Settings
+controls and for the command catalog's Close button. A separate replay
+queries the same native controls through Microsoft Active Accessibility
+(MSAA). The tab control exposes General and Toolbar, the named Command order
+list exposes all nine items, and the two Settings buttons expose their
+check box and push-button roles. Narrator remains unverified.
+[Comparison report](accessibility.json) · [Original artifact](https://github.com/stokaro/arcforge/actions/runs/47784376253/artifacts/16043784663) · [Windows role reference](https://learn.microsoft.com/en-us/windows/win32/winauto/object-roles)
 
 The hosted replay builds `cargo build --locked --target x86_64-pc-windows-msvc
 -p arcforge`, prepares the pinned Windows capture driver, and runs its input
