@@ -831,10 +831,17 @@ define_class!(
                     return;
                 }
             }
-            if matches!(action, Action::Close)
-                && let Some(command) = self.ivars().extraction_form.get().and_then(extraction_form::ExtractionSheet::cancel_if_key)
-            {
-                self.enqueue(command);
+            if let Some(sheet) = self.ivars().extraction_form.get().filter(|sheet| sheet.is_key()) {
+                if matches!(action, Action::Close) {
+                    if let Some(command) = sheet.cancel_command() {
+                        self.enqueue(command);
+                    }
+                } else if let Some(selector) = action.edit_selector() {
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    // SAFETY: These are AppKit's one-sender text-editing selectors.
+                    // An unhandled selector in the sheet must not edit the archive.
+                    unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
+                }
                 return;
             }
             if matches!(action, Action::Close)
@@ -2830,8 +2837,8 @@ impl NativeShell {
     }
 
     #[cfg(feature = "native-capture")]
-    pub fn extraction_form_window_number(&self) -> Option<isize> {
-        self.target.ivars().extraction_form.get()?.window_number()
+    pub fn extraction_form_window_numbers(&self) -> Option<(isize, isize)> {
+        self.target.ivars().extraction_form.get()?.window_numbers()
     }
 
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {

@@ -271,10 +271,11 @@ impl ExtractionSheet {
         self.show_limits(false);
     }
 
-    pub(super) fn cancel_if_key(&self) -> Option<Command> {
-        if !self.panel.isKeyWindow() {
-            return None;
-        }
+    pub(super) fn is_key(&self) -> bool {
+        self.panel.isKeyWindow()
+    }
+
+    pub(super) fn cancel_command(&self) -> Option<Command> {
         self.command(Action::Cancel)
     }
 
@@ -283,8 +284,12 @@ impl ExtractionSheet {
     }
 
     #[cfg(feature = "native-capture")]
-    pub(super) fn window_number(&self) -> Option<isize> {
-        self.is_visible().then(|| self.panel.windowNumber())
+    pub(super) fn window_numbers(&self) -> Option<(isize, isize)> {
+        if !self.panel.isVisible() {
+            return None;
+        }
+        let parent = self.panel.sheetParent()?;
+        Some((self.panel.windowNumber(), parent.windowNumber()))
     }
 
     #[cfg(feature = "native-capture")]
