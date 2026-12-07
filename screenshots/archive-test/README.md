@@ -102,6 +102,21 @@ window caption. [Desktop versions](gnome-wayland-arm64/versions.txt) ·
 [Original GNOME artifact](https://github.com/stokaro/arcforge/actions/runs/47898423293/artifacts/16094664607) ·
 [Replay driver](https://github.com/stokaro/arcforge/blob/4fe1e4938851f649b07bfb1bed7ad4f8a42cd000/scripts/probe_wayland_stop_test.py)
 
+## Stop on Plasma Wayland
+
+The Plasma job of the same replay ran on KDE Plasma and KWin 6.6.7,
+Ubuntu 26.04.1 x64 at 100%. The command and Stop both received XTEST
+pointer input in the active Wayland session. Light and Dark both reported
+cancellation, kept the selected text file and its preview, and preserved
+the original ZIP. The 1600 × 1000 captures include the Breeze window
+caption and the desktop panel. Dark refers to the application appearance
+in this replay.
+
+- Light [composed frame](plasma-wayland-x64/light-canceled-test.png) · [Report](plasma-wayland-x64/light-replay.json).
+- Dark [composed frame](plasma-wayland-x64/dark-canceled-test.png) · [Report](plasma-wayland-x64/dark-replay.json).
+
+See the [desktop versions](plasma-wayland-x64/versions.txt) and the [original Plasma artifact](https://github.com/stokaro/arcforge/actions/runs/47898423293/artifacts/16095866637).
+
 ## Modal regression build
 
 [Native CI run 46929061313](https://github.com/stokaro/arcforge/actions/runs/46929061313)
