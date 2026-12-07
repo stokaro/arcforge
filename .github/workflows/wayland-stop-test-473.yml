@@ -1,8 +1,8 @@
-name: Verify explicit UTF-8 conversion review on Wayland
+name: Verify replacement metadata through native Wayland dialogs
 
 on:
   push:
-    branches: [probe/wayland-utf8-review-473]
+    branches: [probe/wayland-add-replace-473]
 
 permissions:
   actions: read
@@ -12,10 +12,10 @@ env:
   SOURCE: 77c4f90f68252c473c5475193300f390337344fa
   PACKAGE_RUN: 47843362081
 
-  ARCFORGE_WAYLAND_REPLAY: probe_wayland_utf8_review.py
+  ARCFORGE_WAYLAND_REPLAY: probe_wayland_add_replace.py
 
 jobs:
-  utf8-review:
+  add-replace:
     strategy:
       fail-fast: false
       matrix:
@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           dist="$RUNNER_TEMP/package"
-          output="$RUNNER_TEMP/utf8-review"
+          output="$RUNNER_TEMP/add-replace"
           bundle="arcforge-0.1.0-dev-$TARGET"
           mkdir -p "$dist" "$output"
           cd "$dist"
@@ -72,27 +72,27 @@ jobs:
           test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
           cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/%s/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
-      - name: Replay UTF-8 conversion and recovery on GNOME at 200 percent
+      - name: Replay reviewed replacement and Save As on GNOME at 200 percent
         if: matrix.desktop == 'gnome'
-        run: bash scripts/run_gnome_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/utf8-review" "$SOURCE"
-      - name: Replay UTF-8 conversion and recovery on Plasma
+        run: bash scripts/run_gnome_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/add-replace" "$SOURCE"
+      - name: Replay reviewed replacement and Save As on Plasma
         if: matrix.desktop == 'plasma'
         run: |
           result=0
           for appearance in light dark; do
-            bash scripts/run_plasma_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/utf8-review/$appearance" "$SOURCE" "$appearance" || result=1
+            bash scripts/run_plasma_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/add-replace/$appearance" "$SOURCE" "$appearance" || result=1
           done
           exit "$result"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: utf8-review-${{ matrix.desktop }}-${{ matrix.appearance }}
+          name: add-replace-${{ matrix.desktop }}-${{ matrix.appearance }}
           path: |
-            ${{ runner.temp }}/utf8-review/**/*.png
-            ${{ runner.temp }}/utf8-review/**/*.log
-            ${{ runner.temp }}/utf8-review/**/replay.json
-            ${{ runner.temp }}/utf8-review/**/versions.txt
-            ${{ runner.temp }}/utf8-review/**/wayland-info.txt
-            ${{ runner.temp }}/utf8-review/**/display-config.txt
-            ${{ runner.temp }}/utf8-review/build-info.json
+            ${{ runner.temp }}/add-replace/**/*.png
+            ${{ runner.temp }}/add-replace/**/*.log
+            ${{ runner.temp }}/add-replace/**/replay.json
+            ${{ runner.temp }}/add-replace/**/versions.txt
+            ${{ runner.temp }}/add-replace/**/wayland-info.txt
+            ${{ runner.temp }}/add-replace/**/display-config.txt
+            ${{ runner.temp }}/add-replace/build-info.json
           retention-days: 7
