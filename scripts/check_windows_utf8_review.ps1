@@ -464,20 +464,23 @@ function Save-Copy {
     [ArchiveMenuDesktop]::Capture($dialog, (Join-Path $Output '05-owned-save-as.png'))
     $types = [System.Windows.Automation.ControlType]
     $automation = [System.Windows.Automation.AutomationElement]
-    $root = $automation::FromHandle($dialog)
-    $condition = [System.Windows.Automation.PropertyCondition]::new(
-        $automation::ControlTypeProperty, $types::Edit)
-    $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-    $matching = @($edits | Where-Object {
-        $info = $_.Current
-        $parent = $walker.GetParent($_)
-        $info.ProcessId -eq $process.Id -and $info.IsEnabled -and -not $info.IsOffscreen -and
-            ($info.AutomationId -eq '1148' -or $info.Name.TrimEnd(':') -eq 'File name' -or
-                ($parent -and $parent.Current.AutomationId -eq '1148'))
-    })
-    if ($matching.Count -ne 1) { throw 'Expected one writable File name field in Save As.' }
-    $value = $matching[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $suggestedName = "$([IO.Path]::GetFileNameWithoutExtension($Archive)) edited"
+    $value = Wait-For 'the focused File name field with the suggested ZIP copy name' {
+        if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $dialog) { return }
+        $field = $automation::FocusedElement
+        $info = $field.Current
+        if ($info.ProcessId -ne $process.Id -or $info.ControlType -ne $types::Edit -or
+            -not $info.IsEnabled -or $info.IsOffscreen) { return }
+        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+        for ($owner = $field; $owner; $owner = $walker.GetParent($owner)) {
+            if ($owner.Current.NativeWindowHandle -eq $dialog.ToInt32()) {
+                $pattern = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                if (-not $pattern.Current.IsReadOnly -and
+                    $pattern.Current.Value -cin @($suggestedName, "$suggestedName.zip")) { $pattern }
+                return
+            }
+        }
+    }
     $value.SetValue($Destination)
     if ($value.Current.Value -ne $Destination) { throw 'The Save As dialog did not retain the chosen path.' }
     $button = Find-Control $dialog 'Save'
