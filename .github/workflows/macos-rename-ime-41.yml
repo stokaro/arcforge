@@ -1,0 +1,32 @@
+name: Prepare the native macOS rename IME replay
+
+on:
+  push:
+    branches: [verify/macos-rename-ime-41]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the hosted keyboard and AppKit observation permissions
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/archive-rename-ime"
+          mkdir -p "$output"
+          swiftc scripts/probe_macos_rename_ime.swift -o "$RUNNER_TEMP/rename-ime"
+          "$RUNNER_TEMP/rename-ime" | tee "$output/preflight.json"
+          jq -e '.can_post_keyboard_input and .can_read_accessibility and
+            .can_record_test_window and (.installed_romaji_sources | length > 0)' "$output/preflight.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-ime-availability
+          path: ${{ runner.temp }}/archive-rename-ime/preflight.json
+          retention-days: 7
