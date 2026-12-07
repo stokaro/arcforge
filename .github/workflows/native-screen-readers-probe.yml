@@ -1,0 +1,47 @@
+name: Check hosted screen reader test capability
+
+on:
+  push:
+    branches: [probe/native-screen-readers-166]
+
+permissions:
+  contents: read
+
+jobs:
+  narrator:
+    runs-on: windows-11-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read and copy a synthetic button through Narrator
+        shell: pwsh
+        run: pwsh -NoProfile -STA -File ./scripts/probe_narrator_166.ps1 -Report "$env:RUNNER_TEMP/narrator.json"
+      - name: Retain the Narrator preflight record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: narrator-preflight
+          path: ${{ runner.temp }}/narrator.json
+          retention-days: 7
+
+  voiceover:
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check system accessibility and keyboard capabilities
+        run: |
+          swiftc scripts/probe_voiceover_166.swift -o "$RUNNER_TEMP/voiceover-preflight"
+          "$RUNNER_TEMP/voiceover-preflight" > "$RUNNER_TEMP/voiceover.json"
+          cat "$RUNNER_TEMP/voiceover.json"
+      - name: Retain the VoiceOver preflight record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: voiceover-preflight
+          path: ${{ runner.temp }}/voiceover.json
+          retention-days: 7
