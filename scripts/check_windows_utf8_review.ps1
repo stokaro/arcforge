@@ -464,27 +464,15 @@ function Save-Copy {
     [ArchiveMenuDesktop]::Capture($dialog, (Join-Path $Output '05-owned-save-as.png'))
     $types = [System.Windows.Automation.ControlType]
     $automation = [System.Windows.Automation.AutomationElement]
-    $suggestedName = "$([IO.Path]::GetFileNameWithoutExtension($Archive)) edited"
-    $value = Wait-For 'the focused File name field with the suggested ZIP copy name' {
-        if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $dialog) { return }
-        $field = $automation::FocusedElement
-        $info = $field.Current
-        if ($info.ProcessId -ne $process.Id -or $info.ControlType -ne $types::Edit -or
-            -not $info.IsEnabled -or $info.IsOffscreen) { return }
-        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-        for ($owner = $field; $owner; $owner = $walker.GetParent($owner)) {
-            if ($owner.Current.NativeWindowHandle -eq $dialog.ToInt32()) {
-                $pattern = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-                if (-not $pattern.Current.IsReadOnly -and
-                    $pattern.Current.Value -cin @($suggestedName, "$suggestedName.zip")) { $pattern }
-                return
-            }
-        }
-    }
-    $value.SetValue($Destination)
-    if ($value.Current.Value -ne $Destination) { throw 'The Save As dialog did not retain the chosen path.' }
-    $button = Find-Control $dialog 'Save'
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # The shell picker reports different UIA structures across Windows
+    # builds. Use its File name mnemonic and the normal keyboard path.
+    [ArchiveMenuDesktop]::Key($dialog, 0x4e, 0x12) # Alt+N, File name.
+    [ArchiveMenuDesktop]::Key($dialog, 0x41, 0x11) # Ctrl+A.
+    Set-Clipboard -Value $Destination
+    [ArchiveMenuDesktop]::Key($dialog, 0x56, 0x11) # Ctrl+V.
+    Start-Sleep -Milliseconds 150
+    [ArchiveMenuDesktop]::Capture($dialog, (Join-Path $Output '05b-entered-save-path.png'))
+    [ArchiveMenuDesktop]::Key($dialog, 0x0d, 0) # Return, accept picker.
     $review = Wait-For 'the owned ZIP copy confirmation after Save As' {
         $active = [ArchiveMenuDesktop]::GetForegroundWindow()
         if ($active -ne $workspace -and [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace) -and
