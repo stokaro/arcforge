@@ -10,13 +10,20 @@ from zipfile import ZipFile, ZipInfo
 
 import pyatspi
 
-from check_wayland_archive_close import Observation, active_helper, click
+from check_wayland_archive_close import active_helper, click
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, showing
 
 
 COMMAND = "portable cleanup"
+REVIEW_TEXT = ("portable cleanup", "2 archive entries", "1 unverified candidate", "resource fork", ".ds_store")
+# Root coordinates for the two fixed nested desktops. OCR each dialog region
+# independently so surrounding archive rows cannot be inserted into its text.
+REVIEW_REGIONS = {
+    "gnome": ((1060, 610, 760, 430), (1450, 1094, 340, 80)),
+    "plasma": ((575, 228, 290, 323), (590, 551, 260, 50)),
+}
 
 
 def focused_names(root):
@@ -35,6 +42,17 @@ def make_archive(fixture):
         for name, body in [("notes.txt", b"document bytes"), (".DS_Store", b"ordinary user file"),
                            ("__MACOSX/", b""), ("__MACOSX/._notes.txt", sidecar)]:
             archive.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), body)
+
+
+def review_text(frame, region, page_mode):
+    x, y, width, height = region
+    cropped = subprocess.check_output(
+        ["convert", str(frame), "-crop", f"{width}x{height}+{x}+{y}", "+repage", "png:-"],
+        timeout=6,
+    )
+    text = subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", str(page_mode)],
+                                   input=cropped, stderr=subprocess.DEVNULL, timeout=6)
+    return " ".join(text.decode().casefold().split())
 
 
 def run():
@@ -62,7 +80,20 @@ def run():
 
     with trace.open("wb") as stream:
         app = subprocess.Popen([APPLICATION, archive], env=env, stdout=stream, stderr=subprocess.STDOUT)
-    screen = Observation(app, OUTPUT, report)
+    desktop_name = "plasma" if "kde" in report["desktop"].casefold() else "gnome"
+    body_region, button_region = REVIEW_REGIONS[desktop_name]
+
+    def rendered_review(scene):
+        frame = OUTPUT / "last-review.png"
+        subprocess.run(["import", "-window", "root", str(frame)], check=True, timeout=6)
+        body = review_text(frame, body_region, 6)
+        button = review_text(frame, button_region, 7)
+        report["last_review"] = {"body": body, "button": button}
+        if all(text in body for text in REVIEW_TEXT) and button == "stage removals":
+            frame.replace(OUTPUT / f"{scene}.png")
+            report["frames"].append(scene)
+            return True
+        return False
 
     def owner():
         return window_state(trace).get(title, {}).get("keyboard_focus")
@@ -103,8 +134,7 @@ def run():
             else:
                 raise AssertionError(f"File did not focus Portable Cleanup: {seen}")
             report["helpers"].append(wait("the packaged native cleanup dialog helper", helper))
-            return screen.wait(frame_alert, ("portable cleanup", "archive entries", "unverified candidate", "stage removals"),
-                               capture=True)
+            wait("the rendered cleanup plan and Stage Removals button", lambda: rendered_review(frame_alert))
 
         review("02-cleanup-command", "03-review")
         key("Escape")
@@ -115,12 +145,13 @@ def run():
         capture(OUTPUT, "04-canceled")
         report["frames"].append("04-canceled")
 
-        second_review = review("05-reopened-command", "06-review-for-stage")
-        click(screen.label("stage removals", second_review, (0, 0, 3000, 2000)))
+        review("05-reopened-command", "06-review-for-stage")
+        x, y, width, height = button_region
+        click((x + width // 2, y + height // 2))
         wait("the owned review closes after Stage Removals", lambda: helper() is None)
         wait("the archive regains keyboard focus", owner)
         wait("the staged folder is absent and notes remain", lambda: (
-            showing(root, "notes.txt") and showing(root, "__MACOSX") is None))
+            showing(root, "notes.txt") and showing(root, ".DS_Store") and showing(root, "__MACOSX") is None))
         capture(OUTPUT, "07-staged")
         report["frames"].append("07-staged")
         key("ctrl+z")
@@ -131,8 +162,6 @@ def run():
         assert ".export_toplevel(" in trace.read_text(errors="replace")
         report.update(status="verified", escape_restores_focus=True, staging_is_undoable=True,
                       source_unchanged=True)
-        report.pop("last_stage", None)
-        report.pop("last_text", None)
     except Exception as error:
         report["failure"] = str(error)
         if app.poll() is None:
