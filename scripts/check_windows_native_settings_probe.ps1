@@ -14,10 +14,7 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
-# Windows PowerShell supplies the full .NET Framework accessibility proxies
-# for classic Win32 dialogs. The PowerShell 7 observer only saw HWND panes.
-$providers = [Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
-[System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($providers.GetName())
+# Read the Win32 roles through the desktop .NET Framework's built-in proxies.
 
 Add-Type -ReferencedAssemblies 'System.Drawing.dll' -TypeDefinition @'
 using System;
