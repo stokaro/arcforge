@@ -191,7 +191,10 @@ def run():
         key("Return")
         accept = wait("the owned native Save Copy confirmation", save_review_button)
         assert not destination.exists() and untouched()
-        frame("06-save-review")
+        # The workspace's busy indicator can animate behind the native dialog.
+        subprocess.run(["import", "-window", "root", str(OUTPUT / "06-save-review.png")],
+                       check=True, timeout=8)
+        report["frames"].append("06-save-review")
         action = accept.queryAction()
         assert next((action.doAction(index) for index in range(action.nActions)
                      if action.getName(index) in ("click", "press")), False)
