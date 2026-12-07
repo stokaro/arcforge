@@ -1,0 +1,29 @@
+{
+  "capture_api" : "\/usr\/sbin\/screencapture -x -R",
+  "capture_kind" : "native-window",
+  "capture_presentation" : "menu",
+  "capture_region" : [
+    190,
+    230,
+    176,
+    355
+  ],
+  "native_window_chrome" : true,
+  "process_id" : 5615,
+  "screen_recording_permission" : "already granted; unchanged",
+  "selection" : "single-owned-pop-up-menu-window",
+  "shadow_included" : false,
+  "status" : "captured",
+  "visibility_wait_seconds" : 0.62064833333334946,
+  "visible_sheet_id" : null,
+  "visible_stable_bounds_seconds" : 0.14999999999999999,
+  "window_bounds" : {
+    "Height" : 355,
+    "Width" : 176,
+    "X" : 190,
+    "Y" : 230
+  },
+  "window_capture_id" : null,
+  "window_id" : 39,
+  "window_layer" : 101
+}

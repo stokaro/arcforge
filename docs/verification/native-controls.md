@@ -51,6 +51,12 @@ own source checkouts and verified interactions. Use this checklist to
 record missing combinations. A result stays pending until the relevant
 control and action were exercised on that desktop.
 
+## Archive context menus on macOS
+
+Quartz Shift+F10 reached the background and row menus in the open archive.
+Escape dismissed each owned AppKit menu. The selected file and source
+bytes were preserved. [Original frames and replay](../../screenshots/archive-context-menu/README.md#keyboard-on-macos)
+
 ## Extraction progress screen-reader replays
 
 On the isolated Windows 11 ARM64 desktop, Narrator started with the owned
