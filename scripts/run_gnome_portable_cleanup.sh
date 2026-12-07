@@ -13,6 +13,8 @@ if [[ ${4:-} != inner ]]; then
     install -d -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
     session_dir="$XDG_CONFIG_HOME/gnome-session/sessions"
     mkdir -p "$session_dir" "$XDG_DATA_HOME/applications"
+    install -d "$XDG_CONFIG_HOME/xdg-desktop-portal"
+    printf '[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
     cat > "$session_dir/arcforge-test.session" <<'EOF'
 [GNOME Session]
 Name=ArcForge Native Probe
@@ -55,6 +57,9 @@ timeout 35 bash -c 'until gdbus call --session --timeout 2 --dest org.gnome.Sess
 gdbus call --session --timeout 5 --dest org.gnome.Mutter.DisplayConfig \
     --object-path /org/gnome/Mutter/DisplayConfig \
     --method org.gnome.Mutter.DisplayConfig.GetCurrentState > "$output/display-config.txt"
+dbus-update-activation-environment WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP \
+    XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
+gdbus wait --session --timeout 20 --activate=org.freedesktop.portal.Desktop org.freedesktop.portal.Desktop
 xdotool mousemove 1100 640 key Escape
 
 result=0

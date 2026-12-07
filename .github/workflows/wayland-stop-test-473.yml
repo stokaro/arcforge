@@ -40,7 +40,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
             gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick tesseract-ocr libgtk-4-1 libadwaita-1-0 \
-            python3-gi python3-pyatspi at-spi2-core fonts-cantarell wl-clipboard
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell wl-clipboard \
+            xdg-desktop-portal xdg-desktop-portal-gtk
       - name: Install a disposable Plasma desktop
         if: matrix.desktop == 'plasma'
         run: |

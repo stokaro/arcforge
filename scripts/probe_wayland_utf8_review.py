@@ -5,38 +5,26 @@ import json
 import os
 import platform
 import subprocess
-from struct import pack
-from zipfile import ZipFile, ZipInfo
-from zlib import crc32
 
 import pyatspi
+from gi.repository import GLib
 
-from check_wayland_archive_close import click
+from check_wayland_archive_close import active_helper, click
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
     APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, client_origin, rect, showing,
 )
 
+from utf8_copy_fixture import ENTRY, OTHER, create_fixture, verify_copy
+
 
 ARCHIVE = "Filename Review.zip"
-ENTRY = "Café.txt"
-OTHER = "Outside-élan.txt"
 CONVERT = "Convert filenames to UTF-8"
 STAGE = "Stage UTF-8 conversion"
 
 
-def create_fixture(path):
-    stamp = (2026, 1, 15, 10, 30, 0)
-    entry = ZipInfo("Legacy.txt", stamp)
-    # A CRC-bound Unicode Path extra declares the visible filename while
-    # the original filename record still uses a different representation.
-    path_extra = pack("<BI", 1, crc32(b"Legacy.txt")) + ENTRY.encode()
-    entry.extra = pack("<HH", 0x7075, len(path_extra)) + path_extra
-    with ZipFile(path, "x") as archive:
-        archive.writestr(entry, b"legacy filename fixture\n")
-        archive.writestr(ZipInfo(OTHER, stamp), b"already UTF-8\n")
-
+SAVE_NAME = "Filename Review edited.zip"
 
 
 def run():
@@ -155,8 +143,61 @@ def run():
         wait("Redo restores the single conversion", lambda: workspace_ready(dirty=True))
         assert untouched()
         frame("04-redone-conversion")
+        report["one_conversion_undo_redo"] = True
+
+        def chooser():
+            if workspace()[1].get("keyboard_focus"):
+                return None
+            for program in desktop:
+                if program.get_process_id() == app.pid:
+                    continue
+                for node in walk(program):
+                    try:
+                        if node.getRoleName() not in ("text", "entry"):
+                            continue
+                        accessible = node.getState()
+                        if not all(accessible.contains(flag) for flag in (
+                                pyatspi.STATE_FOCUSED, pyatspi.STATE_SHOWING, pyatspi.STATE_EDITABLE)):
+                            continue
+                        content = node.queryText()
+                        if content.getText(0, content.characterCount) == SAVE_NAME:
+                            return program.name or node.name
+                    except (GLib.Error, LookupError, RuntimeError, NotImplementedError):
+                        continue
+            return None
+
+        def save_review_button():
+            if workspace()[1].get("keyboard_focus"):
+                return None
+            helper_pids = {active_helper(app, name) for name in
+                           ("arcforge-alert-kde", "arcforge-alert-gtk")}
+            for program in desktop:
+                if program.get_process_id() in helper_pids and showing(program, "Save this ZIP copy?"):
+                    button = showing(program, "Save Copy", "push button")
+                    if button and button.getState().contains(pyatspi.STATE_ENABLED):
+                        return button
+            return None
+
+        destination = OUTPUT / SAVE_NAME
+        key("ctrl+shift+s")
+        report["chooser_application"] = wait("the native Save As filename", chooser)
+        frame("05-owned-save-as")
+        key("Return")
+        accept = wait("the owned native Save Copy confirmation", save_review_button)
+        assert not destination.exists() and untouched()
+        frame("06-save-review")
+        action = accept.queryAction()
+        assert next((action.doAction(index) for index in range(action.nActions)
+                     if action.getName(index) in ("click", "press")), False)
+        wait("the saved copy reopens on the original Wayland surface", lambda: (
+            destination.is_file() and workspace()[0] == f"{SAVE_NAME} — ArcForge"
+            and workspace()[1].get("keyboard_focus") and showing(root, ENTRY, "table row")))
+        verify_copy(fixture, destination)
+        assert untouched()
+        frame("07-saved-copy")
+        report["saved_copy_verified"] = True
         report.update(status="verified", selection_preserved=True, source_unchanged=True,
-                      fixture_sha256=original, one_conversion_undo_redo=True)
+                      fixture_sha256=original)
     except Exception as error:
         report["failure"] = str(error)
         report["accessible_nodes"] = [
