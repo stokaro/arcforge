@@ -235,24 +235,42 @@ public static class ArchiveMenuDesktop
         if (modifier != 0) keybd_event((byte)modifier, 0, 2, UIntPtr.Zero);
     }
 
-    public static ValuePattern FileNameField(IntPtr dialog, int processId)
+    public static ValuePattern FileNameField(IntPtr dialog, string originalName, string originalStem)
     {
         var root = AutomationElement.FromHandle(dialog);
-        var fields = root.FindAll(TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
         var writable = new List<ValuePattern>();
-        foreach (AutomationElement field in fields)
+        ValuePattern focused = null;
+        foreach (AutomationElement field in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
         {
             var info = field.Current;
-            if (info.ProcessId != processId || !info.IsEnabled || info.IsOffscreen) continue;
-            var parent = TreeWalker.RawViewWalker.GetParent(field);
-            bool named = info.AutomationId == "1148" || info.Name == "File name:" ||
-                info.Name == "File name" || (parent != null && parent.Current.AutomationId == "1148");
-            if (named && field.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern) &&
-                !((ValuePattern)pattern).Current.IsReadOnly)
-                writable.Add((ValuePattern)pattern);
+            if (!info.IsEnabled || info.IsOffscreen ||
+                !field.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern))
+                continue;
+            var value = (ValuePattern)pattern;
+            var current = value.Current;
+            if (current.IsReadOnly || (current.Value != originalName && current.Value != originalStem))
+                continue;
+            if (info.HasKeyboardFocus) focused = value;
+            writable.Add(value);
         }
-        return writable.Count == 1 ? writable[0] : null;
+        return focused ?? (writable.Count == 1 ? writable[0] : null);
+    }
+
+    public static string DescribeValueControls(IntPtr dialog)
+    {
+        var root = AutomationElement.FromHandle(dialog);
+        var result = new StringBuilder();
+        foreach (AutomationElement field in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+        {
+            var info = field.Current;
+            var type = info.ControlType;
+            bool hasValue = field.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern);
+            if (!hasValue && type != ControlType.Edit && type != ControlType.ComboBox && !info.HasKeyboardFocus)
+                continue;
+            string value = hasValue ? ((ValuePattern)pattern).Current.Value : "<no ValuePattern>";
+            result.AppendLine($"{type.ProgrammaticName} | {info.AutomationId} | {info.Name} | {value} | focused={info.HasKeyboardFocus}");
+        }
+        return result.ToString();
     }
 
     public static bool IsOwnedFileDialog(IntPtr dialog, IntPtr owner)
@@ -424,7 +442,6 @@ function Capture-Window([IntPtr]$Window, [string]$Name) {
 }
 
 [ArchiveMenuDesktop]::SetNativeScale()
-[ArchiveMenuDesktop]::SetNativeScale()
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
 $settings = @{ appearance = 'light'; window = @{ width = 900; height = 660 } }
@@ -467,7 +484,7 @@ function Open-NativeRename {
 }
 
 function Name-Field([IntPtr]$Dialog) {
-    [ArchiveMenuDesktop]::FileNameField($Dialog, $process.Id)
+    [ArchiveMenuDesktop]::FileNameField($Dialog, $originalName, $originalStem)
 }
 
 try {
@@ -488,11 +505,6 @@ try {
 
     $report.stage = 'cancel'
     $dialog = Open-NativeRename
-    $initialField = Wait-For 'the unique editable native File name control' { Name-Field $dialog }
-    $report.initial_file_name = $initialField.Current.Value
-    if ($report.initial_file_name -cnotin @($originalName, $originalStem)) {
-        throw 'The native picker did not propose the current filename.'
-    }
     Capture-Window $dialog '01-native-rename-picker'
     [ArchiveMenuDesktop]::Key($dialog, 0x1B, 0)
     $null = Wait-For 'the original archive after Escape' {
@@ -508,6 +520,7 @@ try {
     $report.stage = 'rename'
     $dialog = Open-NativeRename
     $field = Wait-For 'the editable archive filename' { Name-Field $dialog }
+    $report.initial_file_name = $field.Current.Value
     $field.SetValue($newName)
     if ($field.Current.Value -cne $newName) { throw 'The picker did not accept the requested name.' }
     Capture-Window $dialog '03-new-archive-name'
@@ -532,6 +545,7 @@ try {
         $report.windows = [ArchiveMenuDesktop]::DescribeWindows($process.Id)
         if ($active -ne [IntPtr]::Zero) {
             $report.active_controls = @(Read-Controls $active)
+            $report.value_controls = [ArchiveMenuDesktop]::DescribeValueControls($active)
         }
     }
     throw
