@@ -1,0 +1,40 @@
+name: Replay external editor fingerprints on Windows
+
+on:
+  push:
+    branches: [verify/windows-editor-fingerprint-37]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Run the temporary-copy tests on the real Windows filesystem
+        run: cargo test --locked -p arcforge-core --lib archive::temporary::tests
+      - name: Replay rapid same-sized replacements ten times
+        run: |
+          for ($i = 0; $i -lt 10; $i++) {
+            cargo test --locked -p arcforge-core --lib an_editor_repeating_an_atomic_save_keeps_the_same_content_version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
