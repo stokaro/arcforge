@@ -51,7 +51,7 @@ workspace catalog. The original ZIP remains unchanged.
 | --- | --- |
 | Appearance submenu with Light selected | [Openbox workspace](linux-openbox/01-appearance-submenu.png) |
 | Checksum algorithm popup with CRC32 selected | [Openbox workspace](linux-openbox/02-checksum-algorithm-popup.png) |
-| Command availability catalog, with the remaining rows clipped below Hash | [Openbox workspace](linux-openbox/03-command-availability.png) |
+| Command availability catalog before the scrolling fix | [Openbox workspace](linux-openbox/03-command-availability.png) |
 
 The Ubuntu 24.04 x64 X11 replay built `fd43991e` with the pinned Rust
 toolchain. The original 1282 × 825 pixel frames include the Openbox

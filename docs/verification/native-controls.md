@@ -74,7 +74,10 @@ control and action were exercised on that desktop.
 AppKit exposed the three Appearance choices with Light marked, and
 Settings owned the Command Availability sheet. The Openbox X11 replay
 recorded Appearance, the checksum picker, and the workspace catalog.
-At 1280 × 800 the Linux catalog clipped its trailing rows.
+The original catalog fit the rows at 1280 × 800. At 1100 × 620 it clipped
+its trailing rows and could not scroll. A workspace regression test now
+scrolls to the last row and closes the catalog with Escape while retaining
+the selected file.
 [Original captures and replay reports](../../screenshots/native-controls/README.md)
 
 ## Archive context menus on macOS
