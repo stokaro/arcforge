@@ -2151,14 +2151,12 @@ impl NativeShell {
         );
         let _ = target.ivars().split_view.set(divider_view);
 
-        // AppKit 26 insets the floating sidebar. The clear winit window exposes
-        // the desktop through the space outside this split item, which can read
-        // as a black stripe. Give that space the system window background under
-        // both renderer and material. AppKit 27 extends the sidebar to the edge.
+        // Probe whether the opaque window background flattens the native
+        // sidebar material on macOS 26. Check the inset around it in the capture.
         let previous_background =
             if objc2::available!(macos = 26.0) && !objc2::available!(macos = 27.0) {
                 let previous = window.backgroundColor();
-                window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
+                window.setBackgroundColor(Some(&NSColor::clearColor()));
                 Some(previous)
             } else {
                 None
