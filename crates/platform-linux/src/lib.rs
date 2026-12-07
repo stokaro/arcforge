@@ -23,6 +23,8 @@ mod window;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use window::export_window_async;
+#[cfg(target_os = "linux")]
+pub use window::wake_x11_ime;
 pub use window::{WindowExport, export_window};
 
 pub use applications::{Application, Environment, applications_for};
