@@ -97,7 +97,7 @@ The owner of ArcForge decided on 2026-12-06 that the limits below go, by the rul
 | Undo history of 64 MiB | [`edits.rs`](../../crates/ui-egui/src/edits.rs) (`MAX_HISTORY_BYTES`) | Staged edits | The oldest steps are dropped; a larger step stays as the only one. Edits are never refused. |
 | `.DS_Store` and `._` files over 4 MiB are not inspected | [`portable_cleanup.rs`](../../crates/core/src/archive/portable_cleanup.rs) (`MAX_INSPECTION_BYTES`) | Portable Cleanup review | The file stays in the archive with the reason "Exceeds the metadata inspection limit". Parsing needs the whole file in memory. |
 | Passwords of 1,024 bytes in the CLI | [`password.rs`](../../apps/arcforge-cli/src/password.rs) (`MAX_PASSWORD_BYTES`) | `--password-stdin`, `--ask-password` | Standard input: "the password on standard input is longer than 1024 bytes". The buffer is reserved once so no copy of the password is left behind; RAR uses at most 127 characters. At the prompt, keys past the limit are ignored. |
-| Temporary copies over 512 MiB are not hashed | [`temporary.rs`](../../crates/core/src/archive/temporary.rs) (`HASH_LIMIT`) | Open in Default App and Open With | Not a refusal: a change is found from the size, time and file identity |
+| Editor watches fingerprint up to 32 MiB per probe | [`editor.rs`](../../crates/core/src/archive/temporary/copy/editor.rs) (`MAX_PROBE_BYTES`) | Open in Default App and Open With | Probes continue across a larger file; review waits for a complete fingerprint |
 
 ## Previews ([#545](https://github.com/stokaro/arcforge/issues/545))
 

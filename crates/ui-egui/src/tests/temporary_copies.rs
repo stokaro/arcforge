@@ -164,7 +164,7 @@ fn first_name(workspace: &ArchiveWorkspace) -> String {
 }
 
 fn sample_editor(workspace: &mut ArchiveWorkspace, now: &mut Instant) {
-    *now += Duration::from_secs(1);
+    *now = (*now).max(Instant::now()) + Duration::from_secs(1);
     if let Some(reason) = workspace.temporary.editors.sample(*now) {
         workspace.error = Some(reason);
     }
@@ -352,6 +352,48 @@ fn a_directly_recreated_editor_file_does_not_stage_during_a_paused_write() {
     assert_eq!(asked.lock().unwrap().len(), 2);
     let updated = &workspace.document.as_ref().unwrap().edits.files().replaced[&0].source;
     assert_eq!(fs::read(updated).unwrap(), b"finished in-place save");
+}
+
+#[test]
+fn a_large_editor_save_is_offered_only_after_its_contents_settle() {
+    let fixture = Fixture::new(b"notes.txt");
+    let untouched = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    let edited_size = 32 * 1024 * 1024 + 1;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(edited_size)
+        .unwrap();
+
+    // The first probe reads only part of the file, and the second completes
+    // one observation. Neither is enough by itself to offer a save.
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert!(asked.lock().unwrap().is_empty());
+
+    // Some volumes require another fingerprint because the file stamp
+    // cannot support reuse of the first observation.
+    for _ in 0..2 {
+        workspace.finish_temporary_work();
+        sample_editor(&mut workspace, &mut now);
+        show_editor_offer(&mut workspace, &context);
+        if !asked.lock().unwrap().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    settle(&mut workspace, &context);
+    let document = workspace.document.as_ref().unwrap();
+    let pinned = &document.edits.files().replaced[&0];
+    assert_eq!(fs::metadata(&pinned.source).unwrap().len(), edited_size);
+    assert_eq!(fs::read(&fixture.path).unwrap(), untouched);
 }
 
 #[test]

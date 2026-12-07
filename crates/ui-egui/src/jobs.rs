@@ -2117,7 +2117,7 @@ pub(super) fn execute(
             if document.entry(*entry).is_none() {
                 return Err(ArchiveError::EntryNotFound(*entry));
             }
-            let copy = super::open_file::prepare(
+            let mut copy = super::open_file::prepare(
                 session,
                 &document.snapshot,
                 *entry,
@@ -2126,7 +2126,7 @@ pub(super) fn execute(
             )?;
             check_cancel(&request.cancel)?;
             let application = handoff.run(copy.path(), &request.cancel)?;
-            // Keep a copy that the desktop opened or may have opened.
+            copy.mark_handed_off();
             return Ok(Completed::OpenedFile(copy, application));
         }
         Task::PlanInputs {
