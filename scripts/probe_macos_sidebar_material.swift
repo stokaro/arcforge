@@ -123,19 +123,52 @@ func capture(_ name: String, rect: CGRect) throws -> NSBitmapImageRep {
     return bitmap
 }
 
+func pixelLuma(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
+    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+        throw ProbeFailure(description: "Could not sample composed sRGB pixels")
+    }
+    return (0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent) * 255
+}
+
+func median(_ samples: [Double]) -> Double { samples.sorted()[samples.count / 2] }
+
 func luma(_ bitmap: NSBitmapImageRep, atX x: Double, y: Double) throws -> Double {
     let centerX = Int(Double(bitmap.pixelsWide) * x)
     let centerY = Int(Double(bitmap.pixelsHigh) * y)
     var pixels: [Double] = []
     for dx in stride(from: -6, to: 7, by: 3) {
         for dy in stride(from: -6, to: 7, by: 3) {
-            guard let color = bitmap.colorAt(x: centerX + dx, y: centerY + dy)?.usingColorSpace(.sRGB) else {
-                throw ProbeFailure(description: "Could not sample composed sRGB pixels")
-            }
-            pixels.append((0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent) * 255)
+            pixels.append(try pixelLuma(bitmap, x: centerX + dx, y: centerY + dy))
         }
     }
-    return pixels.sorted()[pixels.count / 2]
+    return median(pixels)
+}
+
+func largestEdgeChanges(bright: NSBitmapImageRep, dim: NSBitmapImageRep) throws -> [String: Double] {
+    let width = bright.pixelsWide
+    let height = bright.pixelsHigh
+    try require(dim.pixelsWide == width && dim.pixelsHigh == height && width >= 1600 && height >= 1200,
+                "The edge sweep needs matching 2× window images")
+    // Sweep each row or column separately across the straight parts of the
+    // window. This catches a single exposed pixel without including the area
+    // outside AppKit's rounded window corners.
+    let strips = [
+        ("left", true, 3..<32, 110..<(height - 110)),
+        ("right", true, (width - 32)..<(width - 3), 130..<(height - 110)),
+        ("top", false, 3..<32, 110..<Int(Double(width) * 0.18)),
+        ("bottom", false, (height - 32)..<(height - 3), 110..<Int(Double(width) * 0.18)),
+    ]
+    var result: [String: Double] = [:]
+    for (name, vertical, cross, along) in strips {
+        let changes = try cross.map { coordinate in
+            try median(along.map { offset in
+                let (x, y) = vertical ? (coordinate, offset) : (offset, coordinate)
+                return abs(try pixelLuma(bright, x: x, y: y) - pixelLuma(dim, x: x, y: y))
+            })
+        }
+        result[name] = changes.max()!
+    }
+    return result
 }
 
 let backdrop = Process()
@@ -218,12 +251,28 @@ do {
         }
     }
 
+    func requireOwnerFocus() throws {
+        _ = try wait("The captured ArcForge window did not take keyboard focus") {
+            guard let focused = attribute(ax, "AXFocusedWindow"), CFEqual(focused, window) else {
+                return nil as Bool?
+            }
+            return true
+        }
+    }
+
+    var activeImages: [String: NSBitmapImageRep] = [:]
     func collect(_ name: String, front: Process) throws {
+        if front == application { try requireOwnerFocus() }
         RunLoop.main.run(until: Date().addingTimeInterval(0.45))
         let control = try capture(name + "-backdrop", rect: backdropRect)
         let bitmap = try capture(name, rect: frame)
         try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier,
                     "The foreground process changed during the composed capture")
+        if front == application {
+            try require(CFEqual(attribute(ax, "AXFocusedWindow") ?? ax, window),
+                        "The captured window lost keyboard focus during the composed capture")
+            if name == "light-active" || name == "dark-active" { activeImages[name] = bitmap }
+        }
         frames[name] = try ["backdrop": luma(control, atX: 0.5, y: 0.5),
                             "files": luma(bitmap, atX: 0.092, y: 0.65),
                             "files-left-edge": luma(bitmap, atX: 0.005, y: 0.65),
@@ -253,6 +302,64 @@ do {
         try require(abs(active["backdrop"]! - inactive["backdrop"]!) < 3,
                     "The background changed when focus switched")
     }
+    func viewCommand(_ title: String) -> AXUIElement? {
+        func find(_ node: AXUIElement, _ depth: Int) -> AXUIElement? {
+            guard depth > 0 else { return nil }
+            if attribute(node, "AXRole") as? String == "AXMenuItem"
+                && attribute(node, "AXTitle") as? String == title {
+                return node
+            }
+            let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+            return children.lazy.compactMap { find($0, depth - 1) }.first
+        }
+        guard let menuBar = attribute(ax, "AXMenuBar"),
+              CFGetTypeID(menuBar) == AXUIElementGetTypeID() else { return nil }
+        return find(menuBar as! AXUIElement, 7)
+    }
+
+    func changePane(key: CGKeyCode, before: String, after: String, scene: String) throws {
+        try requireOwnerFocus()
+        _ = try wait("View did not expose \(before)") { viewCommand(before) }
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else {
+                throw ProbeFailure(description: "Could not construct a pane keyboard event")
+            }
+            event.flags = .maskCommand
+            event.post(tap: .cghidEventTap)
+        }
+        _ = try wait("View did not update to \(after)") { viewCommand(after) }
+        try collect(scene, front: application)
+    }
+
+    try changePane(key: 11, before: "Hide Sidebar", after: "Show Sidebar", scene: "files-hidden")
+    try changePane(key: 11, before: "Show Sidebar", after: "Hide Sidebar", scene: "files-restored")
+    try changePane(key: 34, before: "Hide Inspector", after: "Show Inspector", scene: "inspector-hidden")
+    try changePane(key: 34, before: "Show Inspector", after: "Hide Inspector", scene: "inspector-restored")
+
+    let edgeChange = try largestEdgeChanges(bright: activeImages["light-active"]!, dim: activeImages["dark-active"]!)
+    report["largest_edge_median_delta"] = edgeChange
+    let measuredBackdropChange = frames["light-active"]!["backdrop"]! - frames["dark-active"]!["backdrop"]!
+    // An exposed edge tracks the backing colors almost as strongly as the
+    // desktop control. AppKit's shadow may vary while the backing remains
+    // filled. In the inactive window it returns to the opaque archive color.
+    for (edge, change) in edgeChange {
+        try require(change < measuredBackdropChange * 0.5, "The \(edge) edge followed the desktop control")
+    }
+    for frame in ["light-inactive", "dark-inactive"] {
+        let values = frames[frame]!
+        for edge in ["files-left-edge", "files-top-edge", "files-bottom-edge"] {
+            try require(abs(values[edge]! - values["archive"]!) < 4,
+                        "The inactive \(edge) did not match the archive backing")
+        }
+    }
+    for (pane, hidden, restored) in [("files", "files-hidden", "files-restored"),
+                                     ("inspector", "inspector-hidden", "inspector-restored")] {
+        try require(abs(frames[hidden]![pane]! - frames[hidden]!["archive"]!) < 4,
+                    "The archive did not cover the hidden \(pane) pane")
+        try require(abs(frames[restored]![pane]! - frames["dark-active"]![pane]!) < 3,
+                    "The \(pane) pane did not return to its active material")
+    }
+
     // Check whether the same WindowServer session composes an unmodified AppKit
     // effect. A flat ArcForge sample alone cannot attribute the flat material.
     application.terminate()
@@ -324,9 +431,6 @@ do {
     let bright = frames["light-active"]!
     let dim = frames["dark-active"]!
     try require(abs(bright["archive"]! - dim["archive"]!) < 4, "The table background changed with the backdrop")
-    for edge in ["files-left-edge", "files-top-edge", "files-bottom-edge"] {
-        try require(abs(bright[edge]! - dim[edge]!) < 4, "The \(edge) still exposed the backdrop")
-    }
     for pane in ["files", "inspector"] {
         try require(abs(bright[pane]! - dim[pane]!) > 3, "The \(pane) pane did not follow the backing colors")
         let focusDeltas = ["light", "dark"].map { color in
