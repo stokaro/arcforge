@@ -45,6 +45,16 @@ The workspace capture includes native window chrome. The fixture contains
 [Workflow and fixture](https://github.com/stokaro/arcforge/blob/078b9b6f2230d17f0120fe5e7ad244be2b972959/.github/workflows/macos-archive-keyboard-menu.yml) ·
 [Hosted replay](https://github.com/stokaro/arcforge/actions/runs/47821765650)
 
+A follow-up on the same macOS version, display, and application source
+focused the Name heading through AppKit accessibility. Shift+F10 showed
+the column controls. Escape restored visible focus to Name and left the
+selected `Guide.txt` and its preview intact.
+[Column menu, 153 × 416](macos-keyboard/04-column-menu.png) ·
+[Workspace after Escape, 1280 × 800](macos-keyboard/05-heading-after-escape.png) ·
+[Menu ownership](macos-keyboard/04-column-menu.json) ·
+[Focus replay result](macos-keyboard/column-replay.json) ·
+[Hosted replay](https://github.com/stokaro/arcforge/actions/runs/47823600861)
+
 ## Capture details
 
 The images came from
