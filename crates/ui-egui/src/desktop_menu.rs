@@ -1085,7 +1085,7 @@ impl ArchiveWorkspace {
             ]);
         }
         menu.extend([
-            action("Settings…", state.can_open, Command::OpenSettings),
+            action("Settings…", state.can_open_settings, Command::OpenSettings),
             MenuEntry::Separator,
             action(
                 "Cancel operation",
@@ -1279,7 +1279,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
         entries.push(MenuEntry::Separator);
         entries.push(action(
             "Customize toolbar…",
-            state.can_open,
+            state.can_open_settings,
             Command::OpenToolbarSettings,
         ));
     }

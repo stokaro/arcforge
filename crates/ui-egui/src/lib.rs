@@ -288,6 +288,7 @@ pub struct ToolbarState {
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
+    pub can_open_settings: bool,
     pub can_open_by_path: bool,
     pub can_choose_write_limits: bool,
     pub can_choose_mac_metadata: bool,
@@ -1321,6 +1322,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
             can_open: idle,
+            can_open_settings: self.can_open_desktop_settings(),
             can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
             can_choose_mac_metadata: self.can_choose_write_limits(),
@@ -1926,7 +1928,7 @@ impl ArchiveWorkspace {
                 self.show_commands = true;
             }
             WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
-                if self.toolbar_state().can_open =>
+                if self.can_open_desktop_settings() =>
             {
                 self.settings_toolbar_page = command == WorkspaceCommand::OpenToolbarSettings;
                 self.show_settings = true;
@@ -2732,7 +2734,7 @@ impl ArchiveWorkspace {
             self.request_open_archive();
         }
         if !cfg!(target_os = "macos")
-            && self.toolbar_state().can_open
+            && self.can_open_desktop_settings()
             && !self.drawn_menu_open()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma))
         {
@@ -6471,7 +6473,10 @@ impl ArchiveWorkspace {
             ui.close();
         }
         if ui
-            .add_enabled(idle, egui::Button::new("Settings…"))
+            .add_enabled(
+                self.can_open_desktop_settings(),
+                egui::Button::new("Settings…"),
+            )
             .clicked()
         {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());

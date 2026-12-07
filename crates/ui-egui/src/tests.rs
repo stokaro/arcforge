@@ -7021,6 +7021,12 @@ fn native_desktop_settings_updates_and_persists_toolbar_without_a_drawn_window()
     workspace.load_settings(settings.clone(), &context);
     workspace.set_native_desktop_settings_attached(true);
 
+    workspace.extraction.open = true;
+    assert!(!workspace.toolbar_state().can_open_settings);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    assert!(!workspace.show_settings);
+    workspace.extraction.open = false;
+
     workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
     assert!(!frame(&mut workspace).contains("Button labels"));
     let request = workspace
