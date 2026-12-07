@@ -1,0 +1,27 @@
+name: Measure real Win32 menus in the caption band
+
+on:
+  push:
+    branches: [probe/windows-166-menu-host]
+
+permissions:
+  contents: read
+
+jobs:
+  geometry:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record system menu and caption hit rectangles
+        shell: pwsh
+        run: ./scripts/probe_windows_caption_menu_geometry.ps1 -Output "$env:RUNNER_TEMP/arcforge-caption-geometry"
+      - name: Retain the three original windows and geometry report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-166-caption-geometry
+          path: ${{ runner.temp }}/arcforge-caption-geometry/*
+          retention-days: 7
