@@ -374,6 +374,7 @@ impl Settings {
     }
 
     pub fn set_desktop_toolbar(&mut self, layout: DesktopToolbar) {
+        let newer_schema = self.schema_version() > CURRENT_SETTINGS_VERSION;
         let mut previous = self
             .values
             .remove(DESKTOP_TOOLBAR)
@@ -402,15 +403,17 @@ impl Settings {
                 Value::Object(entry)
             })
             .collect();
-        // Unknown items never reach the toolbar. Keep their saved values for
-        // versions that recognize them, as with other unfamiliar settings.
-        items.extend(saved_items.into_iter().filter(|entry| {
-            entry["id"].as_str().is_some_and(|id| {
-                !ToolbarItem::DEFAULT_ORDER
-                    .iter()
-                    .any(|item| item.key() == id)
-            })
-        }));
+        if newer_schema {
+            // The newer version may still use commands this version skips.
+            // Keep their saved entries along with the other extension fields.
+            items.extend(saved_items.into_iter().filter(|entry| {
+                entry["id"].as_str().is_some_and(|id| {
+                    !ToolbarItem::DEFAULT_ORDER
+                        .iter()
+                        .any(|item| item.key() == id)
+                })
+            }));
+        }
         previous.insert("labels".into(), Value::from(layout.labels.key()));
         previous.insert("items".into(), Value::Array(items));
         self.values
@@ -1336,20 +1339,27 @@ mod tests {
     }
 
     #[test]
-    fn desktop_toolbar_preserves_known_order_and_visibility_across_upgrades() {
+    fn desktop_toolbar_drops_obsolete_items_when_saving_a_custom_layout() {
         let dir = Folder::new();
         let path = dir.0.join("settings.json");
-        fs::write(
-            &path,
-            br#"{"future":42,"desktop_toolbar":{"labels":"text","future_layout":true,"items":[
-            {"id":"inspector","visible":false,"future_item":true},
-            {"id":"removed","visible":true},
-            {"id":"search","visible":true},
-            {"id":"inspector","visible":true},
-            {"id":"open","visible":false}
-        ]}}"#,
-        )
+        let original = serde_json::json!({
+            "schema_version": CURRENT_SETTINGS_VERSION,
+            "future": 42,
+            "desktop_toolbar": {"labels": "text", "future_layout": true, "items": [
+                {"id": "inspector", "visible": false, "future_item": true},
+                {"id": "removed", "visible": true},
+                {"id": "search", "visible": true},
+                {"id": "inspector", "visible": true},
+                {"id": "open", "visible": false},
+            ]},
+        });
+        fs::write(&path, serde_json::to_vec(&original).unwrap()).unwrap();
+        update(&path, |settings| {
+            settings.set_desktop_toolbar_visible(false)
+        })
         .unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved[DESKTOP_TOOLBAR], original[DESKTOP_TOOLBAR]);
         let mut layout = Settings::load(&path).unwrap().desktop_toolbar();
         assert_eq!(layout.labels, ToolbarLabels::Text);
         assert_eq!(
@@ -1370,9 +1380,36 @@ mod tests {
         assert_eq!(saved["future"], 42);
         assert_eq!(saved[DESKTOP_TOOLBAR]["future_layout"], true);
         let items = saved[DESKTOP_TOOLBAR]["items"].as_array().unwrap();
-        assert_eq!(items.len(), ToolbarItem::DEFAULT_ORDER.len() + 1);
+        assert_eq!(items.len(), ToolbarItem::DEFAULT_ORDER.len());
         assert_eq!(items[1]["future_item"], true);
-        assert_eq!(items.last().unwrap()["id"], "removed");
+        assert!(!items.iter().any(|entry| entry["id"] == "removed"));
+    }
+
+    #[test]
+    fn desktop_toolbar_keeps_unknown_items_in_a_newer_settings_schema() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let schema = CURRENT_SETTINGS_VERSION + 1;
+        let future_item =
+            serde_json::json!({"id": "new_command", "visible": false, "new_option": 42});
+        let values = serde_json::json!({
+            "schema_version": schema,
+            "desktop_toolbar": {"labels": "text", "items": [
+                {"id": "open", "visible": false}, future_item,
+            ]},
+        });
+        fs::write(&path, serde_json::to_vec(&values).unwrap()).unwrap();
+        let mut layout = Settings::load(&path).unwrap().desktop_toolbar();
+        assert_eq!(layout.items()[0], (ToolbarItem::Open, false));
+        layout.labels = ToolbarLabels::Icons;
+        update(&path, |settings| settings.set_desktop_toolbar(layout)).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved[SCHEMA_VERSION], schema);
+        assert_eq!(
+            saved[DESKTOP_TOOLBAR]["items"].as_array().unwrap().last(),
+            Some(&future_item)
+        );
+        assert_eq!(Settings::load(&path).unwrap().desktop_toolbar(), layout);
     }
 
     #[test]
