@@ -1,8 +1,8 @@
-name: Verify the separate ArcForge command catalog on Wayland
+name: Verify catalog scrolling through the GNOME virtual pointer
 
 on:
   push:
-    branches: [probe/wayland-command-catalog-632]
+    branches: [probe/gnome-command-catalog-632]
 
 permissions:
   actions: read
@@ -23,10 +23,6 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             desktop: gnome
-            appearance: both
-          - runner: ubuntu-26.04
-            target: x86_64-unknown-linux-gnu
-            desktop: plasma
             appearance: both
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55

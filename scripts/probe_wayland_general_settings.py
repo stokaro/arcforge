@@ -6,7 +6,7 @@ import platform
 import subprocess
 
 import pyatspi
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 from check_wayland_archive_close import active_helper, click
 from check_wayland_archive_go import tokens, walk
@@ -60,6 +60,25 @@ def activate(control):
             assert action.doAction(index), (control.name, name)
             return name
     raise AssertionError(f"No activation action for {control.name!r} ({control.getRoleName()})")
+
+
+
+def scroll_gnome_catalog():
+    # The disposable nested Mutter session ignores XTEST wheel buttons.
+    # Inject a real Wayland wheel event into the focused surface instead.
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    service = "org.gnome.Mutter.RemoteDesktop"
+    flags = Gio.DBusCallFlags.NONE
+    session, = bus.call_sync(service, "/org/gnome/Mutter/RemoteDesktop", service,
+                             "CreateSession", None, GLib.VariantType.new("(o)"),
+                             flags, 5000, None).unpack()
+    interface = service + ".Session"
+    bus.call_sync(service, session, interface, "Start", None, None, flags, 5000, None)
+    try:
+        bus.call_sync(service, session, interface, "NotifyPointerAxisDiscrete",
+                      GLib.Variant("(ui)", (0, 34)), None, flags, 5000, None)
+    finally:
+        bus.call_sync(service, session, interface, "Stop", None, None, flags, 5000, None)
 
 
 def run():
@@ -210,12 +229,25 @@ def run():
                 break
         else:
             raise AssertionError("Could not place the pointer over a catalog row")
-        mouse("click", "--repeat", 34, "--delay", 25, 5)
+        trace_size = trace.stat().st_size
+        if env["XDG_CURRENT_DESKTOP"] == "GNOME":
+            scroll_gnome_catalog()
+            report["catalog_wheel_source"] = "Mutter virtual pointer"
+        else:
+            mouse("click", "--repeat", 34, "--delay", 25, 5)
+            report["catalog_wheel_source"] = "XTEST wheel on the nested desktop"
+
+        def received_axis():
+            with trace.open("rb") as log:
+                log.seek(trace_size)
+                return any(b"wl_pointer" in line and b".axis(" in line for line in log)
+
+        wait("a native Wayland pointer axis event", received_axis)
         wait("the last command exposed by catalog scrolling",
              lambda: matching(desktop, "Compute or check SHA-256 of ZIP entry bytes in the CLI",
                               pid=app.pid))
         scene("03b-command-availability-bottom")
-        assert any(word == "hash" for word, _, _ in tokens(OUTPUT))
+        assert any(word == "hash" for word, _, _ in tokens(OUTPUT)), "The last command was not visible in the composed catalog"
         key("Escape")
         wait("the catalog to close and restore archive focus",
              lambda: CATALOG not in window_state(trace) and workspace())
