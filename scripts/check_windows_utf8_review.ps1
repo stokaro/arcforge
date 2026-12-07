@@ -340,10 +340,16 @@ function Wait-For([string]$Description, [scriptblock]$Probe) {
     throw "Timed out waiting for $Description."
 }
 
-function Find-Control([IntPtr]$Window, [string]$Name) {
+function Find-Control([IntPtr]$Window, [string]$Name, [System.Windows.Automation.ControlType]$Type = $null) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    if ($Type) {
+        $typeCondition = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+        $condition = [System.Windows.Automation.AndCondition]::new(
+            [System.Windows.Automation.Condition[]]@($condition, $typeCondition))
+    }
     $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
@@ -403,6 +409,7 @@ $heading = 'Convert filenames to UTF-8'
 $stageLabel = 'Stage UTF-8 conversion'
 $title = "$name - ArcForge"
 $destinationName = [IO.Path]::GetFileName($Destination)
+$rowType = [System.Windows.Automation.ControlType]::DataItem
 
 function Check-Original {
     if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash) {
@@ -412,9 +419,19 @@ function Check-Original {
 
 function Workspace-Ready([string]$ExpectedTitle) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($workspace)
-    [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-        $root.Current.Name -eq $ExpectedTitle -and
-        (Find-Control $workspace '1 selected') -and (Find-Control $workspace $entry)
+    if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $workspace -or
+        $root.Current.Name -ne $ExpectedTitle -or -not (Find-Control $workspace '1 selected') -or
+        ($ExpectedTitle -eq $title -and (Find-Control $workspace '1 pending UTF-8 conversion'))) {
+        return $false
+    }
+    $item = Find-Control $workspace $entry $rowType
+    $pattern = $null
+    $item -and $item.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern) -and
+        $pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+}
+
+function Single-Conversion-Staged {
+    (Workspace-Ready "*$title") -and (Find-Control $workspace '1 pending UTF-8 conversion')
 }
 
 function Open-Conversion([string]$Scene) {
@@ -482,13 +499,13 @@ try {
             $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle)
         }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-            (Find-Control $handle $entry) -and (Find-Control $handle $other)) { $handle }
+            (Find-Control $handle $entry $rowType) -and (Find-Control $handle $other $rowType)) { $handle }
     }
     [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
     $null = Wait-For 'a composed workspace image' { [ArchiveMenuDesktop]::FrameReady($workspace, $false) }
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
-    Click-Control (Find-Control $workspace $entry)
+    Click-Control (Find-Control $workspace $entry $rowType)
     $null = Wait-For 'the original selection and an idle preview' {
         (Workspace-Ready $title) -and -not (Find-Control $workspace 'Stop')
     }
@@ -504,13 +521,13 @@ try {
 
     $report.stage = 'stage-and-history'
     Click-Control (Open-Conversion '03-conversion')
-    $null = Wait-For 'the staged archive with the original selected row' { Workspace-Ready "*$title" }
+    $null = Wait-For 'the staged archive with the original selected row' { Single-Conversion-Staged }
     [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '04-conversion-staged.png'))
     [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
     $null = Wait-For 'Undo to restore the original clean archive' { Workspace-Ready $title }
     Check-Original
     [ArchiveMenuDesktop]::Key($workspace, 0x59, 0x11)
-    $null = Wait-For 'Redo to restore the staged conversion' { Workspace-Ready "*$title" }
+    $null = Wait-For 'Redo to restore the staged conversion' { Single-Conversion-Staged }
     $report.steps.single_conversion_undo_redo = $true
 
     $report.stage = 'save-copy'
