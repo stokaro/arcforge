@@ -67,6 +67,27 @@ if arguments[1] == "--backdrop" {
     exit(0)
 }
 
+if arguments[1] == "--native-material-control" {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 440, height: 360),
+                          styleMask: [.titled, .closable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+    window.title = "Native sidebar material"
+    window.titlebarAppearsTransparent = true
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    let effect = NSVisualEffectView()
+    effect.material = .sidebar
+    effect.blendingMode = .behindWindow
+    effect.state = .followsWindowActiveState
+    window.contentView = effect
+    window.makeKeyAndOrderFront(nil)
+    app.activate()
+    withExtendedLifetime(window) { app.run() }
+    exit(0)
+}
+
 func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
@@ -117,6 +138,7 @@ func luma(_ bitmap: NSBitmapImageRep, atX x: Double, y: Double) throws -> Double
 
 let backdrop = Process()
 let application = Process()
+let nativeControl = Process()
 var report: [String: Any] = ["status": "failed", "source_commit": environment["REPLAY_SOURCE"] ?? "",
                              "appearance": environment["ARCFORGE_PROBE_APPEARANCE"] ?? "",
                              "backing_scale": screen.backingScaleFactor,
@@ -226,6 +248,56 @@ do {
         try require(abs(active["backdrop"]! - inactive["backdrop"]!) < 3,
                     "The background changed when focus switched")
     }
+    // Check whether the same WindowServer session composes an unmodified AppKit
+    // effect. A flat ArcForge sample alone cannot attribute the flat material.
+    application.terminate()
+    application.waitUntilExit()
+    nativeControl.executableURL = URL(fileURLWithPath: arguments[0])
+    nativeControl.arguments = ["--native-material-control", output.path]
+    try nativeControl.run()
+    let nativeAX = AXUIElementCreateApplication(nativeControl.processIdentifier)
+    AXUIElementSetMessagingTimeout(nativeAX, 0.7)
+    let nativeWindow = try wait("The plain AppKit effect did not open a window") {
+        let windows = attribute(nativeAX, "AXWindows") as? [AXUIElement] ?? []
+        return windows.first { attribute($0, "AXTitle") as? String == "Native sidebar material" }
+    }
+    var nativePosition = CGPoint(x: display.minX + 80, y: display.minY + 120)
+    try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString,
+                                            AXValueCreate(.cgPoint, &nativePosition)!) == .success,
+                "Could not put the plain AppKit effect on the Retina display")
+    let nativeFrame = try wait("The plain AppKit effect window did not fit on the Retina display") {
+        bounds(nativeWindow).flatMap { display.contains($0) ? $0 : nil }
+    }
+    let titlebar = CGPoint(x: nativeFrame.midX, y: nativeFrame.minY + 10)
+    CGWarpMouseCursorPosition(titlebar)
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                  mouseCursorPosition: titlebar, mouseButton: .left) else {
+            throw ProbeFailure(description: "Could not construct a pointer event for the plain AppKit window")
+        }
+        event.post(tap: .cghidEventTap)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+    }
+    _ = try wait("The plain AppKit effect did not receive focus") {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == nativeControl.processIdentifier ? true : nil
+    }
+    for color in ["light", "dark"] {
+        try color.write(to: request, atomically: true, encoding: .utf8)
+        _ = try wait("The backdrop did not update for the AppKit control") {
+            (try? String(contentsOf: ready, encoding: .utf8)) == color ? true : nil
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+        let control = try capture(color + "-native-control", rect: nativeFrame)
+        let background = try capture(color + "-native-control-backdrop", rect: backdropRect)
+        frames[color + "-native-control"] = try ["sidebar": luma(control, atX: 0.5, y: 0.65),
+                                                  "backdrop": luma(background, atX: 0.5, y: 0.5)]
+    }
+    let controlBright = frames["light-native-control"]!
+    let controlDim = frames["dark-native-control"]!
+    try require(controlBright["backdrop"]! > 210 && controlDim["backdrop"]! < 55,
+                "The visual control did not change the backdrop of the plain AppKit effect")
+    try require(abs(controlBright["sidebar"]! - controlDim["sidebar"]!) > 3,
+                "The unmodified AppKit material did not respond to the backing colors on this host")
     let bright = frames["light-active"]!
     let dim = frames["dark-active"]!
     try require(abs(bright["archive"]! - dim["archive"]!) < 4, "The table background changed with the backdrop")
@@ -241,7 +313,7 @@ do {
     failure = String(describing: error)
     report["reason"] = failure
 }
-for process in [application, backdrop] where process.isRunning {
+for process in [application, nativeControl, backdrop] where process.isRunning {
     process.terminate()
     process.waitUntilExit()
 }
