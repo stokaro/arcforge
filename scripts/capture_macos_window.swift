@@ -307,7 +307,9 @@ func postOutlineScroll() {
 }
 
 func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
-    guard ProcessInfo.processInfo.environment["ARCFORGE_PROBE_VOICEOVER"] == "1",
+    let environment = ProcessInfo.processInfo.environment
+    guard environment["ARCFORGE_PROBE_VOICEOVER"] == "1",
+          environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_ENVIRONMENT"] == "github-hosted",
           URL(fileURLWithPath: screenshot).lastPathComponent == "112-extract-progress-native-window.png" else {
         return
     }
@@ -388,12 +390,61 @@ func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
     }
-    if let focus = attribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as String),
-       CFGetTypeID(focus) == AXUIElementGetTypeID() {
-        let focusedElement = focus as! AXUIElement
-        record["focused_role"] = attribute(focusedElement, kAXRoleAttribute as String) as? String ?? ""
-        record["focused_title"] = attribute(focusedElement, kAXTitleAttribute as String) as? String ?? ""
+    let accessibilityApp = AXUIElementCreateApplication(pid)
+    func keyboardFocus() -> [String: String] {
+        let focusedElementKey = kAXFocusedUIElementAttribute as String
+        var sources = [("application", accessibilityApp)]
+        sources.insert(("system", AXUIElementCreateSystemWide()), at: 0)
+        var focus = [String: String]()
+        for (source, root) in sources {
+            guard let element = attribute(root, focusedElementKey),
+                  CFGetTypeID(element) == AXUIElementGetTypeID() else {
+                continue
+            }
+            let focused = element as! AXUIElement
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(focused, &owner) == .success, owner == pid else { continue }
+            let role = attribute(focused, kAXRoleAttribute as String) as? String ?? ""
+            let title = attribute(focused, kAXTitleAttribute as String) as? String ?? ""
+            focus = ["source": source, "role": role, "title": title]
+            if verifiesCancel(focus) { return focus }
+        }
+        return focus
     }
+    func verifiesCancel(_ focus: [String: String]) -> Bool {
+        focus["role"] == (kAXButtonRole as String) && focus["title"] == "Cancel Extraction"
+    }
+    func focusWithTab() -> [String: String] {
+        var focus = keyboardFocus()
+        for _ in 0..<3 {
+            guard !verifiesCancel(focus), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                break
+            }
+            press(48, with: []) // Tab moves through the sheet's keyboard targets.
+            wait(0.18)
+            focus = keyboardFocus()
+        }
+        return focus
+    }
+    var toggledKeyboardNavigation = false
+    defer {
+        if toggledKeyboardNavigation, focusArcForge() {
+            press(98, with: [.maskControl, .maskSecondaryFn])
+        }
+    }
+    record["initial_keyboard_focus"] = keyboardFocus()
+    var focus = focusWithTab()
+    record["keyboard_focus_after_tab"] = focus
+    if !verifiesCancel(focus), focusArcForge() {
+        // Control-F7 toggles whether Tab can reach all controls. Restore it
+        // before leaving the disposable hosted desktop.
+        press(98, with: [.maskControl, .maskSecondaryFn])
+        toggledKeyboardNavigation = true
+        wait(0.3)
+        focus = focusWithTab()
+    }
+    record["keyboard_focus_verified"] = verifiesCancel(focus)
+    record["focused_control"] = focus
 
     func captionCandidates() -> [[String: Any]] {
         let windows = CGWindowListCopyWindowInfo(
@@ -408,14 +459,21 @@ func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
             return bounds.width >= 150 && bounds.height >= 20
         }
     }
-    if captionCandidates().isEmpty {
+    let initialCaptions = captionCandidates()
+    record["initial_voiceover_windows"] = initialCaptions.count
+    if initialCaptions.isEmpty, focusArcForge() {
         // VO-Command-F10 toggles the caption panel.
         press(109, with: [.maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn])
-        wait(0.4)
+        wait(0.6)
+        record["voiceover_windows_after_caption_shortcut"] = captionCandidates().count
+    }
+    guard focusArcForge() else {
+        record["reason"] = "ArcForge lost keyboard focus before VoiceOver read the sheet."
+        return
     }
     // VO-F4 reads the control with keyboard focus.
     press(118, with: [.maskControl, .maskAlternate, .maskSecondaryFn])
-    wait(0.6)
+    wait(0.8)
     let candidates = captionCandidates()
     let named = candidates.filter { window in
         let name = window[kCGWindowName as String] as? String ?? ""
