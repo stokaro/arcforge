@@ -21,7 +21,20 @@ jobs:
           output="$RUNNER_TEMP/voiceover-checkpoint"
           mkdir -p "$output"
           swiftc scripts/voiceover_checkpoint_166.swift -o "$RUNNER_TEMP/voiceover-checkpoint-probe"
-          "$RUNNER_TEMP/voiceover-checkpoint-probe" "$output"
+          bundle="$RUNNER_TEMP/VoiceOver Checkpoint.app"
+          mkdir -p "$bundle/Contents/MacOS"
+          cp "$RUNNER_TEMP/voiceover-checkpoint-probe" "$bundle/Contents/MacOS/checkpoint"
+          cat > "$bundle/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>org.stokaro.arcforge.voiceover-checkpoint</string>
+          <key>CFBundleName</key><string>VoiceOver Checkpoint</string>
+          <key>CFBundleExecutable</key><string>checkpoint</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - "$bundle"
+          "$RUNNER_TEMP/voiceover-checkpoint-probe" "$output" "$bundle/Contents/MacOS/checkpoint"
       - name: Keep VoiceOver-owned frames and checkpoint results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

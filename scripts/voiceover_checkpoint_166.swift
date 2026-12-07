@@ -136,7 +136,7 @@ func runObserver(_ output: URL) throws {
                 "The hosted desktop does not permit the checkpoint observation.")
     try require(runningVoiceOver() == nil, "VoiceOver was already running.")
     let child = Process()
-    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[2])
     child.arguments = ["--checkpoint"]
     try child.run()
     defer { if child.isRunning { child.terminate() } }
@@ -144,10 +144,20 @@ func runObserver(_ output: URL) throws {
     let ax = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(ax, 0.5)
     func checkpointOwnsFocus() -> Bool {
-        guard activePID() == pid, let window = axElement(ax, kAXFocusedWindowAttribute as String) else {
-            return false
+        guard activePID() == pid else { return false }
+        let window = axElement(ax, kAXFocusedWindowAttribute as String)
+            ?? axElement(ax, kAXMainWindowAttribute as String)
+        if let window, axAttribute(window, kAXTitleAttribute as String) as? String == checkpointTitle {
+            return true
         }
-        return axAttribute(window, kAXTitleAttribute as String) as? String == checkpointTitle
+        let visible = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+        ) as? [[String: Any]] ?? []
+        let owned = visible.filter {
+            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+                && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+        }
+        return owned.count == 1
     }
     func activateCheckpoint() -> Bool {
         if checkpointOwnsFocus() { return true }
@@ -161,7 +171,10 @@ func runObserver(_ output: URL) throws {
     }
     let deadline = Date().addingTimeInterval(5)
     while !checkpointOwnsFocus() && Date() < deadline { pause(0.08) }
-    try require(activateCheckpoint(), "The AppKit checkpoint never took foreground focus.")
+    let active = activateCheckpoint()
+    report["checkpoint_process_running"] = child.isRunning
+    report["foreground_before_voiceover"] = frontmostKind(checkpoint: pid)
+    try require(active, "The AppKit checkpoint never took foreground focus.")
     report["checkpoint_focused_before_voiceover"] = true
     try require(key(96, [.maskCommand, .maskSecondaryFn]), "Could not post Command-F5.")
     let startDeadline = Date().addingTimeInterval(4)
@@ -211,7 +224,7 @@ try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "git
 if CommandLine.arguments.dropFirst().first == "--checkpoint" {
     runCheckpoint()
 } else {
-    try require(CommandLine.arguments.count == 2, "Pass an empty output directory.")
+    try require(CommandLine.arguments.count == 3, "Pass an output directory and the checkpoint app executable.")
     do {
         try runObserver(URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
     } catch {
