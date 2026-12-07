@@ -94,6 +94,17 @@ with the independent ZIP reader. The resulting `bundle-evidence.json` is a
 workflow artifact with its own package provenance. Add `--large-zip64` to
 exercise the materialized offsets and exact entry counts. See the [ZIP64 verification procedure](zip64-verification.md#packaged-conformance).
 
+CI passes `--sevenz-write-evidence NEW_DIR` to validate the 7z that the
+unpacked CLI creates with an empty `PATH`. The independent 7-Zip reader
+extracts the named Unicode member to standard output. Verification checks its
+exact bytes and confirms that the reader did not modify the archive. The
+`bundle-evidence.json` records the reader version and command, named member,
+content and created-archive digests, and the delivered package's provenance.
+The workflow artifact includes the generated archive for independent replay. This optional
+development check uses `7zz` on macOS and `7z` on Linux. On Windows it looks
+for the installed 7-Zip under Program Files, then on `PATH`. ArcForge itself
+uses its bundled backend.
+
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 
 ## macOS Developer ID signing
