@@ -5253,9 +5253,15 @@ impl ArchiveWorkspace {
                 destination: request.destination,
                 options: request.options,
                 #[cfg(feature = "native-capture")]
-                capture_checkpoint: self.capture_extraction_progress.as_ref().and_then(|capture| {
-                    capture.checkpoint.pending().then(|| Arc::clone(&capture.checkpoint))
-                }),
+                capture_checkpoint: self
+                    .capture_extraction_progress
+                    .as_ref()
+                    .and_then(|capture| {
+                        capture
+                            .checkpoint
+                            .pending()
+                            .then(|| Arc::clone(&capture.checkpoint))
+                    }),
             }
         } else {
             Task::Extract {
