@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE: 379e2cab2f15601b96737b275ad661f69ad26749
+  SOURCE: 944030f1374f277630620e88c243fadaed8df435
   TARGET: x86_64-unknown-linux-gnu
   RUSTUP_TOOLCHAIN: 1.100.1-x86_64-unknown-linux-gnu
 

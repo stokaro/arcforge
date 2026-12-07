@@ -162,6 +162,7 @@ def replay(application, output, source, appearance):
                             folder_point, "open-folder", lambda: node(row_name, role), twice=True,
                         )
                     else:
+                        parent_before = point_for("Top.txt")
                         pointer_click(folder_point)
                 wait(f"{label} exposes the entry", lambda: node(row_name, role))
                 entry_point = point_for(row_name)
@@ -169,6 +170,12 @@ def replay(application, output, source, appearance):
                 selection["painted_row_point"] = entry_point
                 if label == "Columns":
                     assert entry_point[0] > folder_point[0], "The child was not drawn to the right of its parent"
+                    parent_after = point_for("Top.txt")
+                    selection["parent_row_before"] = parent_before
+                    selection["parent_row_after"] = parent_after
+                    assert abs(parent_after[0] - parent_before[0]) <= 2, (
+                        f"Opening the child shifted the parent row: {parent_before} -> {parent_after}"
+                    )
 
                 assert not selected(row_name, role), f"{row_name} was selected before its pointer click"
                 if label == "Icons":
