@@ -196,15 +196,28 @@ func runObserver(_ output: URL) throws {
         pause(0.7)
     }
     report["foreground_after_return"] = frontmostKind(checkpoint: pid)
+    func acceptQuickStart() -> Bool {
+        guard let frontmost = NSWorkspace.shared.frontmostApplication,
+              frontmost.bundleIdentifier == "com.apple.VoiceOverQuickstart",
+              frontmost.bundleURL?.path.hasPrefix("/System/Library/") == true else { return false }
+        let pressedReturn = key(36)
+        pause(0.65)
+        report["quickstart_return_sent"] = pressedReturn
+        report["foreground_after_quickstart"] = frontmostKind(checkpoint: pid)
+        return pressedReturn
+    }
+    _ = acceptQuickStart()
     let modifiers: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
     var matches = [String]()
-    for attempt in 1...2 {
+    for attempt in 1...3 {
+        _ = acceptQuickStart()
         guard activateCheckpoint() else { break }
         let focused = axElement(ax, kAXFocusedUIElementAttribute as String)
         report["checkpoint_focus_role"] = focused.flatMap { axAttribute($0, kAXRoleAttribute as String) as? String } ?? ""
         _ = key(109, modifiers.union(.maskCommand)) // VO-Command-F10 toggles captions.
         pause(0.3)
         report["foreground_after_caption_toggle"] = frontmostKind(checkpoint: pid)
+        if acceptQuickStart() { continue }
         guard activateCheckpoint() else { break }
         _ = key(118, modifiers) // VO-F4 reads the keyboard focus.
         pause(0.55)
