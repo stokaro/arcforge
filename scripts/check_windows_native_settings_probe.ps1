@@ -44,7 +44,6 @@ public static class ToolbarDesktop
             throw new Win32Exception(Marshal.GetLastWin32Error());
         return result.ToInt32();
     }
-    [DllImport("user32.dll")] static extern bool MapDialogRect(IntPtr hwnd, ref NativeRect rect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int size);
@@ -96,15 +95,46 @@ public static class ToolbarDesktop
 
     public static void Compact(IntPtr hwnd)
     {
-        NativeRect outer, client;
-        if (!GetWindowRect(hwnd, out outer) || !GetClientRect(hwnd, out client))
-            throw new Win32Exception(Marshal.GetLastWin32Error());
-        var minimum = new NativeRect { Right = 206, Bottom = 177 };
-        if (!MapDialogRect(hwnd, ref minimum)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        int width = minimum.Right + outer.Right - outer.Left - client.Right;
-        int height = minimum.Bottom + outer.Bottom - outer.Top - client.Bottom;
-        if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0016))
-            throw new Win32Exception(Marshal.GetLastWin32Error());
+        NativeRect outer;
+        if (GetForegroundWindow() != hwnd || !GetWindowRect(hwnd, out outer))
+            throw new InvalidOperationException("The Settings dialog is unavailable for resizing.");
+        var size = ClientSize(hwnd);
+        var corner = new Point();
+        bool found = false;
+        for (int offset = 1; offset <= 12; offset++)
+        {
+            var candidate = new Point(outer.Right - offset, outer.Bottom - offset);
+            var coordinates = new IntPtr((candidate.Y << 16) | (candidate.X & 0xFFFF));
+            IntPtr hit;
+            if (GetAncestor(WindowFromPoint(candidate), 2) == hwnd &&
+                SendMessageTimeout(hwnd, 0x0084, UIntPtr.Zero, coordinates, 2, 1000, out hit) != IntPtr.Zero &&
+                hit.ToInt32() == 17) // WM_NCHITTEST returned HTBOTTOMRIGHT.
+            {
+                corner = candidate;
+                found = true;
+                break;
+            }
+        }
+        if (!found || !SetCursorPos(corner.X, corner.Y))
+            throw new InvalidOperationException("Could not reach the Settings resize corner.");
+        Thread.Sleep(55);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        try
+        {
+            for (int step = 1; step <= 12; step++)
+            {
+                var fraction = step / 12.0;
+                if (!SetCursorPos(corner.X - (int)((size[0] - 80) * fraction),
+                                  corner.Y - (int)((size[1] - 80) * fraction)))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                Thread.Sleep(30);
+            }
+        }
+        finally { mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); }
+        Thread.Sleep(250);
+        var compact = ClientSize(hwnd);
+        if (compact[0] >= size[0] || compact[1] >= size[1] || compact[0] <= 80 || compact[1] <= 80)
+            throw new InvalidOperationException("The Settings dialog did not stop at a usable minimum size.");
     }
 
     public static int[] ClientSize(IntPtr hwnd)
