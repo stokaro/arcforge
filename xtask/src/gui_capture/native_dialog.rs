@@ -169,6 +169,56 @@ pub(super) fn windows_extraction_conflict_capture<'a>(
     Ok(capture)
 }
 
+pub(super) fn capture_windows_extraction_progress(
+    root: &Path,
+    directory: &Path,
+    app_pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    let identity = &observed["native_extraction_progress"];
+    let window = identity["window_id"]
+        .as_u64()
+        .filter(|id| *id != 0)
+        .ok_or("the native Windows extraction progress window is unavailable")?;
+    let owner = identity["parent_window_id"]
+        .as_u64()
+        .filter(|id| *id != 0 && *id != window)
+        .ok_or("the native Windows extraction progress owner is unavailable")?;
+    let stem = "112-extract-progress-native-window";
+    let png = directory.join(format!("{stem}.png"));
+    let mut command = Command::new("pwsh");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(root.join("scripts/capture_windows_dialog.ps1"))
+        .args(["-AppProcessId", &app_pid.to_string()])
+        .args(["-Title", "Extract archive", "-Kind", "extraction-progress"])
+        .args(["-Buttons", "Cancel extraction"])
+        .args(["-ExpectedWindow", &window.to_string()])
+        .args(["-ExpectedOwner", &owner.to_string()])
+        .arg("-Output")
+        .arg(&png)
+        .current_dir(root);
+    logged_command(&mut command, directory, stem, Duration::from_secs(31))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    validate_report(
+        &report,
+        app_pid,
+        "Extract archive",
+        native_png_dimensions(&png, false)?,
+        "windows",
+        "extraction-progress",
+        &["Cancel extraction".to_owned()],
+    )?;
+    if report["window_id"] != window || report["parent_window_id"] != owner {
+        return Err(
+            "the observer did not cancel the identified Windows extraction progress window".into(),
+        );
+    }
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    Ok(report)
+}
+
 fn capture_checked(
     root: &Path,
     directory: &Path,
@@ -594,6 +644,7 @@ fn validate_report(
                 | "password-prompt"
                 | "extraction-options"
                 | "extraction-conflicts"
+                | "extraction-progress"
         )
         || value["window_role"] != role
         || value["ownership_verified"] != true
@@ -638,6 +689,15 @@ fn validate_report(
                             value["native_control_classes"].as_array().is_some_and(|classes| {
                                 classes.iter().any(|entry| entry.as_str() == Some(class))
                             })
+                        })))
+                && (role != "extraction-progress"
+                    || (value["dialog_backend"] == "DialogBoxIndirectParamW"
+                        && value["owner_disabled_during_review"] == true
+                        && value["button_labels"] == json!(buttons)
+                        && value["button_ids"] == json!([2])
+                        && value["cancellation"]["method"] == "WM_COMMAND/IDCANCEL (verified native Cancel extraction button)"
+                        && value["native_control_classes"].as_array().is_some_and(|classes| {
+                            classes.iter().any(|entry| entry == "msctls_progress32")
                         })))
                 // The password dialog is a dialog template with OK and
                 // Cancel under the IDs Enter and Escape send.

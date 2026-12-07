@@ -6,6 +6,7 @@
 use std::io::Read;
 use std::path::Path;
 
+mod extraction_progress;
 mod filename_workflow;
 mod files_sidebar;
 mod memory;
@@ -18,6 +19,7 @@ mod recovery;
 mod storage;
 mod temporary;
 
+pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
 pub use memory::ReadyMemoryAlert;
 pub use passwords::ReadyPassword;
@@ -107,6 +109,8 @@ pub enum Scene {
     NewFolder,
     ExtractOptions,
     ExtractConflicts,
+    ExtractProgress,
+    ExtractProgressCanceled,
     StagedCopies,
     StagedChanges,
     BackgroundMenu,
@@ -331,6 +335,8 @@ impl Scene {
         Self::NewFolder,
         Self::ExtractOptions,
         Self::ExtractConflicts,
+        Self::ExtractProgress,
+        Self::ExtractProgressCanceled,
         Self::StagedCopies,
         Self::StagedChanges,
         Self::BackgroundMenu,
@@ -455,6 +461,8 @@ impl Scene {
             Self::NewFolder => "34-new-folder",
             Self::ExtractOptions => "35-extract-options",
             Self::ExtractConflicts => "36-extract-conflicts",
+            Self::ExtractProgress => "112-extract-progress",
+            Self::ExtractProgressCanceled => "113-extract-progress-canceled",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
             Self::BackgroundMenu => "39-background-context-menu",
@@ -645,6 +653,7 @@ pub enum ReadyScene {
     Move(ReadyMove),
     NewFolder(ReadyNewFolder),
     Extraction(ReadyExtraction),
+    ExtractionProgress(ReadyExtractionProgress),
     Copies(ReadyCopies),
     StagedChanges(ReadyStagedChanges),
     BackgroundMenu(ReadyContextMenu),
@@ -1135,6 +1144,15 @@ pub struct ReadyExtraction {
     pub nothing_written: bool,
     pub status: String,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyExtractionProgress {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub serial: u64,
+    pub canceled: bool,
+    pub status: String,
 }
 
 /// The inspector's archive comment editor with an unsaved draft.
@@ -1820,6 +1838,9 @@ impl ArchiveWorkspace {
             }
             #[cfg(not(any(target_os = "macos", windows)))]
             Scene::OpenWithSubmenu => return self.prepare_open_with_capture(context),
+            Scene::ExtractProgress | Scene::ExtractProgressCanceled => {
+                return self.prepare_progress_capture(scene, context);
+            }
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -3971,12 +3992,8 @@ const EXTRACTION_CAPTURE_FILES: [(&str, &[u8]); 2] = [
 
 /// The folder next to the capture fixtures that the extraction scenes
 /// extract into, created with `EXTRACTION_CAPTURE_FILES` on first use.
-fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, String> {
-    let folder = archive
-        .parent()
-        .ok_or("extraction capture: the fixture has no folder")?
-        .join("extract-into")
-        .join("Projects");
+pub(crate) fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, String> {
+    let folder = extraction_capture_path(archive)?;
     if !folder.exists() {
         for (path, contents) in EXTRACTION_CAPTURE_FILES {
             let file = folder.join(path);
@@ -3987,6 +4004,14 @@ fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, Strin
         }
     }
     Ok(folder)
+}
+
+fn extraction_capture_path(archive: &Path) -> Result<std::path::PathBuf, String> {
+    Ok(archive
+        .parent()
+        .ok_or("extraction capture: the fixture has no folder")?
+        .join("extract-into")
+        .join("Projects"))
 }
 
 /// Whether `folder` holds exactly `EXTRACTION_CAPTURE_FILES` and their

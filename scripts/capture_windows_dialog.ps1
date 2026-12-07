@@ -15,6 +15,8 @@ new-folder validation, restore the original placement, and choose Continue.
 With -ConfirmExtraction, capture and confirm the resulting owned TaskDialog.
 With -Kind extraction-conflicts, choose Keep both through the selected row's
 native combo box, verify Extract stays disabled, and leave the review open.
+With -Kind extraction-progress, capture the identified native progress bar
+and invoke its Cancel extraction button.
 With -MacMetadata the alert is macOS Metadata in Archives with Leave Out active,
 whose buttons must be Leave out|Keep as ._ files|Cancel; the helper cancels it.
 
@@ -31,7 +33,7 @@ param(
     [uint32]$AppProcessId = 0,
     [string]$Title = '',
     [string]$Output = '',
-    [ValidateSet('save-panel', 'open-panel', 'message-box', 'extraction-options', 'extraction-conflicts')]
+    [ValidateSet('save-panel', 'open-panel', 'message-box', 'extraction-options', 'extraction-conflicts', 'extraction-progress')]
     [string]$Kind = 'save-panel',
     [string]$Buttons = "Save|Don't Save|Cancel",
     [switch]$WaitForExpiry,
@@ -84,8 +86,10 @@ try {
             throw 'The capture requires its own ordinary fixture.'
         }
     }
+    $ExtractionProgress = $Kind -eq 'extraction-progress'
+    $FinalLabels = if ($ExtractionProgress) { @('Cancel extraction') } else { @('Cancel', 'OK', 'Done') }
     $AlertLabels = [string[]]$Buttons.Split('|')
-    if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin @('Cancel', 'OK', 'Done') -or
+    if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin $FinalLabels -or
         @($AlertLabels | Where-Object { $_.Length -eq 0 -or $_.Length -gt 64 -or $_ -match '\p{Cc}' }).Count -ne 0) {
         throw 'Buttons must be 1 to 8 nonempty labels separated by |, ending with Cancel, OK, or Done.'
     }
@@ -159,6 +163,11 @@ try {
         $ExpectedOwner -eq 0 -or $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or
         $PasswordPrompt -or $CreationAction -or $UpdateArchive)) {
         throw 'Extraction conflicts require the owned review with Extract and Cancel.'
+    }
+    if ($ExtractionProgress -and ($Title -cne 'Extract archive' -or $Buttons -cne 'Cancel extraction' -or
+        $ExpectedWindow -eq 0 -or $ExpectedOwner -eq 0 -or $ExpectedWindow -eq $ExpectedOwner -or
+        $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or $CreationAction)) {
+        throw 'Extraction progress requires its exact Cancel extraction button and both native window identities.'
     }
     if ($ConfirmExtraction) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'Extract|Review Metadata…|Cancel' -or
@@ -291,7 +300,8 @@ namespace ArcForge.Capture
         private static bool PasswordPrompt = false;
         private static bool ExtractionOptions = false;
         private static bool ExtractionConflicts = false;
-        private static bool CustomExtractionDialog => ExtractionOptions || ExtractionConflicts;
+        private static bool ExtractionProgress = false;
+        private static bool CustomExtractionDialog => ExtractionOptions || ExtractionConflicts || ExtractionProgress;
         private static ulong ExpectedWindow, ExpectedOwner;
         private const long EsPassword = 0x20;
 
@@ -481,7 +491,7 @@ namespace ArcForge.Capture
                 if (childClass == "DirectUIHWND" || childClass == "DUIViewWndClassName" ||
                     childClass == "SHELLDLL_DefView" || childClass == "Button" ||
                     (CustomExtractionDialog && (childClass == "ComboBox" || childClass == "Edit" ||
-                        childClass == "Static" || childClass == "SysListView32")))
+                        childClass == "Static" || childClass == "SysListView32" || childClass == "msctls_progress32")))
                 {
                     if (WindowProcess(child) != appProcessId) foreignControl = true;
                 }
@@ -509,7 +519,16 @@ namespace ArcForge.Capture
             bool passwordField = false;
             if (childCount > 1024 || foreignControl)
                 throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
-            if (alert && (PasswordPrompt || CustomExtractionDialog))
+            if (alert && ExtractionProgress)
+            {
+                if (!classes.Contains("msctls_progress32") || acceptButtons.Count != 0 ||
+                    cancelButtons.Count != 1 || IsWindowEnabled(owner) ||
+                    ControlText(cancelButtons[0]) != AlertLabels[0])
+                    throw new InvalidOperationException("The owned extraction progress controls are not ready or verified.");
+                buttonLabels = new[] { AlertLabels[0] };
+                buttonIds = new[] { 2 };
+            }
+            else if (alert && (PasswordPrompt || CustomExtractionDialog))
             {
                 // One secure field, no confirmation field, and the dialog
                 // manager's OK and Cancel buttons, whose text is read
@@ -553,7 +572,8 @@ namespace ArcForge.Capture
             sortedClasses.Sort(StringComparer.Ordinal);
             return new Dialog {
                 Window = window, Owner = owner, CancelButton = cancelButtons[0],
-                AcceptButton = alert && !passwordField && !CustomExtractionDialog ? IntPtr.Zero : acceptButtons[0],
+                AcceptButton = (alert && !passwordField && !CustomExtractionDialog) || ExtractionProgress ?
+                    IntPtr.Zero : acceptButtons[0],
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
                 ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
                 TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds,
@@ -879,8 +899,8 @@ namespace ArcForge.Capture
 
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
             string[] alertLabels, bool waitForExpiry, bool openPanel, string openPath, string actionLabel,
-            bool passwordPrompt, bool extractionOptions, bool extractionConflicts, ulong expectedWindow,
-            ulong expectedOwner)
+            bool passwordPrompt, bool extractionOptions, bool extractionConflicts, bool extractionProgress,
+            ulong expectedWindow, ulong expectedOwner)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
@@ -890,6 +910,7 @@ namespace ArcForge.Capture
             PasswordPrompt = passwordPrompt;
             ExtractionOptions = extractionOptions;
             ExtractionConflicts = extractionConflicts;
+            ExtractionProgress = extractionProgress;
             ExpectedWindow = expectedWindow;
             ExpectedOwner = expectedOwner;
             AlertLabels = alertLabels;
@@ -929,7 +950,7 @@ namespace ArcForge.Capture
                     IntPtr startingForeground = waitForExpiry ? GetForegroundWindow() : IntPtr.Zero;
                     uint startingForegroundProcess = startingForeground == IntPtr.Zero ? 0 : WindowProcess(startingForeground);
                     bool dialogWasForeground = screenCopy || startingForeground == dialog.Window;
-                    bool ownerDisabled = (waitForExpiry || ExtractionConflicts) && !IsWindowEnabled(dialog.Owner);
+                    bool ownerDisabled = (waitForExpiry || ExtractionConflicts || ExtractionProgress) && !IsWindowEnabled(dialog.Owner);
                     if (waitForExpiry && !ownerDisabled)
                         throw new InvalidOperationException("The native Save review did not disable its archive owner.");
                     using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
@@ -1017,6 +1038,7 @@ namespace ArcForge.Capture
                         }
                         completion = !String.IsNullOrEmpty(actionLabel) ? "TaskDialog " + actionLabel :
                             ExtractionOptions ? "WM_COMMAND/IDOK (verified native Continue button)" :
+                            ExtractionProgress ? "WM_COMMAND/IDCANCEL (verified native Cancel extraction button)" :
                             acceptOpen ? "IFileOpenDialog Open" :
                             dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified " + dialog.ButtonLabels[dialog.ButtonLabels.Length - 1] + " button 2)" :
                             "WM_COMMAND/IDCANCEL (verified native Cancel button)";
@@ -1100,9 +1122,9 @@ namespace ArcForge.Capture
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
     $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath,
-        ($Kind -eq 'message-box' -or $ExtractionOptions -or $ExtractionConflicts), $AlertLabels, [bool]$WaitForExpiry,
+        ($Kind -eq 'message-box' -or $ExtractionOptions -or $ExtractionConflicts -or $ExtractionProgress), $AlertLabels, [bool]$WaitForExpiry,
         $Kind -eq 'open-panel', $OpenPath, $ActionLabel, [bool]$PasswordPrompt, [bool]$ExtractionOptions, [bool]$ExtractionConflicts,
-        $ExpectedWindow, $ExpectedOwner)
+        [bool]$ExtractionProgress, $ExpectedWindow, $ExpectedOwner)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
@@ -1123,7 +1145,7 @@ namespace ArcForge.Capture
         button_labels = $Captured.ButtonLabels
         button_ids = $Captured.ButtonIds
         button_automation_ids = $Captured.ButtonAutomationIds
-        button_inspection = if ($PasswordPrompt -or $ExtractionOptions -or $ExtractionConflicts) { 'GetDlgCtrlID and GetWindowTextW of the dialog buttons' } elseif ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
+        button_inspection = if ($PasswordPrompt -or $ExtractionOptions -or $ExtractionConflicts -or $ExtractionProgress) { 'GetDlgCtrlID and GetWindowTextW of the dialog buttons' } elseif ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
         password_field_verified = $Captured.PasswordFieldVerified
         extraction_draft_validation = [bool]$ExtractionOptions
         window_id = $Captured.WindowId

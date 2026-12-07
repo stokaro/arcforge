@@ -492,6 +492,8 @@ impl Session {
         let file_panel = shell.active_file_panel();
         let alert_sheet = shell.active_alert_sheet();
         let filename_review_window_id = shell.filename_review_window_id();
+        #[cfg(any(target_os = "macos", windows))]
+        let extraction_progress_window_ids = shell.extraction_progress_window_ids();
         #[cfg(target_os = "macos")]
         let extraction_form_window_ids = shell.extraction_form_window_ids();
         #[cfg(target_os = "macos")]
@@ -601,6 +603,20 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
+                    if current == Scene::ExtractProgress {
+                        #[cfg(target_os = "macos")]
+                        if !extraction_progress_window_ids.is_some_and(|(window, _)| {
+                            shell.capture_cancel_extraction_progress(window)
+                        }) {
+                            self.finish(
+                                Err("could not activate the observed AppKit Cancel button".into()),
+                                context,
+                            );
+                            return;
+                        }
+                        #[cfg(not(any(windows, target_os = "macos")))]
+                        workspace.capture_cancel_destination_check(context);
+                    }
                     if let Err(error) = self.resize_for_workspace_capture(current, context, shell) {
                         self.finish(Err(error), context);
                         return;
@@ -1136,6 +1152,18 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractProgressCanceled
+            && (extraction_progress_window_ids.is_some() || extraction_form_window_ids.is_some())
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractProgress && extraction_progress_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
         if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
@@ -1185,6 +1213,15 @@ impl Session {
                     && let Some((sheet, parent)) = extraction_conflict_window_ids
                 {
                     metadata["native_extraction_conflicts"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
+                    });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractProgress
+                    && let Some((sheet, parent)) = extraction_progress_window_ids
+                {
+                    metadata["native_extraction_progress"] = json!({
                         "window_id": sheet,
                         "parent_window_id": parent,
                     });
@@ -1579,6 +1616,15 @@ fn scene_metadata(
             value["extraction_nothing_written"] = json!(extraction.nothing_written);
             value["workspace_status"] = json!(extraction.status);
             value["workspace_error"] = json!(extraction.error);
+        }
+        ReadyScene::ExtractionProgress(progress) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(progress.snapshot_id);
+            value["archive_name"] = json!(progress.archive_name);
+            value["extraction_progress_serial"] = json!(progress.serial);
+            value["extraction_progress_canceled"] = json!(progress.canceled);
+            value["extraction_nothing_written"] = json!(true);
+            value["workspace_status"] = json!(progress.status);
         }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);

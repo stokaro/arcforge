@@ -1088,6 +1088,26 @@ impl NativeShell {
         self.extraction_window.window_ids()
     }
 
+    #[cfg(all(feature = "native-capture", any(target_os = "macos", windows)))]
+    pub(crate) fn extraction_progress_window_ids(&self) -> Option<(u64, u64)> {
+        #[cfg(target_os = "macos")]
+        {
+            let (window, owner) = self.inner.as_ref()?.extraction_progress_window_numbers()?;
+            Some((u64::try_from(window).ok()?, u64::try_from(owner).ok()?))
+        }
+        #[cfg(windows)]
+        self.extraction_window.progress_window_ids()
+    }
+
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn capture_cancel_extraction_progress(&self, window: u64) -> bool {
+        isize::try_from(window).ok().is_some_and(|window| {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_cancel_extraction_progress(window))
+        })
+    }
+
     #[cfg(all(windows, feature = "native-capture"))]
     pub(crate) fn windows_extraction_conflict_ids(&self) -> Option<(u64, u64)> {
         self.extraction_window.conflict_window_ids()

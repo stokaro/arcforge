@@ -66,6 +66,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("34-new-folder", None),
     ("35-extract-options", None),
     ("36-extract-conflicts", None),
+    ("112-extract-progress", None),
+    ("113-extract-progress-canceled", None),
     ("37-staged-copies", None),
     ("38-staged-changes", None),
     ("39-background-context-menu", None),
@@ -1104,6 +1106,24 @@ fn capture(
                     let options = read_json(&clients.join("35-extract-options.json"))?;
                     validate_macos_extraction_replay(&options, &observed)?;
                 }
+                if cfg!(windows) && *scene == "112-extract-progress" {
+                    recorded["native_window"] = native_dialog::capture_windows_extraction_progress(
+                        root,
+                        directory,
+                        child.0.id(),
+                        &observed,
+                    )?;
+                }
+                if *scene == "113-extract-progress-canceled" {
+                    let before = read_json(&clients.join("112-extract-progress.json"))?;
+                    validate_extraction_progress_transition(&before, &observed)?;
+                    if file_sha256(&fixture)? != fixture_hash {
+                        return Err(
+                            "canceling the destination check changed the fixture ZIP".into()
+                        );
+                    }
+                    recorded["fixture_and_destination_unchanged"] = json!(true);
+                }
                 if cfg!(windows) && *scene == "36-extract-conflicts" {
                     let options = captured
                         .iter()
@@ -1124,6 +1144,9 @@ fn capture(
                     "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
                     "36-extract-conflicts" => {
                         Some(("native_extraction_conflicts", "extraction-conflicts"))
+                    }
+                    "112-extract-progress" => {
+                        Some(("native_extraction_progress", "extraction-progress"))
                     }
                     _ => None,
                 };
@@ -1147,8 +1170,10 @@ fn capture(
                         )
                         .into());
                     }
-                    let mut capture = if matches!(role, "extraction-form" | "extraction-conflicts")
-                    {
+                    let mut capture = if matches!(
+                        role,
+                        "extraction-form" | "extraction-conflicts" | "extraction-progress"
+                    ) {
                         let parent = parent.and_then(|id| u32::try_from(id).ok());
                         let capture = capture_mac_window(
                             &mac_helper,
@@ -2074,6 +2099,36 @@ fn validate_macos_extraction_capture(
     }
 }
 
+fn validate_extraction_progress_state(value: &Value, canceled: bool) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["extraction_progress_serial"]
+            .as_u64()
+            .is_none_or(|serial| serial == 0)
+        || value["extraction_nothing_written"] != true
+        || value["extraction_progress_canceled"] != canceled
+        || (canceled && value["workspace_status"] != "Extraction canceled.")
+    {
+        return Err(
+            "the destination-check capture lacks verified progress, cancellation, or clean output"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_extraction_progress_transition(before: &Value, after: &Value) -> Result<()> {
+    validate_extraction_progress_state(before, false)?;
+    validate_extraction_progress_state(after, true)?;
+    if before["snapshot_id"] != after["snapshot_id"]
+        || before["extraction_progress_serial"] != after["extraction_progress_serial"]
+    {
+        return Err("the canceled destination check was not the captured extraction stage".into());
+    }
+    Ok(())
+}
+
 fn validate_macos_extraction_replay(options: &Value, conflicts: &Value) -> Result<()> {
     let replay = &conflicts["native_extraction_replay"];
     let draft = options["native_extraction_form"]["window_id"].as_u64();
@@ -2456,6 +2511,11 @@ fn validate_scene(
         validate_new_folder_state(value)?;
     } else if matches!(scene, "35-extract-options" | "36-extract-conflicts") {
         validate_extraction_state(value, scene == "36-extract-conflicts")?;
+    } else if matches!(
+        scene,
+        "112-extract-progress" | "113-extract-progress-canceled"
+    ) {
+        validate_extraction_progress_state(value, scene == "113-extract-progress-canceled")?;
     } else if scene == "37-staged-copies" {
         validate_copies_state(value)?;
     } else if scene == "65-scanned-archive-info" {
@@ -5735,7 +5795,10 @@ fn capture_mac_window(
         command.arg(window_id.to_string());
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
-            let flag = if matches!(scene, "35-extract-options" | "36-extract-conflicts") {
+            let flag = if matches!(
+                scene,
+                "35-extract-options" | "36-extract-conflicts" | "112-extract-progress"
+            ) {
                 "--with-sheet-window"
             } else {
                 "--with-sheet"
@@ -9563,6 +9626,28 @@ mod tests {
         assert!(validate_macos_extraction_replay(&options, &stale).is_err());
         conflicts["native_extraction_replay"]["confirmation_window_id"] = json!(9);
         assert!(validate_macos_extraction_replay(&options, &conflicts).is_err());
+    }
+
+    #[test]
+    fn progress_cancellation_matches_the_running_archive_and_extraction_stage() {
+        let before = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "archive",
+            "extraction_progress_serial": 3,
+            "extraction_progress_canceled": false,
+            "extraction_nothing_written": true,
+            "workspace_status": "Checking filenames and destination",
+        });
+        let mut after = before.clone();
+        after["extraction_progress_canceled"] = json!(true);
+        after["workspace_status"] = json!("Extraction canceled.");
+        assert!(validate_extraction_progress_transition(&before, &after).is_ok());
+        after["extraction_progress_serial"] = json!(4);
+        assert!(validate_extraction_progress_transition(&before, &after).is_err());
+        after["extraction_progress_serial"] = json!(3);
+        after["extraction_nothing_written"] = json!(false);
+        assert!(validate_extraction_progress_transition(&before, &after).is_err());
     }
 
     #[test]

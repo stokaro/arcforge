@@ -16,6 +16,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_COMMAND, WM_INITDIALOG, WM_TIMER, WS_TABSTOP,
 };
 
+#[cfg(feature = "native-capture")]
+use windows_sys::Win32::UI::WindowsAndMessaging::{GW_OWNER, GetWindow};
+
 use super::dialog_template::Template;
 use crate::OwnerWindow;
 
@@ -43,10 +46,19 @@ pub struct ExtractionProgressForm {
     pub can_cancel: bool,
 }
 
+pub enum ExtractionProgressEvent {
+    Cancel,
+    #[cfg(feature = "native-capture")]
+    Opened {
+        window: OwnerWindow,
+        owner: OwnerWindow,
+    },
+}
+
 struct Session<'a> {
     initial: ExtractionProgressForm,
     updates: Receiver<ExtractionProgressForm>,
-    cancel: &'a dyn Fn() -> bool,
+    notify: &'a dyn Fn(ExtractionProgressEvent) -> bool,
     cancel_sent: Cell<bool>,
     marquee: Cell<bool>,
 }
@@ -57,7 +69,7 @@ pub fn show_extraction_progress(
     owner: OwnerWindow,
     initial: ExtractionProgressForm,
     updates: Receiver<ExtractionProgressForm>,
-    cancel: impl Fn() -> bool,
+    notify: impl Fn(ExtractionProgressEvent) -> bool,
 ) -> Result<(), String> {
     let owner = owner as HWND;
     // SAFETY: Validate the handle and register a system control class before
@@ -77,7 +89,7 @@ pub fn show_extraction_progress(
         let state = Session {
             initial,
             updates,
-            cancel: &cancel,
+            notify: &notify,
             cancel_sent: Cell::new(false),
             marquee: Cell::new(false),
         };
@@ -121,6 +133,14 @@ unsafe extern "system" fn dialog_proc(
                 }
                 if SetTimer(dialog, UPDATE_TIMER, 30, None) == 0 {
                     EndDialog(dialog, -2);
+                    return 0;
+                }
+                #[cfg(feature = "native-capture")]
+                if !(state.notify)(ExtractionProgressEvent::Opened {
+                    window: dialog as OwnerWindow,
+                    owner: GetWindow(dialog, GW_OWNER) as OwnerWindow,
+                }) {
+                    EndDialog(dialog, 0);
                 }
                 0
             }
@@ -165,7 +185,7 @@ unsafe fn request_cancel(dialog: HWND, state: &Session<'_>) {
     // only posts the request, while the loop continues to pump updates.
     unsafe {
         EnableWindow(control(dialog, IDCANCEL as u16), 0);
-        if !(state.cancel)() {
+        if !(state.notify)(ExtractionProgressEvent::Cancel) {
             EndDialog(dialog, 0);
         }
     }

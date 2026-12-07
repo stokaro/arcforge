@@ -148,6 +148,25 @@ impl ProgressSheet {
     }
 
     #[cfg(feature = "native-capture")]
+    pub(super) fn window_numbers(&self) -> Option<(isize, isize)> {
+        self.is_visible().then_some(())?;
+        Some((
+            self.panel.windowNumber(),
+            self.panel.sheetParent()?.windowNumber(),
+        ))
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_cancel(&self, window: isize) -> bool {
+        if self.window_numbers().is_none_or(|(id, _)| id != window) || !self.cancel.isEnabled() {
+            return false;
+        }
+        // SAFETY: A nil sender is valid for this AppKit control action.
+        unsafe { self.cancel.performClick(None) };
+        true
+    }
+
+    #[cfg(feature = "native-capture")]
     pub(super) fn owns_window(&self, window: &NSWindow) -> bool {
         std::ptr::eq(&**self.panel, window)
     }

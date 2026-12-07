@@ -2942,6 +2942,24 @@ impl NativeShell {
         }
     }
 
+    #[cfg(feature = "native-capture")]
+    pub fn extraction_progress_window_numbers(&self) -> Option<(isize, isize)> {
+        self.target
+            .ivars()
+            .extraction_progress
+            .get()?
+            .window_numbers()
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn capture_cancel_extraction_progress(&self, window_number: isize) -> bool {
+        self.target
+            .ivars()
+            .extraction_progress
+            .get()
+            .is_some_and(|sheet| sheet.capture_cancel(window_number))
+    }
+
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {
         let sheet = &self.target.ivars().filename_review;
         if let Some(form) = form {

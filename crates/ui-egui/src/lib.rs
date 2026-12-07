@@ -711,6 +711,8 @@ pub struct ArchiveWorkspace {
     native_extraction_conflicts_attached: bool,
     native_extraction_progress_attached: bool,
     extraction_progress_serial: u64,
+    #[cfg(feature = "native-capture")]
+    capture_extraction_progress: Option<native_capture::ProgressCapture>,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
     native_workspace_colors: Option<NativeWorkspaceColors>,
@@ -1100,6 +1102,8 @@ impl ArchiveWorkspace {
             native_extraction_conflicts_attached: false,
             native_extraction_progress_attached: false,
             extraction_progress_serial: 0,
+            #[cfg(feature = "native-capture")]
+            capture_extraction_progress: None,
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
             native_workspace_colors: None,
@@ -5248,6 +5252,10 @@ impl ArchiveWorkspace {
                 folders: request.folders,
                 destination: request.destination,
                 options: request.options,
+                #[cfg(feature = "native-capture")]
+                capture_checkpoint: self.capture_extraction_progress.as_ref().and_then(|capture| {
+                    capture.checkpoint.pending().then(|| Arc::clone(&capture.checkpoint))
+                }),
             }
         } else {
             Task::Extract {

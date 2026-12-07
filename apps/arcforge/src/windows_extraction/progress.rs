@@ -8,7 +8,7 @@ use eframe::egui;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 enum Event {
-    Cancel,
+    Native(windows::ExtractionProgressEvent),
     Finished(Result<(), String>),
 }
 
@@ -17,6 +17,8 @@ struct Session {
     events: Receiver<Event>,
     updates: Option<Sender<windows::ExtractionProgressForm>>,
     shown: windows::ExtractionProgressForm,
+    #[cfg(feature = "native-capture")]
+    window: Option<(windows::OwnerWindow, windows::OwnerWindow)>,
 }
 
 #[derive(Default)]
@@ -34,14 +36,29 @@ impl ProgressWindow {
         self.session.is_some()
     }
 
+    #[cfg(feature = "native-capture")]
+    pub(super) fn window_ids(&self) -> Option<(u64, u64)> {
+        let (window, owner) = self.session.as_ref()?.window?;
+        Some((u64::try_from(window).ok()?, u64::try_from(owner).ok()?))
+    }
+
     pub(super) fn poll(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         if let Some(session) = &mut self.session {
             loop {
                 match session.events.try_recv() {
-                    Ok(Event::Cancel) if session.updates.is_some() => {
+                    Ok(Event::Native(windows::ExtractionProgressEvent::Cancel))
+                        if session.updates.is_some() =>
+                    {
                         workspace.cancel_native_extraction_progress(session.serial, context);
                     }
-                    Ok(Event::Cancel) => {}
+                    Ok(Event::Native(windows::ExtractionProgressEvent::Cancel)) => {}
+                    #[cfg(feature = "native-capture")]
+                    Ok(Event::Native(windows::ExtractionProgressEvent::Opened {
+                        window,
+                        owner,
+                    })) => {
+                        session.window = Some((window, owner));
+                    }
                     Ok(Event::Finished(result)) => {
                         self.session = None;
                         if let Err(error) = result {
@@ -114,8 +131,8 @@ impl Session {
         std::thread::Builder::new()
             .name("arcforge-extraction-progress".into())
             .spawn(move || {
-                let result = windows::show_extraction_progress(owner, initial, receiver, || {
-                    let posted = sender.send(Event::Cancel).is_ok();
+                let result = windows::show_extraction_progress(owner, initial, receiver, |event| {
+                    let posted = sender.send(Event::Native(event)).is_ok();
                     repaint.request_repaint();
                     posted
                 });
@@ -127,6 +144,8 @@ impl Session {
             events,
             updates: Some(updates),
             shown,
+            #[cfg(feature = "native-capture")]
+            window: None,
         })
     }
 

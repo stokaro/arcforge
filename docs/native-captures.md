@@ -320,8 +320,21 @@ stops at the two existing files, and the capture chooses Keep both for the
 README. The validators require exactly those rows and choice, with the
 destination folder untouched.
 
-Scene 37 cancels that conflict list, selects the moved `Documents/README.txt`,
-chooses Copy, selects `Documents` and chooses Paste. `Documents` already holds
+Scenes 112 and 113 run between the conflict list and scene 37. Scene 112
+dismisses the list and submits a real destination check of the same fixture.
+In the capture build, its worker waits at the first Checking progress event
+until the workspace's cancellation token is set. macOS captures the owned
+AppKit progress sheet and invokes its Cancel button after the snapshot.
+Windows checks the owned HWND, progress-bar class, and disabled archive owner,
+then captures the window and invokes its Cancel extraction button. Linux
+captures the workspace progress form and uses its cancellation command.
+Scene 113 requires the same archive and extraction stage, confirmation from
+the worker that it received cancellation, and an untouched destination and
+ZIP. The workspace closes the returned options before taking the second
+image.
+
+Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
+`Documents` and chooses Paste. `Documents` already holds
 the README, so the copy takes the platform's copy name ("README copy.txt" on
 macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
 validator requires that one staged copy, selected and drawn in the list with

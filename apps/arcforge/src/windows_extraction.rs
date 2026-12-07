@@ -60,6 +60,11 @@ impl ExtractionWindow {
         self.conflicts.window_ids()
     }
 
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn progress_window_ids(&self) -> Option<(u64, u64)> {
+        self.progress.window_ids()
+    }
+
     /// Returns whether another native presenter may use the owner now.
     pub(crate) fn service(
         &mut self,

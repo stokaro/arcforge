@@ -2006,3 +2006,53 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     assert!(fs::read_dir(target).unwrap().next().is_none());
     assert_eq!(fs::read(&fixture.path).unwrap(), source);
 }
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn captured_destination_check_waits_for_the_workspaces_cancel() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = archive(&[(b"Documents/README.txt", b"new readme")]);
+    let destination = crate::native_capture::extraction_capture_folder(&fixture.path).unwrap();
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.selected_folders.insert("Documents/".into());
+    workspace.set_native_extraction_progress_attached(true);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let running = loop {
+        workspace.poll();
+        if let Some(ReadyScene::ExtractionProgress(progress)) = workspace
+            .prepare_progress_capture(Scene::ExtractProgress, &context)
+            .unwrap()
+        {
+            break progress;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    assert!(!running.canceled);
+    assert!(workspace.current.is_some());
+    workspace.cancel_native_extraction_progress(running.serial, &context);
+    finish_job(&mut workspace);
+    let Some(ReadyScene::ExtractionProgress(canceled)) = workspace
+        .prepare_progress_capture(Scene::ExtractProgressCanceled, &context)
+        .unwrap()
+    else {
+        panic!("the worker did not report cancellation");
+    };
+    assert!(canceled.canceled);
+    assert_eq!(canceled.serial, running.serial);
+    assert_eq!(canceled.snapshot_id, running.snapshot_id);
+    assert!(!workspace.extraction.open);
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+
+    fs::remove_dir_all(&destination).unwrap();
+    assert!(
+        workspace
+            .prepare_progress_capture(Scene::ExtractProgressCanceled, &context)
+            .is_err()
+    );
+    assert!(!destination.exists());
+}

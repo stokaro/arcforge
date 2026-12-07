@@ -32,7 +32,9 @@ pub use extraction_form::{
     ExtractionForm, ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit,
     ExtractionPolicyControl, show_extraction_form,
 };
-pub use extraction_progress::{ExtractionProgressForm, show_extraction_progress};
+pub use extraction_progress::{
+    ExtractionProgressEvent, ExtractionProgressForm, show_extraction_progress,
+};
 pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
 pub(crate) use password::ask_password;

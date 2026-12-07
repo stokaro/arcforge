@@ -1288,6 +1288,8 @@ pub(super) enum Task {
         folders: BTreeSet<String>,
         destination: PathBuf,
         options: ExtractionOptions,
+        #[cfg(feature = "native-capture")]
+        capture_checkpoint: Option<Arc<super::native_capture::DestinationCheck>>,
     },
 }
 
@@ -2553,6 +2555,7 @@ pub(super) fn execute(
             folders,
             destination,
             options,
+            ..
         } => {
             let selection = exact_selection(document, selection, folders, &request.cancel)?;
             // An extraction that ran after the review reports what it
@@ -2586,18 +2589,39 @@ fn extract_reviewed(
     request: &Request,
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
-    extract_archive_reviewed(
+    #[cfg(feature = "native-capture")]
+    let checkpoint = match &request.task {
+        Task::PreviewExtraction {
+            capture_checkpoint, ..
+        } => capture_checkpoint.as_deref(),
+        _ => None,
+    };
+    let result = extract_archive_reviewed(
         &document.snapshot,
         selection,
         destination,
         options,
         &document_limits(document),
         &request.cancel,
-        &mut |sample| progress(JobProgress::Extraction(sample)),
+        &mut |sample| {
+            #[cfg(feature = "native-capture")]
+            let checking = sample.phase == ExtractionPhase::Checking;
+            progress(JobProgress::Extraction(sample));
+            #[cfg(feature = "native-capture")]
+            if checking && let Some(checkpoint) = checkpoint {
+                checkpoint.wait_for_cancel(&request.cancel);
+            }
+        },
         point,
         &mut |preview| super::held_extraction::review(preview, &request.cancel, &**progress),
-    )
-    .map(|outcome| match outcome {
+    );
+    #[cfg(feature = "native-capture")]
+    if matches!(&result, Err(ArchiveError::Cancelled))
+        && let Some(checkpoint) = checkpoint
+    {
+        checkpoint.record_worker_cancellation();
+    }
+    result.map(|outcome| match outcome {
         Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
         Reviewed::Extracted(report) => Completed::Extraction(report),
     })
