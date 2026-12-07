@@ -81,16 +81,43 @@ func run() throws {
     AXUIElementSetMessagingTimeout(app, 0.6)
     let controls = popups(in: app).filter { element in
         guard let point = try? popupCenter(element) else { return false }
-        return sheetFrame.contains(point)
+        return sheetFrame.contains(point) && [kAXTitleAttribute, kAXDescriptionAttribute].contains {
+            attribute(element, $0 as String) as? String == "Action for selection"
+        }
     }
-    try require(controls.count == 1, "Expected one native pop-up inside the conflict sheet.")
-    let control = controls[0]
-    let center = try popupCenter(control)
+    // AppKit sometimes exposes sheet controls to hit testing while skipping
+    // them in the process root's AXChildren. The fallback point is derived
+    // from the native sheet's pop-up frame and still requires the AX role.
+    let candidate = controls.count == 1 ? try popupCenter(controls[0])
+        : CGPoint(x: sheetFrame.minX + 267, y: sheetFrame.maxY - 70.5)
     var hit: AXUIElement?
     var hitPID: pid_t = 0
-    try require(AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(center.x), Float(center.y), &hit) == .success
+    let system = AXUIElementCreateSystemWide()
+    try require(AXUIElementCopyElementAtPosition(system, Float(candidate.x), Float(candidate.y), &hit) == .success
                 && hit.map { AXUIElementGetPid($0, &hitPID) == .success } == true && hitPID == pid && foreground(),
                 "The conflict pop-up is not the active input target.")
+    var hitElement = hit
+    var observedRoles: [String] = []
+    var control: AXUIElement?
+    for _ in 0..<4 {
+        guard let element = hitElement else { break }
+        let role = attribute(element, kAXRoleAttribute as String) as? String ?? "Unknown"
+        observedRoles.append(role)
+        if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(role) {
+            control = element
+            break
+        }
+        if let parent = attribute(element, kAXParentAttribute as String),
+           CFGetTypeID(parent) == AXUIElementGetTypeID() {
+            hitElement = (parent as! AXUIElement)
+        } else {
+            hitElement = nil
+        }
+    }
+    guard let control else {
+        throw ProbeFailure(description: "The conflict choice hit has no native pop-up role (\(observedRoles)).")
+    }
+    let center = try popupCenter(control)
     guard let press = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left),
           let release = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: center, mouseButton: .left) else {
         throw ProbeFailure(description: "Quartz could not create the pop-up click.")
