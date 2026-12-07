@@ -20,6 +20,7 @@ SETTINGS = "ArcForge Settings"
 STABLE_ENTRY = "Guide.txt"
 FOLDER = "ZFolder"
 ENCODING = "CP850 (DOS Latin-1)"
+AUTOMATIC = "Automatic (use filename evidence)"
 OWNED_SETTINGS = {"appearance": APPEARANCE, "folders_first": True}
 EXTENSION = {"settings_probe": {"keep": True}}
 BUTTON_ROLES = {"button", "push button"}
@@ -29,11 +30,13 @@ def normalize(name):
     return name.rstrip(".…").casefold()
 
 
-def matching(desktop, name, roles=None, enabled=False):
+def matching(desktop, name, roles=None, enabled=False, pid=None):
     for program in desktop:
+        if pid is not None and program.get_process_id() != pid:
+            continue
         for node in walk(program):
             try:
-                if normalize(node.name or "") != normalize(name):
+                if name is not None and normalize(node.name or "") != normalize(name):
                     continue
                 if roles and node.getRoleName() not in roles:
                     continue
@@ -121,8 +124,8 @@ def run():
         app = subprocess.Popen([APPLICATION, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
 
     def helper():
-        return next((name for name in ("arcforge-alert-kde", "arcforge-alert-gtk")
-                     if active_helper(app, name)), None)
+        return next(((name, pid) for name in ("arcforge-alert-kde", "arcforge-alert-gtk")
+                     if (pid := active_helper(app, name))), None)
 
     try:
         initial = wait("the archive toplevel", lambda: window_state(trace).get(title))
@@ -142,8 +145,22 @@ def run():
         def open_reset():
             launcher()
             activate(control("Reset Workspace Settings", BUTTON_ROLES))
-            report["reset_helpers"].append(wait("the packaged reset alert helper", helper))
-            return control("Reset Settings", BUTTON_ROLES)
+            name, pid = wait("the packaged reset alert helper", helper)
+            report["reset_helpers"].append(name)
+
+            def reset_button():
+                if workspace() or not matching(desktop, "Reset ArcForge settings?", pid=pid):
+                    return None
+                return matching(desktop, "Reset Settings", BUTTON_ROLES, enabled=True, pid=pid)
+
+            return wait("the Reset Settings button in the focused native confirmation", reset_button)
+
+        def open_fallback_menu():
+            picker = wait("the Settings encoding combo box", lambda: matching(
+                desktop, None, {"combo box"}, enabled=True, pid=app.pid))
+            activate(picker)
+            automatic = control(AUTOMATIC, {"toggle button"})
+            assert automatic.getState().contains(pyatspi.STATE_PRESSED), automatic.name
 
         if not initial["keyboard_focus"]:
             click((720 * SCALE, 135 * SCALE))
@@ -152,19 +169,23 @@ def run():
         wait("the seeded settings values", has_markers)
 
         launcher()
-        control("Automatic")
         scene("01-general")
-        activate(control("Automatic"))
+        open_fallback_menu()
         activate(control(ENCODING))
         control("Review the affected paths before applying a reading choice. The original archive is preserved.",
                 enabled=False)
         control("Apply", BUTTON_ROLES)
+        control("Proposed: Legacy-Søren.txt", enabled=False)
         scene("02-filename-review")
         activate(control("Cancel", BUTTON_ROLES))
         wait("the original archive focus after canceling the filename review", workspace)
         control(STABLE_ENTRY, {"table row"}, enabled=False)
         launcher()
-        control("Automatic")
+        open_fallback_menu()
+        key("Escape")
+        wait("Settings to remain focused after closing the encoding choices", lambda: (
+            window_state(trace).get(SETTINGS, {}).get("keyboard_focus")
+            and matching(desktop, AUTOMATIC) is None))
         report["filename_review_cancel_kept_choice"] = True
 
         activate(control("Command availability", BUTTON_ROLES))
