@@ -378,6 +378,87 @@ fn extracting_directly_into_a_folder_keeps_what_is_already_there() {
 }
 
 #[test]
+fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
+    let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    let existing = out.join("Project/a.txt");
+    fs::write(&existing, b"old").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.set_native_context_menus(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    extract(&mut workspace, &context);
+    assert_eq!(conflicts(&mut workspace).rows.len(), 1);
+
+    let size = egui::vec2(1100.0, 680.0);
+    for pass in 0..2 {
+        native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
+    }
+    let ready = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (label, _) = painted_text_rect(&ready, "Choose…").expect("the conflict action control");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+
+    let menu = workspace
+        .take_context_menu()
+        .expect("the operating system should own the choices");
+    use super::super::row_menu::MenuEntry;
+    let keep_both = menu.entries.iter().position(|entry| {
+        matches!(entry, MenuEntry::Item { title, enabled: true, .. } if title == "Keep both")
+    }).expect("Keep both is available for an existing file");
+    workspace.answer_context_menu(Some(keep_both), &context);
+    assert_eq!(
+        conflicts(&mut workspace).choice(0),
+        Some(ConflictChoice::KeepBoth)
+    );
+    assert_eq!(fs::read(&existing).unwrap(), b"old");
+    assert!(!out.join("Project/b.txt").exists());
+    workspace.apply_conflict_step(
+        ConflictStep::ShowChoices {
+            row: 0,
+            anchor: menu.anchor,
+        },
+        &context,
+    );
+    let menu = workspace.take_context_menu().unwrap();
+    assert!(matches!(
+        menu.entry(keep_both),
+        Some(MenuEntry::Item {
+            checked: Some(true),
+            radio: true,
+            ..
+        })
+    ));
+    workspace.answer_context_menu(None, &context);
+    assert_eq!(
+        conflicts(&mut workspace).choice(0),
+        Some(ConflictChoice::KeepBoth)
+    );
+
+    workspace.apply_conflict_step(
+        ConflictStep::ShowChoices {
+            row: 0,
+            anchor: menu.anchor,
+        },
+        &context,
+    );
+    assert!(workspace.take_context_menu().is_some());
+    workspace.apply_conflict_step(ConflictStep::Back, &context);
+    extract(&mut workspace, &context);
+    workspace.answer_context_menu(Some(keep_both), &context);
+    assert_eq!(conflicts(&mut workspace).choice(0), None);
+    assert_eq!(fs::read(&existing).unwrap(), b"old");
+    assert!(!out.join("Project/b.txt").exists());
+}
+
+#[test]
 fn existing_items_are_listed_and_nothing_is_written_until_each_has_a_choice() {
     let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
     let out = folder(&fixture);
