@@ -313,6 +313,7 @@ dialog. macOS keeps the AppKit Settings sheet. Linux retains the workspace
 catalog because it has no shared desktop dialog for arbitrary read-only
 content. Both native presenters use the shared command catalog.
 [Windows edit control styles](https://learn.microsoft.com/en-us/windows/win32/controls/edit-control-styles)
+[Windows capture and input replay](../../screenshots/command-availability/README.md)
 
 ### Open by Path
 
