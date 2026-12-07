@@ -1756,8 +1756,11 @@ show dashes in **Packed** and **Ratio** until the save succeeds.
 Choose **Portable Cleanup…** in the macOS File menu or in the archive's
 background menu on Windows and Linux. The system dialog lists the entries
 proposed for removal, the metadata in them, and the reasons for keeping
-unverified candidates. **Stage Removals** is one undoable edit. Save or Save As
-applies it with the archive's normal verified publication rules.
+unverified candidates. **Stage Removals** is one undoable edit. Undo removes
+the approved content checks and Redo restores them for the same source
+version. Save and Save As check the approved entry bytes again before
+publication. A changed source requires another review even when the ZIP
+headers still match.
 
 The cleanup checks the contents of `.DS_Store` and AppleDouble `._` entries.
 Finder databases need valid allocator and B-tree evidence. AppleDouble needs

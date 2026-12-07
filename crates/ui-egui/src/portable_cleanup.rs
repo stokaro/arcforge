@@ -304,7 +304,8 @@ mod tests {
         finish_job(&mut workspace);
         let doc = workspace.document.as_ref().unwrap();
         assert_eq!(doc.edits.removed.len(), 1);
-        assert_eq!(doc.edits.files().cleanup_proofs.len(), 1);
+        let approved_proofs = doc.edits.files().cleanup_proofs.clone();
+        assert_eq!(approved_proofs.len(), 1);
         assert_eq!(std::fs::read(&path).unwrap(), original);
         workspace.dispatch_command(WorkspaceCommand::Undo, &context);
         finish_job(&mut workspace);
@@ -322,16 +323,7 @@ mod tests {
         workspace.dispatch_command(WorkspaceCommand::Redo, &context);
         finish_job(&mut workspace);
         assert!(workspace.has_unsaved_changes());
-        assert_eq!(
-            workspace
-                .document
-                .as_ref()
-                .unwrap()
-                .edits
-                .files()
-                .cleanup_proofs
-                .len(),
-            1
-        );
+        let doc = workspace.document.as_ref().unwrap();
+        assert_eq!(doc.edits.files().cleanup_proofs, approved_proofs);
     }
 }
