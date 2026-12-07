@@ -1,4 +1,4 @@
-name: Prepare the native macOS rename IME replay
+name: Replay archive rename with the macOS Japanese input method
 
 on:
   push:
@@ -10,7 +10,11 @@ permissions:
 jobs:
   macos:
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 30
+    env:
+      ARCFORGE_PROBE_SOURCE: 003588baaec02e607912628482fcdea3ad84ecb0
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      TARGET: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -23,10 +27,38 @@ jobs:
           swiftc scripts/probe_macos_rename_ime.swift -o "$RUNNER_TEMP/rename-ime"
           "$RUNNER_TEMP/rename-ime" | tee "$output/preflight.json"
           jq -e '.can_post_keyboard_input and .can_read_accessibility and
-            .can_record_test_window and (.installed_romaji_sources | length > 0)' "$output/preflight.json"
+            .can_record_test_window and (.enabled_romaji_sources | length > 0)' "$output/preflight.json"
+      - name: Build the pinned ArcForge snapshot
+        run: |
+          set -euo pipefail
+          source_tree="$RUNNER_TEMP/arcforge-source"
+          git cat-file -e "$ARCFORGE_PROBE_SOURCE^{commit}" 2>/dev/null || \
+            git fetch --no-tags --depth=1 origin "$ARCFORGE_PROBE_SOURCE"
+          git worktree add --detach "$source_tree" "$ARCFORGE_PROBE_SOURCE"
+          rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+          cargo build --locked --manifest-path "$source_tree/Cargo.toml" --target "$TARGET" -p arcforge \
+            --target-dir "$RUNNER_TEMP/archive-rename-ime-build"
+      - name: Exercise candidate confirmation and click-away with actual IME input
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/archive-rename-ime"
+          python3 - "$output/RenameDemo.zip" <<'PY'
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1], "x") as archive:
+              archive.writestr("notes.txt", "Synthetic notes.\n")
+              archive.writestr("other.txt", "Synthetic other entry.\n")
+          PY
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/window-helper"
+          "$RUNNER_TEMP/window-helper" --fit-desktop > "$output/display.json"
+          "$RUNNER_TEMP/rename-ime" "$RUNNER_TEMP/archive-rename-ime-build/$TARGET/debug/arcforge" \
+            "$output/RenameDemo.zip" "$output" 2>&1 | tee "$output/replay.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: macos-ime-availability
-          path: ${{ runner.temp }}/archive-rename-ime/preflight.json
+          name: macos-rename-ime
+          path: |
+            ${{ runner.temp }}/archive-rename-ime/*.json
+            ${{ runner.temp }}/archive-rename-ime/*.png
+            ${{ runner.temp }}/archive-rename-ime/replay.log
           retention-days: 7
