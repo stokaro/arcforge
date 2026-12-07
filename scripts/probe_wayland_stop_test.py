@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import subprocess
+from pathlib import Path
 
 import pyatspi
 
@@ -106,13 +107,12 @@ def run():
                 return button
 
         stop = wait("the enabled Stop button during Test Archive", enabled_stop)
-        frame("04-testing-with-stop")
         click_control(stop)
         wait("the canceled test status", lambda: showing(root, CANCELED))
         assert not showing(root, "Stop")
         assert workspace()["keyboard_focus"] and selected()
         assert hashlib.sha256(fixture.read_bytes()).hexdigest() == original
-        frame("05-canceled-test")
+        frame("04-canceled-test")
         report.update(status="verified", selection_preserved=True, source_unchanged=True,
                       fixture_sha256=original, stop_clicked_during_in_flight_test=True, result=CANCELED)
     except Exception as error:
