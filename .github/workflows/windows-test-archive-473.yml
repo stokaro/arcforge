@@ -1,8 +1,8 @@
-name: Verify Portable Cleanup on Windows
+name: Verify Test Archive on Windows
 
 on:
   push:
-    branches: [probe/windows-portable-cleanup-473]
+    branches: [probe/windows-test-archive-473]
 
 permissions:
   contents: read
@@ -62,50 +62,49 @@ jobs:
           Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $capture 'debug')
       - name: Prepare the CI-only Mesa capture driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Prepare the portable cleanup ZIP fixture
-        shell: bash
+      - name: Create deterministic ZIP fixtures
+        run: python scripts/generate_windows_test_archive_fixtures.py $env:RUNNER_TEMP
+      - name: Replay Test Archive and its Stop button
         run: |
-          python3 - <<'PY'
-          import os, struct
-          from pathlib import Path
-          from zipfile import ZipFile, ZipInfo
-
-          fixture = Path(os.environ['RUNNER_TEMP']) / 'Portable Review.zip'
-          sidecar = struct.pack('>II16xHIII', 0x00051607, 0x00020000, 1, 2, 38, 4) + b'fork'
-          with ZipFile(fixture, 'x') as archive:
-              for name, body in [('notes.txt', b'document bytes'), ('.DS_Store', b'ordinary user file'),
-                                 ('__MACOSX/', b''), ('__MACOSX/._notes.txt', sidecar)]:
-                  archive.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), body)
-          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
-              env.write(f'ARCFORGE_PORTABLE_FIXTURE={fixture}\n')
-          PY
-      - name: Replay File and its owned Portable Cleanup task dialog
-        run: |
-          $output = Join-Path $env:RUNNER_TEMP 'portable-cleanup'
           $application = Join-Path $PWD "target/$env:TARGET/debug/arcforge.exe"
-          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_portable_cleanup_desktop.ps1 -Application $application -Output $output
-          $result = $LASTEXITCODE
-          $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
-          if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
-              Write-Output $desktopLog
-              Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18
-              throw 'The native Windows Portable Cleanup replay did not pass.'
+          $cases = @(@{ name = 'clean'; archive = 'Checksum Replay.zip'; stop = $false },
+                     @{ name = 'stop'; archive = 'Stop Replay.zip'; stop = $true })
+          $failures = @()
+          foreach ($case in $cases) {
+              $output = Join-Path $env:RUNNER_TEMP "archive-test/$($case.name)"
+              $archive = Join-Path $env:RUNNER_TEMP $case.archive
+              $arguments = @('-NoProfile', '-NonInteractive', '-File', './scripts/probe_windows_test_archive_desktop.ps1',
+                  '-Application', $application, '-Output', $output, '-Archive', $archive)
+              if ($case.stop) { $arguments += '-Stop' }
+              & (Get-Process -Id $PID).Path @arguments
+              $result = $LASTEXITCODE
+              $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+              $reportFile = Join-Path $output 'capture/replay.json'
+              if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored' -or
+                  -not (Test-Path -LiteralPath $reportFile)) {
+                  Write-Output $desktopLog
+                  Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18 -ErrorAction Continue
+                  $failures += $case.name
+                  continue
+              }
+              $report = Get-Content -Raw -LiteralPath $reportFile | ConvertFrom-Json
+              if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
+                  -not $report.steps.native_file_menu -or -not $report.steps.selection_retained -or
+                  -not $report.steps.source_unchanged -or
+                  ($case.stop -and -not $report.steps.stop_clicked_during_in_flight_test)) {
+                  $failures += $case.name
+              }
           }
-          $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
-          if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
-              -not $report.steps.escape_restored_archive_focus -or
-              -not $report.steps.staging_is_undoable -or -not $report.steps.source_unchanged) {
-              throw 'Portable Cleanup evidence is incomplete.'
-          }
+          if ($failures.Count -gt 0) { throw "Failed Test Archive replays: $($failures -join ', ')" }
       - name: Remove the CI-only Mesa driver
         if: always()
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-${{ matrix.arch }}-portable-cleanup
+          name: windows-${{ matrix.arch }}-test-archive
           path: |
-            ${{ runner.temp }}/portable-cleanup/**/*.png
-            ${{ runner.temp }}/portable-cleanup/**/replay.json
-            ${{ runner.temp }}/portable-cleanup/*.log
+            ${{ runner.temp }}/archive-test/**/*.png
+            ${{ runner.temp }}/archive-test/**/replay.json
+            ${{ runner.temp }}/archive-test/**/*.log
           retention-days: 7

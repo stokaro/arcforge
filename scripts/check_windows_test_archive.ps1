@@ -1,7 +1,9 @@
-# Observe ZIP Portable Cleanup on an isolated Win32 desktop.
+# Observe Test Archive on an isolated Win32 desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
+    [Parameter(Mandatory)][string]$Archive,
+    [switch]$Stop,
     [Parameter(Mandatory)][ValidatePattern('^ArcForgeCapture-[a-f0-9]{32}$')][string]$ExpectedDesktop
 )
 
@@ -264,6 +266,16 @@ public static class ArchiveMenuDesktop
         finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
     }
 
+    public static void ClickWorkspace(IntPtr owner, int x, int y)
+    {
+        if (GetForegroundWindow() != owner || WindowFromPoint(new NativePoint(x, y)) != owner)
+            throw new InvalidOperationException("The app control is not under the pointer.");
+        if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
+        try { Thread.Sleep(35); }
+        finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
+    }
+
     public static void Capture(IntPtr hwnd, string file)
     {
         SaveFrame(Frame(hwnd), file);
@@ -358,95 +370,96 @@ function Navigate-Menu([string]$Label, [int]$Direction = 0x28, [int]$Maximum = 3
     throw "Could not reach $Label by keyboard. $([ArchiveMenuDesktop]::PopupLabels($process.Id))"
 }
 
+
+function Click-Control($Control) {
+    $bounds = $Control.Current.BoundingRectangle
+    if ($bounds.IsEmpty -or $bounds.Width -lt 2 -or $bounds.Height -lt 2) {
+        throw "$($Control.Current.Name) has no visible hit target."
+    }
+    [ArchiveMenuDesktop]::ClickWorkspace($workspace, [int]($bounds.Left + $bounds.Width / 2),
+        [int]($bounds.Top + $bounds.Height / 2))
+}
+
 [ArchiveMenuDesktop]::SetNativeScale()
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
 $settings = @{ appearance = 'light'; window = @{ width = 900; height = 660 }
                pane_sizes = @{ favorites = 180; inspector = 300 } }
 $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
-$archive = $env:ARCFORGE_PORTABLE_FIXTURE
-$fixtureHash = (Get-FileHash -LiteralPath $archive).Hash
-$stageButton = 'Stage Removals'
+$name = [IO.Path]::GetFileName($Archive)
+$fixtureHash = (Get-FileHash -LiteralPath $Archive).Hash
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    appearance = 'light'; stage = 'launch'; steps = [ordered]@{}
+    appearance = 'light'; archive = $name; fixture_sha256 = $fixtureHash; stage = 'launch'
+    steps = [ordered]@{}
 }
 $process = $null
 $workspace = [IntPtr]::Zero
-
-function Wait-OwnedReview {
-    Wait-For 'the owned task dialog with Stage removals' {
-        $active = [ArchiveMenuDesktop]::GetForegroundWindow()
-        if ($active -ne $workspace -and [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace) -and
-            (Read-Controls $active | Where-Object { ($_ -replace '&', '') -ieq $stageButton })) { $active }
-    }
-}
-
-function Open-CleanupReview([string]$Scene) {
-    Open-FileMenu
-    $command = Navigate-Menu 'Portable cleanup' -Maximum 45
-    [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $command, (Join-Path $Output "$Scene-menu.png"))
-    [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
-    $active = Wait-OwnedReview
-    $reviewText = (Read-Controls $active) -join ' '
-    if ($reviewText -notmatch '2 archive entries' -or $reviewText -notmatch '1 unverified candidate') {
-        throw "The native review did not describe two removals and one retained candidate: $reviewText"
-    }
-    [ArchiveMenuDesktop]::Capture($active, (Join-Path $Output "$Scene-review.png"))
-    $active
-}
+# Build the curly quotes explicitly. PowerShell treats smart quotes as delimiters.
+$quotedName = [string][char]0x201c + $name + [char]0x201d
+$ellipsis = [char]0x2026
 
 try {
-    $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $archive) -PassThru
-    $workspace = Wait-For 'the foreground Portable Review archive with its original rows' {
-        $handle = [ArchiveMenuDesktop]::Find($process.Id, 'Portable Review.zip')
+    $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
+    $workspace = Wait-For 'the foreground archive and its original rows' {
+        $handle = [ArchiveMenuDesktop]::Find($process.Id, $name)
         if ($handle -eq [IntPtr]::Zero) { return }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) {
             $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle)
         }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-            (Find-Control $handle 'notes.txt') -and (Find-Control $handle '__MACOSX')) { $handle }
+            (Find-Control $handle 'notes.txt')) { $handle }
     }
     [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
     $null = Wait-For 'a composed workspace image' { [ArchiveMenuDesktop]::FrameReady($workspace, $false) }
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
-    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '01-original.png'))
+    Click-Control (Find-Control $workspace 'notes.txt')
+    $null = Wait-For 'the selected entry and idle preview' {
+        (Find-Control $workspace '1 selected') -and -not (Find-Control $workspace 'Stop')
+    }
 
-    $report.stage = 'cancel'
-    $dialog = Open-CleanupReview '02-cancel'
-    [ArchiveMenuDesktop]::Key($dialog, 0x1b, 0)
-    $null = Wait-For 'Escape closes the review and restores the original archive' {
-        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            (Find-Control $workspace '__MACOSX') -and (Find-Control $workspace 'notes.txt') -and
-            (Find-Control $workspace 'The archive and staged changes are unchanged.')
-    }
-    if ((Get-FileHash -LiteralPath $archive).Hash -cne $fixtureHash) { throw 'Cancel altered the archive.' }
-    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '03-canceled.png'))
-    $report.steps.escape_restored_archive_focus = $true
+    $report.stage = 'native-file-menu'
+    Open-FileMenu
+    $command = Navigate-Menu 'Test archive' -Maximum 45
+    [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $command, (Join-Path $Output '01-file-test-archive.png'))
+    [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
 
-    $report.stage = 'stage'
-    $dialog = Open-CleanupReview '04-stage'
-    for ($index = 0; $index -lt 12; $index++) {
-        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-        if ($focused -and ($focused.Current.Name -replace '&', '') -ieq $stageButton) { break }
-        [ArchiveMenuDesktop]::Key($dialog, 0x09, 0)
+    if ($Stop) {
+        $report.stage = 'running-test'
+        $button = Wait-For 'the enabled Stop button during Test Archive' {
+            $controls = @(Read-Controls $workspace)
+            $testing = @($controls | Where-Object { $_ -like "Testing $quotedName$ellipsis*" })
+            if ($testing.Count -gt 0) {
+                $control = Find-Control $workspace 'Stop'
+                if ($control -and $control.Current.IsEnabled) {
+                    $report.observed_progress = $testing[0]
+                    $control
+                }
+            }
+        }
+        [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '02-testing-with-stop.png'))
+        Click-Control $button
+        $expected = "The test of $quotedName was cancelled."
+        $report.stage = 'canceled-test'
+    } else {
+        $expected = "Tested ${quotedName}: all 2 entries are intact."
+        $report.stage = 'clean-test'
     }
-    if ($index -ge 12) { throw 'Tab did not reach Stage removals.' }
-    [ArchiveMenuDesktop]::Key($dialog, 0x0d, 0)
-    $null = Wait-For 'the archive with only the verified metadata removed' {
-        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            (Find-Control $workspace 'notes.txt') -and (Find-Control $workspace '.DS_Store') -and
-            -not (Find-Control $workspace '__MACOSX')
+
+    $null = Wait-For $expected {
+        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Control $workspace $expected) -and
+            -not (Find-Control $workspace 'Stop') -and (Find-Control $workspace '1 selected')
     }
-    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '05-staged.png'))
-    [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
-    $null = Wait-For 'Undo to restore the removed folder' { Find-Control $workspace '__MACOSX' }
-    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '06-undone.png'))
-    if ((Get-FileHash -LiteralPath $archive).Hash -cne $fixtureHash) { throw 'The source archive changed.' }
-    $report.steps.staging_is_undoable = $true
+    [ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
+    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '03-result.png'))
+    if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash) { throw 'The source archive changed.' }
+    $report.result = $expected
+    $report.steps.native_file_menu = $true
+    $report.steps.selection_retained = $true
     $report.steps.source_unchanged = $true
+    if ($Stop) { $report.steps.stop_clicked_during_in_flight_test = $true }
     $report.stage = 'completed'
     $report.status = 'passed'
 } catch {
