@@ -636,9 +636,10 @@ fn cell_label(ui: &mut egui::Ui, width: f32, height: f32, text: &str) -> egui::R
 }
 
 /// What the conflict list asks the sheet to do next.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ConflictStep {
     Stay,
+    ShowChoices { row: usize, anchor: egui::Pos2 },
     Extract,
     Back,
     Dismiss,
@@ -657,6 +658,7 @@ pub(super) fn conflicts_ui(
     conflicts: &mut Conflicts,
     destination: &Path,
     can_extract: bool,
+    native_choices: bool,
 ) -> ConflictStep {
     let folder = folder_name(destination);
     let count = conflicts.rows.len();
@@ -711,7 +713,36 @@ pub(super) fn conflicts_ui(
                             cell_label(ui, width, row_height, &super::bounded_display(&shown))
                                 .on_hover_text(shown.as_str());
                             cell_label(ui, 90.0, row_height, kind);
-                            if choice_picker(
+                            if native_choices {
+                                let label = choice.map_or("Choose…", choice_label);
+                                let disclosure =
+                                    egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
+                                        super::paint_disclosure(
+                                            ui.painter(),
+                                            atom.rect,
+                                            true,
+                                            atom.fallback_text_color,
+                                            None,
+                                        );
+                                    });
+                                let button = ui.add_sized(
+                                    egui::vec2(140.0, ui.spacing().interact_size.y),
+                                    egui::Button::new(label).right_text(disclosure),
+                                );
+                                button.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::ComboBox,
+                                        button.enabled(),
+                                        format!("Action for {shown}, {label}"),
+                                    )
+                                });
+                                if button.clicked() {
+                                    step = ConflictStep::ShowChoices {
+                                        row,
+                                        anchor: button.rect.left_bottom(),
+                                    };
+                                }
+                            } else if choice_picker(
                                 ui,
                                 ("extraction_conflict", row),
                                 &mut choice,
