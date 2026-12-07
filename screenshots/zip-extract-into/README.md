@@ -18,7 +18,25 @@ choices on macOS and Windows and the in-window menu on Linux.
 The [extraction options gallery](options-menu/README.md) shows the file policy
 menu before extraction starts.
 
-## Capture details
+## AppKit extraction options
+
+![AppKit extraction options with Documents selected](appkit-extraction-form/01-appkit-extraction-options.png)
+
+On macOS, the options open as a document-modal sheet attached to the archive.
+Scene 35 shows the selection, destination, layout, and file and folder policies.
+Scene 36 activates Continue in AppKit, accepts the native Extract confirmation,
+and [shows the two destination conflicts](appkit-extraction-form/02-conflicts-after-appkit-extraction.png).
+The capture chooses Keep both for the README and checks that the destination
+stays untouched.
+
+The [macOS 26 ARM64 run](https://github.com/stokaro/arcforge/actions/runs/47796227097)
+built [checkout `08862b96`](https://github.com/stokaro/arcforge/commit/08862b96dd428f7b345da8fc7f62aa39a0234272),
+whose application code matches `20a76112`. It used Metal in light mode.
+The first image shows the owned AppKit sheet composed over the archive. The
+second shows the workspace chrome and the drawn conflict list. The [capture record](appkit-extraction-form/capture-provenance.json)
+identifies the build, parent and sheet windows, scale, and PNGs.
+
+## Earlier cross-platform captures
 
 The macOS and Linux images came from [native CI run 46235041272](https://github.com/stokaro/arcforge/actions/runs/46235041272), which
 built the PR merge checkout `f5fda1410787013652400c86ab75d365115a6348`. Its
@@ -55,8 +73,9 @@ forward slash in it is real: the CI harness joins its temporary folder and
 the target name with `/`, and Windows accepts both separators.
 
 Known differences: the narrower Windows window lets the sheet cover part of
-the contents table and inspector. The sheet itself is drawn by the
-application; #166 replaces drawn modal surfaces with native ones.
+the contents table and inspector. The options in these earlier frames and the
+conflict list are drawn by the application. Windows options and the remaining
+drawn extraction windows are tracked in [#166](https://github.com/stokaro/arcforge/issues/166).
 
 ## Reproduce
 
