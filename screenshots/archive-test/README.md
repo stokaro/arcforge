@@ -48,6 +48,11 @@ ArcForge reads as OK.
 
 Known difference: on macOS the list of entries is not in the alert.
 
+The [clean ZIP replay](../inspector-checksums/README.md#gnome-and-plasma-wayland)
+ran Test Archive from File on GNOME and Plasma Wayland in both appearances.
+The status confirmed both entries were intact and the selected row and
+source bytes were preserved.
+
 ## Modal regression build
 
 [Native CI run 46929061313](https://github.com/stokaro/arcforge/actions/runs/46929061313)
