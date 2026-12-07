@@ -99,11 +99,12 @@ try {
         $snapshot.appearance.menu_handle -eq $snapshot.appearance.parent_menu_handle) {
         throw 'Appearance does not belong to the observed Win32 menu.'
     }
-    foreach ($choice in @('System', 'Light', 'Dark')) {
-        if ($choice -notin $snapshot.appearance.menu_items) { throw "Appearance lacks $choice." }
-    }
     $snapshot.menu_backend = if ($StandardMenu) { 'Win32 attached HMENU' } else { 'TrackPopupMenuEx' }
     $snapshot | ConvertTo-Json -Depth 7 | Set-Content (Join-Path $Output 'menu.json')
+    $expectedChoices = @('Use system setting', 'Light', 'Dark')
+    foreach ($choice in $expectedChoices) {
+        if ($choice -cnotin $snapshot.appearance.menu_items) { throw "Appearance lacks $choice." }
+    }
     if ([ProbePointer]::GetForegroundWindow() -ne $window) { throw 'ArcForge lost focus before Escape.' }
     Desktop-Keys '{ESC}'
     Desktop-Keys '{ESC}'
@@ -115,7 +116,7 @@ try {
         platform = [Environment]::OSVersion.VersionString
         theme = 'Light'
         native_menu_bar_attached = $menuAttached
-        appearance = @('System', 'Light', 'Dark')
+        appearance = $expectedChoices
         archive_unchanged = $true
     } | ConvertTo-Json | Set-Content (Join-Path $Output 'replay.json')
 } finally {
