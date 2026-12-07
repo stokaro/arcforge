@@ -71,6 +71,34 @@ pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+/// Dismiss marked text in the content view that owned the ended editor.
+pub fn discard_marked_text<W: HasWindowHandle + ?Sized>(window: &W) {
+    let Some(_main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: An AppKit window handle borrows its NSView. The handle still
+    // lives, and the input context is accessed only on the main thread.
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    if view.respondsToSelector(sel!(hasMarkedText)) && view.respondsToSelector(sel!(unmarkText)) {
+        // SAFETY: The view advertises the NSTextInputClient selectors with
+        // their AppKit signatures. Unmarking clears the client's own range.
+        let marked: bool = unsafe { msg_send![view, hasMarkedText] };
+        if marked {
+            let _: () = unsafe { msg_send![view, unmarkText] };
+            return;
+        }
+    }
+    if let Some(context) = view.inputContext() {
+        context.discardMarkedText();
+    }
+}
+
 /// Whether this macOS release supports ArcForge's native AppKit workspace.
 pub fn supports_native_shell() -> bool {
     objc2::available!(macos = 11.0)
