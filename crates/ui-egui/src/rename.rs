@@ -1,4 +1,9 @@
 use arcforge_core::archive::{EntryKind, NameState};
+use egui::{
+    Event, ImeEvent, TextBuffer,
+    text::{CCursor, CCursorRange},
+    text_edit::TextEditState,
+};
 
 use super::{ArchiveWorkspace, RowKey, edits::EditAction, row_key};
 
@@ -8,6 +13,19 @@ pub(super) struct InlineRename {
     pub reveal: Option<usize>,
     original: String,
     select: Option<usize>,
+    preedit_backup: Option<RenameDraft>,
+}
+
+struct RenameDraft {
+    text: String,
+    editor: TextEditState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Composition {
+    Inactive,
+    Pending,
+    Canceled,
 }
 
 /// Whether a click elsewhere keeps the typed name. Finder and Explorer
@@ -16,6 +34,45 @@ pub(super) struct InlineRename {
 pub(super) const CLICK_AWAY_COMMITS: bool = cfg!(any(target_os = "macos", windows));
 
 impl InlineRename {
+    fn remember_draft(&mut self, context: &egui::Context, id: egui::Id) {
+        self.preedit_backup.get_or_insert_with(|| {
+            let current = egui::TextEdit::load_state(context, id).unwrap_or_default();
+            let mut editor = TextEditState::default();
+            editor.set_undoer(current.undoer());
+            editor.cursor = current.cursor;
+            RenameDraft {
+                text: self.text.clone(),
+                editor,
+            }
+        });
+    }
+
+    fn restore_draft(&mut self, context: &egui::Context, id: egui::Id) {
+        if let Some(draft) = self.preedit_backup.take() {
+            self.text = draft.text;
+            egui::TextEdit::store_state(context, id, draft.editor);
+            context.request_repaint();
+        }
+    }
+
+    /// An IME may confirm one candidate and put the next one in the same
+    /// frame. After TextEdit runs, its selection spans the new candidate.
+    fn remember_confirmed_text(&mut self, context: &egui::Context, id: egui::Id) {
+        if let Some(draft) = &mut self.preedit_backup
+            && let Some(range) =
+                egui::TextEdit::load_state(context, id).and_then(|state| state.cursor.char_range())
+        {
+            let range = range.as_sorted_char_range();
+            let cursor = CCursor::new(range.start);
+            draft.text.clone_from(&self.text);
+            draft.text.delete_char_range(range);
+            draft
+                .editor
+                .cursor
+                .set_char_range(Some(CCursorRange::one(cursor)));
+        }
+    }
+
     /// The editor again after the archive refused its name, with the typed
     /// text selected.
     fn reopened(mut self, reveal: usize) -> Self {
@@ -101,6 +158,7 @@ impl ArchiveWorkspace {
             reveal: Some(index),
             original: basename.to_owned(),
             select: Some(stem.chars().count()),
+            preedit_backup: None,
         });
         context.request_repaint();
     }
@@ -119,19 +177,15 @@ impl ArchiveWorkspace {
             return false;
         };
         let id = editor_id();
-        let submit = if let Some(end) = rename.select.take() {
-            use egui::text::{CCursor, CCursorRange};
+        let selection = rename.select.take();
+        if let Some(end) = selection {
             let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
             state
                 .cursor
                 .set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(end))));
             egui::TextEdit::store_state(ui.ctx(), id, state);
             ui.memory_mut(|memory| memory.request_focus(id));
-            false
-        } else {
-            ui.memory(|memory| memory.has_focus(id))
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
-        };
+        }
         let rect = egui::Rect::from_min_max(
             egui::pos2(
                 name_rect.left().min(name_rect.right() - 100.0),
@@ -140,6 +194,78 @@ impl ArchiveWorkspace {
             name_rect.max,
         )
         .shrink2(egui::vec2(2.0, 1.0));
+        let focused = ui.memory(|memory| memory.owns_ime_events(id));
+        // TextEdit puts the pending candidate into `text` so it can draw it.
+        // A Return that confirms the candidate belongs to the input method.
+        let mut composing_this_frame = rename.preedit_backup.is_some();
+        if focused
+            && composing_this_frame
+            && ui.input(|input| {
+                let pointer_edit = input.pointer.any_pressed()
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|pos| rect.contains(pos));
+                let ime_input = input.events.iter().any(|e| matches!(e, Event::Ime(_)));
+                pointer_edit
+                    || (!ime_input
+                        && input.events.iter().any(|event| match event {
+                            Event::Text(_) | Event::Paste(_) | Event::Cut => true,
+                            Event::Key {
+                                key, pressed: true, ..
+                            } => !matches!(key, egui::Key::Enter | egui::Key::Escape),
+                            _ => false,
+                        }))
+            })
+        {
+            rename.restore_draft(ui.ctx(), id);
+            ui.memory_mut(|memory| memory.interrupt_ime());
+        }
+        let mut composition = if rename.preedit_backup.is_some() {
+            Composition::Pending
+        } else {
+            Composition::Inactive
+        };
+        let mut began_preedit = false;
+        let mut confirmed = false;
+        let mut new_preedit_after_commit = false;
+        if focused {
+            ui.input(|input| {
+                for event in &input.events {
+                    match event {
+                        Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text))
+                            if text.is_empty() && composition == Composition::Pending =>
+                        {
+                            composition = Composition::Canceled;
+                        }
+                        Event::Ime(ImeEvent::Preedit { text, .. })
+                            if !matches!(text.as_str(), "" | "\r" | "\n") =>
+                        {
+                            began_preedit = true;
+                            composing_this_frame = true;
+                            composition = Composition::Pending;
+                            new_preedit_after_commit = confirmed;
+                        }
+                        Event::Ime(ImeEvent::Commit(text))
+                            if !matches!(text.as_str(), "" | "\r" | "\n") =>
+                        {
+                            composing_this_frame = true;
+                            composition = Composition::Inactive;
+                            confirmed = true;
+                            new_preedit_after_commit = false;
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        }
+        if began_preedit {
+            rename.remember_draft(ui.ctx(), id);
+        }
+        let submit = selection.is_none()
+            && focused
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+            && !composing_this_frame;
         let response = ui.place(
             rect,
             egui::TextEdit::singleline(&mut rename.text)
@@ -150,6 +276,20 @@ impl ArchiveWorkspace {
                 .return_key(None),
         );
         super::appearance::editor_outline(ui, &response);
+        match composition {
+            Composition::Pending if new_preedit_after_commit => {
+                rename.remember_confirmed_text(ui.ctx(), id);
+            }
+            Composition::Pending => {}
+            Composition::Canceled if !new_preedit_after_commit => {
+                // egui removes the preedit range without restoring the selected text.
+                rename.restore_draft(ui.ctx(), id);
+            }
+            _ => rename.preedit_backup = None,
+        }
+        if !ui.input(|input| input.focused) {
+            rename.restore_draft(ui.ctx(), id);
+        }
         if submit {
             self.finish_inline_rename(ui.ctx(), true);
         } else if response.lost_focus() {
@@ -168,7 +308,7 @@ impl ArchiveWorkspace {
             return;
         };
         release_editor_focus(context);
-        if !commit || rename.text == rename.original {
+        if !commit || rename.preedit_backup.is_some() || rename.text == rename.original {
             return;
         }
         self.edit(
