@@ -1,0 +1,77 @@
+name: Replay compact archive Columns on macOS
+
+on:
+  push:
+    branches: [probe/macos-compact-columns-473]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  TARGET: aarch64-apple-darwin
+  REPLAY_SOURCE: 944030f1374f277630620e88c243fadaed8df435
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47756850362
+          name: arcforge-aarch64-apple-darwin
+          path: ${{ runner.temp }}/package
+      - name: Replay compact Columns with native input and window captures
+        run: |
+          out="$RUNNER_TEMP/columns-replay"
+          dist="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out/light" "$out/dark"
+          (
+            cd "$dist"
+            shasum -c "$bundle.zip.sha256"
+            ditto -x -k "$bundle.zip" .
+          )
+          build="$dist/$bundle/BUILD-INFO.json"
+          jq -e --arg sha "$REPLAY_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
+          cp "$build" "$out/build-info.json"
+          binary="$dist/$bundle/ArcForge.app/Contents/MacOS/arcforge"
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/arcforge-window-helper"
+          "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$out/display.json"
+          swiftc -warnings-as-errors scripts/probe_macos_compact_columns.swift -o "$RUNNER_TEMP/arcforge-columns"
+          export ARCFORGE_REPLAY_OUTPUT="$out"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo
+
+          out = Path(os.environ["ARCFORGE_REPLAY_OUTPUT"])
+          with ZipFile(out / "Archive Views.zip", "x") as archive:
+              for name, payload in (
+                  ("Docs/Column.txt", b"ArcForge preview from the adjacent column.\n"),
+                  ("Top.txt", b"Root entry for compact archive views.\n"),
+              ):
+                  archive.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
+          PY
+          failed=0
+          for appearance in light dark; do
+            ARCFORGE_REPLAY_APPEARANCE="$appearance" "$RUNNER_TEMP/arcforge-columns" \
+              "$binary" "$out/Archive Views.zip" "$out/$appearance" || failed=$((failed + 1))
+          done
+          test "$failed" -eq 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-compact-columns
+          path: |
+            ${{ runner.temp }}/columns-replay/*.json
+            ${{ runner.temp }}/columns-replay/*/*.json
+            ${{ runner.temp }}/columns-replay/*/*.png
+            ${{ runner.temp }}/columns-replay/*/*.log
+          retention-days: 7

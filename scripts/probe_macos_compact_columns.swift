@@ -1,0 +1,204 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+
+func related(_ element: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let value = attribute(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else {
+        return nil
+    }
+    return (value as! AXUIElement)
+}
+
+func bounds(_ element: AXUIElement) -> CGRect? {
+    guard let position = attribute(element, "AXPosition"), let size = attribute(element, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func findBounds(_ root: AXUIElement, _ name: String, inside area: CGRect) -> CGRect? {
+    var nodes = [root]
+    var index = 0
+    while index < min(nodes.count, 1000) {
+        let candidate = nodes[index]
+        if ["AXTitle", "AXDescription", "AXValue"].contains(where: { attribute(candidate, $0) as? String == name }),
+           let rect = bounds(candidate), area.contains(CGPoint(x: rect.midX, y: rect.midY)) {
+            return rect
+        }
+        nodes += attribute(candidate, "AXChildren") as? [AXUIElement] ?? []
+        index += 1
+    }
+    return nil
+}
+
+func wait<T>(_ description: String, _ check: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(14)
+    repeat {
+        if let value = check() { return value }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.10))
+    } while Date() < deadline
+    throw Failure(description)
+}
+
+func values(_ rect: CGRect) -> [Double] {
+    [rect.minX, rect.minY, rect.width, rect.height]
+}
+
+let environment = ProcessInfo.processInfo.environment
+try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+            "The replay requires an isolated hosted desktop")
+try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+            "Native desktop permissions unavailable")
+try require(CommandLine.arguments.count == 4, "Pass ArcForge, a fixture, and an output directory")
+
+let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
+let input = URL(fileURLWithPath: CommandLine.arguments[2])
+let display = CGDisplayBounds(CGMainDisplayID())
+let app = Process()
+let appearance = environment["ARCFORGE_REPLAY_APPEARANCE"] ?? "light"
+var report: [String: Any] = [
+    "status": "failed",
+    "source_commit": environment["REPLAY_SOURCE"] ?? "unknown",
+    "os": ProcessInfo.processInfo.operatingSystemVersionString,
+    "appearance": appearance,
+    "display_points": values(display),
+    "backing_scale": NSScreen.main?.backingScaleFactor ?? 1,
+]
+var failure: String?
+
+func isForeground() -> Bool {
+    app.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+    try require(isForeground(), "ArcForge lost foreground focus before key input")
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+            throw Failure("Could not construct a Quartz keyboard event")
+        }
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+    }
+}
+
+func click(_ rect: CGRect) throws {
+    try require(isForeground(), "ArcForge lost foreground focus before pointer input")
+    let point = CGPoint(x: rect.midX, y: rect.midY)
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
+                                  mouseButton: .left) else {
+            throw Failure("Could not construct a Quartz mouse event")
+        }
+        event.post(tap: .cghidEventTap)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+    }
+}
+
+func capture(_ name: String, _ rect: CGRect) throws {
+    let area = rect.integral
+    try require(display.contains(area), "The actual window does not fit the active desktop")
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    let region = values(area).map { String(Int($0)) }.joined(separator: ",")
+    command.arguments = ["-x", "-t", "png", "-R" + region, output.appendingPathComponent(name + ".png").path]
+    try command.run()
+    command.waitUntilExit()
+    try require(command.terminationStatus == 0, "The native screenshot failed")
+}
+
+do {
+    let archiveBytes = try Data(contentsOf: input)
+    let settings = output.appendingPathComponent("settings")
+    try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+    let preferences: [String: Any] = [
+        "window": ["width": 900, "height": 660],
+        "pane_sizes": ["favorites": 185, "inspector": 300],
+        "favorites_visible": true,
+        "inspector_visible": true,
+        "appearance": appearance,
+    ]
+    try JSONSerialization.data(withJSONObject: preferences).write(to: settings.appendingPathComponent("settings.json"))
+    app.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    app.arguments = [input.path]
+    app.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+    let logPath = output.appendingPathComponent("application.log")
+    _ = FileManager.default.createFile(atPath: logPath.path, contents: nil)
+    let log = try FileHandle(forWritingTo: logPath)
+    app.standardOutput = log
+    app.standardError = log
+    try app.run()
+    defer {
+        if app.isRunning { app.terminate() }
+        try? log.close()
+    }
+    let ax = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(ax, 0.6)
+    let window = try wait("ArcForge did not expose a main window") { related(ax, "AXMainWindow") }
+    _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+    let frame = try wait("ArcForge did not become foreground at a compact width") {
+        isForeground() ? bounds(window) : nil
+    }
+    try require((880...920).contains(frame.width), "The actual workspace was not compact: \(frame)")
+    report["workspace_points"] = values(frame)
+    let rows = CGRect(x: frame.minX + 170, y: frame.minY + 80,
+                      width: frame.width - 450, height: 230)
+
+    try key(20, .maskCommand)
+    let folder = try wait("Columns did not show the root folder") { findBounds(window, "Docs", inside: rows) }
+    let before = try wait("Columns did not show the root entry") { findBounds(window, "Top.txt", inside: rows) }
+    try capture("01-root-column", frame)
+    try click(folder)
+    let child = try wait("The child column did not open") { findBounds(window, "Column.txt", inside: rows) }
+    let after = try wait("The parent column row disappeared") { findBounds(window, "Top.txt", inside: rows) }
+    report["parent_before"] = values(before)
+    report["parent_after"] = values(after)
+    report["child"] = values(child)
+    try capture("02-parent-and-child", frame)
+    try require(abs(before.minX - after.minX) <= 1, "Opening the child moved the parent column")
+    try require(child.minX > after.minX, "The child was not drawn to the right of the parent")
+
+    try click(child)
+    try key(49)
+    let preview = try wait("The selected file's Preview did not open") {
+        guard let current = related(ax, "AXFocusedWindow"),
+              attribute(current, "AXTitle") as? String == "Column.txt — Preview" else { return nil as CGRect? }
+        return bounds(current)
+    }
+    try capture("03-detached-preview", preview)
+    try key(53)
+    _ = try wait("Escape did not restore the workspace") {
+        guard let current = related(ax, "AXFocusedWindow"), CFEqual(current, window) else { return nil as Bool? }
+        return true
+    }
+    try require(try Data(contentsOf: input) == archiveBytes, "The replay changed its source ZIP")
+    report["focus_restored"] = true
+    report["archive_unchanged"] = true
+    report["status"] = "passed"
+} catch {
+    failure = String(describing: error)
+    report["reason"] = failure
+}
+try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+    .write(to: output.appendingPathComponent("replay.json"))
+if let failure { throw Failure(failure) }
