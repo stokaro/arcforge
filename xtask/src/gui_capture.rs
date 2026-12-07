@@ -1162,6 +1162,14 @@ fn capture(
                     capture["window_role"] = json!(role);
                     recorded["native_window"] = capture;
                 }
+                if cfg!(windows) && *scene == "35-extract-options" {
+                    recorded["native_window"] = native_dialog::capture_windows_extraction_options(
+                        root,
+                        directory,
+                        child.0.id(),
+                        &observed,
+                    )?;
+                }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
                         json!(dark_luma(&png, &format!("the {scene} client image"))?);

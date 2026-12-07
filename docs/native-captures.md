@@ -305,9 +305,13 @@ Scenes 35 and 36 continue from New Folder. The capture creates
 opens the extraction sheet for that folder without the folder panel. Scene 35
 shows the proposed Directly in placement with its conflict choices. On macOS,
 the observer checks the AppKit sheet and its parent, then captures their
-window composite without other applications' windows. Scene 36 activates Continue in that sheet and accepts the native
-Extract confirmation on the same archive window. Windows and Linux advance the
-workspace form through the shared command. The extractor stops at the two
+window composite without other applications' windows. Scene 36 activates
+Continue in that sheet and accepts the native Extract confirmation on the same
+archive window. On Windows, the observer verifies native combo boxes and buttons,
+switches placement, checks that an invalid folder name disables Continue, and
+restores the original placement before capturing and accepting the dialog. It
+then confirms Extract in the owned TaskDialog. Linux advances the workspace
+form through the shared command. The extractor stops at the two
 existing files, and the capture chooses Keep both for the README. The validators
 require exactly those rows and choice, with the destination folder untouched.
 

@@ -640,6 +640,8 @@ pub(crate) struct NativeShell {
     #[cfg(windows)]
     settings_window: crate::windows_settings::SettingsWindow,
     #[cfg(windows)]
+    extraction_window: crate::windows_extraction::ExtractionWindow,
+    #[cfg(windows)]
     open_path_dialog: Option<
         std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
     >,
@@ -782,6 +784,7 @@ impl NativeShell {
 
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
             workspace.set_native_open_path_attached(true);
+            self.extraction_window.attach(workspace);
             self.finish_windows_open_path(workspace, context);
             let contrast = arcforge_platform_windows::system_contrast_colors();
             workspace.set_system_contrast(contrast.map(|colors| {
@@ -1053,6 +1056,21 @@ impl NativeShell {
             workspace.activate_desktop_menu(&self.desktop_menu_entries, index, context);
         }
         workspace.set_windows_menu_bar_attached(!self.desktop_menu_entries.is_empty());
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn service_windows_extraction_form(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) -> bool {
+        self.extraction_window.service(workspace, context, frame)
+    }
+
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub(crate) fn windows_extraction_form_ids(&self) -> Option<(u64, u64)> {
+        self.extraction_window.window_ids()
     }
 
     /// Jobs and the portable content may have changed capabilities this frame.

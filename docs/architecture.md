@@ -41,12 +41,15 @@ Document alerts go through `NativeAlert`, a toolkit-free description of the ques
 
 On every OS an alert belongs to ArcForge's window or process: attached to the window, modal to ArcForge, or shown by a helper process ArcForge starts for the window. It never belongs to a system notification service. Without a parent window, rfd's macOS backend shows a CoreFoundation user notification, an alert that belongs to the system and stays on screen after ArcForge exits. ArcForge therefore never shows an rfd message dialog without a window on macOS: with no presenter installed, such an alert is reported as unavailable. rfd remains in use for the open and save panels, which are ArcForge's own `NSOpenPanel` and `NSSavePanel`, attached to the window.
 
-On macOS, the extraction options use a document-modal AppKit sheet. The
-workspace supplies the current scope, destination, policy choices, and validation
+Extraction options open in a document-modal AppKit sheet on macOS and an owned
+Win32 dialog on Windows. The workspace supplies the current scope, destination,
+policy choices, and validation
 state. The desktop returns typed actions to the shared extraction workflow.
 Each form has a serial so a response from an earlier destination cannot change
 the current draft. The desktop dismisses the options before it presents the
 folder picker, password prompt, or extraction confirmation for that window.
+On Windows, the dialog thread reports edits to the workspace. Its default action
+waits for validation of the latest edit. The Linux workspace draws the form.
 
 Settings that persist between launches live in `arcforge_core::settings`: a versioned, bounded JSON object in the user configuration folder. Saving reads the current file, changes its keys and replaces the file in one rename, so keys and schema versions from a newer version and changes from another window are kept; a file that cannot be read is never overwritten. The desktop saves on a thread of its own, collapsing quick changes into the newest. The settings include appearance, hidden files and custom places in Favorites, pane visibility and preferred widths, and the list view. Windows and Linux also save the window size, toolbar visibility, and toolbar layout. Toolbar visibility is saved independently of individual button settings. macOS keeps the window frame and toolbar configuration with AppKit's autosave in the user defaults. Native Favorite paths use a platform-tagged, reversible representation separate from their display labels; a settings file copied to another OS ignores only the foreign paths. **Reset Workspace Settings** asks in the platform alert and removes only keys this version owns. `ARCFORGE_PORTABLE_HOME` selects an explicit absolute portable settings directory; an invalid relative value disables persistence instead of falling back to the user profile. egui applies a chosen appearance to the window through winit (`NSWindow.appearance` on macOS, the dark title bar on Windows). The desktop entry point adds what winit leaves out: the Linux portal's color scheme as egui's system theme, and the Win32 menu appearance.
 

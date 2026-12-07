@@ -6,7 +6,7 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -24,6 +24,115 @@ pub(super) fn capture(
 ) -> Value {
     capture_checked(root, directory, scene, app_pid, observed)
         .unwrap_or_else(|error| json!({"status": "unavailable", "reason": error.to_string()}))
+}
+
+/// Scene 35 exercises the real Win32 form and its following confirmation
+/// before the app advances to the conflict list in scene 36.
+pub(super) fn capture_windows_extraction_options(
+    root: &Path,
+    directory: &Path,
+    app_pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    let form = &observed["native_extraction_form"];
+    let window = form["window_id"]
+        .as_u64()
+        .filter(|id| *id != 0)
+        .ok_or("the native Windows extraction options window is unavailable")?;
+    let owner = form["parent_window_id"]
+        .as_u64()
+        .filter(|id| *id != 0 && *id != window)
+        .ok_or("the native Windows extraction options owner is unavailable")?;
+    let helper = root.join("scripts/capture_windows_dialog.ps1");
+    // Both dialogs are observed while the same scene awaits acknowledgment.
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let capture =
+        |stem: &str, title: &str, kind: &str, labels: &[&str], options: bool| -> Result<Value> {
+            let png = directory.join(format!("{stem}.png"));
+            let mut command = Command::new("pwsh");
+            command
+                .args(["-NoProfile", "-NonInteractive", "-File"])
+                .arg(&helper)
+                .arg("-AppProcessId")
+                .arg(app_pid.to_string())
+                .args([
+                    "-Title",
+                    title,
+                    "-Kind",
+                    kind,
+                    "-Buttons",
+                    &labels.join("|"),
+                ])
+                .arg("-ExpectedOwner")
+                .arg(owner.to_string())
+                .arg("-Output")
+                .arg(&png);
+            if options {
+                command.arg("-ExpectedWindow").arg(window.to_string());
+            } else {
+                command.arg("-ConfirmExtraction");
+            }
+            command.current_dir(root);
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or("the native Windows extraction transition exceeded its capture budget")?;
+            logged_command(&mut command, directory, stem, remaining)?;
+            let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+            let buttons = labels
+                .iter()
+                .map(|label| (*label).to_owned())
+                .collect::<Vec<_>>();
+            let role = if options {
+                "extraction-options"
+            } else {
+                "alert"
+            };
+            validate_report(
+                &report,
+                app_pid,
+                title,
+                native_png_dimensions(&png, !options)?,
+                "windows",
+                role,
+                &buttons,
+            )?;
+            report["png"] = json!(format!("{stem}.png"));
+            report["sha256"] = json!(file_sha256(&png)?);
+            Ok(report)
+        };
+    let mut report = capture(
+        "35-extract-options-native-window",
+        "Extract archive",
+        "extraction-options",
+        &["Continue…", "Cancel"],
+        true,
+    )?;
+    if report["window_id"] != window
+        || report["parent_window_id"] != owner
+        || report["cancellation"]["method"] != "WM_COMMAND/IDOK (verified native Continue button)"
+    {
+        return Err(
+            "the observer did not continue from the expected Windows extraction form".into(),
+        );
+    }
+    let confirmation = capture(
+        "35-extract-confirmation-native-window",
+        "ArcForge",
+        "message-box",
+        &["Extract", "Review Metadata…", "Cancel"],
+        false,
+    )?;
+    if confirmation["parent_window_id"] != owner
+        || confirmation["window_id"] == window
+        || confirmation["cancellation"]["method"] != "TaskDialog Extract"
+    {
+        return Err(
+            "the observer did not accept the matching Windows extraction confirmation".into(),
+        );
+    }
+    report["extraction_confirmation"] = confirmation;
+    Ok(report)
 }
 
 fn capture_checked(
@@ -435,7 +544,7 @@ fn validate_report(
         || value["native_window_chrome"] != true
         || !matches!(
             role,
-            "save-panel" | "open-panel" | "alert" | "password-prompt"
+            "save-panel" | "open-panel" | "alert" | "password-prompt" | "extraction-options"
         )
         || value["window_role"] != role
         || value["ownership_verified"] != true
@@ -470,6 +579,11 @@ fn validate_report(
                     || (value["dialog_backend"] == "TaskDialogIndirect"
                         && value["button_labels"] == json!(buttons)
                         && value["button_ids"] == json!(ids)))
+                && (role != "extraction-options"
+                    || (value["dialog_backend"] == "DialogBoxIndirectParamW"
+                        && value["extraction_draft_validation"] == true
+                        && value["button_labels"] == json!(buttons)
+                        && value["button_ids"] == json!([1, 2])))
                 // The password dialog is a dialog template with OK and
                 // Cancel under the IDs Enter and Escape send.
                 && (role != "password-prompt"
@@ -501,6 +615,33 @@ fn validate_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_extraction_form_requires_verified_native_draft_edits() {
+        let mut form = report("windows");
+        form["title"] = json!("Extract archive");
+        form["window_role"] = json!("extraction-options");
+        form["dialog_backend"] = json!("DialogBoxIndirectParamW");
+        form["button_labels"] = json!(["Continue…", "Cancel"]);
+        form["button_ids"] = json!([1, 2]);
+        let buttons = ["Continue…".to_owned(), "Cancel".to_owned()];
+        let verify = |value: &Value| {
+            validate_report(
+                value,
+                41,
+                "Extract archive",
+                [800, 600],
+                "windows",
+                "extraction-options",
+                &buttons,
+            )
+        };
+        assert!(verify(&form).is_err());
+        form["extraction_draft_validation"] = json!(true);
+        assert!(verify(&form).is_ok());
+        form["button_ids"] = json!([100, 2]);
+        assert!(verify(&form).is_err());
+    }
 
     #[test]
     fn alert_titles_are_arcforge_or_on_linux_the_question() {

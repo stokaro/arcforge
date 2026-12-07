@@ -11,6 +11,7 @@
 mod command_catalog;
 mod contrast;
 mod dialog_template;
+mod extraction_form;
 mod menu_bar;
 mod open_path;
 mod password;
@@ -20,6 +21,10 @@ mod title_bar;
 
 pub use command_catalog::show_command_catalog;
 pub use contrast::system_contrast_colors;
+pub use extraction_form::{
+    ExtractionForm, ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit,
+    ExtractionPolicyControl, show_extraction_form,
+};
 pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
 pub(crate) use password::ask_password;

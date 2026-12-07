@@ -494,6 +494,8 @@ impl Session {
         let filename_review_window_id = shell.filename_review_window_id();
         #[cfg(target_os = "macos")]
         let extraction_form_window_ids = shell.extraction_form_window_ids();
+        #[cfg(windows)]
+        let extraction_form_window_ids = shell.windows_extraction_form_ids();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -1115,7 +1117,7 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if scene == Scene::ExtractOptions && extraction_form_window_ids.is_none() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
@@ -1139,7 +1141,7 @@ impl Session {
                         "parent_window_id": native_window_id,
                     });
                 }
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 if scene == Scene::ExtractOptions
                     && let Some((sheet, parent)) = extraction_form_window_ids
                 {

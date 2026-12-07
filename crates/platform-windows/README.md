@@ -68,6 +68,17 @@ and COM interfaces on the same thread.
 - A failed call returns its `HRESULT` as `Answer::Unavailable`; the workspace
   logs it and keeps the document. An unknown button ID is reported as Cancel.
 
+- Extraction options use an owned `DialogBoxIndirectParamW` window with native
+  combo boxes, edit controls, buttons, and check boxes. Its aligned template
+  and callback state live through the modal loop on the dialog thread. The
+  dialog stores a pointer to that state in `DWLP_USER`. Programmatic updates
+  guard synchronous control notifications from reentering the form state.
+  The workspace assigns each draft a serial and validates edits on its own
+  thread. The dialog enables Continue after applying the latest revision. A
+  disconnected update channel closes the form. Destination and confirmation
+  actions reach the workspace after Windows closes the form and releases its
+  owner. Display strings never replace the native destination path.
+
 - Archive passwords (#49) are asked in a modal dialog built from an in-memory
   `DLGTEMPLATE` and run by `DialogBoxIndirectParamW`. CredUI was rejected:
   `CredUIPromptForWindowsCredentialsW` and `CredUIPromptForCredentialsW` ask
