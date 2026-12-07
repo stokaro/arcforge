@@ -475,9 +475,17 @@ function Open-Reset([IntPtr]$SettingsWindow = [IntPtr]::Zero) {
     Click-Visible $settingsWindow $reset
     Wait-For 'the focused Task Dialog owned by the original archive' {
         $active = [ArchiveMenuDesktop]::GetForegroundWindow()
-        if ([ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace) -and
-            (Visible-Control $active 'Reset ArcForge settings?') -and
-            (Visible-Control $active 'Reset settings' $button)) { $active }
+        if ($active -ne $workspace -and $active -ne [IntPtr]::Zero) {
+            $owned = [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace)
+            $instruction = Find-Control $active 'Reset ArcForge settings?'
+            $action = Find-Control $active 'Reset Settings' $button
+            $report.confirmation = @{
+                owns_foreground_dialog = $owned
+                instruction_exposed = [bool]$instruction
+                reset_action_exposed = [bool]$action
+            }
+            if ($owned -and $instruction -and $action) { $active }
+        }
     }
 }
 
@@ -537,7 +545,7 @@ try {
 
     $report.stage = 'reset-confirm'
     $alert = Open-Reset
-    $resetButton = Visible-Control $alert 'Reset settings' $button
+    $resetButton = Find-Control $alert 'Reset Settings' $button
     $invoke = $resetButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
     if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $alert -or
         -not [ArchiveMenuDesktop]::IsOwnedFileDialog($alert, $workspace)) {
