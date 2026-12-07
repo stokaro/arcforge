@@ -735,7 +735,9 @@ The toolbar skips unknown command IDs when loading a layout. Saving a toolbar
 layout removes those IDs from settings that use the current or an older
 schema. The saved layout keeps the known commands, their order and visibility,
 the label mode, and extension fields on the layout and its remaining commands.
-A settings file with a newer schema also retains its unfamiliar command IDs.
+A settings file with a newer schema also retains its unfamiliar command IDs. A future
+release that adds a command ID can preserve it on downgrade by migrating
+existing settings to the newer schema when it first saves that ID.
 
 The automatic setting keeps the default command order above. Icons only, Icons
 and text, and Text only apply to the user's chosen order. Commands that do not
