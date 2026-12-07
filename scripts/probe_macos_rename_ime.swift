@@ -187,12 +187,6 @@ func waitForRename(_ root: AXUIElement, condition: (String) -> Bool) throws -> S
     throw ProbeError(description: "Unexpected focused rename value: \(focusedRename(root) ?? "none")")
 }
 
-func containsJapanese(_ text: String) -> Bool {
-    text.hasSuffix(".txt") && text.unicodeScalars.contains { scalar in
-        (0x3040...0x30ff).contains(scalar.value) || (0x3400...0x9fff).contains(scalar.value)
-    }
-}
-
 func currentSource() -> TISInputSource? {
     TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
 }
@@ -268,7 +262,7 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
 
     func composeKana() throws -> String {
         for key in [40, 0, 45, 0] { press(CGKeyCode(key)) }
-        return try waitForRename(ax, condition: containsJapanese)
+        return try waitForRename(ax) { $0 == "かな.txt" }
     }
 
     try openNameEditor()
@@ -293,7 +287,7 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     try openNameEditor()
     _ = try composeKana()
     press(36)
-    let committed = try waitForRename(ax, condition: containsJapanese)
+    let committed = try waitForRename(ax) { $0 == pending }
     try capture(output.appendingPathComponent("03-confirmed-candidate.png"), frame: frame)
     press(36)
     _ = try waitForElement(ax, named: committed)

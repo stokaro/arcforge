@@ -12,7 +12,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     env:
-      ARCFORGE_PROBE_SOURCE: 003588baaec02e607912628482fcdea3ad84ecb0
+      ARCFORGE_PROBE_SOURCE: 779a0aafc21eda93b71690192ec5f0c6da1dd36d
       CARGO_PROFILE_DEV_DEBUG: "0"
       TARGET: aarch64-apple-darwin
     steps:
