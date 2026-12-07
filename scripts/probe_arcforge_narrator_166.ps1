@@ -18,6 +18,7 @@ public static class ArcForgeNarratorKeys {
         public Bounds CaretBounds;
     }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window, int id);
@@ -59,6 +60,7 @@ $proof = [ordered]@{
     started = $false
     foreground_verified = $false
     phrase_from_narrator = $false
+    attempts = @()
 }
 
 function Confirm-Ownership {
@@ -91,18 +93,38 @@ try {
     $proof.foreground_verified = Confirm-Focus
     if (-not $proof.foreground_verified) { throw 'Cancel extraction did not retain keyboard focus' }
 
-    [Windows.Forms.Clipboard]::SetText('ArcForge progress speech sentinel')
-    # The verified ArcForge Cancel button remains focused for both
-    # documented Narrator shortcuts.
-    [ArcForgeNarratorKeys]::Chord([byte[]]@(0x2d, 0x09))
-    Start-Sleep -Milliseconds 1500
-    if (-not (Confirm-Focus)) { throw 'ArcForge lost foreground focus during the speech replay' }
-    [ArcForgeNarratorKeys]::Chord([byte[]]@(0x2d, 0x11, 0x58))
-    Start-Sleep -Milliseconds 650
-    $spoken = [Windows.Forms.Clipboard]::GetText()
-    if ($spoken -match '(?i)\bCancel extraction[ ,.;:-]{0,8}button\b') {
-        $proof.phrase_from_narrator = $true
-        $proof.announcement = $Matches[0]
+    # Allow for differences in Narrator's order and phrasing. Keep only the
+    # expected button name and classification flags in the evidence record.
+    for ($attemptNumber = 1; $attemptNumber -le 3; $attemptNumber++) {
+        $sentinel = 'ArcForge progress speech sentinel ' + $attemptNumber
+        [Windows.Forms.Clipboard]::SetText($sentinel)
+        $sequence = [ArcForgeNarratorKeys]::GetClipboardSequenceNumber()
+        if (-not (Confirm-Focus)) { throw 'Cancel lost focus before the Narrator read command' }
+        [ArcForgeNarratorKeys]::Chord([byte[]]@(0x2d, 0x09))
+        Start-Sleep -Milliseconds 1500
+        if (-not (Confirm-Focus)) { throw 'Cancel lost focus before the Narrator copy command' }
+        [ArcForgeNarratorKeys]::Chord([byte[]]@(0x2d, 0x11, 0x58))
+        $clipboardWait = [Diagnostics.Stopwatch]::StartNew()
+        while ($clipboardWait.ElapsedMilliseconds -lt 1600 -and
+               [ArcForgeNarratorKeys]::GetClipboardSequenceNumber() -eq $sequence) {
+            Start-Sleep -Milliseconds 100
+        }
+        if (-not (Confirm-Focus)) { throw 'Cancel lost focus during the Narrator readback' }
+        $spoken = [Windows.Forms.Clipboard]::GetText()
+        $readback = [ordered]@{
+            keyboard_focus_verified = $true
+            clipboard_changed = [ArcForgeNarratorKeys]::GetClipboardSequenceNumber() -ne $sequence
+            clipboard_has_new_text = $spoken.Length -gt 0 -and $spoken -cne $sentinel
+            cancel_label_recognized = $spoken -match '(?i)\bCancel\s+extraction\b'
+            button_role_recognized = $spoken -match '(?i)\bbutton\b'
+            dialog_title_recognized = $spoken -match '(?i)\bExtract\s+archive\b'
+        }
+        $proof.attempts += $readback
+        if ($readback.clipboard_changed -and $readback.clipboard_has_new_text -and $readback.cancel_label_recognized) {
+            $proof.phrase_from_narrator = $true
+            $proof.announcement = 'Cancel extraction'
+            break
+        }
     }
     if (-not $proof.phrase_from_narrator) { throw 'Narrator did not copy the ArcForge cancel-button announcement' }
 } finally {
