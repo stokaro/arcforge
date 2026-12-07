@@ -27,7 +27,7 @@ jobs:
             libgtk-4-dev libadwaita-1-dev ibus ibus-mozc python3-pyatspi python3-xlib xvfb xauth xdotool \
             openbox imagemagick dbus-x11 libglib2.0-bin
           rustup toolchain install 1.100.1 --profile minimal
-      - name: Probe XIM reset before replacing the input context
+      - name: Probe XIM reset and focus release before replacing the input context
         shell: bash
         run: |
           set -euo pipefail
@@ -66,17 +66,25 @@ jobs:
           additional = (
               '            if !allowed {\n'
               '                unsafe {\n'
+              '                    eprintln!("X11 IME probe: reset and unfocus the outgoing XIC");\n'
               '                    let preedit = (self.xconn.xlib.XmbResetIC)(context.ic);\n'
               '                    if !preedit.is_null() {\n'
               '                        (self.xconn.xlib.XFree)(preedit.cast());\n'
               '                    }\n'
+              '                    (self.xconn.xlib.XUnsetICFocus)(context.ic);\n'
               '                }\n'
               '            }\n'
           )
           portion = source[start:end]
           if portion.count(previous) != 1:
               raise RuntimeError('The winit XIM transition does not match')
-          path.write_text(source[:start] + portion.replace(previous, previous + additional) + source[end:])
+          logged = portion.replace(previous, previous + additional)
+          marker = '        // Remove context for that window.'
+          logged = logged.replace(
+              marker,
+              '        eprintln!("X11 IME probe: replace XIC, allowed={allowed}");\n' + marker,
+          )
+          path.write_text(source[:start] + logged + source[end:])
           PY
           cargo --config "patch.crates-io.winit.path='$RUNNER_TEMP/winit-0.30.13'" build -p arcforge
           python3 - <<'PY'

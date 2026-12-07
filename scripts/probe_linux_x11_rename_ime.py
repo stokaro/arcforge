@@ -65,6 +65,14 @@ def keys(*names):
     run("xdotool", "key", "--clearmodifiers", "--delay", "130", *names)
 
 
+def isolated_ibus_address():
+    try:
+        address = run("ibus", "address")
+    except subprocess.CalledProcessError:
+        return None
+    return address if address.startswith(("unix:", "tcp:")) else None
+
+
 def mapped_popup_windows():
     connection = display.Display()
     try:
@@ -191,7 +199,7 @@ if __name__ == "__main__":
                 ["ibus-daemon", "--xim", "--daemonize", "--panel", "disable"],
                 stdout=ime_log, stderr=subprocess.STDOUT, check=True, timeout=8,
             )
-            address = wait("the isolated IBus address", lambda: run("ibus", "address") or None)
+            address = wait("the isolated IBus address", isolated_ibus_address)
             with (output / "ibus-input-context.log").open("wb") as bus_log:
                 monitor = subprocess.Popen(
                     ["dbus-monitor", "--profile", "--address", address,
