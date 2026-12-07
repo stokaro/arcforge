@@ -1,0 +1,79 @@
+name: Verify symbolic folder icons in Plasma
+
+on:
+  push:
+    branches: [verify/linux-symbolic-contrast-476]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE: bf8a94e54e149916c0f5c6e7d6c9386139d60270
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  plasma:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install build dependencies and the Plasma desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev \
+            kwin-wayland plasma-desktop plasma-workspace plasma-integration breeze breeze-icon-theme \
+            adwaita-icon-theme shared-mime-info xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xauth xdotool x11-utils imagemagick python3-gi \
+            python3-pyatspi at-spi2-core fonts-noto-cjk libegl-mesa0 libgl1-mesa-dri
+          rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+      - name: Build and verify the exact ArcForge package
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/plasma-icons"
+          source_tree="$RUNNER_TEMP/arcforge-source"
+          mkdir -p "$output" "$RUNNER_TEMP/arcforge-package"
+          git worktree add --detach "$source_tree" "$SOURCE"
+          (
+            cd "$source_tree"
+            cargo xtask package --target "$TARGET"
+            cd dist
+            sha256sum -c ./*.tar.gz.sha256
+            tar -xzf ./*.tar.gz -C "$RUNNER_TEMP/arcforge-package"
+          )
+          manifest=$(find "$RUNNER_TEMP/arcforge-package" -maxdepth 2 -name BUILD-INFO.json -type f -print)
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$manifest"
+          cp "$manifest" "$output/BUILD-INFO.json"
+          program=$(find "$(dirname "$manifest")" -maxdepth 3 -type f -name arcforge -print)
+          test -x "$program"
+          printf 'PRODUCT=%s\n' "$program" >> "$GITHUB_ENV"
+          python3 scripts/generate_ui_fixture.py "$output/fixture.zip" --images
+      - name: Capture unselected and selected folder icons in Plasma Wayland
+        run: |
+          output="$RUNNER_TEMP/plasma-icons"
+          result=0
+          for sample in dark-hicolor light-hicolor dark-Adwaita; do
+            appearance=${sample%%-*}
+            export ARCFORGE_INVENTORY_APPEARANCE=$appearance ARCFORGE_PROBE_ICON_THEME=${sample#*-}
+            bash scripts/run_plasma_symbolic_icon_replay.sh "$PRODUCT" "$output/fixture.zip" \
+              "$output/$sample" "$SOURCE" "$appearance" || result=1
+          done
+          exit "$result"
+      - name: Upload original compositor frames and diagnostic logs
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: plasma-symbolic-icons
+          path: |
+            ${{ runner.temp }}/plasma-icons/*.*
+            ${{ runner.temp }}/plasma-icons/*/*.log
+            ${{ runner.temp }}/plasma-icons/*/versions.txt
+            ${{ runner.temp }}/plasma-icons/*/replay/*.*
+          retention-days: 7
