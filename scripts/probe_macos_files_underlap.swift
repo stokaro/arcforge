@@ -149,6 +149,7 @@ let report: [String: Any] = [
     "source_commit": environment["REPLAY_SOURCE"] ?? "",
     "appearance": environment["ARCFORGE_PROBE_APPEARANCE"] ?? "",
     "scale": screen.backingScaleFactor, "window_points": [frame.width, frame.height],
+    "system_reduce_transparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
     "os": ProcessInfo.processInfo.operatingSystemVersionString, "samples": samples,
 ]
 let bytes = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

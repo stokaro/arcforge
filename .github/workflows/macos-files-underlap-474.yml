@@ -49,27 +49,9 @@ jobs:
           cp "$app/BUILD-INFO.json" "$out/"
           clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
           swiftc -warnings-as-errors scripts/probe_macos_files_underlap.swift -o "$RUNNER_TEMP/material-probe"
-          swiftc -warnings-as-errors scripts/set_hosted_macos_reduce_transparency.swift -o "$RUNNER_TEMP/transparency"
-          control="$RUNNER_TEMP/transparency"
-          original=$("$control" read)
-          printf 'initial=%s\n' "$original" > "$out/transparency.log"
           "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
           screen_pid=$!
-          # shellcheck disable=SC2329
-          cleanup() {
-            local status=$?
-            trap - EXIT
-            if ! "$control" "$original" || [[ "$("$control" read)" != "$original" ]]; then
-              echo 'Could not restore the host transparency preference' >&2
-              status=1
-            else
-              printf 'restored=%s\n' "$original" >> "$out/transparency.log"
-            fi
-            kill "$screen_pid" 2>/dev/null || true
-            wait "$screen_pid" 2>/dev/null || true
-            exit "$status"
-          }
-          trap cleanup EXIT
+          trap 'kill "$screen_pid" 2>/dev/null || true' EXIT
           for _ in {1..120}; do
             if [[ -s "$out/display.json" ]]; then break; fi
             kill -0 "$screen_pid" 2>/dev/null || { cat "$out/display.log"; exit 1; }
@@ -78,9 +60,6 @@ jobs:
           jq -e '.active == true' "$out/display.json"
           ARCFORGE_PROBE_DISPLAY_ID="$(jq -er '.display_id' "$out/display.json")"
           export ARCFORGE_PROBE_DISPLAY_ID
-          "$control" false
-          [[ "$("$control" read)" == false ]]
-          printf 'effective=false\n' >> "$out/transparency.log"
           python3 - "$out" "$ARCFORGE_PROBE_APPEARANCE" <<'PY'
           import json, os, sys
           from pathlib import Path
