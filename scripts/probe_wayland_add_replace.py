@@ -86,7 +86,7 @@ def run():
     original = fixture.read_bytes()
     trace = OUTPUT / "wayland-client.log"
     env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(profile), "TMPDIR": str(scratch),
-           "WAYLAND_DEBUG": "client"}
+           "WAYLAND_DEBUG": "client", "TZ": "UTC"}
     env.pop("DISPLAY", None)
     desktop = pyatspi.Registry.getDesktop(0)
     title = f"{ARCHIVE} — ArcForge"
@@ -160,7 +160,7 @@ def run():
         def open_replacement():
             key("alt+f")
             command = wait("the File menu Add files command", lambda: next(
-                (node for node in walk(root) if node.name and node.name.casefold() == "add files…"
+                (node for node in walk(root) if node.name and node.name.casefold() in ("add files…", "add files… ctrl+d")
                  and node.getRoleName() == "menu item" and node.getState().contains(pyatspi.STATE_SHOWING)
                  and node.getState().contains(pyatspi.STATE_ENABLED)), None))
             click_control(command)
