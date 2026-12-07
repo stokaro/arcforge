@@ -7,9 +7,11 @@ restrictions out of the full direct/website edition.
 ## Prepared GitHub configuration
 
 The repository's [mac-app-store environment](https://github.com/stokaro/arcforge/settings/environments/29918933940/edit)
-was created with access limited to the `main` branch. It contains eight
-explicitly invalid secret placeholders. Replacing a placeholder does not build,
-submit or publish an application.
+was created with access limited to the `main` branch. Preparation for both store
+products uses nine secret slots, initially filled with explicitly invalid
+placeholders. Replacing a placeholder does not build, submit or publish an
+application. The seven certificate/API inputs are shared; each product has its
+own provisioning profile.
 
 | Environment secret | Required value |
 | --- | --- |
@@ -17,16 +19,18 @@ submit or publish an application.
 | `MAS_APP_CERT_PASSWORD` | Password used when exporting that PKCS#12 identity |
 | `MAS_INSTALLER_CERT_P12` | Base64 of the Mac Installer Distribution identity, including its private key |
 | `MAS_INSTALLER_CERT_PASSWORD` | Password for the installer PKCS#12 identity |
-| `MAS_PROVISIONING_PROFILE` | Base64 of the Mac App Store Connect distribution profile for this app and application certificate |
+| `MAS_PROVISIONING_PROFILE` | Base64 of the Mac App Store Connect distribution profile for paid ArcForge, explicit App ID `com.stokaro.arcforge`, and the application certificate above |
+| `MAS_FREE_PROVISIONING_PROFILE` | Base64 of the Mac App Store Connect distribution profile for ArcForge Unpacker Free, explicit App ID `com.stokaro.arcforge.unpacker`, and the same application certificate |
 | `ASC_API_KEY` | Original raw PKCS#8 `.p8` text of an App Store Connect team API key |
 | `ASC_API_KEY_ID` | ID of that API key |
 | `ASC_API_ISSUER_ID` | Team API issuer UUID |
 
-Non-secret environment variables are already set:
+Non-secret environment configuration:
 
 | Variable | Value | Purpose |
 | --- | --- | --- |
-| `MAS_BUNDLE_ID` | `com.stokaro.arcforge` | Registered application identity |
+| `MAS_BUNDLE_ID` | `com.stokaro.arcforge` | Paid ArcForge identity |
+| `MAS_FREE_BUNDLE_ID` | `com.stokaro.arcforge.unpacker` | ArcForge Unpacker Free identity |
 | `MAS_TEAM_ID` | `G663WAP3L2` | V-Media's Apple team |
 | `MAS_SUBMISSION_ENABLED` | `false` | Reserved for the future upload/submission workflow; unused by the current read-only preflight |
 
@@ -44,22 +48,49 @@ The actual account and key permissions still need verification against Apple.
 ## Run credential preflight
 
 After merging the preparation workflow, open **Actions → Mac App Store
-credential preflight → Run workflow**, select `main`, and run it. The job
-uses the `mac-app-store` environment and writes a summary listing any missing,
-placeholder or locally invalid inputs by name.
+credential preflight → Run workflow**, select `main`, choose `paid` or `free`,
+and run it. The default is `paid`. The job uses the `mac-app-store` environment
+and writes a summary for the selected edition listing any missing, placeholder
+or locally invalid inputs by name.
+
+| Edition | Bundle variable | Profile secret |
+| --- | --- | --- |
+| `paid` | `MAS_BUNDLE_ID` | `MAS_PROVISIONING_PROFILE` |
+| `free` | `MAS_FREE_BUNDLE_ID` | `MAS_FREE_PROVISIONING_PROFILE` |
+
+Only the selected edition's bundle variable and profile are required, together
+with the seven shared certificate/API secrets and `MAS_TEAM_ID`. Missing or
+placeholder values for the other edition do not block the check. Each profile
+must match its exact App ID; a profile for the other edition is rejected even
+when the team and signing certificate match. This selection only chooses which
+credentials to check; it does not build an edition or implement its feature
+restrictions.
 
 The [validator](../scripts/check_mas_readiness.py) checks file formats,
 PKCS#12 private-key/certificate matching, distribution identity labels, dates,
 team/app/profile selection, profile membership of the app certificate, and the
 EC P-256 API key format. Credential payloads go through subprocess pipes and
 are excluded from logs, arguments and output files. The exported identity
-password is passed only to its validation process.
+password is passed only to its validation process. Both profile secrets are
+removed from the environment of every child process; the selected profile is
+passed only through the CMS decoder's standard input.
 
 Passing means these local checks succeeded. It does **not** prove Apple's
 certificate trust/revocation state, API permissions, agreements, a working
 sandboxed app, successful upload or review approval. No application is built,
 signed or uploaded by this workflow. The `MAS_SUBMISSION_ENABLED` variable
 cannot turn it into an uploader.
+
+With the required values already present in the local process environment on
+macOS, the equivalent commands are:
+
+```sh
+python3 -B scripts/check_mas_readiness.py --edition paid
+python3 -B scripts/check_mas_readiness.py --edition free
+```
+
+Omitting `--edition` preserves the paid-product default. Do not put secret
+values into command arguments or shell history.
 
 The workflow also runs its credential-free tests on Linux and macOS for relevant
 pull requests and main-branch changes. Run those tests locally with:

@@ -23,22 +23,25 @@ import uuid
 
 TEAM_ID = "G663WAP3L2"
 BUNDLE_ID = "com.stokaro.arcforge"
+FREE_BUNDLE_ID = "com.stokaro.arcforge.unpacker"
+EDITIONS = {
+    "paid": (BUNDLE_ID, "MAS_BUNDLE_ID", "MAS_PROVISIONING_PROFILE"),
+    "free": (FREE_BUNDLE_ID, "MAS_FREE_BUNDLE_ID", "MAS_FREE_PROVISIONING_PROFILE"),
+}
 PLACEHOLDER_PREFIX = "PLACEHOLDER_REPLACE_WITH_"
 PASSWORD_ENV = "ARCFORGE_MAS_PREFLIGHT_PASSWORD"
-SECRETS = (
+SHARED_SECRETS = (
     "MAS_APP_CERT_P12",
     "MAS_APP_CERT_PASSWORD",
     "MAS_INSTALLER_CERT_P12",
     "MAS_INSTALLER_CERT_PASSWORD",
-    "MAS_PROVISIONING_PROFILE",
     "ASC_API_KEY",
     "ASC_API_KEY_ID",
     "ASC_API_ISSUER_ID",
 )
-VARIABLES = ("MAS_BUNDLE_ID", "MAS_TEAM_ID")
-BASE64_INPUTS = (
-    "MAS_APP_CERT_P12", "MAS_INSTALLER_CERT_P12", "MAS_PROVISIONING_PROFILE",
-)
+# Strip every edition's secrets from subprocesses, including an unused profile.
+SECRETS = (*SHARED_SECRETS, "MAS_PROVISIONING_PROFILE", "MAS_FREE_PROVISIONING_PROFILE")
+VARIABLES = ("MAS_BUNDLE_ID", "MAS_FREE_BUNDLE_ID", "MAS_TEAM_ID")
 LIMITATIONS = (
     "These are local credential checks only. Apple certificate trust/revocation, "
     "App Store Connect access, agreements, the sandboxed app, packaging, "
@@ -140,7 +143,7 @@ def api_key(pem):
         raise CheckError("App Store Connect requires an EC P-256 API private key")
 
 
-def profile(cms, app_certificate, now):
+def profile(cms, app_certificate, now, bundle_id=BUNDLE_ID):
     # Apple's tool accepts stdin when -i is omitted; no profile file is created.
     decoded = command(["/usr/bin/security", "cms", "-D"], cms)
     try:
@@ -165,8 +168,8 @@ def profile(cms, app_certificate, now):
     if not isinstance(prefixes, list) or not prefixes or any(not isinstance(value, str) for value in prefixes):
         raise CheckError("profile application identifier prefix is missing")
     app_id = entitlements.get("com.apple.application-identifier")
-    if app_id not in {f"{prefix}.{BUNDLE_ID}" for prefix in prefixes}:
-        raise CheckError("use the explicit com.stokaro.arcforge App ID, not a wildcard or another app")
+    if app_id not in {f"{prefix}.{bundle_id}" for prefix in prefixes}:
+        raise CheckError(f"use the explicit {bundle_id} App ID, not a wildcard or another app")
     if entitlements.get("com.apple.developer.team-identifier") != TEAM_ID:
         raise CheckError("profile entitlement team does not match the configured team")
     if (
@@ -179,10 +182,13 @@ def profile(cms, app_certificate, now):
         raise CheckError("profile does not include MAS_APP_CERT_P12's certificate; regenerate it with that identity")
 
 
-def validate(values, now=None):
+def validate(values, now=None, *, edition="paid"):
     """Return only fixed diagnostics; never return supplied credential values."""
+    if edition not in EDITIONS:
+        return ["edition: choose paid or free"]
+    bundle_id, bundle_variable, profile_secret = EDITIONS[edition]
     issues = []
-    for name in (*SECRETS, *VARIABLES):
+    for name in (*SHARED_SECRETS, profile_secret, bundle_variable, "MAS_TEAM_ID"):
         value = values.get(name, "")
         if not value.strip():
             issues.append(f"{name}: missing")
@@ -193,8 +199,8 @@ def validate(values, now=None):
         return issues
     if values["MAS_TEAM_ID"] != TEAM_ID:
         issues.append("MAS_TEAM_ID: must be G663WAP3L2")
-    if values["MAS_BUNDLE_ID"] != BUNDLE_ID:
-        issues.append("MAS_BUNDLE_ID: must be com.stokaro.arcforge")
+    if values[bundle_variable] != bundle_id:
+        issues.append(f"{bundle_variable}: must be {bundle_id}")
     if not re.fullmatch(r"[A-Z0-9]{10}", values["ASC_API_KEY_ID"]):
         issues.append("ASC_API_KEY_ID: expected a 10-character App Store Connect key ID")
     try:
@@ -202,7 +208,7 @@ def validate(values, now=None):
     except ValueError:
         issues.append("ASC_API_ISSUER_ID: expected the team API issuer UUID")
     decoded = {}
-    for name in BASE64_INPUTS:
+    for name in ("MAS_APP_CERT_P12", "MAS_INSTALLER_CERT_P12", profile_secret):
         try:
             decoded[name] = decode_base64(values[name])
         except CheckError as error:
@@ -226,23 +232,24 @@ def validate(values, now=None):
     except CheckError as error:
         issues.append(f"ASC_API_KEY: {error}")
     try:
-        profile(decoded["MAS_PROVISIONING_PROFILE"], app_certificate, now)
+        profile(decoded[profile_secret], app_certificate, now, bundle_id)
     except CheckError as error:
-        issues.append(f"MAS_PROVISIONING_PROFILE: {error}")
+        issues.append(f"{profile_secret}: {error}")
     return issues
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--edition", choices=EDITIONS, default="paid", help="select the app/profile to check (default: paid)")
     parser.add_argument("--summary", type=Path, help="write a secret-free Markdown check summary")
     args = parser.parse_args(argv)
     try:
-        issues = validate(os.environ)
+        issues = validate(os.environ, edition=args.edition)
     except Exception:
         # Unexpected parser/tool errors must not print credential-bearing traces.
         issues = ["Preflight could not complete; no credential payloads were logged."]
     state = "Inputs need attention" if issues else "Local credential checks passed"
-    lines = ["## Mac App Store credential preflight", "", f"**{state}**", ""]
+    lines = [f"## Mac App Store credential preflight ({args.edition})", "", f"**{state}**", ""]
     if issues:
         lines.extend(f"- {issue}" for issue in issues)
         lines.append("")

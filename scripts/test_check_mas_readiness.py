@@ -6,6 +6,7 @@ decoder boundary is replaced with a synthetic profile; trust is not asserted.
 
 import base64
 import contextlib
+import copy
 import datetime
 import io
 import os
@@ -86,17 +87,31 @@ class PreflightTests(unittest.TestCase):
             },
             "DeveloperCertificates": [self.identities["app"][1]],
         }
+        self.free_profile = copy.deepcopy(self.profile)
+        self.free_profile["Entitlements"]["com.apple.application-identifier"] = (
+            f"{checker.TEAM_ID}.{checker.FREE_BUNDLE_ID}"
+        )
         self.real_command = checker.command
+
+    def add_free_inputs(self):
+        self.values.update({
+            "MAS_FREE_BUNDLE_ID": checker.FREE_BUNDLE_ID,
+            "MAS_FREE_PROVISIONING_PROFILE": base64.b64encode(b"synthetic free CMS boundary").decode(),
+        })
 
     def local_command(self, args, payload=b"", password=None):
         if args == ["/usr/bin/security", "cms", "-D"]:
-            self.assertEqual(payload, b"synthetic CMS boundary")
-            return plistlib.dumps(self.profile)
+            profiles = {
+                b"synthetic CMS boundary": self.profile,
+                b"synthetic free CMS boundary": self.free_profile,
+            }
+            self.assertIn(payload, profiles)
+            return plistlib.dumps(profiles[payload])
         return self.real_command(args, payload, password)
 
-    def validate(self):
+    def validate(self, edition="paid"):
         with patch.object(checker, "command", side_effect=self.local_command):
-            return checker.validate(self.values, now=self.now)
+            return checker.validate(self.values, now=self.now, edition=edition)
 
     def test_missing_and_placeholder_values_never_invoke_tools(self):
         for values in (
@@ -126,6 +141,64 @@ class PreflightTests(unittest.TestCase):
 
     def test_matching_local_credential_inputs_pass_real_openssl_checks(self):
         self.assertEqual(self.validate(), [])
+
+    def test_free_edition_needs_no_paid_profile_or_bundle_variable(self):
+        self.add_free_inputs()
+        del self.values["MAS_PROVISIONING_PROFILE"]
+        del self.values["MAS_BUNDLE_ID"]
+        self.assertEqual(self.validate("free"), [])
+
+    def test_nonselected_edition_placeholders_do_not_block(self):
+        self.add_free_inputs()
+        original = self.values.copy()
+        for edition, unused_names in (
+            ("paid", ("MAS_FREE_PROVISIONING_PROFILE", "MAS_FREE_BUNDLE_ID")),
+            ("free", ("MAS_PROVISIONING_PROFILE", "MAS_BUNDLE_ID")),
+        ):
+            with self.subTest(edition=edition):
+                self.values = original.copy()
+                for name in unused_names:
+                    self.values[name] = checker.PLACEHOLDER_PREFIX + name
+                self.assertEqual(self.validate(edition), [])
+
+    def test_free_inputs_cannot_fall_back_to_valid_paid_inputs(self):
+        self.add_free_inputs()
+        for name in ("MAS_FREE_PROVISIONING_PROFILE", "MAS_FREE_BUNDLE_ID"):
+            for value in ("", checker.PLACEHOLDER_PREFIX + name):
+                with self.subTest(name=name, placeholder=bool(value)):
+                    values = {**self.values, name: value}
+                    with patch.object(checker, "command") as command:
+                        issues = checker.validate(values, edition="free")
+                    self.assertEqual(len(issues), 1)
+                    self.assertTrue(issues[0].startswith(f"{name}:"))
+                    command.assert_not_called()
+
+    def test_free_bundle_variable_cannot_point_to_paid_app(self):
+        self.add_free_inputs()
+        self.values["MAS_FREE_BUNDLE_ID"] = checker.BUNDLE_ID
+        with patch.object(checker, "command") as command:
+            issues = checker.validate(self.values, edition="free")
+        self.assertEqual(issues, [f"MAS_FREE_BUNDLE_ID: must be {checker.FREE_BUNDLE_ID}"])
+        command.assert_not_called()
+
+    def test_profiles_cannot_be_swapped_between_editions(self):
+        self.add_free_inputs()
+        original = self.values.copy()
+        for edition, selected_name, wrong_name, bundle in (
+            ("paid", "MAS_PROVISIONING_PROFILE", "MAS_FREE_PROVISIONING_PROFILE", checker.BUNDLE_ID),
+            ("free", "MAS_FREE_PROVISIONING_PROFILE", "MAS_PROVISIONING_PROFILE", checker.FREE_BUNDLE_ID),
+        ):
+            with self.subTest(edition=edition):
+                self.values = {**original, selected_name: original[wrong_name]}
+                issues = self.validate(edition)
+                self.assertEqual(len(issues), 1)
+                self.assertTrue(issues[0].startswith(f"{selected_name}:"))
+                self.assertIn(f"explicit {bundle} App ID", issues[0])
+
+    def test_unknown_edition_fails_before_tools(self):
+        with patch.object(checker, "command") as command:
+            self.assertEqual(checker.validate(self.values, edition="other"), ["edition: choose paid or free"])
+        command.assert_not_called()
 
     def test_base64_with_export_line_breaks_is_accepted(self):
         self.values["MAS_APP_CERT_P12"] = "\n".join(
@@ -247,6 +320,7 @@ class PreflightTests(unittest.TestCase):
 
     def test_child_process_gets_no_unrelated_credentials_and_errors_are_private(self):
         result = subprocess.CompletedProcess(["tool"], 1, b"private-stdout", b"private-stderr")
+        self.add_free_inputs()
         environment = {**self.values, "APPLE_API_KEY": "direct-channel-private-key"}
         with patch.dict(os.environ, environment), patch.object(subprocess, "run", return_value=result) as run:
             with self.assertRaises(checker.CheckError) as caught:
@@ -258,6 +332,24 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(kwargs["env"][checker.PASSWORD_ENV], "one-password")
         self.assertNotIn("private-", str(caught.exception))
         self.assertNotIn("one-password", str(caught.exception))
+
+    def test_cli_selects_free_and_keeps_paid_default(self):
+        self.add_free_inputs()
+        for edition, args, unused_names in (
+            ("paid", [], ("MAS_FREE_PROVISIONING_PROFILE", "MAS_FREE_BUNDLE_ID")),
+            ("free", ["--edition", "free"], ("MAS_PROVISIONING_PROFILE", "MAS_BUNDLE_ID")),
+        ):
+            with self.subTest(edition=edition):
+                values = {name: value for name, value in self.values.items() if name not in unused_names}
+                summary = self.root / f"summary-{edition}.md"
+                output = io.StringIO()
+                with patch.dict(os.environ, values, clear=True), \
+                        patch.object(checker, "command", side_effect=self.local_command), \
+                        contextlib.redirect_stdout(output):
+                    self.assertEqual(checker.main([*args, "--summary", str(summary)]), 0)
+                self.assertEqual(summary.read_text(), output.getvalue())
+                self.assertIn(f"credential preflight ({edition})", output.getvalue())
+                self.assertNotIn("BEGIN PRIVATE KEY", output.getvalue())
 
     def test_unexpected_error_does_not_leak_into_summary_or_logs(self):
         summary = self.root / "summary.md"
