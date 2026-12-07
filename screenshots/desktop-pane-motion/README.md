@@ -2,6 +2,30 @@
 
 Files and Inspector follow the desktop animation preference. These scenes exercise the toolbar in a running archive window for [#334](https://github.com/stokaro/arcforge/issues/334). [KDE pane motion](../kde-pane-motion/README.md) records the equivalent Plasma test.
 
+
+## Pane and selection replay coverage
+
+This index maps the original inputs, composed frames, and measured traces
+for [#478](https://github.com/stokaro/arcforge/issues/478). Each source records
+its own application revision and display conditions. Set the desktop motion
+preference in the system, drag both dividers through collapse before release,
+reverse the same press, and check original-width restoration. In the loaded
+Outline, release both marquee drags outside the window and observe that the
+rows and selection stop changing.
+
+| Desktop | System motion from the normal toolbar | Held collapse, reversal, and restore | Selection and autoscroll after release |
+| --- | --- | --- | --- |
+| macOS 26 ARM64 | Hosted Retina traces record both settings and both panes. Reduce Motion reached the endpoints with zero intermediate positions. Enabled motion reached the endpoints, with composition holds described in the traces. [Frames and timing](#confirmation-using-the-host-presentation-clock) | [Both held reversals at 1×](../sidebar-resize/README.md#reversing-a-held-drag-on-either-divider) and [width restoration](../sidebar-resize/README.md#reverse-the-same-held-drag-on-desktop-dividers) | [Both releases and stable later samples](../desktop-marquee/README.md#macos-26-arm64) |
+| Windows 11 ARM64 | At 120 DPI in both appearances, 16 disabled transitions used the two endpoints. Eight enabled transitions showed four to seven intermediate widths. [Frames and measurements](../desktop-marquee/README.md#windows-11-arm64-at-125-percent) | [Both panes, 120 DPI](../sidebar-resize/README.md#windows-11-arm64-at-125-percent) | [Both releases, 800 ms stability at 120 DPI](../desktop-marquee/README.md#windows-11-arm64-at-125-percent) |
+| GNOME Shell Wayland | At 1×, the Settings portal reported disabled, enabled, and disabled again. The enabled traces showed 18 to 23 distinct widths. [Composed motion frames and trace](../desktop-menu-keyboard/README.md#gnome-shell-wayland) | [Both panes, 125% Wayland output](../sidebar-resize/README.md#reverse-the-same-held-drag-on-desktop-dividers) | [Both releases, 40 and 39 selected rows](../desktop-menu-keyboard/README.md#gnome-shell-wayland) |
+| Plasma Wayland | At 1×, factor `1` produced 13 to 14 distinct widths per transition. At factor `0`, only the endpoints appeared. [Composed frames and settings traces](../kde-pane-motion/README.md#empty-startup-on-plasma-wayland) | [Both panes, 125% Wayland output](../sidebar-resize/README.md#held-reversal-on-plasma-wayland-at-125) | [Both releases, unchanged client a second later](../plasma-wayland/README.md#rectangle-selection) |
+
+The current macOS investigation pairs each rendered width with the first
+composed frame that contains it. A hosted Inspector opening returned from
+Metal present in about 1 ms and appeared in the capture stream 466 ms later.
+The physical Retina cursor-to-divider cadence and a clean enabled-motion
+qualification remain open. [Paired widths and original compositor trace](macos-retina-frame-identity/README.md)
+
 ## GNOME 46 on X11, ARM64
 
 The composed frames include the GNOME Shell panel and native window chrome. Ubuntu 24.04 ARM64 ran GNOME Shell 46.0, Mutter 46.2, the GNOME Settings portal backend 46.2, and Xvfb 21.1.12 with software OpenGL. The display was 1600 × 1000 at 1× and the ArcForge client was 1280 × 800 in light appearance. The session ran as a disposable desktop user.
