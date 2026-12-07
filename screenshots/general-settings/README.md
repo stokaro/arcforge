@@ -32,6 +32,21 @@ and identified the GTK confirmation by its process and visible controls.
 
 [GNOME native replay and original captures](https://github.com/stokaro/arcforge/actions/runs/47926583274/artifacts/16109015053)
 
+## Plasma 6.6.7 Wayland at 100%
+
+Ubuntu 26.04.1 x64 ran nested Plasma Shell and KWin. The bundle used its
+GTK alert helper for both Reset confirmations. Light and Dark both ran
+the same steps, including Escape, profile persistence, confirmed Reset,
+and return of focus to the unchanged archive. The original 1600 × 1000
+composed frames include the Plasma desktop and native window chrome.
+
+| Appearance | Filename proposal | Native Reset | Report |
+| --- | --- | --- | --- |
+| Light | [CP850](plasma-wayland-x64/light-02-filename-review.png) | [Confirmation](plasma-wayland-x64/light-04-reset-confirmation.png) | [JSON](plasma-wayland-x64/light-replay.json) |
+| Dark | [CP850](plasma-wayland-x64/dark-02-filename-review.png) | [Confirmation](plasma-wayland-x64/dark-04-reset-confirmation.png) | [JSON](plasma-wayland-x64/dark-replay.json) |
+
+[Plasma native replay and original captures](https://github.com/stokaro/arcforge/actions/runs/47932012069/artifacts/16111090354)
+
 ## Windows General Settings and Task Dialog
 
 Windows Server 2025 x64 and Windows 11 ARM64 passed in Light at 96 DPI.
