@@ -254,13 +254,11 @@ impl eframe::App for DesktopApp {
         if self.workspace.take_inline_rename_ime_discard() {
             platform::discard_marked_text(frame);
             #[cfg(target_os = "linux")]
-            ui.output_mut(|output| {
-                let previous = output.ime.take();
-                eprintln!(
-                    "archive rename probe: canceled; frame had IME output={}",
-                    previous.is_some()
-                );
-            });
+            {
+                ui.ctx()
+                    .send_viewport_cmd(eframe::egui::ViewportCommand::IMEAllowed(false));
+                ui.ctx().request_repaint();
+            }
         }
         #[cfg(feature = "native-capture")]
         let show_native_picker = self
