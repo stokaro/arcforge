@@ -1396,10 +1396,10 @@ impl NativeShell {
     }
 
     #[cfg(all(feature = "native-capture", target_os = "macos"))]
-    pub(crate) fn extraction_form_window_id(&self) -> Option<u32> {
-        u32::try_from(self.inner.as_ref()?.extraction_form_window_number()?)
-            .ok()
-            .filter(|id| *id != 0)
+    pub(crate) fn extraction_form_window_ids(&self) -> Option<(u32, u32)> {
+        let (sheet, parent) = self.inner.as_ref()?.extraction_form_window_numbers()?;
+        let ids = (u32::try_from(sheet).ok()?, u32::try_from(parent).ok()?);
+        (ids.0 != 0 && ids.1 != 0).then_some(ids)
     }
 
     #[cfg(feature = "native-capture")]

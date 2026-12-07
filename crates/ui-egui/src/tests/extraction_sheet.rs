@@ -123,9 +123,34 @@ fn native_destination_form_preserves_changes_and_ignores_a_stale_sheet_reply() {
     workspace.answer_native_extraction_form(serial, Action::Continue, &context);
     assert!(workspace.extraction.request.is_none());
 
+    workspace.answer_native_extraction_form(serial, Action::NewFolder(false), &context);
+    let replace = ExtractionPolicy::ExistingFile
+        .choices()
+        .iter()
+        .position(|choice| *choice == ConflictChoice::Replace)
+        .unwrap();
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::ConflictChoice {
+            policy: ExtractionPolicy::ExistingFile,
+            choice: replace,
+        },
+        &context,
+    );
+    workspace.answer_native_extraction_form(serial, Action::NewFolder(true), &context);
     let name = "Reviewed folder";
     workspace.answer_native_extraction_form(serial, Action::FolderName(name.into()), &context);
     workspace.answer_native_extraction_form(serial, Action::Flatten(true), &context);
+    let shown_choice = workspace.native_extraction_form().unwrap().policies[0].selected;
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::ConflictChoice {
+            policy: ExtractionPolicy::DuplicateName,
+            choice: shown_choice,
+        },
+        &context,
+    );
+    assert_eq!(workspace.extraction_defaults.files, ConflictChoice::Replace);
     let view = workspace.native_extraction_form().unwrap();
     assert_eq!(view.policies.len(), 1);
     assert_eq!(view.policies[0].policy, ExtractionPolicy::DuplicateName);

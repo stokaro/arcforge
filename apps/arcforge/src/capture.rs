@@ -475,7 +475,7 @@ impl Session {
         let alert_sheet = shell.active_alert_sheet();
         let filename_review_window_id = shell.filename_review_window_id();
         #[cfg(target_os = "macos")]
-        let extraction_form_window_id = shell.extraction_form_window_id();
+        let extraction_form_window_ids = shell.extraction_form_window_ids();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -1065,7 +1065,7 @@ impl Session {
             return;
         }
         #[cfg(target_os = "macos")]
-        if scene == Scene::ExtractOptions && extraction_form_window_id.is_none() {
+        if scene == Scene::ExtractOptions && extraction_form_window_ids.is_none() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1089,10 +1089,12 @@ impl Session {
                     });
                 }
                 #[cfg(target_os = "macos")]
-                if scene == Scene::ExtractOptions {
+                if scene == Scene::ExtractOptions
+                    && let Some((sheet, parent)) = extraction_form_window_ids
+                {
                     metadata["native_extraction_form"] = json!({
-                        "window_id": extraction_form_window_id,
-                        "parent_window_id": native_window_id,
+                        "window_id": sheet,
+                        "parent_window_id": parent,
                     });
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());

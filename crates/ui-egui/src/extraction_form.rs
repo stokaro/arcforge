@@ -242,7 +242,8 @@ impl ArchiveWorkspace {
             Action::ConflictChoice { policy, choice }
                 if policy
                     .is_visible(self.extraction.placement, self.extraction_defaults.flatten)
-                    && let Some(&choice) = policy.choices().get(choice) =>
+                    && let Some(&choice) = policy.choices().get(choice)
+                    && policy.current(&self.extraction_defaults) != choice =>
             {
                 policy.set(&mut self.extraction_defaults, choice);
             }
