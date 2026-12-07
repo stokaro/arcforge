@@ -10,15 +10,19 @@ func sourceID(_ source: TISInputSource) -> String? {
     return Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String
 }
 
-func romajiInputSources(includeDisabled: Bool) -> [TISInputSource]? {
+let romajiParentID = "com.apple.inputmethod.Kotoeri.RomajiTyping"
+
+func keyboardInputSources(includeDisabled: Bool) -> [TISInputSource]? {
     let properties = [kTISPropertyInputSourceCategory as String: kTISCategoryKeyboardInputSource]
     guard let list = TISCreateInputSourceList(properties as CFDictionary, includeDisabled) else {
         return nil
     }
-    let sources = list.takeRetainedValue() as NSArray
-    return (sources as? [TISInputSource] ?? []).filter {
-        guard let id = sourceID($0) else { return false }
-        return id == "com.apple.inputmethod.Kotoeri.Japanese" || id.hasSuffix(".RomajiTyping.Japanese")
+    return list.takeRetainedValue() as NSArray as? [TISInputSource]
+}
+
+func romajiInputSources(includeDisabled: Bool) -> [TISInputSource]? {
+    keyboardInputSources(includeDisabled: includeDisabled)?.filter {
+        sourceID($0) == "\(romajiParentID).Japanese"
     }
 }
 
@@ -31,6 +35,8 @@ func preflight() throws {
         "can_record_test_window": CGPreflightScreenCaptureAccess(),
         "can_read_input_sources": installed != nil && enabled != nil,
         "current_input_source": currentSource().flatMap(sourceID) ?? "",
+        "romaji_parent_enabled": keyboardInputSources(includeDisabled: false)?
+            .contains(where: { sourceID($0) == romajiParentID }) ?? false,
         "installed_romaji_sources": installed?.compactMap(sourceID) ?? [],
         "enabled_romaji_sources": enabled?.compactMap(sourceID) ?? [],
     ]
@@ -222,6 +228,20 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     guard let original = currentSource() ?? TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
         throw ProbeError(description: "No restorable keyboard input source after focusing ArcForge")
     }
+    let parentWasEnabled = keyboardInputSources(includeDisabled: false)?
+        .contains { sourceID($0) == romajiParentID } ?? false
+    guard let parent = keyboardInputSources(includeDisabled: true)?
+        .first(where: { sourceID($0) == romajiParentID }) else {
+        throw ProbeError(description: "The Japanese Romaji parent input method is unavailable")
+    }
+    if !parentWasEnabled {
+        let status = TISEnableInputSource(parent)
+        try require(status == noErr, "Could not enable the Japanese Romaji parent (TIS status \(status))")
+    }
+    defer {
+        _ = TISSelectInputSource(original)
+        if !parentWasEnabled { _ = TISDisableInputSource(parent) }
+    }
     let enabled = romajiInputSources(includeDisabled: false) ?? []
     guard let selected = enabled.first ?? romajiInputSources(includeDisabled: true)?.first,
           let selectedID = sourceID(selected) else {
@@ -232,9 +252,12 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
         try require(TISEnableInputSource(selected) == noErr, "Could not enable Japanese Romaji input")
     }
     defer {
-        _ = TISSelectInputSource(original)
-        if needsEnable { _ = TISDisableInputSource(selected) }
+        if needsEnable {
+            _ = TISSelectInputSource(original)
+            _ = TISDisableInputSource(selected)
+        }
     }
+
     func openNameEditor() throws {
         try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
                     "ArcForge lost the keyboard")
