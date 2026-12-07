@@ -9302,6 +9302,11 @@ impl ArchiveWorkspace {
                             let button = row_menu::native_choice_button(
                                 ui, "Filename encoding", filename_encoding_label(choice), 160.0,
                             );
+                            #[cfg(feature = "native-capture")]
+                            if button.rect.is_positive() {
+                                let id = native_capture::encoding_position_id(("entry_encoding", entry.id));
+                                ui.data_mut(|data| data.insert_temp(id.with("rect"), (button.rect, ui.clip_rect())));
+                            }
                             if button.clicked() {
                                 encoding_button = Some(button);
                             }
@@ -13035,6 +13040,7 @@ fn encoding_picker(
     #[cfg(feature = "native-capture")]
     ui.data_mut(|data| {
         data.remove::<egui::Pos2>(capture_id.with("picker"));
+        data.remove::<(egui::Rect, egui::Rect)>(capture_id.with("rect"));
         data.remove::<egui::Pos2>(capture_id.with("cp850"));
     });
     let label = filename_encoding_label(*choice);
@@ -13075,7 +13081,11 @@ fn encoding_picker(
             data.insert_temp(
                 capture_id.with("picker"),
                 _picker.response.interact_rect.center(),
-            )
+            );
+            data.insert_temp(
+                capture_id.with("rect"),
+                (_picker.response.rect, ui.clip_rect()),
+            );
         });
     }
     filename_recovery_checkbox(ui, choice);

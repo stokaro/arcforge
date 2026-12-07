@@ -765,6 +765,44 @@ impl Session {
                         }
                     }
                 }
+                if scene == Scene::FilenameSelected
+                    && self.filename_selection_sent
+                    && workspace.capture_filename_control().is_some()
+                    && std::env::var("ARCFORGE_CAPTURE_INSPECTOR_ENCODING_MENU").as_deref()
+                        == Ok("1")
+                    && self.pending_input.is_empty()
+                    && !workspace.capture_menu_pending()
+                    && !egui::Popup::is_any_open(context)
+                    && let Some((trigger, clip)) =
+                        arcforge_ui_egui::native_capture::inspector_encoding_rect(context)
+                {
+                    if clip.contains_rect(trigger) {
+                        let clicked = egui::Id::unique("capture-inspector-encoding-clicked");
+                        let first = context.data_mut(|data| {
+                            if data.get_temp::<bool>(clicked).is_some() {
+                                return false;
+                            }
+                            data.insert_temp(clicked, true);
+                            true
+                        });
+                        if first {
+                            self.queue_click(trigger.center(), egui::PointerButton::Primary);
+                        }
+                    } else {
+                        self.pending_input
+                            .push_back(egui::Event::PointerMoved(clip.center()));
+                        self.pending_input.push_back(egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(
+                                0.0,
+                                (clip.center().y - trigger.center().y).clamp(-400.0, 400.0),
+                            ),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Wheel,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                }
                 if self.pending_input.is_empty()
                     && let Some(key) = workspace.capture_menu_key(scene)
                 {
@@ -1906,6 +1944,12 @@ fn scene_metadata(
             value["filename_candidate_count"] = json!(filename.candidate_count);
             value["filename_selected_candidate"] = json!(filename.selected_candidate);
             value["filename_control_visible"] = json!(filename.control_visible);
+            if let Some((native, items)) = &filename.inspector_encoding_menu {
+                value["inspector_encoding_menu"] = json!({
+                    "presentation": if *native { "native" } else { "drawn" },
+                    "items": items,
+                });
+            }
             value["pending_deletions"] = json!(0);
             value["pending_renames"] = json!(0);
         }

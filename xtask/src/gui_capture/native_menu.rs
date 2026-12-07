@@ -31,6 +31,14 @@ pub(super) struct MenuScene {
     open_with: bool,
 }
 
+const INSPECTOR_ENCODING_MENU: MenuScene = MenuScene {
+    scene: "18-filename-selected",
+    key: "inspector_encoding_menu",
+    required: &[],
+    dark: false,
+    open_with: false,
+};
+
 const MENU_SCENES: [MenuScene; 4] = [
     MenuScene {
         scene: "11-entry-context-menu",
@@ -83,6 +91,11 @@ const MENU_SCENES: [MenuScene; 4] = [
 
 /// The menu `scene` opens, if it opens one.
 pub(super) fn menu_scene(scene: &str) -> Option<&'static MenuScene> {
+    if scene == INSPECTOR_ENCODING_MENU.scene
+        && std::env::var("ARCFORGE_CAPTURE_INSPECTOR_ENCODING_MENU").as_deref() == Ok("1")
+    {
+        return Some(&INSPECTOR_ENCODING_MENU);
+    }
     MENU_SCENES.iter().find(|menu| menu.scene == scene)
 }
 
@@ -140,6 +153,19 @@ pub(super) fn validate_metadata(
         .map(|item| item.as_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>()
         .ok_or("the row menu items are not all text")?;
+    if scene.scene == INSPECTOR_ENCODING_MENU.scene {
+        if os != "linux"
+            && (!items.iter().any(|item| item.starts_with("CP850"))
+                || !items
+                    .iter()
+                    .any(|item| item == "Automatic (use filename evidence)"))
+        {
+            return Err(
+                format!("the Inspector encoding menu lacks supported choices: {items:?}").into(),
+            );
+        }
+        return Ok(items);
+    }
     let mut remaining = items.iter();
     for required in scene.required {
         let required = super::os_case(os, required);

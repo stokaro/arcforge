@@ -1194,6 +1194,7 @@ pub struct ReadyFilename {
     pub candidate_count: usize,
     pub selected_candidate: Option<String>,
     pub control_visible: bool,
+    pub inspector_encoding_menu: Option<(bool, Vec<String>)>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3001,6 +3002,32 @@ impl ArchiveWorkspace {
         if scene == Scene::FilenameSelected && entry.name.display != "Local name.txt" {
             return Err("filename capture selected a different representation".into());
         }
+        let inspector_encoding_menu = if scene == Scene::FilenameSelected
+            && std::env::var("ARCFORGE_CAPTURE_INSPECTOR_ENCODING_MENU").as_deref() == Ok("1")
+        {
+            if self.native_context_menus {
+                let Some(menu) = self.capture_open_menu() else {
+                    return Ok(None);
+                };
+                Some(menu)
+            } else if egui::Popup::is_any_open(context) {
+                let elapsed = context.input(|input| input.time);
+                let opened = context.data_mut(|data| {
+                    let id = egui::Id::unique("capture-linux-inspector-encoding-opened");
+                    *data.get_temp_mut_or_insert_with(id, || elapsed)
+                });
+                let animation = f64::from(context.global_style().animation_time);
+                if elapsed - opened < animation {
+                    context.request_repaint_after(std::time::Duration::from_secs_f64(animation));
+                    return Ok(None);
+                }
+                Some((false, Vec::new()))
+            } else {
+                return Ok(None);
+            }
+        } else {
+            None
+        };
         Ok(Some(ReadyScene::Filename(ReadyFilename {
             snapshot_id: document.snapshot.id.clone(),
             metadata_revision: document.snapshot.metadata_revision.clone(),
@@ -3013,6 +3040,7 @@ impl ArchiveWorkspace {
                 .selected_candidate
                 .map(|candidate| candidate.to_string()),
             control_visible: clip.contains_rect(control),
+            inspector_encoding_menu,
         })))
     }
 
@@ -3928,6 +3956,11 @@ impl ArchiveWorkspace {
 
 pub(super) fn encoding_position_id(id: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
     egui::Id::unique(("native-capture-encoding", id))
+}
+
+pub fn inspector_encoding_rect(context: &egui::Context) -> Option<(egui::Rect, egui::Rect)> {
+    let id = encoding_position_id(("entry_encoding", 0 as EntryId)).with("rect");
+    context.data(|data| data.get_temp(id))
 }
 
 pub fn cp850_click_position(context: &egui::Context, option_open: bool) -> Option<egui::Pos2> {
