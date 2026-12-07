@@ -47,7 +47,7 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) -> Bool {
         return false
     }
     let modifiers: [(CGKeyCode, CGEventFlags)] = [
-        (59, .maskControl), (58, .maskAlternate), (55, .maskCommand), (63, .maskSecondaryFn),
+        (59, .maskControl), (58, .maskAlternate), (55, .maskCommand), (56, .maskShift), (63, .maskSecondaryFn),
     ].filter { flags.contains($0.1) }
     // Deliver modifier transitions in addition to the flags on the main key.
     // Screen readers may track active modifiers independently of key events.
@@ -335,29 +335,42 @@ func runObserver(_ output: URL) throws {
         return pressedReturn
     }
     _ = acceptQuickStart()
-    let modifiers: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
-    do {
-        try enableCaptionInUtility(output: output, report: &report)
-    } catch {
-        report["caption_setup_error"] = String(describing: error)
-        throw error
-    }
-    var matches = [String]()
-    for attempt in 1...3 {
+    let voiceOverModifiers: CGEventFlags = [.maskControl, .maskAlternate]
+    let pasteboard = NSPasteboard.general
+    var readbacks = [[String: Any]]()
+    for attempt in 1...4 {
         _ = acceptQuickStart()
         guard activateCheckpoint() else { break }
         let focused = axElement(ax, kAXFocusedUIElementAttribute as String)
-        report["checkpoint_focus_role"] = focused.flatMap { axAttribute($0, kAXRoleAttribute as String) as? String } ?? ""
-        _ = key(118, modifiers) // VO-F4 reads the keyboard focus.
+        let role = focused.flatMap { axAttribute($0, kAXRoleAttribute as String) as? String } ?? ""
+        let title = focused.flatMap { axAttribute($0, kAXTitleAttribute as String) as? String } ?? ""
+        // VO-F4 reads the keyboard focus. VO-Shift-C copies VoiceOver's
+        // latest spoken phrase, independent of any visible caption panel.
+        _ = key(118, voiceOverModifiers.union(.maskSecondaryFn))
         pause(0.55)
-        let visible = voiceWindows(voiceOver)
-        report["voiceover_windows_after_read"] = visible.count
-        matches = saving(output.appendingPathComponent("voiceover-read-\(attempt)"), windows: visible)
-        if !matches.isEmpty { break }
+        guard checkpointOwnsFocus() else { continue }
+        let before = pasteboard.changeCount
+        _ = key(8, voiceOverModifiers.union(.maskShift))
+        pause(0.3)
+        let clipboardChanged = pasteboard.changeCount != before
+        let phrase = clipboardChanged ? pasteboard.string(forType: .string) ?? "" : ""
+        let matchesLabel = phrase.localizedCaseInsensitiveContains(checkpointLabel)
+        let matchesRole = phrase.localizedCaseInsensitiveContains("button")
+        let current = checkpointOwnsFocus() && runningVoiceOver()?.processIdentifier == voiceOver.processIdentifier
+        readbacks.append([
+            "attempt": attempt, "focused_role": role, "fixture_button_focused": title == checkpointLabel,
+            "clipboard_changed": clipboardChanged, "label_matched": matchesLabel, "role_matched": matchesRole,
+            "foreground_and_reader_unchanged": current,
+        ])
+        report["readbacks"] = readbacks
+        if current && role == kAXButtonRole && title == checkpointLabel && matchesLabel && matchesRole {
+            report["status"] = "phrase-verified"
+            report["phrase"] = String(phrase.prefix(200))
+            return
+        }
     }
-    report["caption_images_with_label"] = matches
-    report["status"] = matches.isEmpty ? "caption-unverified" : "caption-verified"
-    try require(!matches.isEmpty, "A VoiceOver-owned caption did not contain the AppKit checkpoint label.")
+    report["status"] = "phrase-unverified"
+    throw ProbeFailure(message: "VoiceOver did not copy a fresh announcement for the focused AppKit checkpoint button.")
 }
 
 let env = ProcessInfo.processInfo.environment

@@ -1,4 +1,4 @@
-name: Verify the VoiceOver caption path with an AppKit checkpoint
+name: Verify VoiceOver speech with an AppKit checkpoint
 
 on:
   push:
@@ -9,7 +9,11 @@ permissions:
 
 jobs:
   checkpoint:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -35,11 +39,11 @@ jobs:
           PLIST
           codesign --force --sign - "$bundle"
           "$RUNNER_TEMP/voiceover-checkpoint-probe" "$output" "$bundle/Contents/MacOS/checkpoint"
-      - name: Keep VoiceOver-owned frames and checkpoint results
+      - name: Keep the checkpoint evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: voiceover-checkpoint
+          name: voiceover-checkpoint-${{ matrix.runner }}
           path: |
             ${{ runner.temp }}/voiceover-checkpoint/*.png
             ${{ runner.temp }}/voiceover-checkpoint/checkpoint.json
