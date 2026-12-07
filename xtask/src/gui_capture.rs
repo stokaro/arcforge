@@ -165,7 +165,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
-const PROCESS_DEADLINE: Duration = Duration::from_secs(300);
+// The application reports its active scene before this outer limit.
+const PROCESS_DEADLINE: Duration = Duration::from_secs(360);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
 /// did not open, a test that found damage, more memory than is available,

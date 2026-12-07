@@ -277,8 +277,12 @@ The harness then waits for two actual renderer screenshot callbacks with the
 same ready state; it discards the first frame and saves the second. A UI layout
 pass alone does not count as a painted frame. There is no guessed loading sleep.
 PNG encoding and acknowledgement waits run on a separate writer thread. The
-application deadline is 285 seconds, the external process deadline is 300 seconds,
-and each scene acknowledgement is bounded to 45 seconds. The Intel macOS runner
+application session deadline is 345 seconds and the process watchdog is
+360 seconds. Individual scenes have a 60-second limit and each scene
+acknowledgement has a 45-second limit. A macOS 26 replay reached the final
+editor-save scene at the previous 285-second deadline. Its output ZIP
+contained the expected edit, but the deadline expired before the observer
+recorded the reopened window. The Intel macOS runner
 needed more than 120 seconds once scene 34 was added, and the Windows ARM64
 runner needed about 200 seconds to reach scene 69 before the RAR scenes 70 to
 78 were added. A later run with scenes up to 78 took about 194 seconds. Scene
