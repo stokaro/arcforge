@@ -52,6 +52,14 @@ sheet composed over its archive window, in light mode at 1×. The
 [capture record](appkit-conflict-review/capture-provenance.json) links the
 options, confirmation, and conflict windows to their archive owner.
 
+The [open AppKit choice menu](appkit-conflict-review/02-appkit-conflict-choice.png)
+shows all four file actions and the check mark beside Keep both. The observer
+captured the menu owned by the active AppKit conflict sheet from product
+source `a10abb15`. The 182 × 130 pixel light frame passed visual inspection.
+The OCR gate missed the checked label, leaving automated Escape verification
+pending for this run. [Hosted capture](https://github.com/stokaro/arcforge/actions/runs/47836036458) ·
+[Choice provenance](appkit-conflict-review/choice-provenance.json)
+
 ## Win32 extraction options
 
 ![Owned Win32 extraction options with Documents selected](win32-extraction-form/01-win32-extraction-options.png)

@@ -1,0 +1,28 @@
+{
+  "workflow_run": 47836036458,
+  "application_source": "a10abb15",
+  "observer_commit": "f9a226a01b90b5ebed4de63f6a4239f4278710c1",
+  "platform": "macOS 26 ARM64",
+  "capture_api": "/usr/sbin/screencapture -x -R",
+  "window_role": "AppKit NSPopUpButton menu",
+  "pixel_dimensions": [
+    182,
+    130
+  ],
+  "appearance": "light",
+  "relative_paths": [
+    "Documents/README.txt",
+    "Documents/Release-notes.md"
+  ],
+  "choices": [
+    "Replace",
+    "Replace if newer",
+    "Keep both",
+    "Skip"
+  ],
+  "selected": "Keep both",
+  "destination_unchanged_before_opening_menu": true,
+  "menu_labels_visually_reviewed": true,
+  "menu_labels_ocr_verified": false,
+  "escape_dismissal_verified": false
+}
