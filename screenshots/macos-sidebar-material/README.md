@@ -28,3 +28,27 @@ then restored the original enabled setting. See the [baseline workflow and
 build provenance](https://github.com/stokaro/arcforge/actions/runs/47859595584)
 and the sampled values for [Light](baseline/light/replay.json) and
 [Dark](baseline/dark/replay.json).
+
+## Transparent window backing experiment
+
+On the same hosted macOS release and display scale, candidate `320c3f69`
+changed only the macOS 26 window background to clear. The central archive
+sample remained constant throughout each replay. Both Files and Inspector
+responded equally to the change in backdrop within each appearance.
+
+| Appearance | Bright, active | Dim, active | Bright, inactive | Dim, reactivated |
+| --- | --- | --- | --- | --- |
+| Light | [227.62](candidate/light/light-active.png) | [210.19](candidate/light/dark-active.png) | [233.34](candidate/light/light-inactive.png) | [210.19](candidate/light/dark-reactivated.png) |
+| Dark | [94.49](candidate/dark/light-active.png) | [46.64](candidate/dark/dark-active.png) | [47.94](candidate/dark/light-inactive.png) | [46.64](candidate/dark/dark-reactivated.png) |
+
+Light passed the replay. Dark turned from 46.64 to 47.94 on deactivation over
+the dim backdrop, below the replay's 2-point luma cutoff. Its active tint
+returned after focus was restored. The images also show the contrasting
+backdrop around the inset Files sidebar. The clear backing experiment has
+not been adopted in ArcForge.
+
+See the [candidate build and replay](https://github.com/stokaro/arcforge/actions/runs/47860678503)
+and the [Light](candidate/light/replay.json) and [Dark](candidate/dark/replay.json)
+reports. A separate [plain AppKit replay](https://github.com/stokaro/arcforge/actions/runs/47861753509)
+measured identical Aqua sidebar samples with the clear and opaque window fills.
+Its Dark Aqua job stopped while locating Reduce Transparency in System Settings.

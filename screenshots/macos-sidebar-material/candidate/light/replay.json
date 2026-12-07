@@ -1,0 +1,57 @@
+{
+  "activation_window_points" : [
+    -185,
+    120,
+    130,
+    102
+  ],
+  "appearance" : "light",
+  "backing_scale" : 2,
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "sampled_luma" : {
+    "dark-active" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 210.18759101629257,
+      "inspector" : 210.18759101629257
+    },
+    "dark-inactive" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 233.34023505449295,
+      "inspector" : 233.34023505449295
+    },
+    "dark-native-control" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 210.18759101629257
+    },
+    "dark-reactivated" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 210.18759101629257,
+      "inspector" : 210.18759101629257
+    },
+    "light-active" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 243.04178327322003,
+      "files" : 227.62218351441621,
+      "inspector" : 227.62218351441621
+    },
+    "light-inactive" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 243.04178327322003,
+      "files" : 233.34023505449295,
+      "inspector" : 233.34023505449295
+    },
+    "light-native-control" : {
+      "backdrop" : 243.04178327322003,
+      "sidebar" : 227.62218351441621
+    }
+  },
+  "source_commit" : "320c3f69f7cd9e8798cea5db473f5e4aaaa752b5",
+  "status" : "passed",
+  "window_points" : [
+    900,
+    660
+  ]
+}
