@@ -160,8 +160,9 @@ fn run(job: Job) -> Reply {
             };
         }
         Job::Release(why, copies) => {
+            let started = std::time::Instant::now();
             for copy in copies {
-                match copy.release() {
+                match copy.release(started) {
                     Released::Removed => handled.removed += 1,
                     Released::Changed(copy) => handled.ask.push((copy, Concern::Changed)),
                     Released::SourceMissing(copy) => handled.ask.push((copy, Concern::OnlyCopy)),
@@ -358,9 +359,9 @@ impl TemporaryWork {
     }
 
     /// Own a copy another app was given.
-    pub(super) fn adopt(&mut self, copy: TemporaryCopy, entry_name: Option<String>) {
-        if let Some(name) = entry_name {
-            self.editors.add(&copy, name);
+    pub(super) fn adopt(&mut self, copy: TemporaryCopy, watch: bool) {
+        if watch {
+            self.editors.add(&copy);
         }
         self.copies.push(copy);
         if self.exit == Exit::Done {
@@ -391,8 +392,7 @@ impl TemporaryWork {
                 }
             });
         if let Err(error) = spawned {
-            // The job's copies were dropped with it: unchanged ones are
-            // removed and changed ones kept for the next start.
+            // Copies the job could not check are kept for the next start.
             self.running -= 1;
             eprintln!("arcforge: temporary file work could not start: {error}");
         }
@@ -604,7 +604,13 @@ fn blocked_alert(
     blocked: &[(TemporaryCopy, RemoveFailure)],
     appearance: arcforge_core::settings::Appearance,
 ) -> NativeAlert {
-    let question = if let [(copy, _)] = blocked {
+    let failure = blocked.iter().find_map(|(_, reason)| match reason {
+        RemoveFailure::Failed(reason) => Some(reason),
+        RemoveFailure::Locked => None,
+    });
+    let question = if failure.is_some() {
+        "ArcForge could not remove the remaining temporary copies.".into()
+    } else if let [(copy, _)] = blocked {
         format!(
             "{} is still open in another app.",
             capitalized(&copy_label(copy))
@@ -616,15 +622,13 @@ fn blocked_alert(
         )
     };
     let them = if blocked.len() == 1 { "it" } else { "them" };
-    let mut detail = format!(
-        "Close {them} in the other app and try again. If you quit now, ArcForge keeps {them} in its private temporary folder and offers {them} the next time it opens.",
+    let keeps = format!(
+        "If you quit now, ArcForge keeps {them} in its private temporary folder and offers {them} the next time it opens.",
     );
-    if let Some(reason) = blocked.iter().find_map(|(_, reason)| match reason {
-        RemoveFailure::Failed(reason) => Some(reason),
-        RemoveFailure::Locked => None,
-    }) {
-        let _ = write!(detail, "\n\nThe system reported: {reason}");
-    }
+    let detail = failure.map_or_else(
+        || format!("Close {them} in the other app and try again. {keeps}"),
+        |reason| format!("{reason}\n\n{keeps}"),
+    );
     NativeAlert {
         question,
         detail,

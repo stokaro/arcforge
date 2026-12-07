@@ -589,6 +589,12 @@ During app zoom, macOS keeps cached system file artwork visible while the
 renderer loads the requested resolution.
 [Native file icon zoom replay](../../screenshots/native-file-icon-zoom/README.md)
 
+Linux uses GTK's themed artwork for folders and file types. A theme can
+return a symbolic glyph when it has no regular icon. ArcForge uses that
+glyph's alpha coverage and the same foreground as the item's name, so it
+stays readable when the appearance or selection changes. Regular icons
+retain their original colors. [GTK icon lookup flags](https://docs.gtk.org/gtk4/flags.IconLookupFlags.html)
+
 ### Windows and Linux desktop controls — 2026-12-02
 
 ArcForge exposes File, Edit, View, Go, and Help at the top of the window. On Windows

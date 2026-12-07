@@ -68,6 +68,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
+| [Save external edits into an archive](external-editor-save-back/README.md) | Native approval on macOS 26, Windows and Linux, followed by a verified Save As |
 | [Open or add a dropped archive](archive-disk-drop/README.md) | Disk-file drop, native choice, and resulting archive or input review on macOS 26, Windows and Linux X11 |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
 | [Detached Preview on Windows](windows-detached-preview/README.md) | Win32 caption and focus, UI Automation mode controls, and Text and Hex clipboard on Windows 11 ARM64 and Server 2025 x64 |
@@ -88,6 +89,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |
+| [Symbolic file icons in Plasma](linux-symbolic-file-icons/README.md) | Light and dark folder icons before and after selection in an actual Plasma Wayland workspace |
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
 | [Compact archive views](archive-views/README.md) | List, Flat List, Columns, and Icons on GNOME and Plasma Wayland, plus native icon name clicks on macOS and Windows |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
@@ -116,6 +118,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Browse, create and edit RAR archives](rar-support/README.md) | RAR entry details and Info, the solid RAR 4 warning and review, the encrypted-archive alert, a staged deletion and rename, the canceled Replace review and the saved copy, on macOS 26, Windows and Linux |
 | [Open an archive inside another file](open-as/README.md) | The native question for an image with a ZIP inside, naming the ZIP at byte 1,024 and offering Open as ZIP first: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux |
 | [Temporary copies changed in another app](temporary-copies/README.md) | The question on quitting with a changed copy and the startup offer of copies a crashed session left, with Keep… and Recover… as the default, on macOS 26, Windows and Linux |
+| [Editor copy verification timeout](editor-release-timeout/README.md) | The native quit warning when checking a temporary editor copy runs out of time, on macOS 26, Windows and Linux |
 | [RAR volume sets](volume-sets/README.md) | Info for a six-volume RAR set opened from its last volume, and the missing-volume alert with Choose File…, on macOS 26, Windows and Linux x64 and ARM64 |
 | [RAR recovery data](rar-recovery/README.md) | The New Archive steps for a recovery record and recovery volumes, the check before rebuilding a missing volume, and the Repair Archive result, on macOS 26, Windows and Linux |
 | [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26, Windows, and Linux |

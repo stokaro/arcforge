@@ -5490,7 +5490,7 @@ fn temporary_open_copies_one_exact_file_and_keeps_its_bytes_for_the_session() {
     }
     let path = copy.path().to_path_buf();
     workspace.document = Some(document);
-    workspace.temporary.adopt(copy, None);
+    workspace.temporary.adopt(copy, false);
     // An ordinary copy outlives its document, as before.
     workspace.close(&egui::Context::default());
     workspace.finish_temporary_work();

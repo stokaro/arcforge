@@ -31,7 +31,8 @@
 //! and never to standard error; no password is ever passed in.
 //!
 //! The file-type icon command uses GIO and the current GTK icon theme without
-//! presenting a window. It writes one bounded premultiplied RGBA bitmap to stdout.
+//! presenting a window. It writes a symbolic flag followed by one bounded
+//! premultiplied RGBA bitmap to stdout.
 
 mod request;
 

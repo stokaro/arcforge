@@ -9,7 +9,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -151,21 +151,24 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     }
     let checks = smoke(&directory.0, target)?;
     check_helpers(&directory.0, target)?;
+    let package = json!({
+        "schema_version": 1,
+        "archive": target.filename(),
+        "archive_sha256": digest,
+        "build": expected_build,
+        "host_target": host,
+    });
     if let Some(output) = &options.zip_write_evidence {
-        let output = std::path::absolute(output)?;
         verify_zip_writes(
             root,
             &directory.0.join(&target.cli),
-            &output,
+            &std::path::absolute(output)?,
             options.large_zip64,
-            json!({
-                "schema_version": 1,
-                "archive": target.filename(),
-                "archive_sha256": digest,
-                "build": expected_build,
-                "host_target": host,
-            }),
+            &package,
         )?;
+    }
+    if let Some(output) = &options.sevenz_write_evidence {
+        verify_sevenz_write(&directory.0, &std::path::absolute(output)?, &package)?;
     }
     let evidence = json!({
         "schema_version": 1,
@@ -193,7 +196,7 @@ fn verify_zip_writes(
     cli: &Path,
     output: &Path,
     large_zip64: bool,
-    package: Value,
+    package: &Value,
 ) -> Result<()> {
     let python = if cfg!(windows) { "python" } else { "python3" };
     let mut command = Command::new(python);
@@ -223,6 +226,82 @@ fn verify_zip_writes(
         .open(output.join("bundle-evidence.json"))?;
     serde_json::to_writer_pretty(file, &evidence)?;
     Ok(())
+}
+
+fn sevenz_reference_program() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(directory) = std::env::var_os("ProgramFiles") {
+        let reader = PathBuf::from(directory).join("7-Zip").join("7z.exe");
+        if reader.is_file() {
+            return reader;
+        }
+    }
+    PathBuf::from(if cfg!(target_os = "macos") {
+        "7zz"
+    } else {
+        "7z"
+    })
+}
+
+fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Result<()> {
+    let source = directory.join(SMOKE_CREATED_SEVENZ);
+    let archive_bytes = read_small(&source, SMOKE_SEVENZ_MAX_BYTES)?;
+    let reader = sevenz_reference_program();
+    let version = run_smoke_command(
+        directory,
+        "7z-reference-version",
+        Command::new(&reader).arg("i"),
+    )?;
+    let arguments = ["x", "-so", "-y", SMOKE_CREATED_SEVENZ, SMOKE_SEVENZ_INPUT];
+    let payload = run_smoke_command(
+        directory,
+        "7z-reference-extract",
+        Command::new(&reader).args(arguments),
+    )?;
+    let checks = sevenz_write_checks(&version, &payload, &archive_bytes)?;
+    let program = reader
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .ok_or("the 7-Zip reader's program name must be UTF-8")?;
+    if read_small(&source, archive_bytes.len() as u64)? != archive_bytes {
+        return Err("the independent 7-Zip reader changed the archive".into());
+    }
+    fs::create_dir(output)?;
+    fs::write(output.join(SMOKE_CREATED_SEVENZ), &archive_bytes)?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output.join("bundle-evidence.json"))?;
+    serde_json::to_writer_pretty(
+        file,
+        &json!({
+            "schema_version": 1,
+            "evidence_class": "native-sevenz-write-conformance",
+            "package": package,
+        "reader_command": { "program": program, "arguments": arguments },
+        "created_archive": SMOKE_CREATED_SEVENZ,
+            "checks": checks,
+        }),
+    )?;
+    Ok(())
+}
+
+fn sevenz_write_checks(version: &[u8], payload: &[u8], archive: &[u8]) -> Result<Value> {
+    let reader_output = String::from_utf8_lossy(version);
+    let reader_version = reader_output
+        .lines()
+        .find(|line| line.starts_with("7-Zip "))
+        .ok_or("the independent reader did not report a 7-Zip version")?;
+    if payload != SMOKE_CREATE_TEXT.as_bytes() {
+        return Err("the independent 7-Zip reader returned unexpected entry bytes".into());
+    }
+    Ok(json!({
+        "reader_version": reader_version,
+        "archive_sha256": format!("{:x}", Sha256::digest(archive)),
+        "member": SMOKE_SEVENZ_INPUT,
+        "bytes": payload.len(),
+        "sha256": format!("{:x}", Sha256::digest(payload)),
+    }))
 }
 
 pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
@@ -640,47 +719,16 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
     let mut checks = Vec::new();
     let mut created_sevenz = None;
     for (index, (program, arguments)) in smoke_commands(target).iter().enumerate() {
-        let stdout_path = directory.join(format!("smoke-{index}.stdout"));
-        let stderr_path = directory.join(format!("smoke-{index}.stderr"));
         let empty_path = smoke_uses_empty_path(arguments);
         let mut command = Command::new(directory.join(program));
         if empty_path {
             command.env("PATH", "");
         }
-        let mut child = command
-            .args(arguments)
-            .current_dir(directory)
-            .stdin(Stdio::null())
-            .stdout(File::create(&stdout_path)?)
-            .stderr(File::create(&stderr_path)?)
-            .spawn()?;
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if Instant::now() >= deadline
-                || fs::metadata(&stdout_path)?.len() > 1024 * 1024
-                || fs::metadata(&stderr_path)?.len() > 1024 * 1024
-            {
-                child.kill()?;
-                child.wait()?;
-                return Err(format!(
-                    "smoke command exceeded time/output limit: {program} {arguments:?}"
-                )
-                .into());
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        let stdout = read_small(&stdout_path, 1024 * 1024)?;
-        let stderr = read_small(&stderr_path, 1024 * 1024)?;
-        if !status.success() || !stderr.is_empty() {
-            return Err(format!(
-                "unpacked smoke failed: {program} {arguments:?}: {status}; {}",
-                String::from_utf8_lossy(&stderr)
-            )
-            .into());
-        }
+        let stdout = run_smoke_command(
+            directory,
+            &format!("smoke-{index}"),
+            command.args(arguments),
+        )?;
         validate_smoke_output(index, &stdout)?;
         match index {
             6 => validate_extracted_fixture(directory, &fixture)?,
@@ -725,6 +773,43 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
         }));
     }
     Ok(checks)
+}
+
+fn run_smoke_command(directory: &Path, name: &str, command: &mut Command) -> Result<Vec<u8>> {
+    let stdout_path = directory.join(format!("{name}.stdout"));
+    let stderr_path = directory.join(format!("{name}.stderr"));
+    let description = format!("{:?} {:?}", command.get_program(), command.get_args());
+    let mut child = command
+        .current_dir(directory)
+        .stdin(Stdio::null())
+        .stdout(File::create(&stdout_path)?)
+        .stderr(File::create(&stderr_path)?)
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline
+            || fs::metadata(&stdout_path)?.len() > 1024 * 1024
+            || fs::metadata(&stderr_path)?.len() > 1024 * 1024
+        {
+            child.kill()?;
+            child.wait()?;
+            return Err(format!("smoke command exceeded time/output limit: {description}").into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let stdout = read_small(&stdout_path, 1024 * 1024)?;
+    let stderr = read_small(&stderr_path, 1024 * 1024)?;
+    if !status.success() || !stderr.is_empty() {
+        return Err(format!(
+            "unpacked smoke failed: {description}: {status}; {}",
+            String::from_utf8_lossy(&stderr)
+        )
+        .into());
+    }
+    Ok(stdout)
 }
 
 fn validate_sevenz_extraction(directory: &Path, created: &[u8]) -> Result<()> {
