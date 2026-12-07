@@ -111,37 +111,6 @@ func firstRow(_ window: AXUIElement) -> Row? {
     }.min { $0.index != $1.index ? $0.index < $1.index : $0.frame.minY < $1.frame.minY }
 }
 
-func scroll(over row: Row) throws {
-    let point = CGPoint(x: row.frame.midX, y: row.frame.midY)
-    guard let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left) else {
-        throw Failure("Could not move the pointer over the archive outline")
-    }
-    move.post(tap: .cghidEventTap)
-    for _ in 0..<18 {
-        try require(foreground(), "ArcForge lost the foreground during scrolling")
-        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                  wheel1: -60, wheel2: 0, wheel3: 0) else {
-            throw Failure("Could not construct a Quartz wheel event")
-        }
-        wheel.location = point
-        wheel.post(tap: .cghidEventTap)
-        Thread.sleep(forTimeInterval: 0.05)
-    }
-}
-
-func select(_ row: Row) throws {
-    try require(foreground(), "ArcForge lost the foreground before selection")
-    let point = CGPoint(x: row.frame.minX + min(18, row.frame.width / 2), y: row.frame.midY)
-    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
-                                  mouseCursorPosition: point, mouseButton: .left) else {
-            throw Failure("Could not construct a Quartz selection event")
-        }
-        event.post(tap: .cghidEventTap)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
-    }
-}
-
 func capture(_ name: String, window: AXUIElement) throws {
     try require(foreground(), "ArcForge lost the foreground before capture")
     guard let frame = bounds(window)?.integral,
@@ -253,12 +222,15 @@ do {
     }
 
     let first = try settledRow("The first entry did not appear") { $0.index == 0 }
-    try scroll(over: first)
+    try capture("00-initial-archive", window: window)
+    // With no selection, Up selects the last row and scrolls it into view.
+    try key(126)
+    try capture("01-after-navigation-input", window: window)
     let before = try settledRow("The Outline did not scroll through its first screen") { $0.index > 10 }
     report["row_before_cancel"] = before.index
-    try select(before)
-    let firstPayload = "Original archive payload for \(before.label)\n"
-    try preview(before, expected: firstPayload, captureName: "01-original-preview")
+    let selected = Row(index: 119, frame: .zero)
+    let firstPayload = "Original archive payload for \(selected.label)\n"
+    try preview(selected, expected: firstPayload, captureName: "01-original-preview")
     try capture("01-scrolled-original", window: window)
     try openPanel()
     try capture("02-open-panel", window: window)
@@ -269,7 +241,7 @@ do {
     report["row_y_after_cancel"] = after.frame.minY
     report["row_y_before_cancel"] = before.frame.minY
     try capture("03-cancel-keeps-position", window: window)
-    try preview(before, expected: firstPayload, captureName: "04-preview-after-cancel")
+    try preview(selected, expected: firstPayload, captureName: "04-preview-after-cancel")
     report["selection_and_preview_retained_after_cancel"] = true
 
     try openPanel()
@@ -297,7 +269,7 @@ do {
         find(window, role: "AXStaticText", label: "Archive info")
     }
     try capture("05-replacement-starts-at-first-entry", window: window)
-    try select(replacement)
+    try key(125)
     let secondPayload = "Replacement archive payload for \(replacement.label)\n"
     try preview(replacement, expected: secondPayload, captureName: "06-replacement-preview")
     report["replacement_preview_checked"] = true
