@@ -213,7 +213,18 @@ do {
         return actual
     }
     report["workspace_points"] = values(frame)
-    let rows = CGRect(x: frame.minX + 193, y: frame.minY + 92, width: 137, height: 159)
+    // Exclude the icon lane so Vision cannot include the document glyph
+    // in the first character of an otherwise valid filename.
+    let rows = CGRect(x: frame.minX + 234, y: frame.minY + 92, width: 130, height: 159)
+
+    func movePointerOffControls() throws {
+        let point = CGPoint(x: frame.minX + 330, y: frame.minY + 515)
+        guard isForeground(), let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                                    mouseCursorPosition: point, mouseButton: .left) else {
+            throw Failure("Could not move the pointer to the empty archive list")
+        }
+        event.post(tap: .cghidEventTap)
+    }
     _ = try wait("The fixture archive did not open") {
         (attribute(window, "AXTitle") as? String)?.contains(input.lastPathComponent) == true
             ? true : nil
@@ -229,6 +240,7 @@ do {
 
     func changeSize(_ large: Bool, pitch expected: Double) throws -> Double {
         try pressCommand(ax, "View", "Large List Icons")
+        try movePointerOffControls()
         _ = try wait("The Large List Icons preference did not change") {
             guard let data = try? Data(contentsOf: settingsPath),
                   let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -246,6 +258,7 @@ do {
     report["standard_row_pitch_points"] = before
     let selectedRow = try wait("The first row could not be located") { paintedName("Maple.txt", in: rows) }
     try click(selectedRow)
+    try movePointerOffControls()
     try capture("01-standard-icons", frame)
 
     let large = try changeSize(true, pitch: 36)
