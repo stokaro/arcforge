@@ -1,0 +1,221 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import Vision
+
+let checkpointTitle = "VoiceOver verification window"
+let checkpointLabel = "ArcForge accessibility checkpoint"
+let voiceOverIdentifier = "com.apple.VoiceOver"
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw ProbeFailure(message: message) }
+}
+
+struct ProbeFailure: Error, CustomStringConvertible {
+    let message: String
+    var description: String { message }
+}
+
+func pause(_ seconds: TimeInterval) {
+    RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+}
+
+func runCheckpoint() {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    app.finishLaunching()
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 460, height: 190),
+        styleMask: [.titled, .closable], backing: .buffered, defer: false
+    )
+    window.title = checkpointTitle
+    let button = NSButton(title: checkpointLabel, target: window, action: #selector(NSWindow.performClose(_:)))
+    button.frame = NSRect(x: 55, y: 75, width: 350, height: 42)
+    window.contentView?.addSubview(button)
+    window.initialFirstResponder = button
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    _ = window.makeFirstResponder(button)
+    app.activate()
+    withExtendedLifetime(window) { app.run() }
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) -> Bool {
+    guard let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+        return false
+    }
+    down.flags = flags
+    up.flags = flags
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+    return true
+}
+
+func axAttribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
+}
+
+func axElement(_ root: AXUIElement, _ key: String) -> AXUIElement? {
+    guard let value = axAttribute(root, key), CFGetTypeID(value) == AXUIElementGetTypeID() else {
+        return nil
+    }
+    return (value as! AXUIElement)
+}
+
+func activePID() -> pid_t? {
+    NSWorkspace.shared.frontmostApplication?.processIdentifier
+}
+
+func runningVoiceOver() -> NSRunningApplication? {
+    NSRunningApplication.runningApplications(withBundleIdentifier: voiceOverIdentifier).first
+}
+
+func frontmostKind(checkpoint: pid_t) -> String {
+    guard let frontmost = NSWorkspace.shared.frontmostApplication else { return "unavailable" }
+    if frontmost.processIdentifier == checkpoint { return "checkpoint" }
+    if let id = frontmost.bundleIdentifier, id.hasPrefix("com.apple.") { return id }
+    return "other"
+}
+
+func voiceWindows(_ process: NSRunningApplication) -> [[String: Any]] {
+    let visible = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+    return visible.filter {
+        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == process.processIdentifier
+    }
+}
+
+func saving(_ file: URL, windows: [[String: Any]]) -> [String] {
+    var findings = [String]()
+    for (index, window) in windows.prefix(4).enumerated() {
+        guard let id = window[kCGWindowNumber as String] as? NSNumber,
+              let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
+              let width = bounds["Width"]?.doubleValue, let height = bounds["Height"]?.doubleValue,
+              width >= 100, height >= 16 else { continue }
+        let png = file.appendingPathComponent(String(index)).appendingPathExtension("png")
+        let command = Process()
+        command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        command.arguments = ["-x", "-o", "-l", id.stringValue, png.path]
+        guard (try? command.run()) != nil else { continue }
+        let end = Date().addingTimeInterval(2)
+        while command.isRunning && Date() < end { pause(0.03) }
+        if command.isRunning { command.terminate(); continue }
+        guard command.terminationStatus == 0,
+              let bytes = try? Data(contentsOf: png),
+              let image = NSBitmapImageRep(data: bytes), image.pixelsHigh != 0,
+              abs(Double(image.pixelsWide) / Double(image.pixelsHigh) - width / height) < 0.15 else {
+            try? FileManager.default.removeItem(at: png)
+            continue
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        guard (try? VNImageRequestHandler(url: png).perform([request])) != nil else { continue }
+        let visibleText = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        if visibleText.localizedCaseInsensitiveContains(checkpointLabel) {
+            findings.append(png.lastPathComponent)
+        }
+    }
+    return findings
+}
+
+func runObserver(_ output: URL) throws {
+    var report: [String: Any] = [
+        "status": "incomplete",
+        "os": ProcessInfo.processInfo.operatingSystemVersionString,
+    ]
+    defer {
+        if let bytes = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+            try? bytes.write(to: output.appendingPathComponent("checkpoint.json"))
+        }
+    }
+    try require(CGPreflightPostEventAccess() && AXIsProcessTrusted() && CGPreflightScreenCaptureAccess(),
+                "The hosted desktop does not permit the checkpoint observation.")
+    try require(runningVoiceOver() == nil, "VoiceOver was already running.")
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    child.arguments = ["--checkpoint"]
+    try child.run()
+    defer { if child.isRunning { child.terminate() } }
+    let pid = child.processIdentifier
+    let ax = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(ax, 0.5)
+    func checkpointOwnsFocus() -> Bool {
+        guard activePID() == pid, let window = axElement(ax, kAXFocusedWindowAttribute as String) else {
+            return false
+        }
+        return axAttribute(window, kAXTitleAttribute as String) as? String == checkpointTitle
+    }
+    func activateCheckpoint() -> Bool {
+        if checkpointOwnsFocus() { return true }
+        _ = NSRunningApplication(processIdentifier: pid)?.activate()
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline {
+            if checkpointOwnsFocus() { return true }
+            pause(0.08)
+        }
+        return false
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while !checkpointOwnsFocus() && Date() < deadline { pause(0.08) }
+    try require(activateCheckpoint(), "The AppKit checkpoint never took foreground focus.")
+    report["checkpoint_focused_before_voiceover"] = true
+    try require(key(96, [.maskCommand, .maskSecondaryFn]), "Could not post Command-F5.")
+    let startDeadline = Date().addingTimeInterval(4)
+    while runningVoiceOver() == nil && Date() < startDeadline { pause(0.1) }
+    guard let voiceOver = runningVoiceOver() else {
+        throw ProbeFailure(message: "Command-F5 did not start VoiceOver.")
+    }
+    defer { _ = voiceOver.terminate() }
+    pause(0.65)
+    report["foreground_after_start"] = frontmostKind(checkpoint: pid)
+    let opened = voiceWindows(voiceOver)
+    report["windows_after_start"] = opened.count
+    _ = saving(output.appendingPathComponent("voiceover-after-start"), windows: opened)
+    // The clean hosted session can show VoiceOver's welcome window. The
+    // documented Return activates VoiceOver without starting the tutorial.
+    // Send it only to the just-started Apple VoiceOver app in the foreground.
+    if activePID() == voiceOver.processIdentifier && !opened.isEmpty {
+        report["return_on_voiceover_foreground"] = key(36)
+        pause(0.7)
+    }
+    report["foreground_after_return"] = frontmostKind(checkpoint: pid)
+    let modifiers: CGEventFlags = [.maskControl, .maskAlternate, .maskSecondaryFn]
+    var matches = [String]()
+    for attempt in 1...2 {
+        guard activateCheckpoint() else { break }
+        let focused = axElement(ax, kAXFocusedUIElementAttribute as String)
+        report["checkpoint_focus_role"] = focused.flatMap { axAttribute($0, kAXRoleAttribute as String) as? String } ?? ""
+        _ = key(109, modifiers.union(.maskCommand)) // VO-Command-F10 toggles captions.
+        pause(0.3)
+        report["foreground_after_caption_toggle"] = frontmostKind(checkpoint: pid)
+        guard activateCheckpoint() else { break }
+        _ = key(118, modifiers) // VO-F4 reads the keyboard focus.
+        pause(0.55)
+        let visible = voiceWindows(voiceOver)
+        report["voiceover_windows_after_read"] = visible.count
+        matches = saving(output.appendingPathComponent("voiceover-read-\(attempt)"), windows: visible)
+        if !matches.isEmpty { break }
+    }
+    report["caption_images_with_label"] = matches
+    report["status"] = matches.isEmpty ? "caption-unverified" : "caption-verified"
+    try require(!matches.isEmpty, "A VoiceOver-owned caption did not contain the AppKit checkpoint label.")
+}
+
+let env = ProcessInfo.processInfo.environment
+try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
+            "The checkpoint runs only on a disposable GitHub-hosted desktop.")
+if CommandLine.arguments.dropFirst().first == "--checkpoint" {
+    runCheckpoint()
+} else {
+    try require(CommandLine.arguments.count == 2, "Pass an empty output directory.")
+    do {
+        try runObserver(URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
+    } catch {
+        fputs("\(error)\n", stderr)
+        exit(1)
+    }
+}
