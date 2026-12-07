@@ -16,7 +16,7 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
 # Read the Win32 roles through the desktop .NET Framework's built-in proxies.
 
-Add-Type -ReferencedAssemblies 'System.Drawing.dll' -TypeDefinition @'
+Add-Type -ReferencedAssemblies 'System.Drawing.dll', 'Accessibility.dll' -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Drawing;
@@ -35,6 +35,42 @@ public static class ToolbarDesktop
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint flag);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+    [DllImport("oleacc.dll")]
+    static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint objectId, ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out Accessibility.IAccessible accessible);
+
+    public sealed class AccessibleControl
+    {
+        public int Result;
+        public string Name;
+        public string Role;
+        public string[] ChildNames;
+    }
+
+    public static AccessibleControl ClientAccessibility(IntPtr hwnd)
+    {
+        var info = new AccessibleControl();
+        var iid = typeof(Accessibility.IAccessible).GUID;
+        Accessibility.IAccessible client;
+        info.Result = AccessibleObjectFromWindow(hwnd, unchecked((uint)-4), ref iid, out client); // OBJID_CLIENT
+        if (info.Result >= 0 && client != null)
+        {
+            try
+            {
+                info.Name = client.get_accName(0);
+                info.Role = Convert.ToString(client.get_accRole(0));
+                int count = Math.Min(client.accChildCount, 16);
+                info.ChildNames = new string[count];
+                for (int child = 1; child <= count; child++)
+                    info.ChildNames[child - 1] = client.get_accName(child);
+            }
+            catch (COMException error)
+            {
+                info.Result = error.ErrorCode;
+            }
+        }
+        return info;
+    }
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, UIntPtr wparam, IntPtr lparam, uint flags, uint milliseconds, out IntPtr result);
 
     public static int ControlState(IntPtr hwnd, uint message)
@@ -301,6 +337,7 @@ function Record-DirectAccessibility([string]$Name, [IntPtr]$Handle) {
         control = $Name; role = $item.Current.ControlType.ProgrammaticName; name = $item.Current.Name
         patterns = @($item.GetSupportedPatterns() | ForEach-Object ProgrammaticName)
         children = @(Read-UiaTree $Handle)
+        msaa_client = [ToolbarDesktop]::ClientAccessibility($Handle)
     }
 }
 
@@ -397,6 +434,7 @@ try {
     Show-ToolbarPage $settings
     $null = Wait-For 'the toolbar checkbox named Show Files' { Find-Control $settings 'Show Files' }
     Save-Capture $settings '02-toolbar'
+    Record-DirectAccessibility 'Settings tabs' (Read-ControlById $settings 100 'SysTabControl32')
     Record-DirectAccessibility 'Command order' (Read-ControlById $settings 116 'ListBox')
     Record-DirectAccessibility 'Show selected command' (Read-ControlById $settings 117 'Button')
     Record-DirectAccessibility 'Restore defaults' (Read-ControlById $settings 120 'Button')
@@ -444,6 +482,8 @@ try {
         $handle = [ToolbarDesktop]::Find($app.Id, 'Command availability')
         if ($handle -ne [IntPtr]::Zero -and [ToolbarDesktop]::GetForegroundWindow() -eq $handle) { $handle }
     }
+    Record-DirectAccessibility 'Command catalog Close' (Read-ControlById $catalog 1 'Button')
+    Record-DirectAccessibility 'Command catalog content' (Read-ControlById $catalog 100 'Edit')
     [ToolbarDesktop]::Key($catalog, 0x1b, 0)
     Await-Owner $main
 
