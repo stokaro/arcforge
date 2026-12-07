@@ -97,6 +97,7 @@ pub(super) struct Probe {
 
 pub(super) struct Observation {
     path: PathBuf,
+    cancel: CancellationToken,
     version: Result<Option<EditorVersion>, ArchiveError>,
 }
 
@@ -109,6 +110,7 @@ impl Probe {
             .observe_after(self.previous.as_ref(), &self.cancel);
         Observation {
             path: self.path,
+            cancel: self.cancel,
             version,
         }
     }
@@ -288,6 +290,9 @@ impl EditorWatches {
     }
 
     pub(super) fn observe(&mut self, observation: Observation) -> Option<String> {
+        if observation.cancel.is_cancelled() {
+            return None;
+        }
         let watch = self
             .watches
             .iter_mut()
@@ -372,6 +377,10 @@ impl EditorWatches {
 
     pub(super) fn review_again(&mut self, path: &Path) {
         if let Some(watch) = self.watches.iter_mut().find(|watch| watch.path == path) {
+            watch.cancel.cancel();
+            watch.cancel = CancellationToken::default();
+            watch.observed = None;
+            watch.pending = None;
             watch.offered = None;
         }
     }
@@ -480,7 +489,7 @@ impl EditorOffer {
                     "{problem} You can save the edited file separately. Ignore Once keeps the copy and watches for the next save."
                 ),
                 "Save Copy…",
-                's',
+                'S',
                 AlertKind::Warning,
             ),
             None => (
@@ -490,7 +499,7 @@ impl EditorOffer {
                     crate::format_bytes(self.replacement.version.size())
                 ),
                 "Update Archive",
-                'u',
+                'U',
                 AlertKind::Question,
             ),
         };
@@ -505,11 +514,11 @@ impl EditorOffer {
                 },
                 AlertAction {
                     label: "Stop Watching".into(),
-                    access_key: 'w',
+                    access_key: 'W',
                 },
                 AlertAction {
                     label: "Ignore Once".into(),
-                    access_key: 'i',
+                    access_key: 'I',
                 },
             ],
             loses_data: false,
