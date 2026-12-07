@@ -164,7 +164,7 @@ fn first_name(workspace: &ArchiveWorkspace) -> String {
 }
 
 fn sample_editor(workspace: &mut ArchiveWorkspace, now: &mut Instant) {
-    *now += Duration::from_secs(1);
+    *now = (*now).max(Instant::now()) + Duration::from_secs(1);
     if let Some(reason) = workspace.temporary.editors.sample(*now) {
         workspace.error = Some(reason);
     }
@@ -333,6 +333,15 @@ fn a_directly_recreated_editor_file_does_not_stage_during_a_paused_write() {
     let mut now = Instant::now();
     let moved = path.with_extension("backup");
     fs::rename(&path, &moved).unwrap();
+    // Some editors temporarily remove the working path before writing the
+    // replacement. Its absence cannot become an empty staged entry.
+    for _ in 0..2 {
+        sample_editor(&mut workspace, &mut now);
+    }
+    show_editor_offer(&mut workspace, &context);
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(!workspace.toolbar_state().dirty);
+
     fs::write(&path, b"partial").unwrap();
     for _ in 0..4 {
         sample_editor(&mut workspace, &mut now);
@@ -352,6 +361,48 @@ fn a_directly_recreated_editor_file_does_not_stage_during_a_paused_write() {
     assert_eq!(asked.lock().unwrap().len(), 2);
     let updated = &workspace.document.as_ref().unwrap().edits.files().replaced[&0].source;
     assert_eq!(fs::read(updated).unwrap(), b"finished in-place save");
+}
+
+#[test]
+fn a_large_editor_save_is_offered_only_after_its_contents_settle() {
+    let fixture = Fixture::new(b"notes.txt");
+    let untouched = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    let edited_size = 32 * 1024 * 1024 + 1;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(edited_size)
+        .unwrap();
+
+    // The first probe reads only part of the file, and the second completes
+    // one observation. Neither is enough by itself to offer a save.
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert!(asked.lock().unwrap().is_empty());
+
+    // Some volumes require another fingerprint because the file stamp
+    // cannot support reuse of the first observation.
+    for _ in 0..2 {
+        workspace.finish_temporary_work();
+        sample_editor(&mut workspace, &mut now);
+        show_editor_offer(&mut workspace, &context);
+        if !asked.lock().unwrap().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    settle(&mut workspace, &context);
+    let document = workspace.document.as_ref().unwrap();
+    let pinned = &document.edits.files().replaced[&0];
+    assert_eq!(fs::metadata(&pinned.source).unwrap().len(), edited_size);
+    assert_eq!(fs::read(&fixture.path).unwrap(), untouched);
 }
 
 #[test]
@@ -440,6 +491,105 @@ fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
         .unwrap();
         assert_eq!(payload.bytes.as_slice(), expected);
     }
+}
+
+#[test]
+fn editor_follows_a_folder_rename_and_preserves_its_copy_after_deletion() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"A/notes.txt", b"first"), (b"B/notes.txt", b"second")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Folder("A/".into()),
+            name: "Renamed".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+
+    let mut now = Instant::now();
+    fs::write(&path, b"edit for A").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(
+        document.edits.changes().renamed.get(&0).map(AsRef::as_ref),
+        Some("Renamed/notes.txt")
+    );
+    assert_eq!(document.edits.files().replaced.len(), 1);
+    assert_eq!(
+        fs::read(&document.edits.files().replaced[&0].source).unwrap(),
+        b"edit for A"
+    );
+
+    workspace.edit(
+        EditAction::Delete {
+            ids: BTreeSet::from([0]),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(document.entry(0).is_none());
+
+    let destination = fixture.directory.join("kept.txt");
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(destination.clone()));
+    fs::write(&path, b"edit after deletion").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0].actions[0].label, "Update Archive");
+    assert_eq!(asked[1].actions[0].label, "Save Copy…");
+    assert!(asked[1].detail.contains("original entry has been removed"));
+    assert_eq!(fs::read(destination).unwrap(), b"edit after deletion");
+    assert_eq!(fs::read(path).unwrap(), b"edit after deletion");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(document.edits.files().replaced.is_empty());
+    assert!(document.entry(0).is_none());
+    assert_eq!(document.entry(1).unwrap().name.display, "B/notes.txt");
+    drop(asked);
+
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    let restored = &workspace.document.as_ref().unwrap().edits.files().replaced[&0];
+    assert_eq!(fs::read(&restored.source).unwrap(), b"edit for A");
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+
+    let saved = fixture.directory.join("edited.zip");
+    workspace.start_save_as(saved.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), saved);
+    assert_eq!(document.snapshot.entries.len(), 1);
+    assert_eq!(document.snapshot.entries[0].name.display, "B/notes.txt");
+    let remaining = arcforge_core::archive::preview_entry_payload(
+        &document.source,
+        0,
+        &ArchiveLimits::default(),
+        &CancellationToken::default(),
+    )
+    .unwrap();
+    assert_eq!(remaining.bytes.as_slice(), b"second");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]

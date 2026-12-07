@@ -378,6 +378,139 @@ fn saving_an_editor_copy_refuses_stale_versions_and_existing_destinations() {
 }
 
 #[test]
+fn an_unverified_large_editor_save_cannot_be_approved() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(copy.path())
+        .unwrap();
+    file.set_len(512 * 1024 * 1024 + 1).unwrap();
+    drop(file);
+
+    let pending = editor.observe(&cancel).unwrap().unwrap();
+    let result = editor.stage_version(&pending, &cancel, &mut |_| cancel.cancel());
+    assert!(
+        matches!(result, Ok(None)),
+        "stage read an unchecked version: {result:?}"
+    );
+    assert!(!cancel.is_cancelled());
+    let destination = scratch.0.join("unchecked.txt");
+    assert!(
+        !editor
+            .export_version(&pending, &destination, &cancel)
+            .unwrap()
+    );
+    assert!(!destination.exists());
+}
+
+#[test]
+fn a_large_editor_save_restarts_its_fingerprint_after_replacement() {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+
+    fn write_copy(path: &Path, first: u8, last: u8) {
+        let mut file = fs::File::create(path).unwrap();
+        file.write_all(&[first]).unwrap();
+        file.seek(SeekFrom::Start(32 * 1024 * 1024)).unwrap();
+        file.write_all(&[last]).unwrap();
+    }
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let original = fs::read(&archive).unwrap();
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+    write_copy(copy.path(), b'a', b'b');
+    let pending = editor.observe(&cancel).unwrap().unwrap();
+    assert!(!pending.has_fingerprint());
+    assert!(!pending.same_version(&pending));
+
+    let replacement = copy.path().with_extension("replacement");
+    write_copy(&replacement, b'c', b'd');
+    fs::rename(&replacement, copy.path()).unwrap();
+    let restarted = editor
+        .observe_after(Some(&pending), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(!restarted.has_fingerprint());
+    let approved = editor
+        .observe_after(Some(&restarted), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(approved.has_fingerprint());
+    assert_eq!(approved.matches_original(), Some(false));
+    let pinned = editor
+        .stage_version(&approved, &cancel, &mut |_| {})
+        .unwrap()
+        .unwrap();
+
+    // Both ends must come from the replacement, not the interrupted read.
+    let mut file = fs::File::open(&pinned.source).unwrap();
+    let mut byte = [0];
+    file.read_exact(&mut byte).unwrap();
+    assert_eq!(byte, [b'c']);
+    file.seek(SeekFrom::End(-1)).unwrap();
+    file.read_exact(&mut byte).unwrap();
+    assert_eq!(byte, [b'd']);
+
+    let mut changed = fs::OpenOptions::new()
+        .write(true)
+        .open(copy.path())
+        .unwrap();
+    changed.seek(SeekFrom::End(-1)).unwrap();
+    changed.write_all(b"e").unwrap();
+    drop(changed);
+    let current_stamp = editor.observe(&cancel).unwrap().unwrap();
+    let stale_at_current_stamp = approved
+        .clone()
+        .with_stamp_of(&current_stamp, std::time::Duration::ZERO);
+    assert!(
+        editor
+            .stage_version(&stale_at_current_stamp, &cancel, &mut |_| {})
+            .unwrap()
+            .is_none()
+    );
+    let destination = scratch.0.join("stale.txt");
+    assert!(
+        !editor
+            .export_version(&stale_at_current_stamp, &destination, &cancel)
+            .unwrap()
+    );
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&archive).unwrap(), original);
+
+    use sha2::{Digest as _, Sha256};
+    let mut digest = Sha256::new();
+    std::io::copy(&mut fs::File::open(copy.path()).unwrap(), &mut digest).unwrap();
+    assert!(
+        session
+            .record_editor_save(copy.path(), digest.finalize().into(), &cancel)
+            .unwrap()
+    );
+    let first_with_receipt = editor
+        .observe_after(Some(&approved), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(!first_with_receipt.has_fingerprint());
+    assert!(!first_with_receipt.completed());
+    let checked = editor
+        .observe_after(Some(&first_with_receipt), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(checked.completed());
+}
+
+#[test]
 fn an_approved_editor_save_is_frozen_until_the_staged_archive_is_written() {
     use std::collections::BTreeSet;
     use std::io::Read as _;
@@ -466,6 +599,52 @@ fn an_approved_editor_save_is_frozen_until_the_staged_archive_is_written() {
     assert!(!private_file.exists());
 }
 
+#[test]
+fn release_leaves_a_copy_intact_when_its_batch_check_has_expired() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &open(&archive), 0);
+    copy.mark_handed_off();
+    let started = std::time::Instant::now() - std::time::Duration::from_secs(11);
+    let Released::Unremoved(Unremoved {
+        copy,
+        reason: RemoveFailure::Failed(reason),
+    }) = copy.release(started)
+    else {
+        panic!("expired checks must keep the copy");
+    };
+    assert!(reason.contains("checking the temporary copy"));
+    assert_eq!(fs::read(copy.path()).unwrap(), b"original");
+    assert!(matches!(
+        copy.release(std::time::Instant::now()),
+        Released::Removed
+    ));
+}
+
+#[test]
+fn a_handed_off_copy_is_checked_by_recovery_if_dropped_without_release() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &open(&archive), 0);
+    let path = copy.path().to_owned();
+    copy.mark_handed_off();
+    drop(copy);
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    drop(session);
+
+    let next = Session::start(&scratch.root()).unwrap();
+    assert!(
+        next.scan(&ScanLimits::default(), &CancellationToken::new())
+            .sessions
+            .is_empty()
+    );
+    assert!(!path.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn the_copy_record_uses_change_time_before_removing_a_file_without_a_hash() {
@@ -476,9 +655,9 @@ fn the_copy_record_uses_change_time_before_removing_a_file_without_a_hash() {
     let copy = copy_of(&session, &open(&archive), 0);
     let directory = session.dir().unwrap();
     let relative = copy.path().strip_prefix(session.path()).unwrap();
-    let mut baseline = observe(&directory, relative, false).unwrap();
+    let mut baseline = observe(&directory, relative).unwrap();
     assert_eq!(
-        super::copy::compare(&directory, relative, &baseline, false).unwrap(),
+        super::copy::compare(&directory, relative, &baseline, None).unwrap(),
         CopyState::Unmodified
     );
 
@@ -486,7 +665,7 @@ fn the_copy_record_uses_change_time_before_removing_a_file_without_a_hash() {
     let (seconds, nanos) = baseline.change_time.unwrap();
     baseline.change_time = Some((seconds - 1, nanos));
     assert_eq!(
-        super::copy::compare(&directory, relative, &baseline, false).unwrap(),
+        super::copy::compare(&directory, relative, &baseline, None).unwrap(),
         CopyState::Modified
     );
 }
@@ -591,6 +770,13 @@ fn fake_copy(session: &Path, number: u32, source: &Path, bytes: &[u8], edit: Opt
     let relative = Path::new(PAYLOAD_DIR).join("docs/notes.txt");
     fs::write(folder.join(&relative), bytes).unwrap();
     let dir = Dir::open_ambient_dir(&folder, ambient_authority()).unwrap();
+    let mut written = observe(&dir, &relative).unwrap();
+    written.sha256 = super::copy::sha256(
+        &fs::File::open(folder.join(&relative)).unwrap(),
+        written.size,
+        &|| false,
+    )
+    .unwrap();
     let record = CopyRecord {
         format: 1,
         sensitive: false,
@@ -601,7 +787,7 @@ fn fake_copy(session: &Path, number: u32, source: &Path, bytes: &[u8], edit: Opt
         document: 1,
         generation: 1,
         created: 1_700_000_000_000,
-        written: observe(&dir, &relative, true).unwrap(),
+        written,
         completion_binding: None,
         retained: false,
     };
@@ -815,7 +1001,10 @@ fn release_removes_an_unmodified_copy_and_hands_back_a_changed_one() {
     // Unmodified: removed.
     let copy = copy_of(&session, &snapshot, 0);
     assert_eq!(copy.state().unwrap(), CopyState::Unmodified);
-    assert!(matches!(copy.release(), Released::Removed));
+    assert!(matches!(
+        copy.release(std::time::Instant::now()),
+        Released::Removed
+    ));
     assert!(copy_folders(session.path()).is_empty());
 
     // Longer: changed.
@@ -826,7 +1015,7 @@ fn release_removes_an_unmodified_copy_and_hands_back_a_changed_one() {
         .unwrap()
         .write_all(b" more")
         .unwrap();
-    let Released::Changed(copy) = copy.release() else {
+    let Released::Changed(copy) = copy.release(std::time::Instant::now()) else {
         panic!("a longer file changed");
     };
     copy.remove().unwrap();
@@ -864,12 +1053,15 @@ fn release_removes_an_unmodified_copy_and_hands_back_a_changed_one() {
     let copy = copy_of(&session, &snapshot, 0);
     fs::remove_file(copy.path()).unwrap();
     assert_eq!(copy.state().unwrap(), CopyState::Missing);
-    assert!(matches!(copy.release(), Released::Removed));
+    assert!(matches!(
+        copy.release(std::time::Instant::now()),
+        Released::Removed
+    ));
 
     // Unmodified, but the archive is gone: the only copy left.
     let copy = copy_of(&session, &snapshot, 0);
     fs::remove_file(&archive).unwrap();
-    let Released::SourceMissing(copy) = copy.release() else {
+    let Released::SourceMissing(copy) = copy.release(std::time::Instant::now()) else {
         panic!("the only copy is not deleted silently");
     };
     copy.remove().unwrap();
@@ -1299,6 +1491,25 @@ fn a_refused_or_canceled_copy_writes_nothing() {
         "{canceled:?}"
     );
     assert!(copy_folders(session.path()).is_empty());
+}
+
+#[test]
+fn a_legacy_copy_with_no_digest_is_kept_for_recovery() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let session = Session::start(&root).unwrap();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("docs/notes.txt", b"saved")]);
+    let (abandoned, _) = fake_session(&root, &"a".repeat(32), &user(), false);
+    fake_copy(&abandoned, 1, &archive, b"saved", None);
+    let record_path = abandoned.join("copy-1").join(RECORD_FILE);
+    let mut record: CopyRecord = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    record.written.sha256 = None;
+    fs::write(&record_path, serde_json::to_vec(&record).unwrap()).unwrap();
+
+    let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.sessions[0].copies[0].state, FoundState::Unverified);
+    assert!(abandoned.exists());
 }
 
 #[test]

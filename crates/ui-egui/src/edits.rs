@@ -483,7 +483,13 @@ impl EditHistory {
     }
 
     /// Delete entries and keep only the given staged folders and files.
-    pub fn delete(&mut self, ids: BTreeSet<EntryId>, new_folders: NewFolders, files: StagedFiles) {
+    pub fn delete(
+        &mut self,
+        ids: BTreeSet<EntryId>,
+        new_folders: NewFolders,
+        mut files: StagedFiles,
+    ) {
+        files.replaced.retain(|id, _| !ids.contains(id));
         if let Some(batch) = self.file_edit(&ids, new_folders, &files) {
             self.record(batch);
         }

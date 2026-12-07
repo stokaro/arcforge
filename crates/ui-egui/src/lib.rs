@@ -3476,12 +3476,12 @@ impl ArchiveWorkspace {
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
-                let entry_name = self
-                    .document
-                    .as_ref()
-                    .and_then(|document| document.entry(copy.entry()))
-                    .map(|entry| entry.name.display.clone());
-                self.temporary.adopt(copy, entry_name);
+                let watch = self.document_token == copy.origin().document
+                    && self
+                        .document
+                        .as_ref()
+                        .is_some_and(|document| document.entry(copy.entry()).is_some());
+                self.temporary.adopt(copy, watch);
             }
             Ok(Completed::Extraction(report)) => {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
