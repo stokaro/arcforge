@@ -829,6 +829,7 @@ impl NativeShell {
                         self.inner = Some(shell);
                         workspace.set_native_toolbar_attached(true);
                         workspace.set_native_filename_review_attached(true);
+                        workspace.set_native_extraction_form_attached(true);
                         const DISCLOSURE_PIXELS: u16 = 32;
                         if let Some(icons) =
                             arcforge_platform_macos::disclosure_icons(DISCLOSURE_PIXELS)
@@ -877,6 +878,11 @@ impl NativeShell {
                             );
                         }
 
+                        arcforge_platform_macos::Command::ExtractionForm { serial, action } => {
+                            if let Some(action) = extraction_form_action(action) {
+                                workspace.answer_native_extraction_form(serial, action, context);
+                            }
+                        }
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
@@ -1050,6 +1056,53 @@ impl NativeShell {
     }
 
     /// Jobs and the portable content may have changed capabilities this frame.
+    /// Update the destination sheet before presenting a chooser or metadata review.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn sync_extraction_form(&self, workspace: &ArchiveWorkspace) {
+        use arcforge_platform_macos::{ExtractionForm, ExtractionPolicyControl};
+        use arcforge_ui_egui::ExtractionPolicy;
+        let Some(shell) = &self.inner else {
+            return;
+        };
+        let Some(view) = workspace.native_extraction_form() else {
+            shell.update_extraction_form(None);
+            return;
+        };
+        let policies: Vec<_> = view
+            .policies
+            .iter()
+            .map(|policy| ExtractionPolicyControl {
+                slot: match policy.policy {
+                    ExtractionPolicy::ExistingFile => 0,
+                    ExtractionPolicy::ExistingFolder => 1,
+                    ExtractionPolicy::DuplicateName => 2,
+                },
+                title: policy.title,
+                choices: &policy.choices,
+                selected: policy.selected,
+            })
+            .collect();
+        shell.update_extraction_form(Some(ExtractionForm {
+            serial: view.serial,
+            title: &view.title,
+            parent: &view.parent,
+            parent_name: &view.parent_name,
+            all: view.all,
+            selected: view.selected,
+            total: view.total,
+            new_folder: view.new_folder,
+            folder_name: &view.folder_name,
+            flatten: view.flatten,
+            skip_empty_folders: view.skip_empty_folders,
+            policies: &policies,
+            note: &view.note,
+            folder_error: view.folder_error,
+            limits: &view.limits,
+            action: view.action,
+            can_continue: view.can_continue,
+        }));
+    }
+
     pub(crate) fn after_frame(
         &mut self,
         workspace: &mut ArchiveWorkspace,
@@ -1342,6 +1395,13 @@ impl NativeShell {
             .capture_pane_input(input)
     }
 
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn extraction_form_window_id(&self) -> Option<u32> {
+        u32::try_from(self.inner.as_ref()?.extraction_form_window_number()?)
+            .ok()
+            .filter(|id| *id != 0)
+    }
+
     #[cfg(feature = "native-capture")]
     pub(crate) fn filename_review_window_id(&self) -> Option<u32> {
         #[cfg(target_os = "macos")]
@@ -1577,6 +1637,34 @@ fn windows_menu(
 }
 
 #[cfg(target_os = "macos")]
+fn extraction_form_action(
+    action: arcforge_platform_macos::ExtractionFormAction,
+) -> Option<arcforge_ui_egui::ExtractionFormAction> {
+    use arcforge_platform_macos::ExtractionFormAction as Native;
+    use arcforge_ui_egui::{ExtractionFormAction as Workspace, ExtractionPolicy};
+    Some(match action {
+        Native::ScopeAll(value) => Workspace::ScopeAll(value),
+        Native::NewFolder(value) => Workspace::NewFolder(value),
+        Native::FolderName(value) => Workspace::FolderName(value),
+        Native::Flatten(value) => Workspace::Flatten(value),
+        Native::SkipEmptyFolders(value) => Workspace::SkipEmptyFolders(value),
+        Native::ConflictChoice { slot, choice } => Workspace::ConflictChoice {
+            policy: [
+                ExtractionPolicy::ExistingFile,
+                ExtractionPolicy::ExistingFolder,
+                ExtractionPolicy::DuplicateName,
+            ]
+            .get(slot)
+            .copied()?,
+            choice,
+        },
+        Native::ChooseParent => Workspace::ChooseParent,
+        Native::Continue => Workspace::Continue,
+        Native::Cancel => Workspace::Cancel,
+    })
+}
+
+#[cfg(target_os = "macos")]
 fn filename_review_action(
     action: arcforge_platform_macos::FilenameReviewAction,
 ) -> arcforge_ui_egui::FilenameReviewAction {
@@ -1676,6 +1764,7 @@ fn workspace_command(
         Native::ContextMenuChoice(_)
         | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
+        | Native::ExtractionForm { .. }
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
         | Native::ConfirmedSettingsReset => return None,

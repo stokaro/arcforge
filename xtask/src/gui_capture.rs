@@ -1100,15 +1100,19 @@ fn capture(
                         )?;
                     }
                 }
+                let appkit_sheet = match *scene {
+                    "19-filename-group-preview"
+                    | "24-filename-conversion-preview"
+                    | "28-filename-collision" => {
+                        Some(("native_filename_review", "filename-review"))
+                    }
+                    "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
+                    _ => None,
+                };
                 if cfg!(target_os = "macos")
-                    && matches!(
-                        *scene,
-                        "19-filename-group-preview"
-                            | "24-filename-conversion-preview"
-                            | "28-filename-collision"
-                    )
+                    && let Some((field, role)) = appkit_sheet
                 {
-                    let review = &observed["native_filename_review"];
+                    let review = &observed[field];
                     let sheet = review["window_id"]
                         .as_u64()
                         .and_then(|id| u32::try_from(id).ok())
@@ -1143,7 +1147,7 @@ fn capture(
                         )
                         .into());
                     }
-                    capture["window_role"] = json!("filename-review");
+                    capture["window_role"] = json!(role);
                     recorded["native_window"] = capture;
                 }
                 if expected_theme(scene) == "dark" {

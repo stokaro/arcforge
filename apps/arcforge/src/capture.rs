@@ -474,6 +474,8 @@ impl Session {
         let file_panel = shell.active_file_panel();
         let alert_sheet = shell.active_alert_sheet();
         let filename_review_window_id = shell.filename_review_window_id();
+        #[cfg(target_os = "macos")]
+        let extraction_form_window_id = shell.extraction_form_window_id();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -1062,6 +1064,11 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
+        #[cfg(target_os = "macos")]
+        if scene == Scene::ExtractOptions && extraction_form_window_id.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         match &self.phase {
             Phase::Preparing => {
                 self.phase = Phase::AwaitingPaint(ready);
@@ -1078,6 +1085,13 @@ impl Session {
                 if native_filename_review {
                     metadata["native_filename_review"] = json!({
                         "window_id": filename_review_window_id,
+                        "parent_window_id": native_window_id,
+                    });
+                }
+                #[cfg(target_os = "macos")]
+                if scene == Scene::ExtractOptions {
+                    metadata["native_extraction_form"] = json!({
+                        "window_id": extraction_form_window_id,
                         "parent_window_id": native_window_id,
                     });
                 }

@@ -36,11 +36,12 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{
-    Appearance, AttachError, Command, FilenameReviewAction, FilenameReviewForm, HelpItem,
-    InputReview, MenuItem, MoveItem, State,
+    Appearance, AttachError, Command, ExtractionForm, FilenameReviewAction, FilenameReviewForm,
+    HelpItem, InputReview, MenuItem, MoveItem, State,
 };
 
 mod alert;
+mod extraction_form;
 mod file_icons;
 mod filename_review;
 mod open_path;
@@ -690,6 +691,7 @@ struct TargetIvars {
     search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
     settings: OnceCell<settings::SettingsPanel>,
     filename_review: OnceCell<filename_review::FilenameReviewSheet>,
+    extraction_form: OnceCell<extraction_form::ExtractionSheet>,
     open_path: RefCell<Option<open_path::OpenPathPrompt>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
@@ -750,7 +752,12 @@ define_class!(
     // control. The filename review table never enters text editing.
     unsafe impl NSControlTextEditingDelegate for ShellTarget {
         #[unsafe(method(controlTextDidChange:))]
-        fn open_path_text_changed(&self, _notification: &NSNotification) {
+        fn sheet_text_changed(&self, notification: &NSNotification) {
+            if let Some(command) = self.ivars().extraction_form.get().and_then(|sheet| {
+                sheet.changed_text(notification.object().as_deref())
+            }) {
+                self.enqueue(command);
+            }
             if let Some(prompt) = self.ivars().open_path.borrow().as_ref() {
                 prompt.update_open_button();
             }
@@ -823,6 +830,12 @@ define_class!(
                     unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
                     return;
                 }
+            }
+            if matches!(action, Action::Close)
+                && let Some(command) = self.ivars().extraction_form.get().and_then(extraction_form::ExtractionSheet::cancel_if_key)
+            {
+                self.enqueue(command);
+                return;
             }
             if matches!(action, Action::Close)
                 && self.ivars().filename_review.get().is_some_and(filename_review::FilenameReviewSheet::close_if_key)
@@ -1070,6 +1083,21 @@ define_class!(
             self.enqueue(Command::FilenameReview(FilenameReviewAction::Cancel));
         }
 
+        // SAFETY: The extraction panel installs these selectors only on native controls of the matching type.
+        #[unsafe(method(changeExtractionFormChoice:))]
+        fn change_extraction_form_choice(&self, sender: &NSPopUpButton) {
+            if let Some(command) = self.ivars().extraction_form.get().and_then(|sheet| sheet.changed_popup(sender)) {
+                self.enqueue(command);
+            }
+        }
+
+        #[unsafe(method(runExtractionFormButton:))]
+        fn run_extraction_form_button(&self, sender: &NSButton) {
+            if let Some(command) = self.ivars().extraction_form.get().and_then(|sheet| sheet.button_pressed(sender)) {
+                self.enqueue(command);
+            }
+        }
+
         #[unsafe(method(showSettingsCommands:))]
         fn show_settings_commands(&self, _sender: &NSControl) {
             self.enqueue(Command::SettingsCommandAvailability);
@@ -1090,6 +1118,7 @@ impl ShellTarget {
             search_width: RefCell::new(None),
             settings: OnceCell::new(),
             filename_review: OnceCell::new(),
+            extraction_form: OnceCell::new(),
             open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
@@ -2789,6 +2818,22 @@ impl NativeShell {
         result.take()
     }
 
+    pub fn update_extraction_form(&self, form: Option<ExtractionForm<'_>>) {
+        let sheet = &self.target.ivars().extraction_form;
+        if let Some(form) = form {
+            sheet
+                .get_or_init(|| extraction_form::ExtractionSheet::new(&self.target))
+                .update(&self.window, form);
+        } else if let Some(sheet) = sheet.get() {
+            sheet.dismiss();
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn extraction_form_window_number(&self) -> Option<isize> {
+        self.target.ivars().extraction_form.get()?.window_number()
+    }
+
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {
         let sheet = &self.target.ivars().filename_review;
         if let Some(form) = form {
@@ -2914,11 +2959,20 @@ impl NativeShell {
                     .filename_review
                     .get()
                     .is_some_and(filename_review::FilenameReviewSheet::is_visible);
+            let extraction_form_active = self
+                .target
+                .ivars()
+                .extraction_form
+                .get()
+                .is_some_and(extraction_form::ExtractionSheet::is_visible);
+            let closes_extraction_form = extraction_form_active && matches!(action, Action::Close);
             let edits_text = action.edit_selector().is_some();
             item.setEnabled(
                 !customizing
                     && (!open_path_active || edits_text)
-                    && (closes_settings
+                    && (!extraction_form_active || edits_text || closes_extraction_form)
+                    && (closes_extraction_form
+                        || closes_settings
                         || closes_filename_review
                         || edits_text
                         || self.target.action_enabled(action, state)),
@@ -3481,7 +3535,14 @@ impl NativeShell {
     #[cfg(feature = "native-capture")]
     fn owned_alert_sheet(&self) -> Option<Retained<NSWindow>> {
         let sheet = self.window.attachedSheet()?;
-        if sheet.downcast_ref::<NSSavePanel>().is_some() {
+        if sheet.downcast_ref::<NSSavePanel>().is_some()
+            || self
+                .target
+                .ivars()
+                .extraction_form
+                .get()
+                .is_some_and(|form| form.owns(&sheet))
+        {
             return None;
         }
         let parent = sheet.sheetParent()?;
@@ -3616,6 +3677,7 @@ impl Drop for NativeShell {
             // SAFETY: This is the token returned by the matching registration.
             unsafe { NSEvent::removeMonitor(&monitor) };
         }
+        self.update_extraction_form(None);
         self.update_filename_review(None);
         let open_path_window = self
             .target

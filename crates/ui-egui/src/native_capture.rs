@@ -3838,7 +3838,8 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if !self.extraction_sheet_settled(context) {
+        let native_options = scene == Scene::ExtractOptions && self.native_extraction_form_attached;
+        if !native_options && !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
         let (state, conflicts, chosen) = match &self.extraction.state {

@@ -74,6 +74,7 @@ pub use desktop_settings::{
     DesktopSettingsExit, DesktopSettingsView, SettingsPage, ToolbarSetting,
 };
 pub use extract_into::ExtractionPolicy;
+pub use extraction_form::{ExtractionFormAction, ExtractionFormPolicy, ExtractionFormView};
 pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
@@ -699,6 +700,8 @@ pub struct ArchiveWorkspace {
     quick_look_anchor: Option<(EntryId, egui::Rect)>,
     native_startup_controls: [Option<(egui::Rect, bool)>; 2],
     native_filename_review_attached: bool,
+    native_extraction_form_attached: bool,
+    extraction_form_serial: u64,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     system_contrast: Option<SystemContrast>,
     native_text_editing: bool,
@@ -1082,6 +1085,8 @@ impl ArchiveWorkspace {
             quick_look_anchor: None,
             native_startup_controls: [None; 2],
             native_filename_review_attached: false,
+            native_extraction_form_attached: false,
+            extraction_form_serial: 0,
             native_workspace_colors: None,
             system_contrast: None,
             native_text_editing: false,
@@ -5015,6 +5020,7 @@ impl ArchiveWorkspace {
             (top_level.placement(self.extraction_defaults.flatten), false)
         };
         self.dismiss_extraction_options_menu();
+        self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
         self.extraction = ExtractionDialog {
             open: true,
             scope,
@@ -10083,6 +10089,11 @@ impl ArchiveWorkspace {
             self.run_extraction(true, context);
         }
         self.refresh_extraction_proposal();
+        if self.native_extraction_form_attached
+            && matches!(self.extraction.state, ExtractionState::Editing)
+        {
+            return;
+        }
         let can_extract = self.can_run_extraction();
         let running = self.extraction_active();
         let document = self.document.clone();

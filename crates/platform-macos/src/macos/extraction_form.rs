@@ -1,0 +1,421 @@
+//! Document-modal destination and extraction options built with AppKit controls.
+
+use std::cell::Cell;
+
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2::{MainThreadOnly, msg_send, sel};
+use objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSButton, NSButtonCell, NSColor,
+    NSControlStateValueOn, NSFont, NSPanel, NSPopUpButton, NSTextField, NSView, NSWindow,
+    NSWindowStyleMask,
+};
+use objc2_foundation::{NSSize, NSString};
+
+use super::ShellTarget;
+use super::filename_review::{
+    button, check_state, checkbox, label, popup, rect, set_label, set_options,
+};
+use crate::{Command, ExtractionForm, ExtractionFormAction as Action};
+
+const WIDTH: f64 = 516.0;
+const HEIGHT: f64 = 398.0;
+const LIMITS_HEIGHT: f64 = 62.0;
+const POLICY_HEIGHT: f64 = 28.0;
+const NOTE_Y: f64 = 53.0;
+const MIN_NOTE_HEIGHT: f64 = 42.0;
+const DEFAULT_NOTE_HEIGHT: f64 = 58.0;
+const INSET: f64 = 20.0;
+const BODY: f64 = WIDTH - 2.0 * INSET;
+const VALUE_X: f64 = 145.0;
+const VALUE_WIDTH: f64 = WIDTH - VALUE_X - INSET;
+
+const SCOPE: isize = 0;
+const PLACEMENT: isize = 1;
+const FIRST_POLICY: isize = 2;
+const CHOOSE: isize = 0;
+const FLATTEN: isize = 1;
+const SKIP_EMPTY: isize = 2;
+const LIMITS: isize = 3;
+const CONTINUE: isize = 4;
+const CANCEL: isize = 5;
+
+pub(super) struct ExtractionSheet {
+    panel: Retained<NSPanel>,
+    serial: Cell<Option<u64>>,
+    visible_policies: Cell<usize>,
+    title: Retained<NSTextField>,
+    scope: Retained<NSPopUpButton>,
+    parent: Retained<NSTextField>,
+    placement: Retained<NSPopUpButton>,
+    folder_name: Retained<NSTextField>,
+    flatten: Retained<NSButton>,
+    skip_empty: Retained<NSButton>,
+    policies: [(Retained<NSTextField>, Retained<NSPopUpButton>); 3],
+    note: Retained<NSTextField>,
+    limits_toggle: Retained<NSButton>,
+    limits: Retained<NSTextField>,
+    accept: Retained<NSButton>,
+}
+
+impl ExtractionSheet {
+    pub(super) fn new(target: &ShellTarget) -> Self {
+        let mtm = target.mtm();
+        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            rect(0.0, 0.0, WIDTH, HEIGHT),
+            NSWindowStyleMask::Titled | NSWindowStyleMask::DocModalWindow,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        // SAFETY: The shell retains the panel until the modal session ends.
+        unsafe { panel.setReleasedWhenClosed(false) };
+        panel.setTitle(&NSString::from_str("Extract"));
+        let content = panel.contentView().expect("a sheet has a content view");
+        let title = label(&content, mtm, "", rect(INSET, 354.0, BODY, 24.0));
+        title.setFont(Some(&NSFont::boldSystemFontOfSize(17.0)));
+
+        label(&content, mtm, "Scope", rect(INSET, 325.0, 115.0, 20.0));
+        let scope = extraction_popup(&content, target, SCOPE, 322.0, "Scope");
+        if let Some(menu) = scope.menu() {
+            menu.setAutoenablesItems(false);
+        }
+        label(&content, mtm, "Where", rect(INSET, 293.0, 115.0, 20.0));
+        let parent = label(
+            &content,
+            mtm,
+            "",
+            rect(VALUE_X, 293.0, VALUE_WIDTH - 92.0, 20.0),
+        );
+        let choose = button(
+            &content,
+            target,
+            "Choose…",
+            rect(WIDTH - 108.0, 289.0, 88.0, 26.0),
+            sel!(runExtractionFormButton:),
+        );
+        choose.setTag(CHOOSE);
+        label(&content, mtm, "Placement", rect(INSET, 261.0, 115.0, 20.0));
+        let placement = extraction_popup(&content, target, PLACEMENT, 258.0, "Placement");
+        label(
+            &content,
+            mtm,
+            "Folder name",
+            rect(INSET, 229.0, 115.0, 20.0),
+        );
+        let folder_name = NSTextField::initWithFrame(
+            NSTextField::alloc(mtm),
+            rect(VALUE_X, 227.0, VALUE_WIDTH, 24.0),
+        );
+        folder_name.setUsesSingleLineMode(true);
+        folder_name.setMaximumNumberOfLines(1);
+        folder_name.setPlaceholderString(Some(&NSString::from_str("Folder name")));
+        if let Some(cell) = folder_name.cell() {
+            cell.setWraps(false);
+            cell.setScrollable(true);
+        }
+        // SAFETY: The shell retains its delegate while the panel exists.
+        unsafe { folder_name.setDelegate(Some(ProtocolObject::from_ref(target))) };
+        accessibility_label(&folder_name, "Folder name");
+        content.addSubview(&folder_name);
+        let flatten = option_checkbox(
+            &content,
+            target,
+            "Leave out the archive’s folders",
+            FLATTEN,
+            199.0,
+        );
+        let skip_empty = option_checkbox(
+            &content,
+            target,
+            "Leave out empty folders",
+            SKIP_EMPTY,
+            174.0,
+        );
+        let policies = std::array::from_fn(|slot| {
+            let y = if slot == 1 { 117.0 } else { 145.0 };
+            (
+                label(&content, mtm, "", rect(INSET, y + 3.0, 120.0, 20.0)),
+                extraction_popup(&content, target, FIRST_POLICY + slot as isize, y, ""),
+            )
+        });
+        let note = NSTextField::wrappingLabelWithString(&NSString::from_str(""), mtm);
+        note.setFrame(rect(INSET, NOTE_Y, BODY, DEFAULT_NOTE_HEIGHT));
+        note.setPreferredMaxLayoutWidth(BODY);
+        note.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        note.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        content.addSubview(&note);
+
+        // Fields follow the top edge when the limits disclosure grows the sheet.
+        for view in &content.subviews() {
+            view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
+        }
+        note.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+        let limits = NSTextField::wrappingLabelWithString(&NSString::from_str(""), mtm);
+        limits.setFrame(rect(INSET, 49.0, BODY, 56.0));
+        limits.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        limits.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        limits.setHidden(true);
+        content.addSubview(&limits);
+        let limits_toggle =
+            option_checkbox(&content, target, "Show Extraction Limits", LIMITS, 17.0);
+        let cancel = button(
+            &content,
+            target,
+            "Cancel",
+            rect(WIDTH - 211.0, 14.0, 86.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        cancel.setTag(CANCEL);
+        cancel.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        let accept = button(
+            &content,
+            target,
+            "Continue…",
+            rect(WIDTH - 117.0, 14.0, 97.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        accept.setTag(CONTINUE);
+        accept.setKeyEquivalent(&NSString::from_str("\r"));
+        let cell = accept
+            .cell()
+            .and_then(|cell| cell.downcast::<NSButtonCell>().ok());
+        panel.setDefaultButtonCell(cell.as_deref());
+        panel.setInitialFirstResponder(Some(&scope));
+        panel.recalculateKeyViewLoop();
+
+        Self {
+            panel,
+            serial: Cell::new(None),
+            visible_policies: Cell::new(0),
+            title,
+            scope,
+            parent,
+            placement,
+            folder_name,
+            flatten,
+            skip_empty,
+            policies,
+            note,
+            limits_toggle,
+            limits,
+            accept,
+        }
+    }
+
+    pub(super) fn update(&self, parent: &NSWindow, form: ExtractionForm<'_>) {
+        if self.serial.get() != Some(form.serial) {
+            self.dismiss();
+            self.serial.set(Some(form.serial));
+        }
+        set_label(&self.title, form.title);
+        let scopes = [
+            format!("Selected ({})", form.selected),
+            format!("All Entries ({})", form.total),
+        ];
+        set_options(&self.scope, &scopes, usize::from(form.all));
+        if let Some(selected) = self.scope.itemAtIndex(0) {
+            selected.setEnabled(form.selected != 0);
+        }
+        set_label(&self.parent, form.parent);
+        let placements = [
+            format!("Directly in “{}”", form.parent_name),
+            "In a New Folder".into(),
+        ];
+        set_options(&self.placement, &placements, usize::from(form.new_folder));
+        self.folder_name.setEnabled(form.new_folder);
+        if self.folder_name.currentEditor().is_none() {
+            set_label(&self.folder_name, form.folder_name);
+        }
+        self.flatten.setState(check_state(form.flatten));
+        self.skip_empty
+            .setState(check_state(form.skip_empty_folders));
+        self.skip_empty.setEnabled(!form.flatten);
+        for (slot, (label, popup)) in self.policies.iter().enumerate() {
+            let policy = form.policies.iter().find(|policy| policy.slot == slot);
+            label.setHidden(policy.is_none());
+            popup.setHidden(policy.is_none());
+            if let Some(policy) = policy {
+                set_label(label, policy.title);
+                accessibility_label(popup, policy.title);
+                set_options(popup, policy.choices, policy.selected);
+            }
+        }
+        let note_color = if form.folder_error.is_some() {
+            NSColor::systemRedColor()
+        } else {
+            NSColor::secondaryLabelColor()
+        };
+        self.note.setTextColor(Some(&note_color));
+        set_label(&self.note, form.folder_error.unwrap_or(form.note));
+        set_label(&self.limits, form.limits);
+        self.visible_policies.set(form.policies.len());
+        self.resize();
+        self.accept.setTitle(&NSString::from_str(form.action));
+        self.accept.setEnabled(form.can_continue);
+        if self.panel.sheetParent().is_none() && parent.attachedSheet().is_none() {
+            parent.beginSheet_completionHandler(&self.panel, None);
+        }
+    }
+
+    pub(super) fn dismiss(&self) {
+        self.serial.set(None);
+        if let Some(parent) = self.panel.sheetParent() {
+            parent.endSheet(&self.panel);
+            self.panel.orderOut(None);
+        }
+        self.show_limits(false);
+    }
+
+    pub(super) fn cancel_if_key(&self) -> Option<Command> {
+        if !self.panel.isKeyWindow() {
+            return None;
+        }
+        self.command(Action::Cancel)
+    }
+
+    pub(super) fn is_visible(&self) -> bool {
+        self.panel.sheetParent().is_some() && self.panel.isVisible()
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn window_number(&self) -> Option<isize> {
+        self.is_visible().then(|| self.panel.windowNumber())
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn owns(&self, window: &NSWindow) -> bool {
+        std::ptr::eq(&**self.panel, window)
+    }
+
+    fn command(&self, action: Action) -> Option<Command> {
+        self.serial
+            .get()
+            .map(|serial| Command::ExtractionForm { serial, action })
+    }
+
+    pub(super) fn changed_popup(&self, sender: &NSPopUpButton) -> Option<Command> {
+        let choice = usize::try_from(sender.indexOfSelectedItem()).ok()?;
+        self.command(match sender.tag() {
+            SCOPE => Action::ScopeAll(choice != 0),
+            PLACEMENT => Action::NewFolder(choice != 0),
+            slot => Action::ConflictChoice {
+                slot: usize::try_from(slot - FIRST_POLICY).ok()?,
+                choice,
+            },
+        })
+    }
+
+    pub(super) fn changed_text(
+        &self,
+        object: Option<&objc2::runtime::AnyObject>,
+    ) -> Option<Command> {
+        let field = object?.downcast_ref::<NSTextField>()?;
+        if !std::ptr::eq(field, &*self.folder_name) {
+            return None;
+        }
+        let draft = self
+            .folder_name
+            .currentEditor()
+            .map_or_else(|| self.folder_name.stringValue(), |editor| editor.string());
+        self.command(Action::FolderName(draft.to_string()))
+    }
+
+    pub(super) fn button_pressed(&self, sender: &NSButton) -> Option<Command> {
+        let checked = sender.state() == NSControlStateValueOn;
+        self.command(match sender.tag() {
+            CHOOSE => Action::ChooseParent,
+            FLATTEN => Action::Flatten(checked),
+            SKIP_EMPTY => Action::SkipEmptyFolders(checked),
+            LIMITS => {
+                self.show_limits(checked);
+                return None;
+            }
+            CONTINUE => Action::Continue,
+            CANCEL => Action::Cancel,
+            _ => return None,
+        })
+    }
+
+    fn show_limits(&self, show: bool) {
+        self.limits_toggle.setState(check_state(show));
+        self.limits.setHidden(!show);
+        self.resize();
+    }
+
+    fn resize(&self) {
+        let note_height = self
+            .note
+            .cell()
+            .map_or(DEFAULT_NOTE_HEIGHT, |cell| {
+                cell.cellSizeForBounds(rect(0.0, 0.0, BODY, 200.0)).height
+            })
+            .ceil()
+            .max(MIN_NOTE_HEIGHT);
+        let limits = if self.limits.isHidden() {
+            0.0
+        } else {
+            LIMITS_HEIGHT
+        };
+        let unused_policies = 2_usize.saturating_sub(self.visible_policies.get()) as f64;
+        let height =
+            HEIGHT - unused_policies * POLICY_HEIGHT + limits + note_height - DEFAULT_NOTE_HEIGHT;
+        self.note
+            .setFrame(rect(INSET, NOTE_Y + limits, BODY, note_height));
+        if self
+            .panel
+            .contentView()
+            .is_some_and(|content| content.frame().size.height != height)
+        {
+            self.panel.setContentSize(NSSize::new(WIDTH, height));
+        }
+    }
+}
+
+fn extraction_popup(
+    parent: &NSView,
+    target: &ShellTarget,
+    tag: isize,
+    y: f64,
+    title: &str,
+) -> Retained<NSPopUpButton> {
+    let control = popup(
+        parent,
+        target,
+        rect(VALUE_X, y, VALUE_WIDTH, 26.0),
+        sel!(changeExtractionFormChoice:),
+    );
+    control.setTag(tag);
+    accessibility_label(&control, title);
+    control
+}
+
+fn option_checkbox(
+    parent: &NSView,
+    target: &ShellTarget,
+    title: &str,
+    tag: isize,
+    y: f64,
+) -> Retained<NSButton> {
+    let control = checkbox(
+        parent,
+        target,
+        title,
+        rect(INSET, y, 320.0, 23.0),
+        sel!(runExtractionFormButton:),
+    );
+    control.setTag(tag);
+    control
+}
+
+fn accessibility_label(view: &NSView, label: &str) {
+    let label = NSString::from_str(label);
+    // SAFETY: The supplied views implement the AppKit accessibility label setter.
+    unsafe {
+        let _: () = msg_send![view, setAccessibilityLabel: &*label];
+    }
+}

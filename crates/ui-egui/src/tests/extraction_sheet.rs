@@ -99,6 +99,80 @@ fn extraction_form_and_start_agree_when_the_folder_or_selection_is_invalid() {
 }
 
 #[test]
+fn native_destination_form_preserves_changes_and_ignores_a_stale_sheet_reply() {
+    use ExtractionFormAction as Action;
+
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let source = fs::read(&fixture.path).unwrap();
+    let first = folder(&fixture);
+    let second = fixture.directory.join("second destination");
+    fs::create_dir(&second).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, first.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    assert!(!frame(&mut workspace).contains("Leave out empty folders"));
+
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::FolderName("../invalid".into()),
+        &context,
+    );
+    assert!(!workspace.native_extraction_form().unwrap().can_continue);
+    workspace.answer_native_extraction_form(serial, Action::Continue, &context);
+    assert!(workspace.extraction.request.is_none());
+
+    let name = "Reviewed folder";
+    workspace.answer_native_extraction_form(serial, Action::FolderName(name.into()), &context);
+    workspace.answer_native_extraction_form(serial, Action::Flatten(true), &context);
+    let view = workspace.native_extraction_form().unwrap();
+    assert_eq!(view.policies.len(), 1);
+    assert_eq!(view.policies[0].policy, ExtractionPolicy::DuplicateName);
+    let keep_both = ExtractionPolicy::DuplicateName
+        .choices()
+        .iter()
+        .position(|choice| *choice == ConflictChoice::KeepBoth)
+        .unwrap();
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::ConflictChoice {
+            policy: ExtractionPolicy::DuplicateName,
+            choice: keep_both,
+        },
+        &context,
+    );
+    workspace.answer_native_extraction_form(serial, Action::ChooseParent, &context);
+    assert!(workspace.native_extraction_form().is_none());
+    workspace.answer_native_extraction_form(serial, Action::Cancel, &context);
+    assert!(workspace.extraction.open);
+    assert!(matches!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::All,
+            keep_name: true
+        })
+    ));
+    workspace.review_extraction_parent(ExtractionScope::All, second.clone(), true);
+
+    let view = workspace.native_extraction_form().unwrap();
+    assert_ne!(view.serial, serial);
+    assert_eq!(view.folder_name, name);
+    assert_eq!(view.policies[0].selected, keep_both);
+    workspace.answer_native_extraction_form(serial, Action::Continue, &context);
+    assert!(workspace.extraction.request.is_none());
+    workspace.answer_native_extraction_form(view.serial, Action::Continue, &context);
+    assert!(workspace.native_extraction_form().is_none());
+    assert!(!second.join(name).exists());
+    assert!(fs::read_dir(first).unwrap().next().is_none());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert_eq!(fs::read(second.join(name).join("one.txt")).unwrap(), b"one");
+    assert_eq!(fs::read(second.join(name).join("two.txt")).unwrap(), b"two");
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
 fn native_metadata_review_can_cancel_then_restore_the_previewed_time() {
     let fixture = Fixture::new(b"script.sh");
     let utc_seconds = 1_600_000_000;

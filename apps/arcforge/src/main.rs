@@ -263,6 +263,8 @@ impl eframe::App for DesktopApp {
             .is_none_or(|capture| capture.before_native_picker(&mut self.workspace, ui.ctx()));
         #[cfg(not(feature = "native-capture"))]
         let show_native_picker = true;
+        #[cfg(target_os = "macos")]
+        self.native_shell.sync_extraction_form(&self.workspace);
         if show_native_picker {
             self.workspace.service_native_picker(frame, ui.ctx());
         }
