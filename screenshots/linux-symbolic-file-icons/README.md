@@ -23,10 +23,13 @@ and the GTK session requested hicolor. The helper identified the folder
 artwork as symbolic in both cases. The replay selected the Data row through
 AT-SPI and checked that the fixture bytes stayed the same.
 
-GTK returned symbolic artwork for the Breeze control in that Wayland
-session as well. A separate control sets the GTK icon theme on the isolated
-X11 display. The contrast captures above were taken with the Wayland GTK
-backend.
+The [regular artwork control](https://github.com/stokaro/arcforge/actions/runs/47730575938)
+uses the same package and Plasma Wayland workspace. It sets the Breeze icon
+theme for the GTK helper on the isolated X11 display so the Wayland settings
+portal does not override the test theme. The helper identified the icon as
+regular artwork. The sampled folder pixels stay `#232629` when the Data row
+changes from [unselected](breeze-unselected.png) to [selected](breeze-selected.png).
+The four contrast captures above use the Wayland GTK backend.
 
 ## Reproduce
 
@@ -34,5 +37,6 @@ Generate the fixture with
 `python3 scripts/generate_ui_fixture.py fixture.zip --images`. Open it in a
 Plasma Wayland session whose GTK theme provides symbolic folder artwork.
 Inspect the Data row in Light and Dark before and after selecting it. The
-[capture branch](https://github.com/stokaro/arcforge/tree/aea361b21fd267d8d8057250e3447de741c7b023)
-contains the isolated compositor and AT-SPI replay.
+[contrast replay source](https://github.com/stokaro/arcforge/tree/aea361b21fd267d8d8057250e3447de741c7b023)
+and [regular control source](https://github.com/stokaro/arcforge/tree/dcd4ee356e48eded72b3009296680723a7800d33)
+contain the isolated compositor and AT-SPI replay.
