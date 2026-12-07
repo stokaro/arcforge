@@ -16,6 +16,13 @@ fn key(key: egui::Key) -> egui::Event {
     }
 }
 
+fn preedit(text: &str) -> egui::Event {
+    egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: text.into(),
+        active_range_chars: None,
+    })
+}
+
 /// notes.txt in the editor with `name` typed over its whole name, and the
 /// label of the Docs folder row.
 fn editing(
@@ -88,6 +95,196 @@ fn escape_drops_the_typed_name_everywhere() {
     assert!(workspace.inline_rename.is_none());
     assert_eq!(entry_name(&workspace, 0), "notes.txt");
     assert!(!workspace.toolbar_state().dirty);
+}
+
+#[test]
+fn leaving_the_rename_field_does_not_stage_an_uncommitted_ime_candidate() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, docs) = editing(&fixture, &context, "notes.txt");
+    native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![preedit("資料")]);
+    assert!(
+        workspace
+            .inline_rename
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("資料")
+    );
+    click_workspace(
+        &context,
+        &mut workspace,
+        SIZE,
+        docs.center(),
+        egui::PointerButton::Primary,
+        4,
+    );
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, SIZE, 7, vec![]);
+    assert_eq!(entry_name(&workspace, 0), "notes.txt");
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(selected_folder(&workspace), Some("Docs/"));
+}
+
+#[test]
+fn confirming_an_ime_candidate_keeps_the_rename_editor_open_until_return() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) = editing(&fixture, &context, "notes.txt");
+    native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![preedit("しりょう")]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        4,
+        vec![
+            preedit(""),
+            egui::Event::Ime(egui::ImeEvent::Commit("資料".into())),
+            key(egui::Key::Enter),
+        ],
+    );
+    let rename = workspace
+        .inline_rename
+        .as_ref()
+        .expect("the editor stays open");
+    assert_eq!(rename.text, "資料.txt");
+    assert!(!workspace.toolbar_state().dirty);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        5,
+        vec![key(egui::Key::Enter)],
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.inline_rename.is_none());
+    assert_eq!(entry_name(&workspace, 0), "資料.txt");
+}
+
+#[test]
+fn canceling_either_kind_of_ime_candidate_restores_the_selected_name() {
+    for clear in [
+        preedit(""),
+        egui::Event::Ime(egui::ImeEvent::Commit(String::new())),
+    ] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let (mut workspace, _) = editing(&fixture, &context, "notes.txt");
+        native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![preedit("資料")]);
+        native_workspace_frame(&context, &mut workspace, SIZE, 4, vec![clear]);
+        assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "notes.txt");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            SIZE,
+            5,
+            vec![key(egui::Key::Enter)],
+        );
+        finish_job(&mut workspace);
+        assert_eq!(entry_name(&workspace, 0), "notes.txt");
+        assert!(!workspace.toolbar_state().dirty);
+    }
+}
+
+#[test]
+fn canceling_the_next_candidate_keeps_the_preceding_commit_in_the_same_batch() {
+    for clear_in_same_frame in [false, true] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let (mut workspace, _) = editing(&fixture, &context, "notes.txt");
+        native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![preedit("しりょう")]);
+        let mut batch = vec![
+            preedit(""),
+            egui::Event::Ime(egui::ImeEvent::Commit("資料".into())),
+            preedit("いちらん"),
+        ];
+        if clear_in_same_frame {
+            batch.push(preedit(""));
+        }
+        native_workspace_frame(&context, &mut workspace, SIZE, 4, batch);
+        if !clear_in_same_frame {
+            assert_eq!(
+                workspace.inline_rename.as_ref().unwrap().text,
+                "資料いちらん.txt"
+            );
+            native_workspace_frame(&context, &mut workspace, SIZE, 5, vec![preedit("")]);
+        }
+        assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "資料.txt");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            SIZE,
+            6,
+            vec![key(egui::Key::Enter)],
+        );
+        finish_job(&mut workspace);
+        assert_eq!(entry_name(&workspace, 0), "資料.txt");
+    }
+}
+
+#[test]
+fn clicking_in_the_editor_and_pasting_discards_the_pending_candidate() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) = editing(&fixture, &context, "notes.txt");
+    native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![preedit("資料")]);
+    let field = context
+        .read_response(crate::rename::editor_id())
+        .unwrap()
+        .rect;
+    click_workspace(
+        &context,
+        &mut workspace,
+        SIZE,
+        egui::pos2(field.right() - 3.0, field.center().y),
+        egui::PointerButton::Primary,
+        4,
+    );
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "notes.txt");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        7,
+        vec![egui::Event::Paste(".old".into())],
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        8,
+        vec![key(egui::Key::Enter)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "notes.txt.old");
+}
+
+#[test]
+fn deactivating_the_window_restores_the_draft_and_leaves_the_editor_open() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) = editing(&fixture, &context, "manual.txt");
+    native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![preedit("資料")]);
+    let _ = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE)),
+            focused: false,
+            events: vec![egui::Event::WindowFocused(false)],
+            ..Default::default()
+        },
+        |ui| workspace.show(ui),
+    );
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "manual.txt");
+    assert!(!workspace.toolbar_state().dirty);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        5,
+        vec![egui::Event::WindowFocused(true), key(egui::Key::Enter)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "manual.txt");
 }
 
 #[test]
