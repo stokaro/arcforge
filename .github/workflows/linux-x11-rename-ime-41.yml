@@ -27,7 +27,7 @@ jobs:
             libgtk-4-dev libadwaita-1-dev ibus ibus-mozc python3-pyatspi python3-xlib xvfb xauth xdotool \
             openbox imagemagick dbus-x11 libglib2.0-bin
           rustup toolchain install 1.100.1 --profile minimal
-      - name: Probe XIM request delivery after redraw and reset before replacement
+      - name: Probe XIM request delivery after redraw
         shell: bash
         run: |
           set -euo pipefail
@@ -58,29 +58,11 @@ jobs:
           source = path.read_text()
           start = source.index('    pub fn set_ime_allowed(')
           end = source.index('    pub fn is_ime_allowed', start)
-          previous = (
-              '            if allowed == context.is_allowed() {\n'
-              '                return;\n'
-              '            }\n'
-          )
-          additional = (
-              '            if !allowed {\n'
-              '                unsafe {\n'
-              '                    eprintln!("X11 IME probe: reset and unfocus the outgoing XIC");\n'
-              '                    let preedit = (self.xconn.xlib.XmbResetIC)(context.ic);\n'
-              '                    if !preedit.is_null() {\n'
-              '                        (self.xconn.xlib.XFree)(preedit.cast());\n'
-              '                    }\n'
-              '                    (self.xconn.xlib.XUnsetICFocus)(context.ic);\n'
-              '                }\n'
-              '            }\n'
-          )
           portion = source[start:end]
-          if portion.count(previous) != 1:
-              raise RuntimeError('The winit XIM transition does not match')
-          logged = portion.replace(previous, previous + additional)
           marker = '        // Remove context for that window.'
-          logged = logged.replace(
+          if portion.count(marker) != 1:
+              raise RuntimeError('The winit XIM transition does not match')
+          logged = portion.replace(
               marker,
               '        eprintln!("X11 IME probe: replace XIC, allowed={allowed}");\n' + marker,
           )
