@@ -154,9 +154,13 @@ func paintedName(_ name: String, in area: CGRect) -> CGRect? {
         let request = VNRecognizeTextRequest()
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(url: frame).perform([request])
-        guard let hit = request.results?.first(where: {
-            $0.topCandidates(1).first?.string == name
-        }) else { return nil }
+        let hits = request.results ?? []
+        guard let hit = hits.first(where: {
+            $0.topCandidates(1).first?.string.filter { !$0.isWhitespace } == name
+        }) else {
+            report["last_ocr_candidates"] = hits.compactMap { $0.topCandidates(1).first?.string }
+            return nil
+        }
         let box = hit.boundingBox
         return CGRect(x: region.minX + box.minX * region.width,
                       y: region.minY + (1 - box.maxY) * region.height,
@@ -209,7 +213,10 @@ do {
     }
     report["workspace_points"] = values(frame)
     let rows = CGRect(x: frame.minX + 180, y: frame.minY + 92,
-                      width: frame.width - 472, height: 230)
+                      width: frame.width - 472, height: 65)
+    // Keep the parent observation independent of the child lane and avoid
+    // grouping the nearby folder and file labels into one Vision result.
+    let parentFile = CGRect(x: rows.minX, y: frame.minY + 117, width: 190, height: 28)
     _ = try wait("The fixture archive did not open") {
         (attribute(window, "AXTitle") as? String)?.contains(input.lastPathComponent) == true
             ? true : nil
@@ -223,15 +230,15 @@ do {
         return ["name": name, "bounds": bounds(node).map(values) ?? []]
     }
     let folder = try wait("Columns did not show the root folder") { paintedName("Docs", in: rows) }
-    let before = try wait("Columns did not show the root entry") { paintedName("Top.txt", in: rows) }
+    let before = try wait("Columns did not show the root entry") { paintedName("Top.txt", in: parentFile) }
     try capture("01-root-column", frame)
     try click(folder)
     let child = try wait("The child column did not open") { paintedName("Column.txt", in: rows) }
-    let after = try wait("The parent column row disappeared") { paintedName("Top.txt", in: rows) }
+    try capture("02-parent-and-child", frame)
+    let after = try wait("The parent column row disappeared") { paintedName("Top.txt", in: parentFile) }
     report["parent_before"] = values(before)
     report["parent_after"] = values(after)
     report["child"] = values(child)
-    try capture("02-parent-and-child", frame)
     try require(abs(before.minX - after.minX) <= 2, "Opening the child moved the parent column")
     try require(child.minX > after.minX, "The child was not drawn to the right of the parent")
 
