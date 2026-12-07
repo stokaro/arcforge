@@ -7,8 +7,8 @@ use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBackingStoreType, NSButton, NSButtonCell, NSColor,
-    NSControlStateValueOn, NSFont, NSPanel, NSPopUpButton, NSTextField, NSView, NSWindow,
-    NSWindowStyleMask,
+    NSControlStateValueOn, NSFont, NSLineBreakMode, NSPanel, NSPopUpButton, NSTextField, NSView,
+    NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSSize, NSString};
 
@@ -87,6 +87,9 @@ impl ExtractionSheet {
             "",
             rect(VALUE_X, 293.0, VALUE_WIDTH - 92.0, 20.0),
         );
+        if let Some(cell) = parent.cell() {
+            cell.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+        }
         let choose = button(
             &content,
             target,
@@ -221,7 +224,11 @@ impl ExtractionSheet {
         if let Some(selected) = self.scope.itemAtIndex(0) {
             selected.setEnabled(form.selected != 0);
         }
-        set_label(&self.parent, form.parent);
+        if self.parent.stringValue().to_string() != form.parent {
+            let path = NSString::from_str(form.parent);
+            self.parent.setStringValue(&path);
+            self.parent.setToolTip(Some(&path));
+        }
         let placements = [
             format!("Directly in “{}”", form.parent_name),
             "In a New Folder".into(),
@@ -290,6 +297,19 @@ impl ExtractionSheet {
         }
         let parent = self.panel.sheetParent()?;
         Some((self.panel.windowNumber(), parent.windowNumber()))
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_continue(&self, window_number: isize) -> bool {
+        if !self.is_visible()
+            || self.panel.windowNumber() != window_number
+            || !self.accept.isEnabled()
+        {
+            return false;
+        }
+        // SAFETY: The installed action accepts the NSButton sender from AppKit.
+        unsafe { self.accept.performClick(None) };
+        true
     }
 
     #[cfg(feature = "native-capture")]

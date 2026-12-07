@@ -234,6 +234,20 @@ enum Phase {
     Finished,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+enum ExtractionReplay {
+    #[default]
+    Continue,
+    Confirm {
+        options_window: u32,
+    },
+    Confirmed {
+        options_window: u32,
+        alert_window: u32,
+    },
+}
+
 pub(crate) struct Session {
     started: Instant,
     scene_started: Instant,
@@ -254,6 +268,8 @@ pub(crate) struct Session {
     alert_answer: AlertAnswer,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
+    #[cfg(target_os = "macos")]
+    extraction_replay: ExtractionReplay,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
@@ -332,6 +348,8 @@ impl Session {
             alert_answer: AlertAnswer::Button(1),
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
+            #[cfg(target_os = "macos")]
+            extraction_replay: ExtractionReplay::default(),
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
@@ -704,6 +722,39 @@ impl Session {
             Scene::UnselectedRowMenu => matches!(self.unselected_menu_row, Some((_, true))),
             _ => true,
         };
+        #[cfg(target_os = "macos")]
+        if scene == Scene::ExtractConflicts {
+            match self.extraction_replay {
+                ExtractionReplay::Continue => {
+                    if let Some((options_window, parent)) = extraction_form_window_ids
+                        && Some(parent) == native_window_id
+                        && shell.capture_continue_extraction_form(options_window)
+                    {
+                        self.extraction_replay = ExtractionReplay::Confirm { options_window };
+                    }
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                }
+                ExtractionReplay::Confirm { options_window } => {
+                    if let Some(alert) = &alert_sheet
+                        && Some(alert.parent_window_id) == native_window_id
+                        && alert.default_button.as_deref() == Some("Extract")
+                        && workspace
+                            .capture_pending_alert()
+                            .is_some_and(|content| content.question == "Extract archive entries")
+                        && shell.answer_alert_sheet(alert.window_id, 0)
+                    {
+                        self.extraction_replay = ExtractionReplay::Confirmed {
+                            options_window,
+                            alert_window: alert.window_id,
+                        };
+                    }
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                }
+                ExtractionReplay::Confirmed { .. } => {}
+            }
+        }
         let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(_) if !workspace.capture_panes_settled() => {
                 context.request_repaint_after(Duration::from_millis(25));
@@ -1095,6 +1146,18 @@ impl Session {
                     metadata["native_extraction_form"] = json!({
                         "window_id": sheet,
                         "parent_window_id": parent,
+                    });
+                }
+                #[cfg(target_os = "macos")]
+                if scene == Scene::ExtractConflicts
+                    && let ExtractionReplay::Confirmed {
+                        options_window,
+                        alert_window,
+                    } = self.extraction_replay
+                {
+                    metadata["native_extraction_replay"] = json!({
+                        "options_window_id": options_window,
+                        "confirmation_window_id": alert_window,
                     });
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());

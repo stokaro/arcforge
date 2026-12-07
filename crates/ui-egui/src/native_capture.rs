@@ -3818,7 +3818,9 @@ impl ArchiveWorkspace {
             }
         } else {
             match &mut self.extraction.state {
-                ExtractionState::Editing if !self.extraction.recheck => {
+                ExtractionState::Editing
+                    if !self.native_extraction_form_attached && !self.extraction.recheck =>
+                {
                     self.start_extraction(context);
                     self.answer_extraction_metadata(super::NativeAlertAnswer::Action(0), context);
                     return Ok(None);
