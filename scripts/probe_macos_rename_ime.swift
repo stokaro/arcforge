@@ -287,6 +287,10 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     // The freshly enabled input method runs in its own process. Give the
     // session time to finish activating it before the first physical key.
     pause(2)
+    // Select Hiragana explicitly. The source can otherwise use its Romaji mode.
+    // https://support.apple.com/guide/japanese-input-method/jpimf6ffb247/mac
+    press(38, flags: [.maskControl, .maskShift])
+    pause(0.5)
     let pending = try composeKana("initial-composition")
     try capture(output.appendingPathComponent("01-pending-candidate.png"), frame: frame)
     click(try point(waitForElement(ax, named: "other.txt")))
