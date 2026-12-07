@@ -84,6 +84,24 @@ cancellation. [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/47
 [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/47897135403/artifacts/16093563268) ·
 [Fixture source](https://github.com/stokaro/arcforge/blob/63bc010077cde5a3e4e060f329be68911d419b31/scripts/generate_windows_test_archive_fixtures.py)
 
+## Stop on GNOME Wayland
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47898423293)
+used the same `Stop Replay.zip` and clean main revision as the Windows
+replay. On GNOME Shell 46.0 and Mutter 46.2, Ubuntu 24.04.5 ARM64 at 200%,
+Alt+F opened File. The driver clicked Test Archive, then clicked Stop while
+the test was running. AT-SPI supplied the control bounds and XTEST sent the
+pointer input. Both appearances reported cancellation, retained keyboard
+focus and the selected `notes.txt` row, and preserved the original ZIP bytes.
+
+- Light [composed frame](gnome-wayland-arm64/light-canceled-test.png) · [Report](gnome-wayland-arm64/light-replay.json).
+- Dark [composed frame](gnome-wayland-arm64/dark-canceled-test.png) · [Report](gnome-wayland-arm64/dark-replay.json).
+
+The original desktop frames are 3000 × 1940 pixels and include the GNOME
+window caption. [Desktop versions](gnome-wayland-arm64/versions.txt) ·
+[Original GNOME artifact](https://github.com/stokaro/arcforge/actions/runs/47898423293/artifacts/16094664607) ·
+[Replay driver](https://github.com/stokaro/arcforge/blob/4fe1e4938851f649b07bfb1bed7ad4f8a42cd000/scripts/probe_wayland_stop_test.py)
+
 ## Modal regression build
 
 [Native CI run 46929061313](https://github.com/stokaro/arcforge/actions/runs/46929061313)
