@@ -374,6 +374,7 @@ impl ArchiveWorkspace {
             None,
             row.folder
                 .is_some_and(|index| document.folder_has_subfolders(index)),
+            color,
         );
         #[cfg(target_os = "macos")]
         self.track_quick_look_anchor(entry.filter(|_| icon_name.is_some()), icon, ui);

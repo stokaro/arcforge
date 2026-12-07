@@ -22,11 +22,21 @@ pub(crate) fn install_file_icons(
         }
     });
     #[cfg(windows)]
-    workspace.set_file_type_icon_resolver(context, arcforge_platform_windows::file_type_icon);
+    workspace.set_file_type_icon_resolver(context, |extension, pixels| {
+        arcforge_platform_windows::file_type_icon(extension, pixels)
+            .map(arcforge_ui_egui::FileIconArtwork::Color)
+    });
     #[cfg(target_os = "linux")]
     if let Some(helper) = arcforge_ui_egui::gtk_alert::helper() {
         workspace.set_file_type_icon_resolver(context, move |extension, pixels| {
-            arcforge_platform_linux::file_type_icon(&helper, extension, pixels)
+            use arcforge_ui_egui::FileIconArtwork;
+            arcforge_platform_linux::file_type_icon(&helper, extension, pixels).map(|icon| {
+                if icon.symbolic {
+                    FileIconArtwork::ForegroundMask(icon.rgba)
+                } else {
+                    FileIconArtwork::Color(icon.rgba)
+                }
+            })
         });
     }
     #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]

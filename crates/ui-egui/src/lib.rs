@@ -66,7 +66,7 @@ pub use appearance::SystemContrast;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
-pub use file_icons::FileIconSource;
+pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
@@ -1654,7 +1654,7 @@ impl ArchiveWorkspace {
     pub fn set_file_type_icon_resolver(
         &mut self,
         context: &egui::Context,
-        resolve: impl Fn(Option<&str>, u16) -> Option<Vec<u8>> + Send + 'static,
+        resolve: impl Fn(Option<&str>, u16) -> Option<FileIconArtwork> + Send + 'static,
     ) {
         self.file_icons =
             file_icons::FileIcons::start(context, false, move |source, pixels| match source {
@@ -1671,7 +1671,9 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         resolve: impl Fn(FileIconSource<'_>, u16) -> Option<Vec<u8>> + Send + 'static,
     ) {
-        self.file_icons = file_icons::FileIcons::start(context, true, resolve);
+        self.file_icons = file_icons::FileIcons::start(context, true, move |source, pixels| {
+            resolve(source, pixels).map(FileIconArtwork::Color)
+        });
     }
 
     /// Install the platform's scrolling input review. Other hosts use
@@ -7108,6 +7110,7 @@ impl ArchiveWorkspace {
                                             None,
                                             Some(&row.path),
                                             false,
+                                            color,
                                         );
                                     }
                                     let badge_size = egui::vec2(
@@ -7191,6 +7194,7 @@ impl ArchiveWorkspace {
                                         Some(name.as_deref().unwrap_or(&row.label)),
                                         Some(&row.path),
                                         false,
+                                        color,
                                     );
                                 }
                                 FavoritesRowKind::Archive
@@ -8261,6 +8265,7 @@ impl ArchiveWorkspace {
                                         icon_name,
                                         None,
                                         has_subfolders,
+                                        color,
                                     );
                                     #[cfg(target_os = "macos")]
                                     self.track_quick_look_anchor(
@@ -8973,6 +8978,7 @@ impl ArchiveWorkspace {
                         Some(&entry.name.display),
                         None,
                         false,
+                        ui.visuals().text_color(),
                     );
                     let notice = ui.weak("Preview unavailable for this file.");
                     if let Some(error) = image_error {
@@ -11372,10 +11378,11 @@ fn paint_file_type_icon(
     name: Option<&str>,
     path: Option<&Path>,
     has_subfolders: bool,
+    foreground: egui::Color32,
 ) -> bool {
     if icons
         .as_mut()
-        .is_some_and(|icons| icons.paint(ui, rect, name, path, has_subfolders))
+        .is_some_and(|icons| icons.paint(ui, rect, name, path, has_subfolders, foreground))
     {
         return true;
     }

@@ -24,16 +24,20 @@ pub(super) fn run(mut arguments: impl Iterator<Item = String>) -> ExitCode {
     {
         return ExitCode::from(2);
     }
-    let Some(rgba) = load_icon(extension.as_deref(), side) else {
+    let Some((symbolic, rgba)) = load_icon(extension.as_deref(), side) else {
         return ExitCode::from(super::UNAVAILABLE);
     };
-    match std::io::stdout().write_all(&rgba) {
+    let mut output = std::io::stdout().lock();
+    match output
+        .write_all(&[u8::from(symbolic)])
+        .and_then(|()| output.write_all(&rgba))
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::from(super::UNAVAILABLE),
     }
 }
 
-fn load_icon(extension: Option<&str>, side: u16) -> Option<Vec<u8>> {
+fn load_icon(extension: Option<&str>, side: u16) -> Option<(bool, Vec<u8>)> {
     let icon = match extension {
         Some(extension) => gio::content_type_get_icon(&icon_content_type(extension)?),
         None => gio::content_type_get_icon("inode/directory"),
@@ -52,6 +56,9 @@ fn load_icon(extension: Option<&str>, side: u16) -> Option<Vec<u8>> {
         TextDirection::None,
         IconLookupFlags::FORCE_REGULAR,
     );
+    // A theme can offer only symbolic artwork even with FORCE_REGULAR.
+    // Keep that distinction when handing the bitmap to the workspace.
+    let symbolic = artwork.is_symbolic();
     let file = artwork.file()?;
     let pixbuf = if let Some(path) = file.path() {
         Pixbuf::from_file_at_scale(path, size, size, true).ok()?
@@ -61,7 +68,8 @@ fn load_icon(extension: Option<&str>, side: u16) -> Option<Vec<u8>> {
     } else {
         return None;
     };
-    to_premultiplied_rgba(&pixbuf, usize::from(side))
+    let rgba = to_premultiplied_rgba(&pixbuf, usize::from(side), symbolic)?;
+    Some((symbolic, rgba))
 }
 
 fn icon_content_type(extension: &str) -> Option<gtk::glib::GString> {
@@ -72,7 +80,7 @@ fn icon_content_type(extension: &str) -> Option<gtk::glib::GString> {
     (!gio::content_type_is_unknown(&content_type)).then_some(content_type)
 }
 
-fn to_premultiplied_rgba(pixbuf: &Pixbuf, side: usize) -> Option<Vec<u8>> {
+fn to_premultiplied_rgba(pixbuf: &Pixbuf, side: usize, symbolic: bool) -> Option<Vec<u8>> {
     let width = usize::try_from(pixbuf.width()).ok()?;
     let height = usize::try_from(pixbuf.height()).ok()?;
     if width > side || height > side {
@@ -95,10 +103,15 @@ fn to_premultiplied_rgba(pixbuf: &Pixbuf, side: usize) -> Option<Vec<u8>> {
             .zip(dest.as_chunks_mut::<4>().0)
         {
             let alpha = src.get(3).copied().unwrap_or(255);
-            for (dst, src) in dest[..3].iter_mut().zip(src) {
-                *dst = ((u16::from(*src) * u16::from(alpha) + 127) / 255) as u8;
+            if symbolic {
+                // A white alpha mask takes the workspace's actual foreground.
+                dest.fill(alpha);
+            } else {
+                for (dst, src) in dest[..3].iter_mut().zip(src) {
+                    *dst = ((u16::from(*src) * u16::from(alpha) + 127) / 255) as u8;
+                }
+                dest[3] = alpha;
             }
-            dest[3] = alpha;
         }
     }
     Some(rgba)
@@ -118,8 +131,17 @@ mod tests {
     fn a_non_square_theme_icon_keeps_its_aspect_and_premultiplies_alpha() {
         let pixels = gtk::glib::Bytes::from_static(&[200, 80, 20, 128, 40, 50, 60, 255]);
         let icon = Pixbuf::from_bytes(&pixels, gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 2, 1, 8);
-        let rgba = to_premultiplied_rgba(&icon, 4).unwrap();
+        let rgba = to_premultiplied_rgba(&icon, 4, false).unwrap();
         assert_eq!(&rgba[20..28], &[100, 40, 10, 128, 40, 50, 60, 255]);
+        assert!(rgba[..20].iter().chain(&rgba[28..]).all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn symbolic_artwork_preserves_coverage_as_a_white_mask() {
+        let pixels = gtk::glib::Bytes::from_static(&[0, 0, 0, 128, 0, 0, 0, 255]);
+        let icon = Pixbuf::from_bytes(&pixels, gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 2, 1, 8);
+        let rgba = to_premultiplied_rgba(&icon, 4, true).unwrap();
+        assert_eq!(&rgba[20..28], &[128, 128, 128, 128, 255, 255, 255, 255]);
         assert!(rgba[..20].iter().chain(&rgba[28..]).all(|byte| *byte == 0));
     }
 }
