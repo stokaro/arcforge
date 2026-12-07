@@ -62,7 +62,7 @@ for appearance in light dark; do
     scheme=default
     if [[ $appearance == dark ]]; then scheme=prefer-dark; fi
     gsettings set org.gnome.desktop.interface color-scheme "$scheme"
-    /usr/bin/python3 -B "$root/scripts/probe_wayland_portable_cleanup.py" \
+    /usr/bin/python3 -B "$root/scripts/${ARCFORGE_WAYLAND_REPLAY:-probe_wayland_portable_cleanup.py}" \
         "$app" "$output/$appearance" "$source" "$appearance" 2 || result=1
 done
 exit "$result"

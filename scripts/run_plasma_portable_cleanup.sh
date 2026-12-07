@@ -74,4 +74,4 @@ gdbus wait --session --timeout 25 org.kde.plasmashell
 gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
     --method org.freedesktop.DBus.GetConnectionUnixProcessID org.kde.plasmashell > "$output/plasma-owner.txt"
 export ARCFORGE_PROBE_DESKTOP="Plasma Wayland"
-/usr/bin/python3 -B "$root/scripts/probe_wayland_portable_cleanup.py" "$app" "$output/replay" "$source" "$appearance" 1
+/usr/bin/python3 -B "$root/scripts/${ARCFORGE_WAYLAND_REPLAY:-probe_wayland_portable_cleanup.py}" "$app" "$output/replay" "$source" "$appearance" 1
