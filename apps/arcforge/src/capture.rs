@@ -510,7 +510,7 @@ impl Session {
             {
                 self.finish(
                     Err(format!(
-                        "native capture exceeded the {scope} limit of {} seconds while the last scene's alert closed",
+                        "native capture exceeded the {scope} limit of {} seconds while closing after the last scene",
                         limit.as_secs()
                     )),
                     context,
@@ -606,8 +606,8 @@ impl Session {
                     self.current_scene.set(self.scene_index);
                     if self.scene_index == Scene::ALL.len() {
                         // The last scene's panel or alert is answered as
-                        // usual; the run ends once the workspace has
-                        // handled the answer.
+                        // usual; then the workspace runs its normal
+                        // window-close cleanup.
                         self.phase = Phase::Closing;
                         self.panel_to_cancel = self.panel_window_id.take();
                         self.alert_to_cancel = self.alert_window_id.take();

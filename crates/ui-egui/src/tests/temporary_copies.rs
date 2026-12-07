@@ -1247,8 +1247,8 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
     assert!(ended.is_dir());
     *answer.lock().unwrap() = Some(recovery_answer);
 
-    // The run ends once the alert is answered and the ended session is
-    // gone, whoever deleted it.
+    // The capture handles the answer and waits for normal window-close
+    // cleanup before reporting a completed run.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !workspace
         .finish_native_capture()
@@ -1275,10 +1275,6 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
         *asked.lock().unwrap(),
         [question.question.clone(), recovery.question.clone()]
     );
-    // Quitting now removes the restored copy without a question.
-    assert!(workspace.hold_window_close());
-    settle(&mut workspace, &context);
     assert!(workspace.temporary.exit_done());
-    assert!(!changed.exists());
-    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert!(!changed.exists(), "capture exit releases the restored copy");
 }

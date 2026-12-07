@@ -1706,15 +1706,20 @@ impl ArchiveWorkspace {
             .flatten()
     }
 
-    /// After the last scene: wait for its alert to close and undo what the
-    /// capture did for it, as the start of another scene does. `Ok(false)`
-    /// waits; an error says what the alert left or what could not be
-    /// undone.
+    /// Finish the last scene, then wait for the ordinary window-close path.
+    /// The capture can close its viewport once the workspace has released
+    /// its temporary copies.
     pub fn finish_native_capture(&mut self) -> Result<bool, String> {
         arcforge_core::archive::memory::capture_memory::set(None);
         self.release_search_hold();
         self.cancel_preparation_hold();
-        self.capture_temporary_closed(None)
+        if !self.capture_temporary_closed(None)? {
+            return Ok(false);
+        }
+        // A programmatic viewport close skips the workspace's close-request
+        // event. Release the copies before closing, including restored files
+        // whose change times need a content check.
+        Ok(!self.hold_window_close())
     }
 
     /// Drive selection through the same commands used by the visible workspace.
