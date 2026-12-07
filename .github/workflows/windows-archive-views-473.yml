@@ -78,6 +78,10 @@ jobs:
           name = 'arcforge-0.1.0-dev-' + os.environ['TARGET']
           shutil.copyfile(dist / (name + '.evidence.json'), output / 'package-evidence.json')
           PY
+      - name: Prepare enough physical pixels for the scaled compact window
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'archive-views'
+          ./scripts/probe_windows_archive_views_display_mode.ps1 -Report (Join-Path $out 'display-mode.json')
       - name: Set Windows Display Settings to 125 percent
         shell: powershell
         run: |
@@ -115,6 +119,14 @@ jobs:
           .\scripts\probe_windows_archive_views_scale.ps1 -Percent 100 -Report $restored
           if ((Get-Content -LiteralPath $restored -Raw | ConvertFrom-Json).after_dpi -ne 96) {
               throw 'Windows did not restore the original 100 percent scale.'
+          }
+      - name: Restore the original Windows display mode
+        if: always()
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'archive-views'
+          $report = Join-Path $out 'display-mode.json'
+          if (Test-Path -LiteralPath $report) {
+              ./scripts/probe_windows_archive_views_display_mode.ps1 -Restore -Report $report
           }
       - name: Remove the CI-only Mesa driver
         if: always()
