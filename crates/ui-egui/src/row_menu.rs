@@ -50,9 +50,10 @@ pub(super) fn native_choice_button(
             None,
         );
     });
+    let width = width.min(ui.available_width());
     let button = ui.add_sized(
         egui::vec2(width, ui.spacing().interact_size.y),
-        egui::Button::new(value).right_text(disclosure),
+        egui::Button::new(value).truncate().right_text(disclosure),
     );
     button.widget_info(|| {
         egui::WidgetInfo::labeled(
