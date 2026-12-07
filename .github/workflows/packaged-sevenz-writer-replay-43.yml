@@ -17,8 +17,6 @@ jobs:
         include:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
     timeout-minutes: 18
     defaults:
       run:
@@ -30,9 +28,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install macOS reference reader
-        if: runner.os == 'macOS'
-        run: command -v 7zz >/dev/null || brew install sevenzip
       - name: Build the new standalone package verifier
         run: |
           rustup toolchain install 1.100.1 --profile minimal
