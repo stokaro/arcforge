@@ -1,4 +1,4 @@
-# Observe General Settings on an isolated Win32 desktop.
+# Exercise Files row actions on an isolated Win32 desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
@@ -166,7 +166,7 @@ public static class ArchiveMenuDesktop
                 string item = PopupLabel(menu, position);
                 if (!String.Equals(item, label, StringComparison.OrdinalIgnoreCase)) continue;
                 uint flags = GetMenuState(menu, position, 0x400);
-                if (flags == uint.MaxValue || (highlighted && (flags & 0x80) == 0)) continue;
+                if (flags == uint.MaxValue || (flags & 3) != 0 || (highlighted && (flags & 0x80) == 0)) continue;
                 if (!GetMenuItemRect(hwnd, menu, position, out NativeRect rect)) continue;
                 match = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
                 return false;
@@ -320,14 +320,14 @@ public static class ArchiveMenuDesktop
         finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
     }
 
-    public static void ClickWorkspace(IntPtr owner, int x, int y)
+    public static void ClickWorkspace(IntPtr owner, int x, int y, bool secondary)
     {
         Move(owner, x, y);
         if (GetForegroundWindow() != owner || WindowFromPoint(new NativePoint(x, y)) != owner)
             throw new InvalidOperationException("The app control is not under the pointer.");
-        mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(secondary ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero);
         try { Thread.Sleep(35); }
-        finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
+        finally { mouse_event(secondary ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero); }
     }
 
     public static void Scroll(IntPtr owner, int x, int y, int delta)
@@ -438,13 +438,13 @@ function Visible-Control(
     }
 }
 
-function Click-Visible([IntPtr]$Window, $Control) {
+function Click-Visible([IntPtr]$Window, $Control, [switch]$Secondary) {
     $bounds = $Control.Current.BoundingRectangle
     if ($bounds.IsEmpty -or $bounds.Width -lt 2 -or $bounds.Height -lt 2) {
         throw "$($Control.Current.Name) has no visible hit target."
     }
     [ArchiveMenuDesktop]::ClickWorkspace($Window, [int]($bounds.Left + $bounds.Width / 2),
-        [int]($bounds.Top + $bounds.Height / 2))
+        [int]($bounds.Top + $bounds.Height / 2), $Secondary.IsPresent)
 }
 
 function Capture-Window([IntPtr]$Window, [string]$Name) {
@@ -455,8 +455,23 @@ function Capture-Window([IntPtr]$Window, [string]$Name) {
 [ArchiveMenuDesktop]::SetNativeScale()
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
-$settings = @{ appearance = 'light'; window = @{ width = 900; height = 660 } }
-$settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
+$target = [IO.Path]::GetDirectoryName($Archive)
+$fixtureRoot = [IO.Path]::GetDirectoryName($target)
+$pinnedLabel = 'Replay files'
+$targetLabel = [IO.Path]::GetFileName($target)
+$newSibling = 'Refreshed.zip'
+$siblingPath = Join-Path $target $newSibling
+$pathHex = [Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes($fixtureRoot)).ToLowerInvariant()
+$settings = @{
+    appearance = 'light'
+    window = @{ width = 900; height = 660 }
+    pane_sizes = @{ favorites = 205; inspector = 275 }
+    favorite_places = @(@{
+        label = $pinnedLabel
+        path = @{ encoding = 'windows-wide-le-hex'; value = $pathHex }
+    })
+}
+$settings | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
 $originalName = [IO.Path]::GetFileName($Archive)
 $originalStem = [IO.Path]::GetFileNameWithoutExtension($Archive)
 $newName = 'Renamed Archive.zip'
@@ -472,21 +487,33 @@ $workspace = [IntPtr]::Zero
 $renameLabel = 'Rename archive'
 $entry = 'KeepMarker.txt'
 $row = [System.Windows.Automation.ControlType]::DataItem
-$automation = [System.Windows.Automation.AutomationElement]
+$listItem = [System.Windows.Automation.ControlType]::ListItem
+
+function Files-Row([string]$Name) {
+    Visible-Control $workspace $Name $listItem
+}
+
+function Invoke-FilesRowCommand([string]$RowName, [string]$Label, [string]$Frame) {
+    $rowControl = Wait-For "visible Files row: $RowName" { Files-Row $RowName }
+    Click-Visible $workspace $rowControl -Secondary
+    $menuItem = Wait-For "enabled native Files action: $Label" {
+        [ArchiveMenuDesktop]::PopupItem($process.Id, $Label, $false)
+    }
+    $itemX = $menuItem.Left + [int]($menuItem.Width / 2)
+    [ArchiveMenuDesktop]::Move($workspace, $itemX, $menuItem.Top - 2)
+    [ArchiveMenuDesktop]::Move($workspace, $itemX, $menuItem.Top + [int]($menuItem.Height / 2))
+    $null = Wait-For "highlighted native Files action: $Label" {
+        [ArchiveMenuDesktop]::PopupItem($process.Id, $Label, $true)
+    }
+    if ($Frame) {
+        [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $menuItem,
+            (Join-Path $Output "$Frame.png"))
+    }
+    [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, $Label)
+}
 
 function Open-NativeRename {
-    [ArchiveMenuDesktop]::Key($workspace, 0x46, 0x12)
-    $item = Wait-For 'enabled Rename archive in the native File menu' {
-        [ArchiveMenuDesktop]::PopupItem($process.Id, $renameLabel, $false)
-    }
-    $itemX = $item.Left + [int]($item.Width / 2)
-    # A keyboard-opened popup can appear under the stationary pointer left by the preceding click.
-    [ArchiveMenuDesktop]::Move($workspace, $itemX, $item.Top - 2)
-    [ArchiveMenuDesktop]::Move($workspace, $itemX, $item.Top + [int]($item.Height / 2))
-    $null = Wait-For 'the pointer highlights Rename archive' {
-        [ArchiveMenuDesktop]::PopupItem($process.Id, $renameLabel, $true)
-    }
-    [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, $renameLabel)
+    Invoke-FilesRowCommand $originalName $renameLabel ''
     Wait-For 'the focused, owned Rename file picker' {
         $active = [ArchiveMenuDesktop]::GetForegroundWindow()
         $title = "Rename $([char]0x201c)$originalName$([char]0x201d)"
@@ -512,9 +539,38 @@ try {
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
 
+    $report.stage = 'refresh'
+    $pinned = Wait-For 'the synthetic pinned root' { Files-Row $pinnedLabel }
+    $targetRow = Files-Row $targetLabel
+    if (-not $targetRow) {
+        Click-Visible $workspace $pinned
+        $targetRow = Wait-For 'the nested directory row' { Files-Row $targetLabel }
+    }
+    if (-not (Files-Row $originalName)) {
+        Click-Visible $workspace $targetRow
+        $null = Wait-For 'the initially indexed archive' { Files-Row $originalName }
+    }
+    Click-Visible $workspace (Files-Row $targetLabel)
+    $null = Wait-For 'that the collapsed directory hides its original archive' { -not (Files-Row $originalName) }
+    if (Test-Path -LiteralPath $siblingPath) { throw 'The refreshed fixture must start vacant.' }
+    Copy-Item -LiteralPath $Archive -Destination $siblingPath
+    Click-Visible $workspace (Files-Row $targetLabel)
+    $null = Wait-For 'the original archive after reopening the cached folder' { Files-Row $originalName }
+    if (Files-Row $newSibling) { throw 'The sibling was already discovered before manual Refresh.' }
+    Capture-Window $workspace '01-cached-files'
+    Invoke-FilesRowCommand $targetLabel 'Refresh folder' '02-native-refresh-menu'
+    $null = Wait-For 'the new sibling after the explicit native Refresh Folder action' { Files-Row $newSibling }
+    if ([ArchiveMenuDesktop]::Find($process.Id, "$originalName - ArcForge") -ne $workspace -or
+        (Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash -or
+        (Get-FileHash -LiteralPath $siblingPath).Hash -cne $fixtureHash) {
+        throw 'Refresh changed the open workspace or synthetic ZIP bytes.'
+    }
+    Capture-Window $workspace '03-refreshed-files'
+    $report.steps.native_row_refresh_observed_new_archive = $true
+
     $report.stage = 'cancel'
     $dialog = Open-NativeRename
-    Capture-Window $dialog '01-native-rename-picker'
+    Capture-Window $dialog '04-native-rename-picker'
     [ArchiveMenuDesktop]::Key($dialog, 0x1B, 0)
     $null = Wait-For 'the original archive after Escape' {
         [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
@@ -523,7 +579,7 @@ try {
     if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash -or (Test-Path -LiteralPath $destination)) {
         throw 'Cancel changed the synthetic archive or destination.'
     }
-    Capture-Window $workspace '02-canceled-rename'
+    Capture-Window $workspace '05-canceled-rename'
     $report.steps.cancel_preserved_path_and_focus = $true
 
     $report.stage = 'rename'
@@ -536,7 +592,7 @@ try {
     $null = Wait-For 'the exact new name in the native chooser' {
         [ArchiveMenuDesktop]::FocusedSaveFileName($dialog) -ceq $newName
     }
-    Capture-Window $dialog '03-new-archive-name'
+    Capture-Window $dialog '06-new-archive-name'
     [ArchiveMenuDesktop]::Key($dialog, 0x0D, 0)
     $null = Wait-For 'the renamed archive reopens in the same archive workspace' {
         (Test-Path -LiteralPath $destination -PathType Leaf) -and -not (Test-Path -LiteralPath $Archive) -and
@@ -544,10 +600,11 @@ try {
             [ArchiveMenuDesktop]::Find($process.Id, "$newName - ArcForge") -eq $workspace -and
             (Find-Control $workspace $entry $row)
     }
-    if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash) {
+    if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash -or
+        (Get-FileHash -LiteralPath $siblingPath).Hash -cne $fixtureHash) {
         throw 'The renamed ZIP bytes differ from the original.'
     }
-    Capture-Window $workspace '04-renamed-archive'
+    Capture-Window $workspace '07-renamed-archive'
     $report.steps.renamed_on_same_surface = $true
     $report.steps.archive_bytes_unchanged = $true
     $report.status = 'passed'

@@ -1,8 +1,8 @@
-name: Verify native archive Rename on Windows
+name: Verify native Files row actions on Windows
 
 on:
   push:
-    branches: [probe/windows-archive-rename-473]
+    branches: [probe/windows-files-row-473]
 
 permissions:
   contents: read
@@ -62,11 +62,13 @@ jobs:
           Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $capture 'debug')
       - name: Prepare the CI-only Mesa capture driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Replay native archive Rename and cancellation
+      - name: Replay native Files row refresh and archive rename
         run: |
           $application = Join-Path $PWD "target/$env:TARGET/debug/arcforge.exe"
-          $archive = Join-Path $env:RUNNER_TEMP 'Rename Source.zip'
-          $output = Join-Path $env:RUNNER_TEMP 'archive-rename'
+          $fixture = Join-Path $env:GITHUB_WORKSPACE 'file-probe-fixtures/Refresh target'
+          $null = New-Item -ItemType Directory -Path $fixture -Force
+          $archive = Join-Path $fixture 'Rename Source.zip'
+          $output = Join-Path $env:RUNNER_TEMP 'files-row-replay'
           @'
           import sys
           from zipfile import ZipFile
@@ -80,13 +82,14 @@ jobs:
           if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
               Write-Output $desktopLog
               Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18 -ErrorAction Continue
-              throw 'The native Windows Rename replay did not pass.'
+              throw 'The native Windows Files row replay did not pass.'
           }
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
           if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
+              -not $report.steps.native_row_refresh_observed_new_archive -or
               -not $report.steps.cancel_preserved_path_and_focus -or
               -not $report.steps.renamed_on_same_surface -or -not $report.steps.archive_bytes_unchanged) {
-              throw 'Native Rename evidence is incomplete.'
+              throw 'Native Files row action evidence is incomplete.'
           }
       - name: Remove the CI-only Mesa driver
         if: always()
@@ -94,9 +97,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-${{ matrix.arch }}-archive-rename
+          name: windows-${{ matrix.arch }}-files-row
           path: |
-            ${{ runner.temp }}/archive-rename/**/*.png
-            ${{ runner.temp }}/archive-rename/**/replay.json
-            ${{ runner.temp }}/archive-rename/**/*.log
+            ${{ runner.temp }}/files-row-replay/**/*.png
+            ${{ runner.temp }}/files-row-replay/**/replay.json
+            ${{ runner.temp }}/files-row-replay/**/*.log
           retention-days: 7
