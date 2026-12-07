@@ -149,7 +149,8 @@ def run():
             for program in desktop:
                 if not program.name.startswith(("xdg-desktop-portal-gtk", "xdg-desktop-portal-kde")):
                     continue
-                dialog = showing(program, heading, "dialog") or showing(program, heading, "frame")
+                dialog = (showing(program, heading, "file chooser") or
+                          showing(program, heading, "dialog") or showing(program, heading, "frame"))
                 if dialog and (dialog.getState().contains(pyatspi.STATE_ACTIVE) or
                                any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(dialog))):
                     return program.name, dialog
@@ -158,7 +159,7 @@ def run():
         def focused_filename(dialog, expected=None):
             for node in walk(dialog):
                 try:
-                    if node.getRoleName() not in ("entry", "text"):
+                    if node.getRoleName() not in ("entry", "text", "combo box"):
                         continue
                     state = node.getState()
                     if not all(state.contains(flag) for flag in (
@@ -192,12 +193,19 @@ def run():
             click_control(command)
             name, dialog = wait("the focused system Add Files picker", lambda: chooser("Add Files"))
             report["open_portal"] = name
-            key("ctrl+l")
-            wait("an editable chooser location field", lambda: focused_filename(dialog))
+            if name == "xdg-desktop-portal-kde":
+                field = wait("the KDE Name field", lambda: showing(dialog, "Name:", "combo box"))
+                if not field.queryComponent().grabFocus():
+                    key("alt+n")
+                input_scope = field
+            else:
+                key("ctrl+l")
+                input_scope = dialog
+            wait("an editable chooser location field", lambda: focused_filename(input_scope))
             key("ctrl+a")
             subprocess.run(["xdotool", "type", "--clearmodifiers", "--", str(source)],
                            check=True, timeout=5)
-            wait("the exact input path in the chooser", lambda: focused_filename(dialog, str(source)))
+            wait("the exact input path in the chooser", lambda: focused_filename(input_scope, str(source)))
             key("Return")
             return wait("the owned review of the collision and replacement metadata", lambda: review(
                 "Add and Replace", ("Archive folder · Archive root", "0 added, 1 replaced",
