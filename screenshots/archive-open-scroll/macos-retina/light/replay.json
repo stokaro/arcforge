@@ -1,0 +1,55 @@
+{
+  "appearance": "light",
+  "backing_scale": 2,
+  "display_dimensions": [
+    1480,
+    960
+  ],
+  "fixtures_unchanged": true,
+  "frames": {
+    "01-original.png": {
+      "pixels": [
+        1800,
+        1320
+      ],
+      "sha256": "946282dbf5ae2d2450a447f673e2df6858b04deb2a8252ac64c1e24b50b84212"
+    },
+    "02-after-cancel.png": {
+      "pixels": [
+        1800,
+        1320
+      ],
+      "sha256": "d8ad79f2f7721a8ccd5a8e33efdb7908b38817e5f2f3f3de99de7d119c02a632"
+    },
+    "03-replacement.png": {
+      "pixels": [
+        1800,
+        1320
+      ],
+      "sha256": "7dcff36acd7936168659488b80194dc09f647e5c45b00181562178fb4d0492fc"
+    },
+    "04-replacement-preview.png": {
+      "pixels": [
+        1560,
+        1144
+      ],
+      "sha256": "9559f2d6d068e276d422b8c2c8a93d275e5338e43ee998286a656be6ac9a7f4c"
+    }
+  },
+  "initial_row_y": 160.5,
+  "os": "Version 26.7.2 (Build 25G332)",
+  "replacement_preview_checked": true,
+  "row_after_cancel": 94,
+  "row_after_open": 0,
+  "row_before_cancel": 94,
+  "row_y_after_cancel": 145,
+  "row_y_after_open": 160.5,
+  "row_y_before_cancel": 145,
+  "selection_and_preview_retained_after_cancel": true,
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "status": "passed",
+  "window_dimensions": [
+    900,
+    660
+  ]
+}

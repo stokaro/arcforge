@@ -23,6 +23,17 @@ The [#329 native matrix](https://github.com/stokaro/arcforge/actions/runs/467697
 - **Settings and filename review.** `Command-,` opens the retained AppKit Settings panel. Filename fallback is a document-scoped draft. Review compares old and proposed paths before Apply and discards the draft on document change. Reset and command availability are Settings-owned sheets. Filename interpretation and staged UTF-8 conversion share reviewed scope, collisions, diagnostics and the archive-specific remembered choice. Retain `NSTextView` editing and sheet focus on cancel. [Settings](../../../../crates/platform-macos/src/macos/settings.rs) · [Filename sheet](../../../../crates/platform-macos/src/macos/filename_review.rs) · [Filename review gallery](../../../../screenshots/macos-filename-review/README.md)
 - **Native file handling and document lifecycle.** Open, Save and destination panels are native. Open With uses Launch Services associations and system application icons. Verified bytes go to a temporary copy for the external application. Staged edits, source conflicts and pending extraction stay actionable. A nonblocking preview must not insert the idle status bar and move a row under a double-click. Save, Discard and Cancel preserve the transactional document workflow. [Open file evidence](../../../../screenshots/zip-file-open/README.md) · [Lifecycle evidence](../../../../screenshots/zip-document-lifecycle/README.md) · [Archive contract](../../../../docs/zip-browser.md)
 
+
+## Packaged document replacement
+
+On hosted macOS 26.7.2 at measured Retina 2×, both appearances of the clean
+`77c4f90f` package preserved the scrolled Outline, selected entry, and exact
+Preview text when the owned Open panel was canceled. After replacing the
+archive in the same window, the first row returned to its original position,
+Archive Info replaced the old preview, and keyboard navigation opened a
+Preview with the new bytes. Escape returned focus to the archive after both
+Preview sessions. [Native frames and results](../../../../screenshots/archive-open-scroll/README.md#macos-retina-with-a-selected-file)
+
 ## Limits of this evidence
 
 - The committed galleries record fixtures, revisions, sessions, and capture coverage. Current local tests cover workspace behavior, including the portable preview-opener click. Current macOS composition, active/inactive rendering, toolbar autosave, physical mouse navigation, and every capture scenario need replay after changes affecting them.
