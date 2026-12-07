@@ -1,4 +1,4 @@
-# Rename the open archive on Wayland
+# Rename the open archive on native desktops
 
 A clean package built from `2c57d9c6ebb686ae73f7a8b612accb85abf8bd34`
 opened the system Save chooser through **File → Rename Archive** in each replay.
@@ -10,7 +10,7 @@ The ZIP's bytes and its `KeepMarker.txt` row survived the rename.
 The fixture was a fresh synthetic `Rename Source.zip` with a single text
 entry. Each replay used an isolated portable profile and a vacant destination.
 These are original composed desktop frames including the system chooser or
-the workspace's window decorations. The 1180 × 680 logical-point workspace
+the workspace's window decorations. On Wayland the 1180 × 680 logical-point workspace
 was used at both display scales. On GNOME the GTK portal chooser stayed light
 in both application appearances. Plasma's KDE portal chooser followed the
 desktop appearance.
@@ -20,9 +20,22 @@ desktop appearance.
 | GNOME Shell 46.0, Ubuntu 24.04.5 ARM64 | 200%, 3000 × 1940 px | [Chooser](gnome/light/01-rename-picker.png) · [Renamed archive](gnome/light/04-renamed-archive.png) · [Report](gnome/light/replay.json) | [Chooser](gnome/dark/01-rename-picker.png) · [Renamed archive](gnome/dark/04-renamed-archive.png) · [Report](gnome/dark/replay.json) | [Run](https://github.com/stokaro/arcforge/actions/runs/47945596562) · [Scenario](https://github.com/stokaro/arcforge/blob/83e7637f49c273076818f4c4de9e3d3b82398456/scripts/probe_wayland_archive_rename.py) |
 | Plasma 6.6.7, Ubuntu 26.04.1 x64 | 100%, 1600 × 1000 px | [Chooser](plasma/light/01-rename-picker.png) · [Renamed archive](plasma/light/04-renamed-archive.png) · [Report](plasma/light/replay.json) | [Chooser](plasma/dark/01-rename-picker.png) · [Renamed archive](plasma/dark/04-renamed-archive.png) · [Report](plasma/dark/replay.json) | [Run](https://github.com/stokaro/arcforge/actions/runs/47946819558) · [Scenario](https://github.com/stokaro/arcforge/blob/65aa63e0421f32e8f411c68863f50f6a89f40cc3/scripts/probe_wayland_archive_rename.py) |
 
-Windows x64 and ARM64 opened the foreground native chooser and returned focus
-to the original workspace on Escape. The replay confirmed that cancellation
-retained the original ZIP and left the target vacant. The second opening
-reached the chooser, where Windows reported the focused file-name editor as a
-pane with no UI Automation ValuePattern. A successful rename through that
-editor still needs verification on Windows. [Windows replay](https://github.com/stokaro/arcforge/actions/runs/47947880550)
+## Windows
+
+Both Windows replays used the same packaged source in Light at 96 DPI.
+ArcForge owned the native Save chooser. The filename editor proposed
+`Rename Source` with the extension hidden. The replay confirmed focus return
+and source preservation after Escape. It then typed the new filename in the
+focused native editor, checked the exact text, confirmed, and verified the
+byte-identical ZIP in the original window. The chooser frames are 611 × 473 px.
+The workspace including native window decorations is 902 × 661 px.
+
+| Desktop | Chooser and result | Replay report |
+| --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Filename typed](windows/x64/03-new-archive-name.png) · [Renamed archive](windows/x64/04-renamed-archive.png) | [Report](windows/x64/replay.json) |
+| Windows 11 ARM64, build 26200 | [Filename typed](windows/arm64/03-new-archive-name.png) · [Renamed archive](windows/arm64/04-renamed-archive.png) | [Report](windows/arm64/replay.json) |
+
+The Windows probe sends real keyboard events after verifying the focused
+editor's current text. The Common Item Dialog exposes that editor as a focused
+UI Automation pane without a ValuePattern. [Run](https://github.com/stokaro/arcforge/actions/runs/47948255851)
+· [Scenario](https://github.com/stokaro/arcforge/blob/ed5a5747de99e78437a9f102496c965438104922/scripts/check_windows_general_settings.ps1)

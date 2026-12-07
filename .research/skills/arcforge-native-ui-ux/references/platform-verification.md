@@ -157,9 +157,9 @@ account for the 51 original rows with the current Windows, GNOME, and Plasma
 menu paths and recovery actions. The [command catalog](../../../../screenshots/general-settings/README.md#scrollable-command-catalog-on-native-desktops)
 has its own scrollable window on those desktops. The Windows and Linux captures
 track the menu focus and verify the last command and return to the archive.
-The [Wayland archive rename replay](../../../../screenshots/archive-file-relocation/README.md)
-checks the existing native File menu path, Escape, and a confirmed rename on
-the same workspace in both appearances.
+The [archive rename replays](../../../../screenshots/archive-file-relocation/README.md)
+check the native File menu path, Escape, and a confirmed rename in the same
+workspace on Windows x64, Windows ARM64, GNOME, and Plasma.
 Physical Retina pane motion remains assigned to #478. The desktop input checks
 verify row gestures on macOS and Windows. [Native pointer replays](../../../../screenshots/archive-context-menu/README.md#macos-right-click-and-drag-replay)
 
