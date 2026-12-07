@@ -260,9 +260,17 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
         _ = try waitForRename(ax) { $0 == "notes.txt" }
     }
 
-    func composeKana() throws -> String {
+    func composeKana(_ turn: String) throws -> String {
+        let active = currentSource().flatMap(sourceID) ?? "none"
+        print("\(turn) input source: \(active)")
+        try require(active == selectedID, "Japanese Romaji input is required during \(turn)")
         for key in [40, 0, 45, 0] { press(CGKeyCode(key)) }
-        return try waitForRename(ax) { $0 == "かな.txt" }
+        do {
+            return try waitForRename(ax) { $0 == "かな.txt" }
+        } catch {
+            try? capture(output.appendingPathComponent("unexpected-\(turn).png"), frame: frame)
+            throw ProbeError(description: "\(turn): \(error)")
+        }
     }
 
     try openNameEditor()
@@ -276,7 +284,10 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     try require(currentSource().flatMap(sourceID) == selectedID,
                 "Japanese Romaji source did not activate (TIS status \(selectionStatus), current \(currentSource().flatMap(sourceID) ?? "none"))")
 
-    let pending = try composeKana()
+    // The freshly enabled input method runs in its own process. Give the
+    // session time to finish activating it before the first physical key.
+    pause(2)
+    let pending = try composeKana("initial-composition")
     try capture(output.appendingPathComponent("01-pending-candidate.png"), frame: frame)
     click(try point(waitForElement(ax, named: "other.txt")))
     _ = try waitForElement(ax, named: "notes.txt")
@@ -285,7 +296,7 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     try capture(output.appendingPathComponent("02-click-away.png"), frame: frame)
 
     try openNameEditor()
-    _ = try composeKana()
+    _ = try composeKana("next-composition")
     press(36)
     let committed = try waitForRename(ax) { $0 == pending }
     try capture(output.appendingPathComponent("03-confirmed-candidate.png"), frame: frame)
