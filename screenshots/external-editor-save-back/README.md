@@ -28,12 +28,11 @@ macOS uses Metal with AppKit. Linux uses Glow with Openbox on Xvfb and the
 bundled GTK helper. The Linux observer verifies the owned dialog and its
 default action, then activates **Update Archive** with Alt+U.
 
-The Windows [x64](https://github.com/stokaro/arcforge/actions/runs/47721566334/job/146310532779)
-and [ARM64](https://github.com/stokaro/arcforge/actions/runs/47721566334/job/146310532770)
-captures used merge checkout `2b6dee1547cf9eb899e3da0558298dbd41d51bbe` with
-tree `94fe0cec503d1445e41467e58c2678ade5c73509`, the tree merged in #604.
-The Windows artifact includes the TaskDialog as a native frame and the
-archive views as client-area captures.
+Windows [x64](https://github.com/stokaro/arcforge/actions/runs/47727241911/job/146328466768)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/47727241911/job/146328466767)
+use the same #606 checkout with the Glow renderer and an owned Win32
+TaskDialog. The Windows artifacts include the TaskDialog as a native frame
+and the archive views as client-area captures.
 
 ## Reproduce
 
