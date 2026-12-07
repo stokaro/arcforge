@@ -19,6 +19,26 @@ with the pinned Rust toolchain and opened a synthetic `FilesDemo.zip`.
 [Workflow and fixture](https://github.com/stokaro/arcforge/blob/b2bc07611feddce96ba44560f42b64b794cee8ba/.github/workflows/macos-166-control-evidence.yml) ·
 [Hosted replay](https://github.com/stokaro/arcforge/actions/runs/47826826758)
 
+## Windows 11 x64
+
+Open the synthetic `WindowsMenuReplay.zip` and choose View > Appearance.
+The Win32 submenu contains Use system setting, Light, and Dark and marks
+Light. The popup and submenu belong to the ArcForge process. The archive
+remains unchanged after Escape.
+
+| State | Original capture |
+| --- | --- |
+| Win32 View popup opened from the integrated title bar | [260 × 429 menu window](windows/02-view.png) |
+| Win32 Appearance submenu | [196 × 72 menu window](windows/03-appearance-submenu.png) |
+
+Windows build 26100 ran at 96 DPI in light appearance. The hosted replay
+built application source `fd43991e`. The integrated title bar uses Win32
+popups, and its visible menu headings are rendered by ArcForge. The same
+workflow separately verifies the standard top-level Win32 menu adapter.
+[Replay report](windows/replay.json) ·
+[Workflow and fixture](https://github.com/stokaro/arcforge/blob/8fdd3d01c815d1cd00cb41c2b455d723ac05219a/.github/workflows/windows-166-menu-host.yml) ·
+[Hosted comparison](https://github.com/stokaro/arcforge/actions/runs/47830363469)
+
 ## Linux Openbox X11
 
 Open the synthetic `checksum-demo.zip`. Alt+V opens View. Move to
