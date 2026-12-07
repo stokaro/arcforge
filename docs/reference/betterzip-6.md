@@ -781,14 +781,15 @@ hidden. Ctrl+F or Edit > Search archive opens an independent search row. Its
 Close search button clears the active filter and hides the row. Hiding or
 showing the command strip preserves the open search and its query.
 [Close search captures](../../screenshots/close-archive-search/README.md)
-The workspace's existing renderer supplies the Settings content because the
-current Windows and Linux shells expose no native preferences page. The OS
-provides the secondary window frame. Mac toolbar customization stays with AppKit.
-The [toolbar settings captures](../../screenshots/toolbar-settings/README.md)
-record customization, restart, and reset on Windows 11 ARM64, Windows Server
-2025 x64, Openbox X11, Mutter Wayland, and Plasma Wayland. On both Windows
-targets, UI Automation exposes the secondary window without its content
-controls. [Accessibility qualification](https://github.com/stokaro/arcforge/issues/41)
+Windows Settings uses an owned Win32 dialog with General and Toolbar tabs.
+The Windows x64 replay shows reorder, visibility, labels, and reset on the
+compact dialog. UI Automation exposes its controls as panes. The command
+list has no accessible item children in that replay. [Native Settings captures](../../screenshots/windows-native-settings/README.md)
+
+Linux uses the workspace renderer inside its separate Settings window.
+AppKit owns macOS toolbar customization. Earlier replays record customization,
+restart, and reset on both Windows architectures, Openbox X11, Mutter
+Wayland, and Plasma Wayland. [Toolbar settings captures](../../screenshots/toolbar-settings/README.md)
 The [toolbar visibility captures](../../screenshots/toolbar-visibility/README.md)
 record the empty workspace, a restart with the strip hidden, and search before
 and after restoring it. In Plasma Wayland, a toolbar action chosen by mouse
