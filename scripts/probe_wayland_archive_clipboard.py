@@ -95,7 +95,9 @@ def run():
             assert width > 0 and height > 0, control.name
             point = (round((origin[0] + (x + width / 2) / unit) * SCALE),
                      round((origin[1] + (y + height / 2) / unit) * SCALE))
-            mouse("mousemove", *point)
+            report["pointer_target"] = {"name": control.name, "screen": point}
+            # Nested Mutter can miss an outer XTEST motion while it owns the pointer.
+            mouse("mousemove", 5, 150, "sleep", 0.2, "mousemove", *point)
 
             def pointer_here():
                 position = pointer_position(trace, initial["surface"])
