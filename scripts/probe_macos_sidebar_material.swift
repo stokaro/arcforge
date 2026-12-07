@@ -166,12 +166,19 @@ do {
     func focusBackdrop() throws {
         let owner = AXUIElementCreateApplication(backdrop.processIdentifier)
         AXUIElementSetMessagingTimeout(owner, 0.7)
-        let control = try wait("The backdrop did not expose its activation window") {
+        let controlWindow = try wait("The backdrop did not expose its activation window") {
             let windows = attribute(owner, "AXWindows") as? [AXUIElement] ?? []
-            return windows.first { attribute($0, "AXTitle") as? String == "Material control" }.flatMap(bounds)
+            return windows.first { attribute($0, "AXTitle") as? String == "Material control" }
         }
-        try require(display.contains(control) && !frame.intersects(control),
-                    "The activation window must stay outside the ArcForge capture")
+        var location = CGPoint(x: display.maxX - 185, y: display.minY + 120)
+        try require(AXUIElementSetAttributeValue(controlWindow, "AXPosition" as CFString,
+                                                AXValueCreate(.cgPoint, &location)!) == .success,
+                    "Could not move the activation window onto the Retina display")
+        let control = try wait("The activation window must stay outside the ArcForge capture") {
+            guard let actual = bounds(controlWindow) else { return nil as CGRect? }
+            report["activation_window_points"] = [actual.minX, actual.minY, actual.width, actual.height]
+            return display.contains(actual) && !frame.intersects(actual) ? actual : nil
+        }
         let point = CGPoint(x: control.midX, y: control.midY)
         CGWarpMouseCursorPosition(point)
         for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
