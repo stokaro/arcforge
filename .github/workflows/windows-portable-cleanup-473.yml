@@ -1,0 +1,111 @@
+name: Verify Portable Cleanup on Windows
+
+on:
+  push:
+    branches: [probe/windows-portable-cleanup-473]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SOURCE: 77c4f90f68252c473c5475193300f390337344fa
+  PACKAGE_RUN: 47843362081
+
+jobs:
+  win32:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    env:
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch the exact source-bound package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          for ($attempt = 0; $attempt -lt 36; $attempt++) {
+              gh run download $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+              if ($LASTEXITCODE -eq 0) { break }
+              Start-Sleep -Seconds 15
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $dist "$bundle.zip"))) {
+              throw "Could not fetch the $env:TARGET package."
+          }
+      - name: Verify the exact clean product package
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          $zip = Join-Path $dist "$bundle.zip"
+          $record = Get-Content -Raw -LiteralPath (Join-Path $dist "$bundle.evidence.json") | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $record.archive_sha256 -or
+              $record.build.source_commit -ne $env:SOURCE -or $record.build.source_dirty -or
+              $record.build.target -ne $env:TARGET) {
+              throw 'The downloaded package differs from the clean pinned build.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $capture = Join-Path $PWD "target/$env:TARGET"
+          $null = New-Item -ItemType Directory -Force -Path $capture
+          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $capture 'debug')
+      - name: Prepare the CI-only Mesa capture driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Prepare the portable cleanup ZIP fixture
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, struct
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo
+
+          fixture = Path(os.environ['RUNNER_TEMP']) / 'Portable Review.zip'
+          sidecar = struct.pack('>II16xHIII', 0x00051607, 0x00020000, 1, 2, 38, 4) + b'fork'
+          with ZipFile(fixture, 'x') as archive:
+              for name, body in [('notes.txt', b'document bytes'), ('.DS_Store', b'ordinary user file'),
+                                 ('__MACOSX/', b''), ('__MACOSX/._notes.txt', sidecar)]:
+                  archive.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), body)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              env.write(f'ARCFORGE_PORTABLE_FIXTURE={fixture}\n')
+          PY
+      - name: Replay File and its owned Portable Cleanup task dialog
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'portable-cleanup'
+          $application = Join-Path $PWD "target/$env:TARGET/debug/arcforge.exe"
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_portable_cleanup_desktop.ps1 -Application $application -Output $output
+          $result = $LASTEXITCODE
+          $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+              Write-Output $desktopLog
+              Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18
+              throw 'The native Windows Portable Cleanup replay did not pass.'
+          }
+          $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
+          if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
+              -not $report.steps.escape_restored_archive_focus -or
+              -not $report.steps.staging_is_undoable -or -not $report.steps.source_unchanged) {
+              throw 'Portable Cleanup evidence is incomplete.'
+          }
+      - name: Remove the CI-only Mesa driver
+        if: always()
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-${{ matrix.arch }}-portable-cleanup
+          path: |
+            ${{ runner.temp }}/portable-cleanup/**/*.png
+            ${{ runner.temp }}/portable-cleanup/**/replay.json
+            ${{ runner.temp }}/portable-cleanup/*.log
+          retention-days: 7
