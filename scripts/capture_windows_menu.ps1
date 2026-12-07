@@ -103,6 +103,7 @@ namespace ArcForge.Capture
         public uint Dpi;
         public string[] Items;
         public bool[] Enabled;
+        public double[][] ItemBounds;
         public string Mode;
         public string Occluder;
         public MenuCaptureResult OpenWith;
@@ -257,7 +258,7 @@ namespace ArcForge.Capture
 
         /// Item names and states, top to bottom. Separators are not menu
         /// items in UI Automation.
-        private static void Items(IntPtr window, uint appProcessId, out string[] names, out bool[] enabled)
+        private static void Items(IntPtr window, uint appProcessId, out string[] names, out bool[] enabled, out double[][] itemBounds)
         {
             var found = new List<KeyValuePair<double, AutomationElement>>();
             foreach (AutomationElement item in AutomationElement.FromHandle(window).FindAll(
@@ -271,6 +272,10 @@ namespace ArcForge.Capture
             found.Sort((left, right) => left.Key.CompareTo(right.Key));
             names = found.ConvertAll(item => item.Value.Current.Name).ToArray();
             enabled = found.ConvertAll(item => item.Value.Current.IsEnabled).ToArray();
+            itemBounds = found.ConvertAll(item => {
+                var rect = item.Value.Current.BoundingRectangle;
+                return new[] { rect.X, rect.Y, rect.Width, rect.Height };
+            }).ToArray();
             if (names.Length == 0)
                 throw new InvalidOperationException("UI Automation reports no menu items.");
         }
@@ -421,7 +426,7 @@ namespace ArcForge.Capture
         {
             string[] items;
             bool[] enabled;
-            Items(menu, appProcessId, out items, out enabled);
+            Items(menu, appProcessId, out items, out enabled, out double[][] itemBounds);
             if (DwmFlush() != 0 || !IsWindow(menu) || !Bounds(menu).Same(bounds))
                 throw new InvalidOperationException("The menu did not remain settled for capture.");
             string occluder = Obscured(menu, bounds);
@@ -463,7 +468,7 @@ namespace ArcForge.Capture
             return new MenuCaptureResult {
                 WindowId = unchecked((ulong)menu.ToInt64()), ProcessId = WindowProcess(menu),
                 X = bounds.Left, Y = bounds.Top, Width = bounds.Width, Height = bounds.Height,
-                Dpi = dpi, Items = items, Enabled = enabled,
+                Dpi = dpi, Items = items, Enabled = enabled, ItemBounds = itemBounds,
                 Mode = fromScreen ? "desktop-copy" : "print-window", Occluder = occluder
             };
         }
@@ -489,6 +494,7 @@ namespace ArcForge.Capture
         menu_backend = 'TrackPopupMenuEx'
         menu_items = $Captured.Items
         menu_items_enabled = $Captured.Enabled
+        menu_item_bounds = $Captured.ItemBounds
         item_inspection = 'UI Automation (ControlType.MenuItem Name, IsEnabled)'
         window_id = $Captured.WindowId
         process_id = $Captured.ProcessId

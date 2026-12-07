@@ -46,6 +46,9 @@ public static class PreviewDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int size);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)] struct NativePoint { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(NativePoint point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
@@ -156,6 +159,16 @@ public static class PreviewDesktop
         Thread.Sleep(125);
     }
 
+    public static void ClickPopup(IntPtr hwnd, IntPtr popup, int x, int y)
+    {
+        Move(hwnd, x, y);
+        if (GetForegroundWindow() != hwnd || GetAncestor(WindowFromPoint(new NativePoint { X = x, Y = y }), 2) != popup)
+            throw new InvalidOperationException("The selected point no longer belongs to the observed native View menu.");
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(60);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    }
+
     public static void Click(IntPtr hwnd, int x, int y)
     {
         Move(hwnd, x, y);
@@ -232,7 +245,6 @@ $report = [ordered]@{
     stages = @(); controls = @(); views = [ordered]@{}; reason = $null
 }
 $row = [System.Windows.Automation.ControlType]::DataItem
-$menuItem = [System.Windows.Automation.ControlType]::MenuItem
 $report['measurements'] = [ordered]@{}
 $report['menus'] = @()
 $settingsPath = Join-Path $portable 'settings.json'
@@ -255,18 +267,22 @@ function Set-LargeIcons([bool]$Large, [double]$Pitch, [string]$Scene) {
     if ($menu.status -ne 'captured' -or -not $menu.ownership_verified -or $menu.app_process_id -ne $process.Id) {
         throw 'The captured menu does not belong to ArcForge.'
     }
-    $commandName = @($menu.menu_items | Where-Object { $_ -ieq 'Large list icons' })
-    if ($commandName.Count -ne 1) { throw 'The native View menu does not expose Large list icons.' }
-    $handle = [IntPtr][long]$menu.window_id
-    $command = Wait-For 'Large list icons in the owned View popup' { Find-Control $handle $commandName[0] $menuItem }
-    if ($command.Current.ProcessId -ne $process.Id -or $command.Current.IsOffscreen -or -not $command.Current.IsEnabled) {
-        throw 'Large list icons is not an enabled visible command of the archive window.'
+    $commandIndex = -1
+    for ($index = 0; $index -lt $menu.menu_items.Count; $index++) {
+        if ($menu.menu_items[$index] -ieq 'Large list icons') { $commandIndex = $index; break }
     }
-    $bounds = $command.Current.BoundingRectangle
-    if ($bounds.IsEmpty) { throw 'Large list icons has no visible menu item rectangle.' }
+    if ($commandIndex -lt 0 -or -not $menu.menu_items_enabled[$commandIndex] -or $menu.capture_mode -ne 'desktop-copy') {
+        throw 'The verified and unobstructed native View menu does not expose an enabled Large list icons item.'
+    }
+    $bounds = @($menu.menu_item_bounds[$commandIndex])
+    if ($bounds.Count -ne 4 -or $bounds[2] -le 0 -or $bounds[3] -le 0) {
+        throw 'Large list icons has no visible menu item rectangle.'
+    }
     $report.menus += @{ name = $Scene; window_class = $menu.window_class; ownership_verified = $true
-                        display_name = $commandName[0]; dpi = $menu.dpi; capture_mode = $menu.capture_mode }
-    [PreviewDesktop]::Click($workspace, [int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + $bounds.Height / 2))
+                        display_name = $menu.menu_items[$commandIndex]; item_bounds = $bounds
+                        dpi = $menu.dpi; capture_mode = $menu.capture_mode }
+    [PreviewDesktop]::ClickPopup($workspace, [IntPtr][long]$menu.window_id,
+        [int]($bounds[0] + $bounds[2] / 2), [int]($bounds[1] + $bounds[3] / 2))
     $null = Wait-For "persisted large list icons setting $Large" {
         $current = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json -AsHashtable
         $current.Contains('large_list_icons') -and $current['large_list_icons'] -eq $Large
