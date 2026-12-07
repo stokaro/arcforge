@@ -22,5 +22,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Read a 7z from the verified Mac package using Windows libarchive
+      - name: Read a 7z from the verified Mac package using the installed 7-Zip
         run: python scripts/probe_windows_sevenz_reader.py
