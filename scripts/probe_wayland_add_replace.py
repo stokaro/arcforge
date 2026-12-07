@@ -5,7 +5,7 @@ import os
 import platform
 import subprocess
 from datetime import datetime, timezone
-from struct import pack
+from struct import pack, unpack_from
 from zipfile import ZipFile, ZipInfo
 
 import pyatspi
@@ -43,6 +43,20 @@ def create_fixture(archive_path, input_path):
     os.utime(input_path, (SOURCE_TIME, SOURCE_TIME))
 
 
+def check_timestamp_extra(extra):
+    offset = 0
+    timestamp = None
+    while offset < len(extra):
+        tag, size = unpack_from("<HH", extra, offset)
+        start = offset + 4
+        offset = start + size
+        assert offset <= len(extra) and tag != 0x7875
+        if tag == 0x5455:
+            assert size >= 5 and extra[start] & 1
+            timestamp = unpack_from("<I", extra, start + 1)[0]
+    assert timestamp == SOURCE_TIME
+
+
 def verify_copy(original, destination):
     with ZipFile(original) as before, ZipFile(destination) as after:
         assert after.testzip() is None
@@ -53,6 +67,13 @@ def verify_copy(original, destination):
         assert entry.comment == before.getinfo(ENTRY).comment
         assert entry.create_system == 0 and entry.external_attr == 0x21
         assert int(datetime(*entry.date_time, tzinfo=timezone.utc).timestamp()) == SOURCE_TIME
+        check_timestamp_extra(entry.extra)
+        with destination.open("rb") as copy:
+            copy.seek(entry.header_offset)
+            header = copy.read(30)
+            name_size, extra_size = unpack_from("<HH", header, 26)
+            assert copy.read(name_size) == ENTRY.encode()
+            check_timestamp_extra(copy.read(extra_size))
 
 
 def native_frame(scene):
@@ -128,26 +149,31 @@ def run():
             for program in desktop:
                 if not program.name.startswith(("xdg-desktop-portal-gtk", "xdg-desktop-portal-kde")):
                     continue
-                if showing(program, heading):
-                    return program
+                dialog = showing(program, heading, "dialog") or showing(program, heading, "frame")
+                if dialog and (dialog.getState().contains(pyatspi.STATE_ACTIVE) or
+                               any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(dialog))):
+                    return program.name, dialog
             return None
 
-        def focused_filename(program, expected):
-            for node in walk(program):
+        def focused_filename(dialog, expected=None):
+            for node in walk(dialog):
                 try:
                     if node.getRoleName() not in ("entry", "text"):
                         continue
                     state = node.getState()
-                    if not state.contains(pyatspi.STATE_FOCUSED):
+                    if not all(state.contains(flag) for flag in (
+                            pyatspi.STATE_FOCUSED, pyatspi.STATE_SHOWING, pyatspi.STATE_EDITABLE)):
                         continue
                     value = node.queryText()
-                    if value.getText(0, value.characterCount) == expected:
+                    if expected is None or value.getText(0, value.characterCount) == expected:
                         return node
                 except (GLib.Error, LookupError, RuntimeError, NotImplementedError):
                     continue
             return None
 
         def review(heading, text, label):
+            if focused():
+                return None
             pids = {active_helper(app, helper) for helper in ("arcforge-alert-gtk", "arcforge-alert-kde")}
             for program in desktop:
                 if program.get_process_id() not in pids or not showing(program, heading):
@@ -164,12 +190,14 @@ def run():
                  and node.getRoleName() == "menu item" and node.getState().contains(pyatspi.STATE_SHOWING)
                  and node.getState().contains(pyatspi.STATE_ENABLED)), None))
             click_control(command)
-            program = wait("the system Add Files picker", lambda: chooser("Add Files"))
-            report["open_portal"] = program.name
+            name, dialog = wait("the focused system Add Files picker", lambda: chooser("Add Files"))
+            report["open_portal"] = name
             key("ctrl+l")
+            wait("an editable chooser location field", lambda: focused_filename(dialog))
+            key("ctrl+a")
             subprocess.run(["xdotool", "type", "--clearmodifiers", "--", str(source)],
                            check=True, timeout=5)
-            wait("the exact input path in the chooser", lambda: focused_filename(program, str(source)))
+            wait("the exact input path in the chooser", lambda: focused_filename(dialog, str(source)))
             key("Return")
             return wait("the owned review of the collision and replacement metadata", lambda: review(
                 "Add and Replace", ("Archive folder · Archive root", "0 added, 1 replaced",
@@ -194,23 +222,21 @@ def run():
         report["replacement_undo_redo"] = True
 
         key("ctrl+shift+s")
-        program = wait("the system Save ZIP As dialog", lambda: chooser("Save ZIP As"))
-        wait("the suggested destination filename", lambda: focused_filename(program, DESTINATION))
-        report["save_portal"] = program.name
+        name, dialog = wait("the focused system Save ZIP As dialog", lambda: chooser("Save ZIP As"))
+        wait("the suggested destination filename", lambda: focused_filename(dialog, DESTINATION))
+        report["save_portal"] = name
         native_frame("04-save-as")
         key("Return")
 
         def saved():
             return destination.is_file() and focused() and workspace()[0] == f"{DESTINATION} — ArcForge"
 
-        ready = wait("the staged replacement Save Copy review or reopened archive", lambda:
-                     review("Save this ZIP copy?", (f"Destination\n{destination}", ENTRY), "Save Copy") or
-                     ("saved" if saved() else None))
-        if ready != "saved":
-            assert not destination.exists()
-            native_frame("05-save-copy-review")
-            activate(ready)
-            wait("the verified copy reopens on the original surface", saved)
+        accept = wait("the staged replacement Save Copy review", lambda:
+                      review("Save this ZIP copy?", (f"Destination\n{destination}", ENTRY), "Save Copy"))
+        assert not destination.exists()
+        native_frame("05-save-copy-review")
+        activate(accept)
+        wait("the verified copy reopens on the original surface", saved)
         verify_copy(fixture, destination)
         assert fixture.read_bytes() == original and source.read_bytes() == NEW_BODY
         capture(OUTPUT, "06-saved")
