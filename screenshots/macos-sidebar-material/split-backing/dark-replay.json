@@ -1,0 +1,127 @@
+{
+  "activation_window_points" : [
+    -185,
+    120,
+    130,
+    102
+  ],
+  "appearance" : "dark",
+  "backing_scale" : 2,
+  "largest_edge_median_delta" : {
+    "bottom" : 52.989150018990031,
+    "left" : 52.989150018990031,
+    "right" : 47.851941883563995,
+    "top" : 52.989150018990031
+  },
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "sampled_luma" : {
+    "dark-active" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 46.640050113201141,
+      "files-bottom-edge" : 35.910611450672143,
+      "files-left-edge" : 37.291381359100342,
+      "files-top-edge" : 38.65988552570343,
+      "inspector" : 46.640050113201141
+    },
+    "dark-inactive" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 47.93543100357055,
+      "files-bottom-edge" : 40.016633123159409,
+      "files-left-edge" : 40.016633123159409,
+      "files-top-edge" : 40.016633123159409,
+      "inspector" : 47.93543100357055
+    },
+    "dark-native-control" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 46.640050113201141
+    },
+    "dark-native-control-inactive" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 47.93543100357055
+    },
+    "dark-native-control-reactivated" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 46.640050113201141
+    },
+    "dark-reactivated" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 46.640050113201141,
+      "files-bottom-edge" : 35.910611450672143,
+      "files-left-edge" : 37.291381359100342,
+      "files-top-edge" : 38.65988552570343,
+      "inspector" : 46.640050113201141
+    },
+    "files-hidden" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 40.016633123159409,
+      "files-bottom-edge" : 40.016633123159409,
+      "files-left-edge" : 40.016633123159409,
+      "files-top-edge" : 58.234719578504553,
+      "inspector" : 46.640050113201141
+    },
+    "files-restored" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 46.640050113201141,
+      "files-bottom-edge" : 35.910611450672143,
+      "files-left-edge" : 37.291381359100342,
+      "files-top-edge" : 38.65988552570343,
+      "inspector" : 46.640050113201141
+    },
+    "inspector-hidden" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 46.640050113201141,
+      "files-bottom-edge" : 35.910611450672143,
+      "files-left-edge" : 37.291381359100342,
+      "files-top-edge" : 38.65988552570343,
+      "inspector" : 40.016633123159409
+    },
+    "inspector-restored" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 46.640050113201141,
+      "files-bottom-edge" : 35.910611450672143,
+      "files-left-edge" : 37.291381359100342,
+      "files-top-edge" : 38.65988552570343,
+      "inspector" : 46.640050113201141
+    },
+    "light-active" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 243.04178327322003,
+      "files" : 94.491991996765137,
+      "files-bottom-edge" : 51.76895409822464,
+      "files-left-edge" : 47.93543100357055,
+      "files-top-edge" : 41.362125724554062,
+      "inspector" : 94.491991996765137
+    },
+    "light-inactive" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 243.04178327322003,
+      "files" : 47.93543100357055,
+      "files-bottom-edge" : 40.016633123159409,
+      "files-left-edge" : 40.016633123159409,
+      "files-top-edge" : 40.016633123159409,
+      "inspector" : 47.93543100357055
+    },
+    "light-native-control" : {
+      "backdrop" : 243.04178327322003,
+      "sidebar" : 94.491991996765137
+    },
+    "light-native-control-inactive" : {
+      "backdrop" : 243.04178327322003,
+      "sidebar" : 47.93543100357055
+    }
+  },
+  "source_commit" : "7c0beade2165f6e060bbab6b42fd01c419e0b7fc",
+  "status" : "passed",
+  "window_points" : [
+    900,
+    660
+  ],
+  "workspace_checks_passed" : true
+}

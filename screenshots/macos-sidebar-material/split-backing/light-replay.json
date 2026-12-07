@@ -1,0 +1,127 @@
+{
+  "activation_window_points" : [
+    -185,
+    120,
+    130,
+    102
+  ],
+  "appearance" : "light",
+  "backing_scale" : 2,
+  "largest_edge_median_delta" : {
+    "bottom" : 17.923314713001275,
+    "left" : 17.434592498123635,
+    "right" : 17.434592498123635,
+    "top" : 17.434592498123635
+  },
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "sampled_luma" : {
+    "dark-active" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 210.18759101629257,
+      "files-bottom-edge" : 227.62218351441621,
+      "files-left-edge" : 234.96584862470627,
+      "files-top-edge" : 246.2484464049339,
+      "inspector" : 210.18759101629257
+    },
+    "dark-inactive" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 233.34023505449295,
+      "files-bottom-edge" : 254.99998912954331,
+      "files-left-edge" : 254.99998912954331,
+      "files-top-edge" : 254.99998912954331,
+      "inspector" : 233.34023505449295
+    },
+    "dark-native-control" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 210.18759101629257
+    },
+    "dark-native-control-inactive" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 233.34023505449295
+    },
+    "dark-native-control-reactivated" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 210.18759101629257
+    },
+    "dark-reactivated" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 210.18759101629257,
+      "files-bottom-edge" : 236.58793598413467,
+      "files-left-edge" : 241.43343597650528,
+      "files-top-edge" : 248.64484967279432,
+      "inspector" : 210.18759101629257
+    },
+    "files-hidden" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 254.99998912954331,
+      "files-bottom-edge" : 254.99998912954331,
+      "files-left-edge" : 254.99998912954331,
+      "files-top-edge" : 254.99998912954331,
+      "inspector" : 210.18759101629257
+    },
+    "files-restored" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 210.18759101629257,
+      "files-bottom-edge" : 227.62218351441621,
+      "files-left-edge" : 234.96584862470627,
+      "files-top-edge" : 246.2484464049339,
+      "inspector" : 210.18759101629257
+    },
+    "inspector-hidden" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 210.18759101629257,
+      "files-bottom-edge" : 227.62218351441621,
+      "files-left-edge" : 234.96584862470627,
+      "files-top-edge" : 246.2484464049339,
+      "inspector" : 254.99998912954331
+    },
+    "inspector-restored" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 33.109903335571289,
+      "files" : 210.18759101629257,
+      "files-bottom-edge" : 227.62218351441621,
+      "files-left-edge" : 234.96584862470627,
+      "files-top-edge" : 246.2484464049339,
+      "inspector" : 210.18759101629257
+    },
+    "light-active" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 243.04178327322003,
+      "files" : 227.62218351441621,
+      "files-bottom-edge" : 243.04178327322003,
+      "files-left-edge" : 246.2484464049339,
+      "files-top-edge" : 250.23841470479965,
+      "inspector" : 227.62218351441621
+    },
+    "light-inactive" : {
+      "archive" : 254.99998912954331,
+      "backdrop" : 243.04178327322003,
+      "files" : 233.34023505449295,
+      "files-bottom-edge" : 254.99998912954331,
+      "files-left-edge" : 254.99998912954331,
+      "files-top-edge" : 254.99998912954331,
+      "inspector" : 233.34023505449295
+    },
+    "light-native-control" : {
+      "backdrop" : 243.04178327322003,
+      "sidebar" : 227.62218351441621
+    },
+    "light-native-control-inactive" : {
+      "backdrop" : 243.04178327322003,
+      "sidebar" : 233.34023505449295
+    }
+  },
+  "source_commit" : "7c0beade2165f6e060bbab6b42fd01c419e0b7fc",
+  "status" : "passed",
+  "window_points" : [
+    900,
+    660
+  ],
+  "workspace_checks_passed" : true
+}

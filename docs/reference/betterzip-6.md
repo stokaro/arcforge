@@ -821,6 +821,12 @@ motion. Hosted replays measure the archive and native pane edges in the
 same composed frames and verify focus in Settings and detached Preview.
 [Persistent Metal replay](../../screenshots/macos-transactional-workspace/persistent-metal/README.md)
 
+On macOS 26 the native split view paints the system window background under
+the pane effects. The window surface stays clear for behind-window blending.
+The inset around Files keeps the ordinary window backing, and Files and
+Inspector retain their active and inactive material. [Retina material and edge
+replay](../../screenshots/macos-sidebar-material/README.md#system-background-in-the-native-split-view)
+
 The Windows and Linux dividers collapse when pulled below their minimum.
 Pulling the same held divider back past that threshold reopens the pane and
 resumes resizing. Files and Inspector use 160 and 280 logical-point minimums,

@@ -63,3 +63,41 @@ The latter reproduces the clear-window ArcForge values above, including the
 1.30-point difference on the dim backdrop. The clear window still exposed
 an edge around the inset Files sidebar. Neither experiment has been adopted.
 [Same-appearance AppKit control](https://github.com/stokaro/arcforge/actions/runs/47864720211)
+
+## System background in the native split view
+
+On macOS 26 the Files sidebar sits inside the window frame. ArcForge
+keeps `NSWindow.backgroundColor` clear for live pane material and paints
+`NSColor.windowBackgroundColor()` in the native split view to fill the inset.
+[AppKit behind-window blending](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow)
+
+The test package at `7c0beade2165f6e060bbab6b42fd01c419e0b7fc` has the same
+product sources, dependency inputs, and assets as the change at `3494e8c0`.
+It replays the empty 900 × 660 pt workspace on hosted macOS 26.7.2 ARM64 at
+measured 2× Retina, with an independent bright or dim AppKit window behind it.
+The 1800 × 1320 pixel images are original composed window regions.
+
+| Appearance | ArcForge with the split backing | Largest median luma change across the straight edge strips |
+| --- | --- | ---: |
+| Light | [Dim backdrop](split-backing/01-light-with-dim-backdrop.png) | 17.92 |
+| Dark | [Bright backdrop](split-backing/02-dark-with-bright-backdrop.png) | 52.99 |
+
+The edge sweep reads each straight row or column separately and excludes the
+rounded outer corners. With clear backing alone, the Files inset had rows and
+columns that changed by about 200 luma points between the two backdrops. Over
+the split view's background, the smaller changes include the active sidebar
+shadow. With the window inactive, the sampled Files inset pixels matched the
+archive background. The active, inactive, and reactivated samples inside
+both panes matched the plain AppKit effect in each appearance.
+
+Command-B hid and reopened Files, and Command-I hid and reopened Inspector.
+The archive filled the previous pane area and each pane returned to its
+measured active tint after reopening. [Files hidden](split-backing/03-files-hidden.png) ·
+[Files restored](split-backing/04-files-restored.png)
+
+The initial run collected the complete product and control samples before
+its constant-edge assertion rejected the variable shadow. The final replay
+sweeps the straight edges, exercises both panes, and checks the actual
+focused window before comparing each state. Both appearances passed.
+[Final native run](https://github.com/stokaro/arcforge/actions/runs/47890324533) ·
+[Light report](split-backing/light-replay.json) · [Dark report](split-backing/dark-replay.json)
