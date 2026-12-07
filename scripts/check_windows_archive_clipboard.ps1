@@ -466,8 +466,8 @@ function Prepare-Group([int]$ShortKey, [string]$Verb) {
 function Select-Destination {
     Click-Control (Wait-For 'the destination folder' { Archive-Row $folder })
     $null = Wait-For 'the selected destination folder' {
-        (Find-Control $workspace '1 selected') -and -not (Row-Selected $sources[0]) -and
-            -not (Row-Selected $sources[1])
+        (Find-Control $workspace '1 selected') -and (Row-Selected $folder) -and
+            -not (Row-Selected $sources[0]) -and -not (Row-Selected $sources[1])
     }
 }
 
@@ -477,6 +477,23 @@ function Original-Paths {
 
 function Moved-Paths {
     (Archive-Row $moved[0]) -and (Archive-Row $moved[1])
+}
+
+function No-Original-Paths {
+    -not (Archive-Row $sources[0]) -and -not (Archive-Row $sources[1])
+}
+
+function No-Moved-Paths {
+    -not (Archive-Row $moved[0]) -and -not (Archive-Row $moved[1])
+}
+
+function Search-Edit {
+    $editable = [System.Windows.Automation.ControlType]::Edit
+    $control = $automation::FocusedElement
+    if ($control -and $control.Current.ProcessId -eq $process.Id -and
+        $control.Current.ControlType -eq $editable -and $control.Current.HelpText -eq 'Search archive') {
+        return $control
+    }
 }
 
 try {
@@ -497,10 +514,13 @@ try {
     $report.stage = 'search-focus'
     Prepare-Group 0x58 'Cut'
     [ArchiveMenuDesktop]::Key($workspace, 0x46, 0x11)
-    $null = Wait-For 'the archive search editor' { Find-Control $workspace 'Close search' }
+    $searchEdit = Wait-For 'the focused archive search editor' { Search-Edit }
+    $expectedSearch = ((Get-Clipboard -Raw) -split '\r?\n') -join ' '
     [ArchiveMenuDesktop]::Key($workspace, 0x56, 0x11)
-    $null = Wait-For 'a filtered but unstaged archive' {
-        (Workspace-Ready $title) -and
+    $null = Wait-For 'the exact search value in the filtered but unstaged archive' {
+        $pattern = $searchEdit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $report.observed_search_text = $pattern.Current.Value
+        ($pattern.Current.Value -ceq $expectedSearch) -and (Workspace-Ready $title) -and
             (Find-Control $workspace '0 visible rows · 3 archive entries · Search active') -and
             (Find-Control $workspace '2 selected') -and -not (Find-Control $workspace $moveCount)
     }
@@ -534,15 +554,16 @@ try {
         (Workspace-Ready "*$title") -and (Find-Control $workspace $moveCount)
     }
     [ArchiveMenuDesktop]::Key($workspace, 0x31, 0x11)
-    $null = Wait-For 'both moved full paths' { (Moved-Paths) -and -not (Original-Paths) }
+    $null = Wait-For 'both moved full paths' { (Moved-Paths) -and (No-Original-Paths) }
     [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '04-group-moved.png'))
     [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
     $null = Wait-For 'one Undo returns both original paths' {
-        (Workspace-Ready $title) -and (Original-Paths) -and -not (Moved-Paths)
+        (Workspace-Ready $title) -and (Original-Paths) -and (No-Moved-Paths)
     }
     [ArchiveMenuDesktop]::Key($workspace, 0x59, 0x11)
     $null = Wait-For 'one Redo returns both moved paths' {
-        (Workspace-Ready "*$title") -and (Moved-Paths) -and (Find-Control $workspace $moveCount)
+        (Workspace-Ready "*$title") -and (Moved-Paths) -and (No-Original-Paths) -and
+            (Find-Control $workspace $moveCount)
     }
     [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
     $null = Wait-For 'clean archive before copy' { (Workspace-Ready $title) -and (Original-Paths) }
@@ -562,7 +583,7 @@ try {
     [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '05-group-copied.png'))
     [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
     $null = Wait-For 'one Undo removes both copies' {
-        (Workspace-Ready $title) -and (Original-Paths) -and -not (Moved-Paths)
+        (Workspace-Ready $title) -and (Original-Paths) -and (No-Moved-Paths)
     }
     [ArchiveMenuDesktop]::Key($workspace, 0x59, 0x11)
     $null = Wait-For 'one Redo restores both copies' {
@@ -571,7 +592,7 @@ try {
     }
     [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
     $null = Wait-For 'clean archive after the final Undo' {
-        (Workspace-Ready $title) -and (Original-Paths) -and -not (Moved-Paths)
+        (Workspace-Ready $title) -and (Original-Paths) -and (No-Moved-Paths)
     }
     Check-Original
     [ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
