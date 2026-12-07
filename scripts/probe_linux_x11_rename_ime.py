@@ -141,6 +141,7 @@ def main(executable, output, source):
             popups = wait("the mapped native candidate popup", lambda: mapped_popup_windows() - before or None)
             capture("01-pending-candidate")
 
+            report["click_away_unix_ns"] = time.time_ns()
             click(wait("other.txt", lambda: named(pid, "other.txt")))
             wait("preserved notes.txt after click-away",
                  lambda: focused_text(pid) is None and named(pid, "notes.txt"))
@@ -190,7 +191,20 @@ if __name__ == "__main__":
                 ["ibus-daemon", "--xim", "--daemonize", "--panel", "disable"],
                 stdout=ime_log, stderr=subprocess.STDOUT, check=True, timeout=8,
             )
-            main(sys.argv[1], output, sys.argv[3])
+            address = wait("the isolated IBus address", lambda: run("ibus", "address") or None)
+            with (output / "ibus-input-context.log").open("wb") as bus_log:
+                monitor = subprocess.Popen(
+                    ["dbus-monitor", "--profile", "--address", address,
+                     "type='method_call',interface='org.freedesktop.IBus.InputContext'",
+                     "type='method_call',interface='org.freedesktop.IBus.Service'"],
+                    stdout=bus_log, stderr=subprocess.STDOUT,
+                )
+                try:
+                    main(sys.argv[1], output, sys.argv[3])
+                finally:
+                    if monitor.poll() is None:
+                        monitor.terminate()
+                    monitor.wait(timeout=8)
         finally:
             subprocess.run(["ibus", "exit"], timeout=8, stdout=ime_log, stderr=subprocess.STDOUT)
             wm.terminate()

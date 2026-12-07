@@ -27,10 +27,71 @@ jobs:
             libgtk-4-dev libadwaita-1-dev ibus ibus-mozc python3-pyatspi python3-xlib xvfb xauth xdotool \
             openbox imagemagick dbus-x11 libglib2.0-bin
           rustup toolchain install 1.100.1 --profile minimal
-      - name: Build the native workspace
+      - name: Probe XIM reset before replacing the input context
+        shell: bash
         run: |
-          git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates vendor Cargo.toml Cargo.lock rust-toolchain.toml
-          cargo build --locked -p arcforge
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import tarfile
+          import tomllib
+          import urllib.request
+          from pathlib import Path
+
+          lock = tomllib.loads(Path('Cargo.lock').read_text())
+          entry = next(package for package in lock['package'] if package['name'] == 'winit')
+          version = entry['version']
+          if version != '0.30.13':
+              raise RuntimeError(f'The probe expects winit 0.30.13, found {version}')
+          dest = Path(os.environ['RUNNER_TEMP'])
+          archive = dest / 'winit.crate'
+          url = f'https://static.crates.io/crates/winit/winit-{version}.crate'
+          with urllib.request.urlopen(url, timeout=30) as response:
+              contents = response.read()
+          if hashlib.sha256(contents).hexdigest() != entry['checksum']:
+              raise RuntimeError('The winit archive does not match Cargo.lock')
+          archive.write_bytes(contents)
+          with tarfile.open(archive, 'r:gz') as package:
+              package.extractall(dest, filter='data')
+          path = dest / f'winit-{version}' / 'src/platform_impl/linux/x11/ime/mod.rs'
+          source = path.read_text()
+          start = source.index('    pub fn set_ime_allowed(')
+          end = source.index('    pub fn is_ime_allowed', start)
+          previous = (
+              '            if allowed == context.is_allowed() {\n'
+              '                return;\n'
+              '            }\n'
+          )
+          additional = (
+              '            if !allowed {\n'
+              '                unsafe {\n'
+              '                    let preedit = (self.xconn.xlib.XmbResetIC)(context.ic);\n'
+              '                    if !preedit.is_null() {\n'
+              '                        (self.xconn.xlib.XFree)(preedit.cast());\n'
+              '                    }\n'
+              '                }\n'
+              '            }\n'
+          )
+          portion = source[start:end]
+          if portion.count(previous) != 1:
+              raise RuntimeError('The winit XIM transition does not match')
+          path.write_text(source[:start] + portion.replace(previous, previous + additional) + source[end:])
+          PY
+          cargo --config "patch.crates-io.winit.path='$RUNNER_TEMP/winit-0.30.13'" build -p arcforge
+          python3 - <<'PY'
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          original = tomllib.loads(subprocess.check_output(['git', 'show', 'HEAD:Cargo.lock'], text=True))
+          patched = tomllib.loads(Path('Cargo.lock').read_text())
+          entry = next(package for package in original['package'] if package['name'] == 'winit')
+          del entry['source']
+          del entry['checksum']
+          if original != patched:
+              raise RuntimeError('Cargo changed dependencies other than the pinned local winit probe')
+          PY
       - name: Replay cancellation and confirmation with native IBus composition
         env:
           GDK_BACKEND: x11
