@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchiveViews')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -170,6 +170,12 @@ if ($ChildDesktop) {
                 $reportFile = 'marquee.json'
                 & "$PSScriptRoot/check_windows_marquee.ps1" -Application $application -Output $Output *> $commandLog
             }
+            'ArchiveViews' {
+                $reportFile = 'replay.json'
+                $null = New-Item -ItemType Directory -Path $Output
+                & "$PSScriptRoot/probe_windows_archive_views.ps1" -Application $application -Output $Output `
+                    -Appearance $env:ARCFORGE_VIEW_APPEARANCE -ExpectedDpi 120 *> $commandLog
+            }
             'ArchiveOpenScroll' {
                 $reportFile = 'replay.json'
                 & "$PSScriptRoot/check_windows_archive_open_scroll.ps1" -Application $application -Output $Output *> $commandLog
@@ -177,7 +183,8 @@ if ($ChildDesktop) {
         }
         if ($LASTEXITCODE -eq 0 -and $reportFile) {
             $report = Get-Content -LiteralPath (Join-Path $Output $reportFile) -Raw | ConvertFrom-Json
-            if ($report.status -ne 'captured') {
+            $expectedStatus = if ($Check -eq 'ArchiveViews') { 'passed' } else { 'captured' }
+            if ($report.status -ne $expectedStatus) {
                 throw "The $Check check did not capture native input. See $reportFile for $($report.status) details."
             }
         }
