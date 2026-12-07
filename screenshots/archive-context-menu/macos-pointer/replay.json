@@ -1,0 +1,22 @@
+{
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "click_after_escape_selected_expected_row" : true,
+  "clicked_row_edge_delta" : 110,
+  "clicked_row_interior_delta" : 0,
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "input" : "Core Graphics HID pointer and keyboard events",
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "selected_row_preserved" : true,
+  "source_commit" : "77c4f90f68252c473c5475193300f390337344fa",
+  "staged_move" : "Docs\/Alpha.txt",
+  "status" : "passed",
+  "target_preview_opened_on_release" : true,
+  "workspace_points" : [
+    1280,
+    800
+  ]
+}

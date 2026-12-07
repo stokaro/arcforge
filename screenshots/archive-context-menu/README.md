@@ -197,3 +197,27 @@ default app, Extract selected…, New folder, Delete selected, Extract all…,
 Select all, as outline and as list. The Windows images above still show the
 title case, until the next Windows capture of scenes 11, 39 and 40 replaces
 them. macOS and Linux are unchanged.
+
+## macOS right-click and drag replay
+
+On macOS 26.7.2 (build 25G332), a GitHub-hosted arm64 desktop at 1× ran the
+clean packaged `77c4f90f68252c473c5475193300f390337344fa` build in Light
+appearance. The desktop was 1600 × 1200 points and the archive window was
+1280 × 800 points. [Workflow and artifacts](https://github.com/stokaro/arcforge/actions/runs/47934370816)
+
+| State | Composited desktop frame |
+| --- | --- |
+| The held secondary click opens the AppKit popup over `Beta.txt`. `Alpha.txt` stays selected and the clicked row has an outline. | [Selection and menu](macos-pointer/01-retained-selection-and-ring.png) |
+| The pointer moves over Preview and releases. `Beta.txt — Preview` opens separately and takes focus. | [Detached Preview](macos-pointer/03-preview-opened-from-menu.png) |
+| After Escape closes Preview, a second short context click and Escape leave the archive ready for a primary click on `Alpha.txt`. | [Selection after Escape](macos-pointer/04-selection-after-escape.png) |
+| A primary drag stages the move to `Docs/Alpha.txt`. The original ZIP remains byte-for-byte identical. | [Staged move with full paths](macos-pointer/05-staged-drag-move.png) |
+
+Reproduce with the [Quartz replay and fixture recipe](https://github.com/stokaro/arcforge/blob/a8417277/.github/workflows/macos-archive-pointer-180.yml)
+and its [input observer](https://github.com/stokaro/arcforge/blob/a8417277/scripts/probe_macos_archive_pointer.swift).
+The fixture contains `Alpha.txt`, `Beta.txt`, and `Docs/Readme.txt`. Core
+Graphics HID events operate the popup and perform the drag. Accessibility
+observations verify the selected rows, focused windows, and staged path.
+The [replay report](macos-pointer/replay.json) also records the clicked-row
+outline against the unhighlighted pixels. [#180](https://github.com/stokaro/arcforge/issues/180)
+tracks remaining input coverage, including system drag-and-drop from a file
+manager.
