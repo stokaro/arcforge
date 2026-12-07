@@ -359,9 +359,9 @@ impl TemporaryWork {
     }
 
     /// Own a copy another app was given.
-    pub(super) fn adopt(&mut self, copy: TemporaryCopy, entry_name: Option<String>) {
-        if let Some(name) = entry_name {
-            self.editors.add(&copy, name);
+    pub(super) fn adopt(&mut self, copy: TemporaryCopy, watch: bool) {
+        if watch {
+            self.editors.add(&copy);
         }
         self.copies.push(copy);
         if self.exit == Exit::Done {

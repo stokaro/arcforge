@@ -494,7 +494,7 @@ fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
 }
 
 #[test]
-fn editor_follows_the_entry_through_a_folder_rename_and_preserves_a_deleted_entrys_copy() {
+fn editor_follows_a_folder_rename_and_preserves_its_copy_after_deletion() {
     let fixture = Fixture::new(b"unused.txt");
     let original = stored_zip_entries(&[(b"A/notes.txt", b"first"), (b"B/notes.txt", b"second")]);
     fs::write(&fixture.path, &original).unwrap();
@@ -541,7 +541,8 @@ fn editor_follows_the_entry_through_a_folder_rename_and_preserves_a_deleted_entr
         &context,
     );
     finish_job(&mut workspace);
-    assert!(workspace.document.as_ref().unwrap().entry(0).is_none());
+    let document = workspace.document.as_ref().unwrap();
+    assert!(document.entry(0).is_none());
 
     let destination = fixture.directory.join("kept.txt");
     PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(destination.clone()));
@@ -563,6 +564,32 @@ fn editor_follows_the_entry_through_a_folder_rename_and_preserves_a_deleted_entr
     assert!(document.edits.files().replaced.is_empty());
     assert!(document.entry(0).is_none());
     assert_eq!(document.entry(1).unwrap().name.display, "B/notes.txt");
+    drop(asked);
+
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    let restored = &workspace.document.as_ref().unwrap().edits.files().replaced[&0];
+    assert_eq!(fs::read(&restored.source).unwrap(), b"edit for A");
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+
+    let saved = fixture.directory.join("edited.zip");
+    workspace.start_save_as(saved.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), saved);
+    assert_eq!(document.snapshot.entries.len(), 1);
+    assert_eq!(document.snapshot.entries[0].name.display, "B/notes.txt");
+    let remaining = arcforge_core::archive::preview_entry_payload(
+        &document.source,
+        0,
+        &ArchiveLimits::default(),
+        &CancellationToken::default(),
+    )
+    .unwrap();
+    assert_eq!(remaining.bytes.as_slice(), b"second");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]

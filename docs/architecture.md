@@ -270,9 +270,10 @@ seconds and grows by one second per 4 MiB. On a large file, a rare edit that
 keeps the same stamp can take until the next complete fingerprint to appear.
 A stamp or completion receipt change starts a fresh observation. A failed
 version check at approval also starts a fresh observation. The review binds
-the original document token, metadata revision, path, entry ID, and projected
-name. Approval rechecks those bindings and pins the approved file in an
-ArcForge-owned private folder. The normal edit worker
+the original document token, source path and metadata revision, and file
+entry ID and kind. A staged rename or move changes the displayed path while
+keeping that identity. Approval rechecks the bindings and pins the approved
+file in an ArcForge-owned private folder. The normal edit worker
 stages that input by entry ID and the ordinary writer consumes it on Save or
 Save As. Undo history keeps the pinned input alive independently of the editor
 copy. Source or entry conflicts leave the external copy available to save

@@ -127,9 +127,9 @@ The chosen application receives the same temporary copy as Open in Default App, 
 
 ### Save changes from another application
 
-Save in the other application as usual. ArcForge waits for consecutive matching checks of the temporary copy before asking what to do. Large files can take several checks to fingerprint in the background. Choose **Update Archive** after the editor finishes saving. ArcForge checks that the file still contains the bytes it offered and stages it for the original entry. Undo and Redo work as they do for other staged changes. Use Save or Save As to write the archive.
+Save in the other application as usual. ArcForge waits for consecutive matching checks of the temporary copy before asking what to do. Large files can take several checks to fingerprint in the background. Choose **Update Archive** after the editor finishes saving. ArcForge checks that the file still contains the bytes it offered and stages it for the original entry, including after a staged rename or move. Undo and Redo work as they do for other staged changes. Use Save or Save As to write the archive.
 
-**Ignore Once** skips the current save and keeps watching. **Stop Watching** keeps the temporary copy and ends the watch. If the original document has closed, its source changed, or a different replacement is already staged, **Save Copy…** writes a checked copy to a new filename and leaves the editor file in place. This also applies to an entry inside a nested archive or an archive that does not support replacement. Temporary-copy recovery still applies when the archive or app closes.
+**Ignore Once** skips the current save and keeps watching. **Stop Watching** keeps the temporary copy and ends the watch. If the original document has closed, its source changed, the entry was deleted, or a different replacement is already staged, **Save Copy…** writes a checked copy to a new filename and leaves the editor file in place. This also applies to an entry inside a nested archive or an archive that does not support replacement. Temporary-copy recovery still applies when the archive or app closes.
 
 If an editor saves a document package, use Save As in the editor to keep the package outside ArcForge.
 

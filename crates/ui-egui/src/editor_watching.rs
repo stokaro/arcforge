@@ -24,7 +24,6 @@ struct Target {
     source: PathBuf,
     revision: String,
     entry: EntryId,
-    name: String,
 }
 
 impl Target {
@@ -72,7 +71,9 @@ impl Target {
         let Some(entry) = document.entry(self.entry) else {
             return Some("The original entry has been removed.");
         };
-        if entry.kind != EntryKind::File || entry.name.display != self.name {
+        // The entry ID still identifies the same member of this source
+        // revision after a staged rename or move changes its displayed path.
+        if entry.kind != EntryKind::File {
             return Some("The original entry has changed.");
         }
         if document
@@ -178,7 +179,7 @@ impl EditorWatches {
         self.observe(probe.observe())
     }
 
-    pub(super) fn add(&mut self, copy: &TemporaryCopy, name: String) {
+    pub(super) fn add(&mut self, copy: &TemporaryCopy) {
         for watch in &mut self.watches {
             if watch.target.origin.document == copy.origin().document
                 && watch.target.entry == copy.entry()
@@ -193,7 +194,6 @@ impl EditorWatches {
                 source: copy.source().to_owned(),
                 revision: copy.source_revision().to_owned(),
                 entry: copy.entry(),
-                name,
             },
             copy: copy.editor_copy(),
             cancel: CancellationToken::default(),
