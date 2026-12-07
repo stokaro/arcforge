@@ -424,7 +424,15 @@ fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
     assert!(asked.lock().unwrap().is_empty());
     sample_editor(&mut workspace, &mut now);
     show_editor_offer(&mut workspace, &context);
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    let update_mnemonics: Vec<_> = asked.lock().unwrap()[0]
+        .actions
+        .iter()
+        .map(|action| crate::zenity::with_mnemonic(&action.label, action.access_key))
+        .collect();
+    assert_eq!(
+        update_mnemonics,
+        ["_Update Archive", "Stop _Watching", "_Ignore Once"]
+    );
     settle(&mut workspace, &context);
     assert!(workspace.toolbar_state().dirty, "{:?}", workspace.error);
 

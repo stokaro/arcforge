@@ -84,6 +84,14 @@ impl EditorVersion {
         self
     }
 
+    #[cfg(test)]
+    pub(in super::super) fn digest_checked_at(&self) -> Instant {
+        let Fingerprint::Checked { at, .. } = &self.fingerprint else {
+            panic!("the full fingerprint has not been checked");
+        };
+        *at
+    }
+
     /// `None` until the worker has checked the complete contents.
     pub fn matches_original(&self) -> Option<bool> {
         self.original

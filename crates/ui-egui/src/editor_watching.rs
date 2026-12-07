@@ -495,7 +495,7 @@ impl EditorOffer {
                     "{problem} You can save the edited file separately. Ignore Once keeps the copy and watches for the next save."
                 ),
                 "Save Copy…",
-                's',
+                'S',
                 AlertKind::Warning,
             ),
             None => (
@@ -505,7 +505,7 @@ impl EditorOffer {
                     crate::format_bytes(self.replacement.version.size())
                 ),
                 "Update Archive",
-                'u',
+                'U',
                 AlertKind::Question,
             ),
         };
@@ -520,11 +520,11 @@ impl EditorOffer {
                 },
                 AlertAction {
                     label: "Stop Watching".into(),
-                    access_key: 'w',
+                    access_key: 'W',
                 },
                 AlertAction {
                     label: "Ignore Once".into(),
-                    access_key: 'i',
+                    access_key: 'I',
                 },
             ],
             loses_data: false,
