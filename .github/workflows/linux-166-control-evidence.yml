@@ -1,0 +1,57 @@
+name: Record the Linux appearance, checksum, and catalog controls
+
+on:
+  push:
+    branches: [probe/linux-166-control-evidence]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      ARCFORGE_PROBE_SOURCE: fd43991eb2930dc1bd35104562271e1967c5b145
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Confirm the application tree
+        run: git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev pkg-config xvfb xauth openbox dbus-x11 imagemagick tesseract-ocr xdotool x11-utils
+      - name: Install the pinned toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: inspector-checksum-native
+          save-if: false
+      - name: Build the normal application
+        run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Prepare the portable profile and fixture
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-linux-controls"
+          mkdir -p "$output/settings"
+          printf '%s\n' '{"appearance":"light","window":{"width":1280,"height":800},"pane_sizes":{"favorites":200,"inspector":385}}' > "$output/settings/settings.json"
+          python3 -c 'from sys import argv; from zipfile import ZipFile, ZipInfo; z=ZipFile(argv[1],"x"); z.writestr(ZipInfo("Checksum.txt",(2026,1,15,10,30,0)),b"abc"); z.close()' "$output/checksum-demo.zip"
+      - name: Capture the visible controls on an isolated X11 desktop
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-linux-controls"
+          export ARCFORGE_PORTABLE_HOME="$output/settings"
+          xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' dbus-run-session -- bash scripts/run_linux_166_control_evidence.sh "$PWD/target/$TARGET/debug/arcforge" "$output"
+      - name: Keep the original frames and replay result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-166-control-evidence
+          path: |
+            ${{ runner.temp }}/arcforge-linux-controls/*.png
+            ${{ runner.temp }}/arcforge-linux-controls/*.json
+          retention-days: 7
