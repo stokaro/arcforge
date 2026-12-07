@@ -1,0 +1,237 @@
+{
+  "package_run": 47722098466,
+  "replay_run": 47754843795,
+  "replay_source": "49fa679d3397c397515a963edb3d22c130b6d604",
+  "artifact_id": 16030544376,
+  "package": {
+    "archive": "arcforge-0.1.0-dev-x86_64-pc-windows-msvc.zip",
+    "archive_sha256": "365af8e7377a87a545b7dbad32d790fec73c182042fc93165ff05353f660b9a8",
+    "host_target": "x86_64-pc-windows-msvc",
+    "build": {
+      "schema_version": 1,
+      "source_commit": "26bdd50fa4219d7fcafb85020ac4d43dd2bdec65",
+      "source_dirty": false,
+      "target": "x86_64-pc-windows-msvc",
+      "target_manifest_sha256": "17d10fee0b0049249b82b0a8d26e3705c55b4b42adbf31fc507591585c8fac5e",
+      "version": "0.1.0-dev"
+    }
+  },
+  "os_build": "10.0.26100.0",
+  "display": {
+    "before": {
+      "dpi": 96,
+      "mode": {
+        "width": 1024,
+        "bits_per_pixel": 32,
+        "height": 768,
+        "refresh_hz": 64
+      }
+    },
+    "replay": {
+      "dpi": 120,
+      "mode": {
+        "width": 1280,
+        "bits_per_pixel": 32,
+        "height": 1024,
+        "refresh_hz": 64
+      }
+    },
+    "restored": {
+      "dpi": 96,
+      "mode": {
+        "bits_per_pixel": 32,
+        "width": 1024,
+        "height": 768,
+        "refresh_hz": 64
+      }
+    }
+  },
+  "appearances": {
+    "light": {
+      "status": "passed",
+      "workspace_client": [
+        1125,
+        775
+      ],
+      "workspace_client_points": [
+        900.0,
+        620.0
+      ],
+      "workspace_dpi": 120,
+      "archive_unchanged": true,
+      "views": {
+        "list": {
+          "row": "Docs/List.txt",
+          "clipboard_utf8_bytes": 33,
+          "focus_restored": true
+        },
+        "flat-list": {
+          "row": "Flat.txt",
+          "clipboard_utf8_bytes": 46,
+          "focus_restored": true
+        },
+        "columns": {
+          "row": "Column.txt",
+          "clipboard_utf8_bytes": 43,
+          "focus_restored": true,
+          "returned_to_parent": true
+        }
+      },
+      "captures": [
+        {
+          "file": "list-selected.png",
+          "pixels": [
+            1127,
+            776
+          ],
+          "dpi": 120,
+          "sha256": "e2589497ec3091a7715f5e938f69d8d61a2558531bca2523be7bc8e940c6752f",
+          "in_repository": false
+        },
+        {
+          "file": "list-preview.png",
+          "pixels": [
+            977,
+            714
+          ],
+          "dpi": 120,
+          "sha256": "7254c6bf345e784ac61b7b06b8240bf04ae8ad1f2a966b9427a7df7523eb1b83",
+          "in_repository": false
+        },
+        {
+          "file": "flat-list-selected.png",
+          "pixels": [
+            1127,
+            776
+          ],
+          "dpi": 120,
+          "sha256": "2768133d61b9f214527b1976b8f9ceda9e56c7afdf1000d34cfd5f07a43ad63b",
+          "in_repository": false
+        },
+        {
+          "file": "flat-list-preview.png",
+          "pixels": [
+            977,
+            714
+          ],
+          "dpi": 120,
+          "sha256": "6142ace2a62e2a6031331045dea1bfa515555028fd5f80cf55a15f943da79812",
+          "in_repository": false
+        },
+        {
+          "file": "columns-selected.png",
+          "pixels": [
+            1127,
+            776
+          ],
+          "dpi": 120,
+          "sha256": "444d3cf50434068da476a7e9c67204ba1b68517b01ce038fa541ea561b6af8d2",
+          "in_repository": true
+        },
+        {
+          "file": "columns-preview.png",
+          "pixels": [
+            977,
+            714
+          ],
+          "dpi": 120,
+          "sha256": "b5634e48f681d9a49618f5825f58b0023c6b8a37452471082c7e28beadd2529b",
+          "in_repository": true
+        }
+      ]
+    },
+    "dark": {
+      "status": "passed",
+      "workspace_client": [
+        1125,
+        775
+      ],
+      "workspace_client_points": [
+        900.0,
+        620.0
+      ],
+      "workspace_dpi": 120,
+      "archive_unchanged": true,
+      "views": {
+        "list": {
+          "row": "Docs/List.txt",
+          "clipboard_utf8_bytes": 33,
+          "focus_restored": true
+        },
+        "flat-list": {
+          "row": "Flat.txt",
+          "clipboard_utf8_bytes": 46,
+          "focus_restored": true
+        },
+        "columns": {
+          "row": "Column.txt",
+          "clipboard_utf8_bytes": 43,
+          "focus_restored": true,
+          "returned_to_parent": true
+        }
+      },
+      "captures": [
+        {
+          "file": "list-selected.png",
+          "pixels": [
+            1127,
+            776
+          ],
+          "dpi": 120,
+          "sha256": "80f46f1eabdb490fa084ae25f11ac1608deb850f83fab9e68750e16c3c46c578",
+          "in_repository": false
+        },
+        {
+          "file": "list-preview.png",
+          "pixels": [
+            977,
+            714
+          ],
+          "dpi": 120,
+          "sha256": "1fac69de751c9123281fb2b2e7231500a5ac4344e4f49528368b0976dc75ef36",
+          "in_repository": false
+        },
+        {
+          "file": "flat-list-selected.png",
+          "pixels": [
+            1127,
+            776
+          ],
+          "dpi": 120,
+          "sha256": "30f3a1854c3b085173b7b996e06aefa4e70151e90920d16829768d44520b5aae",
+          "in_repository": false
+        },
+        {
+          "file": "flat-list-preview.png",
+          "pixels": [
+            977,
+            714
+          ],
+          "dpi": 120,
+          "sha256": "5332f89448173f8e4d7aca8270c6fdb37834c3ace4b202b828f601f78572b883",
+          "in_repository": false
+        },
+        {
+          "file": "columns-selected.png",
+          "pixels": [
+            1127,
+            776
+          ],
+          "dpi": 120,
+          "sha256": "fcf2d734b0bb1fdf0340622a8469f3e10284a3866bb9526887f7ed69157c142b",
+          "in_repository": true
+        },
+        {
+          "file": "columns-preview.png",
+          "pixels": [
+            977,
+            714
+          ],
+          "dpi": 120,
+          "sha256": "6c9553558047a6cfbb2cde50bbe803715a9ef50b3824681cc92803f4c6034265",
+          "in_repository": true
+        }
+      ]
+    }
+  }
+}
