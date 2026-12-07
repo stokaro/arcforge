@@ -36,6 +36,25 @@ The first image shows the owned AppKit sheet composed over the archive. The
 second shows the workspace chrome and the drawn conflict list. The [capture record](appkit-extraction-form/capture-provenance.json)
 identifies the build, parent and sheet windows, scale, and PNGs.
 
+## Win32 extraction options
+
+![Owned Win32 extraction options with Documents selected](win32-extraction-form/01-win32-extraction-options.png)
+
+On Windows, the options open in an owned dialog with system controls. The
+desktop replay expands and collapses the extraction limits, verifies that
+Continue is disabled for an invalid folder name, and selects Directly in
+“Projects” before activating Continue. The [native Extract Confirmation
+dialog](win32-extraction-form/02-win32-extraction-confirmation.png) opens
+with the same owner. Scene 36 then checks the two conflicts, chooses Keep both
+for the README, and verifies that the destination stays untouched.
+
+The [Windows x64 run](https://github.com/stokaro/arcforge/actions/runs/47804513625)
+built [checkout `7e0cb41d`](https://github.com/stokaro/arcforge/commit/7e0cb41d6e6440c0233704a2566224eced424e3f),
+whose application code matches `626aeee4`. Both images were captured from
+the interactive desktop at 96 DPI in light mode. The [capture
+record](win32-extraction-form/capture-provenance.json) identifies the fixture,
+build, owner and dialog windows, and original PNGs.
+
 ## Earlier cross-platform captures
 
 The macOS and Linux images came from [native CI run 46235041272](https://github.com/stokaro/arcforge/actions/runs/46235041272), which
