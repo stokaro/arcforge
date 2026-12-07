@@ -63,8 +63,21 @@ with (output / "application.log").open("wb") as log:
         xdotool("key", "--clearmodifiers", "alt+h")
         help_menu = screen.wait("Help popup", ("command availability",))
         click(screen.label("command availability", help_menu, (0, 0, 960, 900)))
-        screen.wait("Command availability", ("command availability", "gui and cli", "available"))
+        catalog = screen.wait(
+            "Command availability", ("command availability", "gui and cli", "available"),
+            exclude=("zip entry bytes in the cli",),
+        )
         capture("03-command-availability")
+        x, y = screen.label("doctor", catalog, (0, 0, 1250, 930))
+        confirm_foreground()
+        xdotool("mousemove", str(x), str(y), "click", "--repeat", "16", "--delay", "25", "5")
+        screen.wait("Command availability at bottom", ("command availability", "zip entry bytes in the cli"))
+        capture("04-command-availability-scrolled")
+        xdotool("key", "--clearmodifiers", "Escape")
+        screen.wait("catalog dismissed and file still selected", ("checksum.txt", "archive metadata"),
+                    exclude=("command availability", "zip entry bytes in the cli"))
+        report["command_catalog_scrolled_to_end"] = True
+        report["command_catalog_dismissed_with_escape"] = True
         assert fixture.read_bytes() == original_archive, "The fixture archive changed"
         report["archive_unchanged"] = True
         report["status"] = "passed"

@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 25
     env:
       TARGET: x86_64-unknown-linux-gnu
-      ARCFORGE_PROBE_SOURCE: fd43991eb2930dc1bd35104562271e1967c5b145
+      ARCFORGE_PROBE_SOURCE: 02850fe2ee0df81438052774e6b41e1abf4d9dfe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
