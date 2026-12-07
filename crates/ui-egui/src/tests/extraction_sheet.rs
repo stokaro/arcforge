@@ -1974,6 +1974,20 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     assert_eq!(checking.heading, "Checking the destination…");
     assert_eq!(checking.fraction, None);
     assert!(checking.can_cancel);
+    let ExtractionState::Running { progress, .. } = &mut workspace.extraction.state else {
+        panic!("checking stage has no progress state");
+    };
+    *progress = Some(arcforge_core::archive::ExtractionProgress {
+        phase: ExtractionPhase::Checking,
+        completed_entries: 0,
+        total_entries: 0,
+        bytes_written: 0,
+        total_bytes: 0,
+        current_entry: None,
+    });
+    let estimating = workspace.native_extraction_progress().unwrap();
+    assert_eq!(estimating.fraction, None);
+    assert_eq!(estimating.counts, None);
 
     // A held worker can resume on the same ticket. The second stage must
     // still reject a click made against the first stage's progress window.

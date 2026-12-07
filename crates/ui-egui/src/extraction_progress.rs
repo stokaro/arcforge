@@ -99,13 +99,22 @@ impl ArchiveWorkspace {
                     (u128::from(written) * 1000 / u128::from(sample.total_bytes)) as u16
                 })
             }),
-            counts: progress.as_ref().map(|sample| {
-                format!(
-                    "{} of {} entries · {}",
-                    sample.completed_entries,
-                    sample.total_entries,
-                    super::bytes_progress(sample.bytes_written, sample.total_bytes),
-                )
+            counts: progress.as_ref().and_then(|sample| {
+                if sample.total_entries > 0 {
+                    Some(format!(
+                        "{} of {} entries · {}",
+                        sample.completed_entries,
+                        sample.total_entries,
+                        super::bytes_progress(sample.bytes_written, sample.total_bytes),
+                    ))
+                } else if sample.total_bytes > 0 || sample.bytes_written > 0 {
+                    Some(super::bytes_progress(
+                        sample.bytes_written,
+                        sample.total_bytes,
+                    ))
+                } else {
+                    None
+                }
             }),
             item: progress
                 .as_ref()

@@ -111,6 +111,8 @@ impl ArchiveWorkspace {
             self.close_extraction_sheet();
         } else if !checkpoint.reached.load(Ordering::Acquire)
             || !self.extraction.checking
+            || (!self.native_extraction_progress_attached
+                && !self.extraction_sheet_settled(context))
             || self
                 .extraction_progress_view()
                 .is_none_or(|view| view.fraction.is_some() || !view.can_cancel)

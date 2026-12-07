@@ -1,0 +1,52 @@
+# Native control accessibility verification
+
+Run the [native desktop capture](../native-captures.md) for the application
+commit under test. Keep its original screens and the ownership and fixture
+records. Test with the real menu bar and document window. Use the
+`workspace-demo.zip` fixture and a disposable destination.
+
+For a keyboard replay, record the starting focus, the key sequence, the
+focused control and the result. Inspect the popup selection or dialog
+state after moving focus through it. Escape returns focus to the launcher
+when the operation has been canceled. The retained archive and destination
+are part of the evidence for cancelable operations.
+
+Use VoiceOver's caption panel to record spoken names, roles, and values on
+macOS. On Windows, Narrator + Tab reads the current item. On releases that
+include speech recap, Narrator + Alt + X opens the transcript. On a release
+without speech recap, record the audio or the exact announcements during
+the replay. A native screenshot and an accessibility API inspection are
+separate evidence from a running screen reader.
+[VoiceOver caption panel](https://support.apple.com/guide/voiceover/use-the-braille-and-caption-panel-unac078/mac)
+· [Narrator reading commands](https://support.microsoft.com/en-us/accessibility/windows/narrator/chapter-4-reading-text)
+· [Narrator speech recap](https://support.microsoft.com/en-us/accessibility/windows/narrator/complete-guide-to-narrator)
+
+| Control | Keyboard replay | Screen reader evidence |
+| --- | --- | --- |
+| File row and empty-area menus | Open each context menu from its focused workspace item or pane. Move by arrow keys and close with Escape. | The menu items, their enabled state, and focus returned to the file list. |
+| Inspector checksum algorithm | Focus the algorithm control, open it, choose SHA-256, reopen it, and cancel. | CRC32 and SHA-256 are separate choices. The selected algorithm and the unavailable state when there is no suitable file are distinguishable. |
+| Inspector filename encoding | Focus the encoding control and open it. Move to a different encoding, open the review, and cancel. | The current mode, alternative modes, and cancel action. The original filename remains in the archive. |
+| Appearance | Open View > Appearance, select a different appearance, restore the original appearance, and close the menu. | The three modes, the selected mode and the restored selection. |
+| Windows menu bar | Access the bar from the keyboard, open File and View, expand a submenu, and press Escape to return. | The top-level menus, submenu relationship and current menu item. |
+| Settings | Open Settings from the menu, move between pages, traverse a setting and dismiss the window. | Page names, the setting's role and value, and the Close or Cancel action. |
+| Command availability | Open the catalog, focus and scroll its content with the keyboard, then dismiss it. | The catalog name, readable command names, and the dismiss action. |
+| Open by Path | Focus the path field, enter and amend a fixture path, and press Escape. Reopen, confirm the retained path, then submit it. | The path field's name, editable value, and Open and Cancel actions. |
+| Extraction options | Move through Scope, Where, Placement, conflict policies, and extraction limits. Enter an invalid new-folder name. Restore a valid name, then continue. | Control names and edited values, the validation message, and the enabled state of Continue before and after validation. |
+| Extraction conflict review | Navigate both fixture paths, choose Keep both for one row, and leave the other unresolved. Dismiss with Escape. | List rows and file types, the selected row's choice, the decision count, and disabled Extract. The original files remain at the destination. |
+| Extraction progress and result | Focus the cancellation action while the destination is checked. Cancel and return to the archive. In a separate completed extraction, dismiss the report. | The progress or checking state, Cancel, and the resulting status. The cancellation replay retains the same archive and destination contents. |
+
+The operating-system dialogs, menu popups, and window chrome differ by
+platform. On Linux, compare the workspace menus and extraction controls with
+the portable captures. Use the system picker, GTK dialog or documented
+desktop companion where ArcForge has one. The in-list drag badge is part of
+the workspace's own drag session. [Platform presentation notes](../reference/betterzip-6.md)
+
+The [extraction gallery](../../screenshots/zip-extract-into/README.md), [encoding
+picker gallery](../../screenshots/inspector-filename-encoding/README.md),
+[command catalog gallery](../../screenshots/command-availability/README.md),
+and [Open by Path captures for
+macOS](../../screenshots/macos-open-by-path/README.md) and
+[Windows](../../screenshots/windows-open-by-path/README.md) identify their
+own source checkouts and verified interactions. Use this checklist to
+record missing combinations. A result stays pending until the relevant
+control and action were exercised on that desktop.
