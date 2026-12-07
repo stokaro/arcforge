@@ -47,6 +47,9 @@ workspace. Its manifest pins the same rars commit as the product's, which
 `cargo xtask rars-pin` checks. Where it records a size or a time it
 writes with ArcForge's levels, which it takes from
 `crates/core/src/archive/rar/levels.rs` (#629), or names rars's ladder.
+Results recorded before #629 as rars's "own ladder" measured rars 0.13.2's
+ladder, which the fork kept until then; "rars (ladder)" since is
+upstream's, which searches fewer candidates at levels 3 and 4.
 
 ```sh
 cd research/rars-eval

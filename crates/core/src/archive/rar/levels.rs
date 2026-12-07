@@ -2,8 +2,10 @@
 //!
 //! rars codes the format; ArcForge decides here how hard each level
 //! searches, and hands rars every knob of it, so a change to rars's own
-//! ladder cannot change what ArcForge writes. RAR 4 still packs at rars's
-//! levels.
+//! ladder does not change what ArcForge writes. Three of rars's heuristics
+//! still read ladder values (filter screening, a run's filter search and
+//! the store probe); the fork pins them with a test, so a sync that
+//! changes one fails there first. RAR 4 still packs at rars's levels.
 //!
 //! Levels 1 to 5 take about RAR 7's time at RAR's sizes or smaller (#399,
 //! #403, #605). Smallest is the search rars used before its levels followed
