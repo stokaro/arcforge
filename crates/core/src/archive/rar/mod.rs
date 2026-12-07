@@ -28,6 +28,7 @@ mod encrypted_edit_tests;
 mod header_encrypted_tests;
 #[cfg(test)]
 pub(in crate::archive) mod key_derivation_tests;
+mod levels;
 #[cfg(test)]
 mod password_tests;
 mod recovery;

@@ -101,6 +101,14 @@ drops it when it updates the archive.
   Against RAR 6.24 at `-m5` it packs 4.3 to 4.5 percent smaller at 6 to 9
   times RAR's wall time, and its archives open in official RAR and UnRAR
   like any other.
+- **ArcForge decides its RAR 5 levels.** Each level, and Smallest, is a
+  row of settings in ArcForge's own code (`crates/core/src/archive/rar/levels.rs`)
+  that it hands to rars knob by knob through `Rar50Settings`, an API its
+  build of rars adds and that upstream can take (#629). Before, the levels
+  were values in commits of the fork, so every sync had to carry them and
+  a knob upstream turned on for its own ladder reached ArcForge's. The move
+  changed no byte ArcForge writes, and a test pins what each level packs.
+  RAR 4 still packs at rars's levels.
 - **Older formats are a compatibility option.** RAR 7 no longer creates RAR
   1.5 to 4 archives. rars can, and UnRAR reads all of them. ArcForge offers
   them only as an explicit choice for old readers, never by default, and

@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`86affa076db6760aa64c8c663e0f74623a06ba54`](https://github.com/stokaro/rars/commit/86affa076db6760aa64c8c663e0f74623a06ba54), the head of the `arcforge` branch of stokaro/rars since 7 December 2026 and the fork's tag `arcforge-86affa07`; the crate builds as `0.13.3+arcforge` |
+| Pinned commit | [`a595a5b0ed8609ba83f961fc88cd62ff482e8a41`](https://github.com/stokaro/rars/commit/a595a5b0ed8609ba83f961fc88cd62ff482e8a41), the head of the fork branch `arcforge-settings-b`: `86affa07` with [Settings for each RAR 5 level](#settings-for-each-rar-5-level) before the CI and `ARCFORGE.md` commits, to become the head of the `arcforge` branch; the crate builds as `0.13.3+arcforge` |
 | Upstream base | [`3cbd367c340ccf3d2c50602e6b473e1b2af48e51`](https://github.com/bitplane/rars/commit/3cbd367c340ccf3d2c50602e6b473e1b2af48e51), 7 December 2026 (the merge of bitplane/rars#1121, after release 0.13.3), upstream `master` |
-| Before | `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -281,9 +281,11 @@ it had: `Builder::compression_tuning` and `WriterOptions::tuning`. The
 default is not the one rars 0.13.2 had: there the old ladder was the only
 one, and since bc9c9009 upstream's default is `RarLike`, which the branch
 keeps. A caller that names no tuning gets the rar-like levels, so ArcForge
-names one wherever the ladder matters: "Smallest (slower than RAR)" packs
-RAR 5 at level 5 with `Rars`, and the evaluation harness names its tuning
-for every archive whose size or time it records. Levels 3 to 5 search 32, 128 and 128 candidates with
+names one wherever the ladder matters: the evaluation harness names its
+tuning for every archive whose size or time it records. "Smallest (slower
+than RAR)" packs RAR 5 with this ladder's level 5, which ArcForge passes as
+explicit settings since
+[Settings for each RAR 5 level](#settings-for-each-rar-5-level). Levels 3 to 5 search 32, 128 and 128 candidates with
 nice lengths of 64, 256 and 512 and 2, 3 and 5 passes, fit their
 dictionaries up to 4, 8 and 16 MiB, never give up a tree descent early, and
 choose filters by trial encodes. Upstream's own level 3 gives up early since
@@ -1317,6 +1319,60 @@ the spare the first leaves. Only the test changes.
 - Tests: the test itself, on the branch's six targets.
 - Fork commit: [`018b522b`](https://github.com/stokaro/rars/commit/018b522b471d5b875464f59876147a0ba1685a42), "member_batches: Write the larger member first in the reuse test".
 - Upstream: not offered yet.
+
+### Settings for each RAR 5 level
+
+ArcForge's RAR 5 levels were values in commits of this branch: the
+settings of [Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5),
+level 3's parse in [Lazy RAR-like level 3](#lazy-rar-like-level-3), and
+the kept ladder that "Smallest" uses. Every sync had to carry them: they
+conflicted with upstream's edits of the same functions, the producer
+version in every archive refreshed the tuning test's BLAKE2s in seven
+commits, a knob upstream turned on for its own ladder reached the kept one
+(bitplane/rars#1110), and trying another setting for a level took a new
+pin (#629).
+
+`Rar50Settings` holds every choice the RAR 5 writer made from the level and
+tuning: the method members record, the largest dictionary it fits to the
+data, whether `FilterPolicy::Auto` searches filters, and the parse
+(candidates, greedy or lazy matching and its lookahead, the shortest path,
+nice length, pricing passes and pricing against a quick parse, tree
+impatience, long chains and the whole-member shortest path, and searching
+side by side). `Rar50Settings::for_level` gives a level of the default
+ladder; it takes no tuning, as upstream has none. `Builder::rar50_settings`
+and `WriterOptions::with_rar50_settings` write with the settings in place of
+the level and tuning. The writer's plan, the dictionary fit and its
+workspace estimate read the settings, and the ladder's own levels go
+through the same path. Storing still stores, and RAR 1.5 to 4 archives
+refuse the settings. The fields are private, so a later knob is a new
+method.
+
+ArcForge keeps its levels in `crates/core/src/archive/rar/levels.rs`: one
+row per level, 1 to 5 and Smallest, with every knob set. A new archive and
+a solid RAR 5 archive a save packs again use them; RAR 4 still packs at
+rars's levels. The rows are what the branch's levels wrote: levels 1 to 5
+of `RarLike` and level 5 of `Rars`, and nothing ArcForge writes changes.
+The branch still carries those levels and the kept ladder, which the
+evaluation harness uses. Next, they leave the branch, and the mechanisms
+the rows use stay as knobs that are off unless a caller turns them on.
+
+- Files: `src/rar50/write/settings.rs` (the type), `src/rar50/write/mod.rs`
+  (`WriterOptions`, the plan), `src/rar50/write/filter_policy.rs` (a level's
+  settings, the dictionary fit and workspace), `src/builder.rs`, `src/lib.rs`
+  and `src/rar50.rs` (exports), `src/rar50/extract.rs` (test constructors).
+- Tests: `tests/builder_tuning.rs` writes levels 1 to 5, RAR 5 and RAR 7,
+  solid and not, through `for_level`, and the kept ladder's level 5 through
+  settings set knob by knob, and compares the bytes with the level's. Other
+  tests check that settings replace the level and tuning, that storing
+  stores, that members record the method, that a changed knob changes the
+  output and reads back, that every knob has a setter, and what is refused.
+  In ArcForge, `levels::tests` compares each level and Smallest, solid and
+  not, with what the branch's ladder writes, and pins the size and SHA-256
+  of each level's packed data, which the producer version does not touch.
+- Issue: #629.
+- Fork commit: [`a696793c`](https://github.com/stokaro/rars/commit/a696793c6c2b4de3acccc8050cc1844403b2ebee), "rar50: Let a caller set a RAR 5 level knob by knob".
+- Upstream: not offered yet. It is meant for upstream: it changes no level
+  of upstream's, and goes from denisvmedia/rars with the owner's approval.
 
 ## Retired modifications
 
