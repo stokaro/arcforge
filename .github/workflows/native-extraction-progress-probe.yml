@@ -1,0 +1,123 @@
+name: Verify extraction progress and cancellation
+
+on:
+  push:
+    branches: [probe/native-extraction-progress-166]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native-gui-macos-26
+          save-if: "false"
+      - name: Capture the native archive workflow
+        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-macos-extraction"
+      - name: Retain the extraction progress and cancellation records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extraction-progress-macos
+          path: |
+            ${{ runner.temp }}/arcforge-macos-extraction/112-extract-progress-native-*
+            ${{ runner.temp }}/arcforge-macos-extraction/113-extract-progress-canceled-native-*
+            ${{ runner.temp }}/arcforge-macos-extraction/client/112-extract-progress.*
+            ${{ runner.temp }}/arcforge-macos-extraction/client/113-extract-progress-canceled.*
+            ${{ runner.temp }}/arcforge-macos-extraction/capture-run.json
+            ${{ runner.temp }}/arcforge-macos-extraction/app.stderr.log
+          retention-days: 7
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted Windows x64 native desktop session
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: windows-extraction-options
+      - name: Test choice revision before continuing
+        shell: pwsh
+        run: cargo test --locked --target $env:TARGET -p arcforge-platform-windows deferred_extract_requires_the_exact_choice_revision
+      - name: Build the native capture application
+        shell: pwsh
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare the capture renderer
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay the native archive workflow
+        shell: pwsh
+        run: cargo xtask gui-capture --target $env:TARGET --directory "$env:RUNNER_TEMP/arcforge-windows-extraction"
+      - name: Retain extraction progress and native dialog records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extraction-progress-windows
+          path: |
+            ${{ runner.temp }}/arcforge-windows-extraction/35-extract-*-native-window.*
+            ${{ runner.temp }}/arcforge-windows-extraction/36-extract-conflicts-native-window.*
+            ${{ runner.temp }}/arcforge-windows-extraction/112-extract-progress-native-window.*
+            ${{ runner.temp }}/arcforge-windows-extraction/client/112-extract-progress.*
+            ${{ runner.temp }}/arcforge-windows-extraction/client/113-extract-progress-canceled.*
+            ${{ runner.temp }}/arcforge-windows-extraction/client/35-extract-options.*
+            ${{ runner.temp }}/arcforge-windows-extraction/client/36-extract-conflicts.*
+            ${{ runner.temp }}/arcforge-windows-extraction/capture-run.json
+            ${{ runner.temp }}/arcforge-windows-extraction/app.stderr.log
+          retention-days: 7
+      - name: Remove the CI capture renderer before caching
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Linux native desktop prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin desktop-file-utils dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Replay extraction progress under X11
+        run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-linux-extraction"
+      - name: Retain Linux progress and cancellation records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extraction-progress-linux
+          path: |
+            ${{ runner.temp }}/arcforge-linux-extraction/client/112-extract-progress.*
+            ${{ runner.temp }}/arcforge-linux-extraction/client/113-extract-progress-canceled.*
+            ${{ runner.temp }}/arcforge-linux-extraction/capture-run.json
+            ${{ runner.temp }}/arcforge-linux-extraction/app.stderr.log
+            ${{ runner.temp }}/arcforge-linux-extraction/linux-session/
+          retention-days: 7
