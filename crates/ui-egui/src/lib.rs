@@ -7980,10 +7980,7 @@ impl ArchiveWorkspace {
                             )
                         });
                         paint_header_cell(ui, rect, column, sort);
-                        if !cfg!(target_os = "macos")
-                            && response.has_focus()
-                            && response.interact_rect.is_positive()
-                        {
+                        if response.has_focus() && response.interact_rect.is_positive() {
                             focused_column_header =
                                 Some((response.id, response.interact_rect.left_bottom()));
                             if !context_menu_active {

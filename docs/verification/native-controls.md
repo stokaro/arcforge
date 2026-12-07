@@ -50,3 +50,18 @@ macOS](../../screenshots/macos-open-by-path/README.md) and
 own source checkouts and verified interactions. Use this checklist to
 record missing combinations. A result stays pending until the relevant
 control and action were exercised on that desktop.
+
+## Extraction progress screen-reader replays
+
+On the isolated Windows 11 ARM64 desktop, Narrator started with the owned
+progress dialog in the foreground and the Cancel button focused. The third
+readback returned the expected button name and role. The native dialog
+observer then canceled the operation and verified that the archive and
+destination stayed unchanged. The workflow later failed to capture a
+separate editor alert. [Windows replay and evidence](https://github.com/stokaro/arcforge/actions/runs/47818237948)
+
+On macOS 26 ARM64, VoiceOver started and the native sheet initially belonged
+to the foreground application. AppKit accessibility reported the sheet
+after the keyboard probes, and the application lost foreground focus
+before the read command. The run did not capture a spoken caption for
+Cancel. [macOS replay and evidence](https://github.com/stokaro/arcforge/actions/runs/47818601061)

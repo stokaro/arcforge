@@ -570,8 +570,10 @@ state in the workspace.
   a frame. Progress and animations go on under the menu, as they do in
   Explorer.
 - The empty-area menu clears the selection first, as Finder and Explorer do,
-  and acts on the open folder. Shift+F10 and the keyboard's menu key open the
-  row menu for the selection on Windows and Linux; macOS has no such key.
+  and acts on the open folder. Shift+F10 opens the menu for the
+  selected row, or the open folder's menu when no row is selected. This is
+  the same shortcut as in Files. The Menu key is also supported on
+  keyboards that have one.
 - Both shells open the menu after the current frame, from the platform's run
   loop rather than from inside the window's event handler, so the window
   keeps drawing while the menu is open.
@@ -618,9 +620,9 @@ List, Columns, and Icons. [Original frames](../../screenshots/archive-views/READ
 
 The column menu provides Folders First, Auto Size Columns, and a choice of
 metadata columns. Heading dividers can be dragged to set persistent manual
-widths. On Windows and Linux, Shift+F10 or the Menu key opens the menu for
-the focused heading. Using the menu retains the file selection and returns
-focus to the heading when it remains visible.
+widths. Shift+F10 or the Menu key opens the menu for the focused heading.
+Using the menu retains the file selection and returns focus to the heading
+when it remains visible.
 [Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html) · [Column menu capture and replay](../../screenshots/column-keyboard-menu/README.md)
 
 The interoperable ZIP metadata remains available

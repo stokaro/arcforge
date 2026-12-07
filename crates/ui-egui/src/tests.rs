@@ -8841,7 +8841,7 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
         cancel_requested: true,
     };
     let text = frame(&mut workspace);
-    assert!(text.contains("Cancelling extraction"));
+    assert!(text.contains("Canceling extraction"));
     assert!(text.contains("Waiting for the worker"));
     assert!(
         !text.contains("0 of 0"),

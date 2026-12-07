@@ -1121,8 +1121,8 @@ impl ArchiveWorkspace {
             })
     }
 
-    /// Shift+F10 and the Menu key open the focused column header's menu or
-    /// the menu for the selected archive row on Windows and Linux.
+    /// Shift+F10 and the Menu key open the focused column header's menu,
+    /// the selected archive row's menu, or the open folder's menu.
     pub(super) fn keyboard_context_menu(
         &mut self,
         context: &egui::Context,
@@ -1130,7 +1130,7 @@ impl ArchiveWorkspace {
     ) {
         // Only use a row or header drawn in this layout pass.
         let selected_rect = self.selected_row_rect.take();
-        if cfg!(target_os = "macos") || !self.keyboard_context_menu_pressed(context) {
+        if !self.keyboard_context_menu_pressed(context) {
             return;
         }
         let Some(document) = self.document.clone() else {
