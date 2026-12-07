@@ -1,0 +1,318 @@
+{
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "passed_cases": [
+    {
+      "platform": "macos-26-arm64",
+      "appearance": "dark",
+      "archive_unchanged": true,
+      "os": "Version 26.7.2 (Build 25G332)",
+      "backing_scale": 1,
+      "workspace_points": [
+        160,
+        104,
+        900,
+        660
+      ],
+      "focus_restored": true,
+      "standard_row_pitch_points": 19.875000202276254,
+      "large_row_pitch_points": 35.77499983662821,
+      "restored_row_pitch_points": 19.87500001987499,
+      "frames": {
+        "macos-26-arm64/dark-standard.png": "d14fae8687d8b6b3454d5337b47d2e73f989a735a17b6dfa23df76d84284e3c5",
+        "macos-26-arm64/dark-large.png": "5ee082297bdc1c647b995317417324eaaf9ba0520cd12d7c27ab230c40306691"
+      }
+    },
+    {
+      "platform": "windows-11-arm64",
+      "appearance": "light",
+      "archive_unchanged": true,
+      "os": "Microsoft Windows NT 10.0.26200.0",
+      "workspace_dpi": 120,
+      "workspace_client": [
+        1125,
+        775
+      ],
+      "workspace_client_points": [
+        900.0,
+        620.0
+      ],
+      "measurements": {
+        "standard_row_pitch_points": 24.0,
+        "large_row_pitch_points": 36.0,
+        "restored_row_pitch_points": 24.0
+      },
+      "owned_win32_menu": true,
+      "frames": {
+        "windows-11-arm64/light-standard.png": "a013cd9a4d9356bd14f6f1dada05ecc55451f20ea42f7751d69094b41fc34ee7",
+        "windows-11-arm64/light-large.png": "5a048158b62f0973ac7f22cbd50b1126cb51325b323e52cc575e8247a6f7d5ec"
+      }
+    },
+    {
+      "platform": "windows-11-arm64",
+      "appearance": "dark",
+      "archive_unchanged": true,
+      "os": "Microsoft Windows NT 10.0.26200.0",
+      "workspace_dpi": 120,
+      "workspace_client": [
+        1125,
+        775
+      ],
+      "workspace_client_points": [
+        900.0,
+        620.0
+      ],
+      "measurements": {
+        "standard_row_pitch_points": 24.0,
+        "large_row_pitch_points": 36.0,
+        "restored_row_pitch_points": 24.0
+      },
+      "owned_win32_menu": true
+    },
+    {
+      "platform": "windows-server-2025-x64",
+      "appearance": "light",
+      "archive_unchanged": true,
+      "os": "Microsoft Windows NT 10.0.26100.0",
+      "workspace_dpi": 120,
+      "workspace_client": [
+        1125,
+        775
+      ],
+      "workspace_client_points": [
+        900.0,
+        620.0
+      ],
+      "measurements": {
+        "standard_row_pitch_points": 24.0,
+        "large_row_pitch_points": 36.0,
+        "restored_row_pitch_points": 24.0
+      },
+      "owned_win32_menu": true
+    },
+    {
+      "platform": "windows-server-2025-x64",
+      "appearance": "dark",
+      "archive_unchanged": true,
+      "os": "Microsoft Windows NT 10.0.26100.0",
+      "workspace_dpi": 120,
+      "workspace_client": [
+        1125,
+        775
+      ],
+      "workspace_client_points": [
+        900.0,
+        620.0
+      ],
+      "measurements": {
+        "standard_row_pitch_points": 24.0,
+        "large_row_pitch_points": 36.0,
+        "restored_row_pitch_points": 24.0
+      },
+      "owned_win32_menu": true,
+      "frames": {
+        "windows-server-2025-x64/dark-standard.png": "2940a8c8757e768881348a2ca4eeaadddf58271bce4ac8136d4b467dbd4936de",
+        "windows-server-2025-x64/dark-large.png": "f08410b3fdc20e13011b8eefdb17c23e5bfdb716db253a4172f97c43779f39e0"
+      }
+    },
+    {
+      "platform": "gnome-shell-46-arm64",
+      "appearance": "light",
+      "archive_unchanged": true,
+      "display_scale": 2,
+      "measurements": {
+        "initial": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "enlarged": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored_standard": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        }
+      },
+      "frames": {
+        "gnome-shell-46-arm64/light-standard.png": "43a628615a14921b7e5b3b76e7ba4a2e42167f82eadf107abe61a3984e1db55e",
+        "gnome-shell-46-arm64/light-large.png": "938b5e8c5d24b4b84cb8202b8240195e89d474080b56860cb2fe96d46db7e796"
+      }
+    },
+    {
+      "platform": "gnome-shell-46-arm64",
+      "appearance": "dark",
+      "archive_unchanged": true,
+      "display_scale": 2,
+      "measurements": {
+        "initial": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "enlarged": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored_standard": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        }
+      }
+    },
+    {
+      "platform": "plasma-6.6-x64",
+      "appearance": "light",
+      "archive_unchanged": true,
+      "display_scale": 1,
+      "measurements": {
+        "initial": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "enlarged": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored_standard": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        }
+      }
+    },
+    {
+      "platform": "plasma-6.6-x64",
+      "appearance": "dark",
+      "archive_unchanged": true,
+      "display_scale": 1,
+      "measurements": {
+        "initial": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "enlarged": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 36.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        },
+        "restored_standard": {
+          "header_height_points": 27.0,
+          "row_pitch_points": 28.0,
+          "selected_names": [
+            "Saffron.txt",
+            "Tamarind.txt",
+            "Vanilla.txt"
+          ],
+          "wayland_keyboard_focus": true
+        }
+      },
+      "frames": {
+        "plasma-6.6-x64/dark-standard.png": "a1d8c1c5224949a88f99d0742ae9e6d651295789bd565cb1e4eeed00f2de8da9",
+        "plasma-6.6-x64/dark-large.png": "95517de4e764fc09ff38e9432cff912753ebdb816afad470d982af7ed4ad670b"
+      }
+    }
+  ]
+}

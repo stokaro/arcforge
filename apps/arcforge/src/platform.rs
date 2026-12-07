@@ -747,7 +747,7 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
-            workspace.set_native_files_scrollbar_always_visible(
+            workspace.set_native_pane_scrollbars_always_visible(
                 arcforge_platform_macos::persistent_scrollbars(),
             );
         }
@@ -831,6 +831,7 @@ impl NativeShell {
                     use eframe::egui::Color32;
                     let color = |[r, g, b, a]: [u8; 4]| Color32::from_rgba_unmultiplied(r, g, b, a);
                     arcforge_ui_egui::NativeWorkspaceColors {
+                        list_text: color(colors.list_text),
                         selected_background: color(colors.selected_background),
                         selected_text: color(colors.selected_text),
                         disclosure: color(colors.disclosure),

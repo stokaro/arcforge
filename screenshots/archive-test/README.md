@@ -48,6 +48,75 @@ ArcForge reads as OK.
 
 Known difference: on macOS the list of entries is not in the alert.
 
+The [clean ZIP replay](../inspector-checksums/README.md#gnome-and-plasma-wayland)
+ran Test Archive from File on GNOME and Plasma Wayland in both appearances.
+The status confirmed both entries were intact and the selected row and
+source bytes were preserved.
+
+## Clean test and Stop on Windows
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47897135403)
+verified the package digest and clean main revision `77c4f90f68252c473c5475193300f390337344fa`
+before launching ArcForge on an isolated Win32 input desktop. These Light
+captures are 902 × 661 pixels with the native frame at 96 DPI and a
+900 × 660 pixel client area. The driver verified that the original desktop was restored.
+
+Open `Checksum Replay.zip`, select `notes.txt`, and choose **File >
+Test archive** through the native menu. Windows Server 2025 x64 and
+Windows 11 ARM64 both report two intact entries. For Stop, open
+`Stop Replay.zip`, select the same text entry and start the same command.
+The fixture adds three intact 1 GiB Deflate members to give the button time
+to appear. The driver locates the enabled Stop button through UI Automation
+and clicks in its bounds with native pointer input.
+
+| Desktop | Clean ZIP | Stop during Test Archive |
+| --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Intact result](windows-x64/01-clean-test.png) · [Report](windows-x64/clean-replay.json) | [Canceled result](windows-x64/02-canceled-test.png) · [Report](windows-x64/stop-replay.json) |
+| Windows 11 ARM64, build 26200 | [Report](windows-arm64/clean-replay.json) | [Stop during the read](windows-arm64/02-testing-with-stop.png) · [Canceled result](windows-arm64/03-canceled-test.png) · [Report](windows-arm64/stop-replay.json) |
+
+Each passing case retained the selected text file, returned to the
+workspace, and preserved the original ZIP bytes. On x64 the first replay
+observed Stop while the test was reading, captured that state, and then
+observed the normal intact result. A [follow-up replay](https://github.com/stokaro/arcforge/actions/runs/47897786205)
+clicked Stop before capturing the frame. Both x64 and ARM64 then reported
+cancellation. [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/47897135403/artifacts/16093354044) ·
+[Successful x64 follow-up artifact](https://github.com/stokaro/arcforge/actions/runs/47897786205/artifacts/16092489801) ·
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/47897135403/artifacts/16093563268) ·
+[Fixture source](https://github.com/stokaro/arcforge/blob/63bc010077cde5a3e4e060f329be68911d419b31/scripts/generate_windows_test_archive_fixtures.py)
+
+## Stop on GNOME Wayland
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47898423293)
+used the same `Stop Replay.zip` and clean main revision as the Windows
+replay. On GNOME Shell 46.0 and Mutter 46.2, Ubuntu 24.04.5 ARM64 at 200%,
+Alt+F opened File. The driver clicked Test Archive, then clicked Stop while
+the test was running. AT-SPI supplied the control bounds and XTEST sent the
+pointer input. Both appearances reported cancellation, retained keyboard
+focus and the selected `notes.txt` row, and preserved the original ZIP bytes.
+
+- Light [composed frame](gnome-wayland-arm64/light-canceled-test.png) · [Report](gnome-wayland-arm64/light-replay.json).
+- Dark [composed frame](gnome-wayland-arm64/dark-canceled-test.png) · [Report](gnome-wayland-arm64/dark-replay.json).
+
+The original desktop frames are 3000 × 1940 pixels and include the GNOME
+window caption. [Desktop versions](gnome-wayland-arm64/versions.txt) ·
+[Original GNOME artifact](https://github.com/stokaro/arcforge/actions/runs/47898423293/artifacts/16094664607) ·
+[Replay driver](https://github.com/stokaro/arcforge/blob/4fe1e4938851f649b07bfb1bed7ad4f8a42cd000/scripts/probe_wayland_stop_test.py)
+
+## Stop on Plasma Wayland
+
+The Plasma job of the same replay ran on KDE Plasma and KWin 6.6.7,
+Ubuntu 26.04.1 x64 at 100%. The command and Stop both received XTEST
+pointer input in the active Wayland session. Light and Dark both reported
+cancellation, kept the selected text file and its preview, and preserved
+the original ZIP. The 1600 × 1000 captures include the Breeze window
+caption and the desktop panel. Dark refers to the application appearance
+in this replay.
+
+- Light [composed frame](plasma-wayland-x64/light-canceled-test.png) · [Report](plasma-wayland-x64/light-replay.json).
+- Dark [composed frame](plasma-wayland-x64/dark-canceled-test.png) · [Report](plasma-wayland-x64/dark-replay.json).
+
+See the [desktop versions](plasma-wayland-x64/versions.txt) and the [original Plasma artifact](https://github.com/stokaro/arcforge/actions/runs/47898423293/artifacts/16095866637).
+
 ## Modal regression build
 
 [Native CI run 46929061313](https://github.com/stokaro/arcforge/actions/runs/46929061313)

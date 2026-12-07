@@ -35,10 +35,13 @@ For a variable font, the loader normally uses supported `wght` values 400 and
 for the obsolete gamma curve and became visibly too light once raw coverage was
 restored. If the font uses a different coordinate range, the loader looks for
 named Regular/Semibold instances instead of guessing a face index or weight.
-The `opsz` axis, when available, is set to 14 within the supported range for
-this compact text interface. This is an explicit egui adaptation; it does not
-claim AppKit's automatic optical sizing, tracking, or accessibility font
-selection.
+For the 11–17 pt workspace sizes, `CTFontCopyVariation` reports `opsz=17`
+for the regular and semibold AppKit system font on macOS 27. ArcForge uses
+that coordinate on macOS and keeps 14 on the other platforms, clamping it
+to the loaded face's range. The macOS workspace also resolves the primary
+file-list color from `NSColor.textColor` in the window's appearance. This is
+the full-contrast ink used by the AppKit list reference. Egui continues to
+shape and rasterize the workspace glyphs.
 
 `typography::selection()` exposes each primary font's source path, embedded/system
 status, own full-name record, collection index, selected weight, and variation

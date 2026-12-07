@@ -347,7 +347,7 @@ impl ArchiveWorkspace {
             if active_path && let Some(contrast) = contrast {
                 contrast.selected_text
             } else {
-                ui.visuals().text_color()
+                self.list_text_color(ui)
             }
         };
         if self.menu_target() == Some(&key) {

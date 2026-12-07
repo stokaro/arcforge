@@ -11047,12 +11047,38 @@ fn inspector_reserves_half_for_preview_and_scrolls_expanded_metadata() {
     fs::write(&fixture.path, stored_zip(b"preview.txt", text.as_bytes())).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    workspace.appearance = Appearance::Light;
+    crate::appearance::apply(&context, Appearance::Light);
+    context.all_styles_mut(|style| style.animation_time = 0.0);
     workspace.set_native_toolbar_attached(true);
     workspace.set_native_inspector_in_titlebar(false);
+    workspace.set_native_pane_scrollbars_always_visible(true);
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
     let size = egui::vec2(1280.0, 620.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let inspector_left = size.x - workspace.native_side_pane_widths()[1];
+    let knob_count = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .filter(|shape| {
+                matches!(
+                    &shape.shape,
+                    egui::Shape::Rect(rect)
+                        if rect.rect.left() >= inspector_left
+                            && (rect.rect.width() - 6.0).abs() <= 0.01
+                            && rect.rect.height() >= 26.0
+                            && rect.fill == egui::Color32::BLACK.gamma_multiply(0.42)
+                )
+            })
+            .count()
+    };
+    assert!(
+        knob_count(&output) >= 1,
+        "the preview uses the same idle knob as Files"
+    );
     let (preview, preview_clip) =
         painted_text_rect(&output, "Preview row 000").expect("visible file text");
     let (properties, _) = painted_text_rect(&output, "Path").expect("properties below the preview");
@@ -11080,6 +11106,11 @@ fn inspector_reserves_half_for_preview_and_scrolls_expanded_metadata() {
         metadata.center(),
         egui::PointerButton::Primary,
         2,
+    );
+    let expanded = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    assert!(
+        knob_count(&expanded) >= 2,
+        "the preview and Inspector each scroll"
     );
     native_workspace_frame(
         &context,

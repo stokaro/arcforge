@@ -18,6 +18,27 @@ The [measurement report](macos-26/sidebar.json) records the hover and rest width
 
 The workspace regression exercises both pane dividers at ordinary and compact widths, including reopening.
 
+### Files scroll beneath the titlebar
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47893571959)
+uses the same macOS 26 package as the [material check](../macos-sidebar-material/README.md#system-background-in-the-native-split-view).
+The AppKit window measures 900 × 660 pt on a hosted 2× Retina display.
+The original 1800 × 1320 pixel frames include the native window controls.
+The runner kept its system Reduce Transparency preference enabled.
+
+| Appearance | At rest | After real scroll input |
+| --- | --- | --- |
+| Light | [Frame](macos-files-titlebar-underlap/01-light-at-rest.png) | [Frame](macos-files-titlebar-underlap/02-light-scrolled.png) |
+| Dark | [Frame](macos-files-titlebar-underlap/03-dark-at-rest.png) | [Frame](macos-files-titlebar-underlap/04-dark-scrolled.png) |
+
+The driver creates 64 pinned folders in an isolated profile, verifies
+window focus and pointer ownership, and sends precise Quartz scroll events
+inside Files. Rows and icons fade into the titlebar as they pass the stationary
+Files heading. The first scroll changed 411 pixels in the sampled light
+titlebar area and 455 in the dark area. The scope test in
+[side_pane.rs](../../crates/ui-egui/src/side_pane.rs) covers the separate
+input bounds. [Driver and fixture](https://github.com/stokaro/arcforge/blob/4ac33a9eaf3a92bb39a510d4a440ef10961e9c6f/.github/workflows/macos-files-underlap-474.yml)
+
 ### Fixed-width Files scrollbar
 
 The [native run](https://github.com/stokaro/arcforge/actions/runs/47004151574)

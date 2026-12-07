@@ -1,0 +1,94 @@
+{
+  "status": "verified",
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "desktop": "KDE",
+  "appearance": "light",
+  "display_scale": 1,
+  "architecture": "x86_64",
+  "input": "XTEST and AT-SPI",
+  "frames": [
+    "01-conversion-review",
+    "02-after-cancel",
+    "03-staged-conversion",
+    "04-redone-conversion",
+    "05-owned-save-as",
+    "06-save-review",
+    "07-saved-copy"
+  ],
+  "actions": [
+    {
+      "name": "Caf\u00e9.txt",
+      "role": "table row",
+      "action": "pointer",
+      "point": [
+        665,
+        283
+      ]
+    },
+    {
+      "name": "Convert filenames to UTF-8\u2026",
+      "role": "menu item",
+      "action": "pointer",
+      "point": [
+        270,
+        739
+      ]
+    },
+    {
+      "name": "Selected entries / folders",
+      "role": "toggle button",
+      "action": "pointer",
+      "point": [
+        578,
+        299
+      ]
+    },
+    {
+      "name": "Cancel",
+      "role": "button",
+      "action": "pointer",
+      "point": [
+        534,
+        356
+      ]
+    },
+    {
+      "name": "Convert filenames to UTF-8\u2026",
+      "role": "menu item",
+      "action": "pointer",
+      "point": [
+        270,
+        739
+      ]
+    },
+    {
+      "name": "Selected entries / folders",
+      "role": "toggle button",
+      "action": "pointer",
+      "point": [
+        578,
+        299
+      ]
+    },
+    {
+      "name": "Stage UTF-8 conversion",
+      "role": "button",
+      "action": "pointer",
+      "point": [
+        410,
+        356
+      ]
+    }
+  ],
+  "client_origin": [
+    130,
+    128
+  ],
+  "cancel_preserved_archive": true,
+  "one_conversion_undo_redo": true,
+  "chooser_application": "xdg-desktop-portal-kde",
+  "saved_copy_verified": true,
+  "selection_preserved": true,
+  "source_unchanged": true,
+  "fixture_sha256": "28f3f80ad2d9933a7f5b3efb6abf7f7032164f3fe61c42daf14c98cb5596df4e"
+}

@@ -1,0 +1,42 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "944030f1374f277630620e88c243fadaed8df435",
+  "cases": {
+    "light": {
+      "os": "Version 26.7.2 (Build 25G332)",
+      "backing_scale": 1,
+      "workspace_points": [
+        160,
+        104,
+        900,
+        660
+      ],
+      "parent_before_x": 382.0,
+      "parent_after_x": 382.0,
+      "child_x": 586.0,
+      "focus_restored": true,
+      "archive_unchanged": true,
+      "artifact": "https://github.com/stokaro/arcforge/actions/runs/47763032388/artifacts/16034613364",
+      "frame": "01-light-columns.png",
+      "frame_sha256": "c7d4e1ee47ed20fd18c9d35eb2880936b0f89493f414b735f7b7c2d1d37eabdc"
+    },
+    "dark": {
+      "os": "Version 26.7.2 (Build 25G332)",
+      "backing_scale": 1,
+      "workspace_points": [
+        160,
+        104,
+        900,
+        660
+      ],
+      "parent_before_x": 384.0,
+      "parent_after_x": 384,
+      "child_x": 586.0,
+      "focus_restored": true,
+      "archive_unchanged": true,
+      "artifact": "https://github.com/stokaro/arcforge/actions/runs/47762494896/artifacts/16035350389",
+      "frame": "02-dark-columns.png",
+      "frame_sha256": "5bcb9823dccb14d9331276c429cfe69b03d07174b2913ecbbbf9d0071788f1ff"
+    }
+  }
+}

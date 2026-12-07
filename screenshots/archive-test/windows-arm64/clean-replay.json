@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "source": "77c4f90f68252c473c5475193300f390337344fa",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "appearance": "light",
+  "archive": "Checksum Replay.zip",
+  "fixture_sha256": "97103336840AE36A744B0DD38A029D5054F783DB4D4CE3308F02EB5ECB76B547",
+  "stage": "completed",
+  "steps": {
+    "native_file_menu": true,
+    "selection_retained": true,
+    "source_unchanged": true
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "result": "Tested “Checksum Replay.zip”: all 2 entries are intact."
+}

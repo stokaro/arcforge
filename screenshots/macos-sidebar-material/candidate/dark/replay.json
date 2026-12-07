@@ -1,0 +1,58 @@
+{
+  "activation_window_points" : [
+    -185,
+    120,
+    130,
+    102
+  ],
+  "appearance" : "dark",
+  "backing_scale" : 2,
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "reason" : "The files pane did not respond to deactivation",
+  "sampled_luma" : {
+    "dark-active" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 46.640050113201141,
+      "inspector" : 46.640050113201141
+    },
+    "dark-inactive" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 47.93543100357055,
+      "inspector" : 47.93543100357055
+    },
+    "dark-native-control" : {
+      "backdrop" : 33.109903335571289,
+      "sidebar" : 210.18759101629257
+    },
+    "dark-reactivated" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 33.109903335571289,
+      "files" : 46.640050113201141,
+      "inspector" : 46.640050113201141
+    },
+    "light-active" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 243.04178327322003,
+      "files" : 94.491991996765137,
+      "inspector" : 94.491991996765137
+    },
+    "light-inactive" : {
+      "archive" : 40.016633123159409,
+      "backdrop" : 243.04178327322003,
+      "files" : 47.93543100357055,
+      "inspector" : 47.93543100357055
+    },
+    "light-native-control" : {
+      "backdrop" : 243.04178327322003,
+      "sidebar" : 227.62218351441621
+    }
+  },
+  "source_commit" : "320c3f69f7cd9e8798cea5db473f5e4aaaa752b5",
+  "status" : "failed",
+  "window_points" : [
+    900,
+    660
+  ]
+}
