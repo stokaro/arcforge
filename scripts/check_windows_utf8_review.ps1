@@ -481,12 +481,12 @@ function Save-Copy {
     if (Test-Path -LiteralPath $Destination) { throw 'The copy was written before confirmation.' }
     Check-Original
     [ArchiveMenuDesktop]::Capture($review, (Join-Path $Output '06-save-review.png'))
-    $reviewRoot = $automation::FromHandle($review)
-    $accept = $reviewRoot.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '100'))
-    if (-not $accept -or $accept.Current.ControlType -ne $types::Button -or
-        ($accept.Current.Name -replace '&', '') -ne 'Save Copy') {
-        throw 'The ZIP copy confirmation did not expose Save Copy.'
+    if (-not (Read-Controls $review | Where-Object { $_ -like "Destination`n$Destination`n*" })) {
+        throw 'The ZIP copy confirmation did not show the chosen path.'
+    }
+    $accept = Wait-For 'the enabled Save Copy confirmation button' {
+        $button = Find-Control $review 'Save Copy' $types::Button
+        if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) { $button }
     }
     $accept.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Wait-For 'the saved copy reopened in the original window' {
