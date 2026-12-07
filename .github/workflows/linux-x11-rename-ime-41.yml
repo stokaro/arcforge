@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
-      ARCFORGE_PROBE_SOURCE: dd8a4ec5ebca79bdd42c306ba3d95e1d80b1fe87
+      ARCFORGE_PROBE_SOURCE: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
