@@ -12,7 +12,7 @@ from gi.repository import GLib
 
 from check_wayland_archive_close import active_helper, click
 from check_wayland_archive_go import walk
-from check_wayland_window_captions import capture, key, wait, window_state
+from check_wayland_window_captions import capture, key, wait as wait_visible, window_state
 from probe_wayland_add_replace import activate, native_frame
 from probe_wayland_column_settings import APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, showing
 
@@ -22,6 +22,18 @@ INPUT = "Meeting.txt"
 DESTINATION = "Meeting Pack.tar"
 BODY = b"Synthetic meeting agenda.\n"
 INPUT_TIME = 1_700_000_000
+
+
+
+def wait(description, predicate):
+    def live_attribute():
+        try:
+            return predicate()
+        except GLib.Error:
+            # The portal or alert helper can leave AT-SPI while it is inspected.
+            return None
+
+    return wait_visible(description, live_attribute)
 
 
 def run():
