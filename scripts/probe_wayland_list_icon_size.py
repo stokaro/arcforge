@@ -12,7 +12,7 @@ import pyatspi
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
-    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, mouse, pointer_position, rect, showing,
+    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, rect, showing,
 )
 
 ENTRIES = ("Saffron.txt", "Tamarind.txt", "Vanilla.txt")
@@ -71,7 +71,7 @@ def run():
              and all(showing(app, name) for name in ENTRIES)), None))
         unit = rect(showing(root, "Name", "column header"))[3] / 27
         assert 0.85 <= unit <= 2.15, unit
-        return root, trace, state, unit
+        return root, trace, unit
 
     def archive_row(root, name):
         return next((node for node in walk(root)
@@ -125,7 +125,7 @@ def run():
 
         def changed_size():
             value = sampled(root, trace, unit)
-            if not value or value["selected_names"] != [ENTRIES[0]] or not value["wayland_keyboard_focus"]:
+            if not value or value["selected_names"] != list(ENTRIES) or not value["wayland_keyboard_focus"]:
                 return None
             if abs(value["row_pitch_points"] - expected_pitch) > 1:
                 return None
@@ -133,35 +133,19 @@ def run():
 
         return wait(f"selected row pitch of {expected_pitch} points", changed_size)
 
-    def select_first(root, trace, state, unit):
-        origin = client_origin(trace, state["surface"])
-        entry = wait("first archive row", lambda: archive_row(root, ENTRIES[0]))
-        x, y, width, height = rect(entry)
-        local = (x + min(width * 0.35, 38 * unit), y + height / 2)
-        target = tuple(round((offset + value / unit) * SCALE) for offset, value in zip(origin, local))
-        mouse("mousemove", *target)
-        def received():
-            observed = pointer_position(trace, state["surface"])
-            if observed and all(abs(axis - value / unit) <= 3 for axis, value in zip(observed, local)):
-                return observed
-            return None
-
-        observed = wait("pointer at the first archive row", received)
-        report.setdefault("selection_targets", []).append({"sent": target, "received": observed,
-            "at_spi_rect": [x, y, width, height], "accessibility_units_per_point": unit})
-        mouse("mousedown", 1, "sleep", 0.12, "mouseup", 1)
-        key("Home")
+    def select_rows(root):
+        key("ctrl+a")
         def selected():
-            row = archive_row(root, ENTRIES[0])
-            return row and row.getState().contains(pyatspi.STATE_SELECTED)
+            rows = [archive_row(root, name) for name in ENTRIES]
+            return all(row and row.getState().contains(pyatspi.STATE_SELECTED) for row in rows)
 
-        wait("selected first archive row after the focused Home key", selected)
+        wait("all archive rows selected with Ctrl+A", selected)
 
     try:
-        root, trace, state, unit = launch(1)
-        select_first(root, trace, state, unit)
+        root, trace, unit = launch(1)
+        select_rows(root)
         before = wait("initial row pitch", lambda: sampled(root, trace, unit))
-        assert before["selected_names"] == [ENTRIES[0]] and before["wayland_keyboard_focus"], before
+        assert before["selected_names"] == list(ENTRIES) and before["wayland_keyboard_focus"], before
         assert before["row_pitch_points"] < 35, before
         report["measurements"]["initial"] = before
         capture(OUTPUT, "01-standard-icons")
@@ -171,8 +155,8 @@ def run():
         capture(OUTPUT, "03-large-icons")
         stop()
 
-        root, trace, state, unit = launch(2)
-        select_first(root, trace, state, unit)
+        root, trace, unit = launch(2)
+        select_rows(root)
         restored = wait("large row pitch after restart", lambda: sampled(root, trace, unit))
         assert abs(restored["row_pitch_points"] - enlarged["row_pitch_points"]) <= 1, restored
         report["measurements"]["restored"] = restored
