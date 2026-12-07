@@ -27,7 +27,7 @@ jobs:
             libgtk-4-dev libadwaita-1-dev ibus ibus-mozc python3-pyatspi python3-xlib xvfb xauth xdotool \
             openbox imagemagick dbus-x11 libglib2.0-bin
           rustup toolchain install 1.100.1 --profile minimal
-      - name: Probe XIM reset and focus release before replacing the input context
+      - name: Probe XIM request delivery after redraw and reset before replacement
         shell: bash
         run: |
           set -euo pipefail
@@ -85,6 +85,34 @@ jobs:
               '        eprintln!("X11 IME probe: replace XIC, allowed={allowed}");\n' + marker,
           )
           path.write_text(source[:start] + logged + source[end:])
+
+          event_processor = path.parents[1] / 'event_processor.rs'
+          source = event_processor.read_text()
+          original = '        self.process_xevent(xev, &mut callback);\n\n        let window_target = '
+          if source.count(original) != 1:
+              raise RuntimeError('The winit X11 event processor does not match')
+          source = source.replace(original, (
+              '        self.process_xevent(xev, &mut callback);\n'
+              '        self.drain_ime(callback);\n'
+              '    }\n\n'
+              "    pub fn drain_ime<T: 'static, F>(&mut self, mut callback: F)\n"
+              '    where\n'
+              '        F: FnMut(&RootAEL, Event<T>),\n'
+              '    {\n'
+              '        let window_target = '
+          ))
+          event_processor.write_text(source)
+
+          event_loop = path.parents[1] / 'mod.rs'
+          source = event_loop.read_text()
+          marker = '        // This is always the last event we dispatch before poll again'
+          if source.count(marker) != 1:
+              raise RuntimeError('The winit X11 event loop does not match')
+          event_loop.write_text(source.replace(marker, (
+              '        // A redraw can request IME changes without another X server event.\n'
+              '        self.event_processor.drain_ime(|target, event| callback(event, target));\n\n'
+              + marker
+          )))
           PY
           cargo --config "patch.crates-io.winit.path='$RUNNER_TEMP/winit-0.30.13'" build -p arcforge
           python3 - <<'PY'
