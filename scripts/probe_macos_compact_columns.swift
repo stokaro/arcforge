@@ -36,19 +36,43 @@ func bounds(_ element: AXUIElement) -> CGRect? {
     return CGRect(origin: origin, size: dimensions)
 }
 
-func findBounds(_ root: AXUIElement, _ name: String, inside area: CGRect) -> CGRect? {
+func descendants(_ root: AXUIElement) -> [AXUIElement] {
     var nodes = [root]
     var index = 0
     while index < min(nodes.count, 1000) {
-        let candidate = nodes[index]
-        if ["AXTitle", "AXDescription", "AXValue"].contains(where: { attribute(candidate, $0) as? String == name }),
-           let rect = bounds(candidate), area.contains(CGPoint(x: rect.midX, y: rect.midY)) {
-            return rect
-        }
-        nodes += attribute(candidate, "AXChildren") as? [AXUIElement] ?? []
+        nodes += attribute(nodes[index], "AXChildren") as? [AXUIElement] ?? []
         index += 1
     }
-    return nil
+    return nodes
+}
+
+func hasName(_ element: AXUIElement, _ name: String) -> Bool {
+    ["AXTitle", "AXDescription", "AXValue"].contains { attribute(element, $0) as? String == name }
+}
+
+func findBounds(_ root: AXUIElement, _ name: String, inside area: CGRect) -> CGRect? {
+    descendants(root).lazy.filter { hasName($0, name) }.compactMap(bounds).first {
+        area.contains(CGPoint(x: $0.midX, y: $0.midY))
+    }
+}
+
+func pressCommand(_ app: AXUIElement, _ menuName: String, _ command: String) throws {
+    let menu = try wait("The \(menuName) menu did not appear") {
+        related(app, "AXMenuBar").flatMap { bar in
+            descendants(bar).first {
+                attribute($0, "AXRole") as? String == "AXMenuBarItem" && hasName($0, menuName)
+            }
+        }
+    }
+    try require(AXUIElementPerformAction(menu, kAXPressAction as CFString) == .success,
+                "Could not open the \(menuName) menu")
+    let item = try wait("The \(command) menu command did not appear") {
+        descendants(menu).first {
+            attribute($0, "AXRole") as? String == "AXMenuItem" && hasName($0, command)
+        }
+    }
+    try require(AXUIElementPerformAction(item, kAXPressAction as CFString) == .success,
+                "Could not press the \(command) menu command")
 }
 
 func wait<T>(_ description: String, _ check: () -> T?) throws -> T {
@@ -169,10 +193,20 @@ do {
         return actual
     }
     report["workspace_points"] = values(frame)
-    let rows = CGRect(x: frame.minX + 170, y: frame.minY + 80,
-                      width: frame.width - 450, height: 230)
-
-    try key(20, .maskCommand)
+    let rows = CGRect(x: frame.minX + 145, y: frame.minY + 55,
+                      width: frame.width - 365, height: 260)
+    _ = try wait("The fixture archive did not open") {
+        (attribute(window, "AXTitle") as? String)?.contains(input.lastPathComponent) == true
+            ? true : nil
+    }
+    try pressCommand(ax, "View", "Columns")
+    try capture("00-compact-workspace", frame)
+    report["root_named_controls"] = descendants(window).prefix(120).compactMap { node in
+        let names = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+        guard !names.isEmpty else { return nil as [String: Any]? }
+        let name = names.joined(separator: " | ")
+        return ["name": name, "bounds": bounds(node).map(values) ?? []]
+    }
     let folder = try wait("Columns did not show the root folder") { findBounds(window, "Docs", inside: rows) }
     let before = try wait("Columns did not show the root entry") { findBounds(window, "Top.txt", inside: rows) }
     try capture("01-root-column", frame)
