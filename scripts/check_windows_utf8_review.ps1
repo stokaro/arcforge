@@ -268,9 +268,9 @@ public static class ArchiveMenuDesktop
 
     public static void ClickWorkspace(IntPtr owner, int x, int y)
     {
+        Move(owner, x, y);
         if (GetForegroundWindow() != owner || WindowFromPoint(new NativePoint(x, y)) != owner)
             throw new InvalidOperationException("The app control is not under the pointer.");
-        if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
         try { Thread.Sleep(35); }
         finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
@@ -529,8 +529,11 @@ try {
     $report.stage = 'conversion-review'
     $null = Open-Conversion '01-conversion'
     [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '02-conversion-review.png'))
-    Click-Control (Wait-For 'the review Cancel button' { Find-Control $workspace 'Cancel' })
-    $null = Wait-For 'the unedited archive with its selected filename' { Workspace-Ready $title }
+    [ArchiveMenuDesktop]::Key($workspace, 0x1b, 0)
+    $null = Wait-For 'Escape closes the review and restores the unedited selection' {
+        (Workspace-Ready $title) -and
+            (Find-Control $workspace 'Filename review cancelled; the document and staged changes are unchanged.')
+    }
     if (Find-Control $workspace $heading) { throw 'Cancel left the conversion review open.' }
     Check-Original
     $report.steps.cancel_preserved_archive = $true
