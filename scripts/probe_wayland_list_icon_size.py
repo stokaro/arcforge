@@ -12,7 +12,7 @@ import pyatspi
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
-    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, rect, showing,
+    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, mouse, pointer_position, rect, showing,
 )
 
 ENTRIES = ("Saffron.txt", "Tamarind.txt", "Vanilla.txt")
@@ -73,9 +73,14 @@ def run():
         assert 0.85 <= unit <= 2.15, unit
         return root, trace, state, unit
 
+    def archive_row(root, name):
+        return next((node for node in walk(root)
+                     if node.name == name and node.getRoleName() in {"row", "table row", "tree item"}
+                     and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+
     def sampled(root, trace, unit):
         header = showing(root, "Name", "column header")
-        rows = [showing(root, name) for name in ENTRIES]
+        rows = [archive_row(root, name) for name in ENTRIES]
         if header is None or any(row is None for row in rows):
             return None
         rectangles = [rect(row) for row in rows]
@@ -130,11 +135,27 @@ def run():
 
     def select_first(root, trace, state, unit):
         origin = client_origin(trace, state["surface"])
-        entry = wait("first archive row", lambda: showing(root, ENTRIES[0]))
+        entry = wait("first archive row", lambda: archive_row(root, ENTRIES[0]))
         x, y, width, height = rect(entry)
         local = (x + min(width * 0.35, 38 * unit), y + height / 2)
-        click(tuple(round((offset + value / unit) * SCALE) for offset, value in zip(origin, local)))
-        wait("selected first row", lambda: showing(root, ENTRIES[0]).getState().contains(pyatspi.STATE_SELECTED))
+        target = tuple(round((offset + value / unit) * SCALE) for offset, value in zip(origin, local))
+        mouse("mousemove", *target)
+        def received():
+            observed = pointer_position(trace, state["surface"])
+            if observed and all(abs(axis - value / unit) <= 3 for axis, value in zip(observed, local)):
+                return observed
+            return None
+
+        observed = wait("pointer at the first archive row", received)
+        report.setdefault("selection_targets", []).append({"sent": target, "received": observed,
+            "at_spi_rect": [x, y, width, height], "accessibility_units_per_point": unit})
+        mouse("mousedown", 1, "sleep", 0.12, "mouseup", 1)
+        key("Home")
+        def selected():
+            row = archive_row(root, ENTRIES[0])
+            return row and row.getState().contains(pyatspi.STATE_SELECTED)
+
+        wait("selected first archive row after the focused Home key", selected)
 
     try:
         root, trace, state, unit = launch(1)
@@ -169,6 +190,11 @@ def run():
         report["status"] = "passed"
     except Exception as error:
         report["failure"] = str(error)
+        if process and process.poll() is None:
+            try:
+                capture(OUTPUT, "failure")
+            except (OSError, subprocess.SubprocessError):
+                pass
         raise
     finally:
         report["archive_unchanged"] = fixture.read_bytes() == original
