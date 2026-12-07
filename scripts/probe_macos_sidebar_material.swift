@@ -360,6 +360,20 @@ do {
                     "The \(pane) pane did not return to its active material")
     }
 
+    let bright = frames["light-active"]!
+    let dim = frames["dark-active"]!
+    try require(abs(bright["archive"]! - dim["archive"]!) < 4, "The table background changed with the backdrop")
+    for pane in ["files", "inspector"] {
+        try require(abs(bright[pane]! - dim[pane]!) > 3, "The \(pane) pane did not follow the backing colors")
+        let focusDeltas = ["light", "dark"].map { color in
+            abs(frames[color + "-active"]![pane]! - frames[color + "-inactive"]![pane]!)
+        }
+        let reactivated = frames["dark-reactivated"]![pane]!
+        try require(focusDeltas.max()! > 2, "The \(pane) pane did not respond to deactivation on either backdrop")
+        try require(abs(dim[pane]! - reactivated) < 3, "The \(pane) pane did not return to its active tint")
+    }
+    report["workspace_checks_passed"] = true
+
     // Check whether the same WindowServer session composes an unmodified AppKit
     // effect. A flat ArcForge sample alone cannot attribute the flat material.
     application.terminate()
@@ -381,7 +395,9 @@ do {
         bounds(nativeWindow).flatMap { display.contains($0) ? $0 : nil }
     }
     func focusNativeControl() throws {
-        let titlebar = CGPoint(x: nativeFrame.midX, y: nativeFrame.minY + 10)
+        _ = AXUIElementPerformAction(nativeWindow, kAXRaiseAction as CFString)
+        _ = NSRunningApplication(processIdentifier: nativeControl.processIdentifier)?.activate()
+        let titlebar = CGPoint(x: nativeFrame.midX, y: nativeFrame.minY + 12)
         CGWarpMouseCursorPosition(titlebar)
         for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
             guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
@@ -392,7 +408,11 @@ do {
             RunLoop.main.run(until: Date().addingTimeInterval(0.08))
         }
         _ = try wait("The plain AppKit effect did not receive focus") {
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == nativeControl.processIdentifier ? true : nil
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == nativeControl.processIdentifier,
+                  let focused = attribute(nativeAX, "AXFocusedWindow"), CFEqual(focused, nativeWindow) else {
+                return nil as Bool?
+            }
+            return true
         }
     }
     func collectNative(_ name: String, front: Process) throws {
@@ -428,17 +448,15 @@ do {
     try require(nativeFocusDeltas.max()! > 2, "The native material did not respond to deactivation on either backdrop")
     try require(abs(controlDim["sidebar"]! - frames["dark-native-control-reactivated"]!["sidebar"]!) < 3,
                 "The native material did not recover its active tint")
-    let bright = frames["light-active"]!
-    let dim = frames["dark-active"]!
-    try require(abs(bright["archive"]! - dim["archive"]!) < 4, "The table background changed with the backdrop")
-    for pane in ["files", "inspector"] {
-        try require(abs(bright[pane]! - dim[pane]!) > 3, "The \(pane) pane did not follow the backing colors")
-        let focusDeltas = ["light", "dark"].map { color in
-            abs(frames[color + "-active"]![pane]! - frames[color + "-inactive"]![pane]!)
+    for (workspace, control) in [
+        ("light-active", "light-native-control"), ("dark-active", "dark-native-control"),
+        ("light-inactive", "light-native-control-inactive"), ("dark-inactive", "dark-native-control-inactive"),
+        ("dark-reactivated", "dark-native-control-reactivated"),
+    ] {
+        for pane in ["files", "inspector"] {
+            let difference = abs(frames[workspace]![pane]! - frames[control]!["sidebar"]!)
+            try require(difference < 3, "The \(pane) pane differs from the native reference in \(workspace)")
         }
-        let reactivated = frames["dark-reactivated"]![pane]!
-        try require(focusDeltas.max()! > 2, "The \(pane) pane did not respond to deactivation on either backdrop")
-        try require(abs(dim[pane]! - reactivated) < 3, "The \(pane) pane did not return to its active tint")
     }
     report["status"] = "passed"
 } catch {
