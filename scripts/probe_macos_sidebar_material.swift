@@ -243,6 +243,9 @@ do {
                                       mouseCursorPosition: point, mouseButton: .left) else {
                 throw ProbeFailure(description: "Could not construct a pointer event for the backdrop window")
             }
+            // A Command-modified click can move an inactive window without
+            // activating it. Keep pointer input separate from the pane shortcuts.
+            event.flags = []
             event.post(tap: .cghidEventTap)
             RunLoop.main.run(until: Date().addingTimeInterval(0.08))
         }
@@ -404,6 +407,9 @@ do {
                                       mouseCursorPosition: titlebar, mouseButton: .left) else {
                 throw ProbeFailure(description: "Could not construct a pointer event for the plain AppKit window")
             }
+            // A Command-modified click can move an inactive window without
+            // activating it. Keep pointer input separate from the pane shortcuts.
+            event.flags = []
             event.post(tap: .cghidEventTap)
             RunLoop.main.run(until: Date().addingTimeInterval(0.08))
         }
