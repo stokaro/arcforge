@@ -36,6 +36,22 @@ The first image shows the owned AppKit sheet composed over the archive. The
 second shows the workspace chrome and the drawn conflict list. The [capture record](appkit-extraction-form/capture-provenance.json)
 identifies the build, parent and sheet windows, scale, and PNGs.
 
+## AppKit conflict review
+
+![The native AppKit conflict sheet with Keep both selected for README.txt](appkit-conflict-review/01-appkit-conflict-review.png)
+
+The native conflict sheet lists both existing files. The replay selects the
+README and chooses Keep both through the AppKit popup. Extract stays
+unavailable while Release-notes.md needs a decision. The destination and
+source archive stay untouched.
+
+The [macOS 26 ARM64 run](https://github.com/stokaro/arcforge/actions/runs/47805829708)
+built [checkout `5ace9be0`](https://github.com/stokaro/arcforge/commit/5ace9be04a1018fdba2fd0c0dfd76e80cc1c5c84),
+whose application code matches `49491ecd`. The image shows the owned AppKit
+sheet composed over its archive window, in light mode at 1×. The
+[capture record](appkit-conflict-review/capture-provenance.json) links the
+options, confirmation, and conflict windows to their archive owner.
+
 ## Win32 extraction options
 
 ![Owned Win32 extraction options with Documents selected](win32-extraction-form/01-win32-extraction-options.png)
