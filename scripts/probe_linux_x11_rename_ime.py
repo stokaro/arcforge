@@ -83,7 +83,7 @@ def mapped_popup_windows():
                 if (window.get_attributes().map_state == X.IsViewable
                         and 60 <= geometry.width <= 500 and 20 <= geometry.height <= 400):
                     windows.add(window.id)
-            except error.BadWindow:
+            except (error.BadWindow, error.BadDrawable):
                 # The input method can destroy the popup between the two requests.
                 continue
         return windows
