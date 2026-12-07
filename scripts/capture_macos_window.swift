@@ -306,6 +306,139 @@ func postOutlineScroll() {
             "phase": phase, "pixel_delta": delta, "hit_process_matches": true])
 }
 
+func recordExtractionVoiceOver(pid: pid_t, screenshot: String) {
+    guard ProcessInfo.processInfo.environment["ARCFORGE_PROBE_VOICEOVER"] == "1",
+          URL(fileURLWithPath: screenshot).lastPathComponent == "112-extract-progress-native-window.png" else {
+        return
+    }
+
+    let directory = URL(fileURLWithPath: screenshot).deletingLastPathComponent()
+    var record: [String: Any] = [
+        "process_id": pid,
+        "voiceover_started": false,
+        "focused_application_verified": false,
+        "caption_captured": false,
+    ]
+    defer {
+        if let json = try? JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .sortedKeys]) {
+            try? json.write(to: directory.appendingPathComponent("extraction-voiceover.json"))
+        }
+    }
+
+    guard CGPreflightPostEventAccess(), AXIsProcessTrusted(),
+          let app = NSRunningApplication(processIdentifier: pid) else {
+        record["reason"] = "Hosted keyboard or accessibility permission is unavailable."
+        return
+    }
+    let voiceOverIdentifier = "com.apple.VoiceOver"
+    func runningVoiceOver() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: voiceOverIdentifier).first
+    }
+    func wait(_ time: TimeInterval) {
+        RunLoop.current.run(until: Date().addingTimeInterval(time))
+    }
+    func focusArcForge() -> Bool {
+        _ = app.activate()
+        for _ in 0..<10 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return true }
+            wait(0.05)
+        }
+        return false
+    }
+    func press(_ code: CGKeyCode, with flags: CGEventFlags) {
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+                continue
+            }
+            event.flags = flags
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
+    guard focusArcForge() else {
+        record["reason"] = "ArcForge could not take keyboard focus on the hosted desktop."
+        return
+    }
+    let earlierVoiceOver = runningVoiceOver()
+    if earlierVoiceOver == nil {
+        press(96, with: [.maskCommand, .maskSecondaryFn]) // Command-F5 starts VoiceOver.
+        for _ in 0..<28 {
+            if runningVoiceOver() != nil { break }
+            wait(0.12)
+        }
+    }
+    guard let voiceOver = runningVoiceOver() else {
+        record["reason"] = "Command-F5 did not start VoiceOver on the hosted desktop."
+        return
+    }
+    record["voiceover_started"] = true
+    defer {
+        if earlierVoiceOver == nil {
+            _ = voiceOver.terminate()
+            _ = focusArcForge()
+        }
+    }
+    guard focusArcForge() else {
+        record["reason"] = "The observed ArcForge dialog did not regain keyboard focus."
+        return
+    }
+    record["focused_application_verified"] = true
+
+    func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
+    }
+    if let focus = attribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as String),
+       CFGetTypeID(focus) == AXUIElementGetTypeID() {
+        let focusedElement = focus as! AXUIElement
+        record["focused_role"] = attribute(focusedElement, kAXRoleAttribute as String) as? String ?? ""
+        record["focused_title"] = attribute(focusedElement, kAXTitleAttribute as String) as? String ?? ""
+    }
+
+    func captionCandidates() -> [[String: Any]] {
+        let windows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+        ) as? [[String: Any]] ?? []
+        return windows.filter { window in
+            let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+            let ownProcess = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == voiceOver.processIdentifier
+            guard ownProcess || owner.hasPrefix("VoiceOver"), let bounds = windowBounds(window) else {
+                return false
+            }
+            return bounds.width >= 150 && bounds.height >= 20
+        }
+    }
+    if captionCandidates().isEmpty {
+        // VO-Command-F10 toggles the caption panel.
+        press(109, with: [.maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn])
+        wait(0.4)
+    }
+    // VO-F4 reads the control with keyboard focus.
+    press(118, with: [.maskControl, .maskAlternate, .maskSecondaryFn])
+    wait(0.6)
+    let candidates = captionCandidates()
+    let named = candidates.filter { window in
+        let name = window[kCGWindowName as String] as? String ?? ""
+        return name.localizedCaseInsensitiveContains("caption")
+    }
+    let selected = named.first ?? candidates.first
+    guard let caption = selected, let window = caption[kCGWindowNumber as String] as? NSNumber else {
+        record["reason"] = "VoiceOver did not expose a visible caption window."
+        return
+    }
+    record["caption_window_id"] = window.uint32Value
+    record["caption_window_title"] = caption[kCGWindowName as String] as? String ?? ""
+    record["voiceover_windows"] = candidates.count
+    let image = directory.appendingPathComponent("extraction-voiceover-caption.png")
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "-o", "-l", window.stringValue, image.path]
+    if (try? capture.run()) != nil {
+        capture.waitUntilExit()
+        record["caption_captured"] = capture.terminationStatus == 0
+    }
+}
+
 if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
     postOutlineScroll()
     exit(0)
@@ -485,6 +618,7 @@ do {
         ])
         exit(0)
     }
+    recordExtractionVoiceOver(pid: pid, screenshot: CommandLine.arguments[2])
     output([
         "status": "captured",
         "capture_kind": "native-window",

@@ -9,6 +9,11 @@ using System.Runtime.InteropServices;
 public static class ProbeKeys {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    public static uint ForegroundProcess() {
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint process);
+        return process;
+    }
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     public static void Chord(byte[] keys) {
         foreach (byte key in keys) keybd_event(key, 0, key == 0x2d ? 1u : 0u, UIntPtr.Zero);
@@ -62,7 +67,11 @@ try {
     $null = $button.Focus()
     Wait-Events 500
     $evidence.foreground_verified = [ProbeKeys]::GetForegroundWindow() -eq $form.Handle -and $button.Focused
-    if (-not $evidence.foreground_verified) { throw 'The probe button does not own keyboard focus' }
+    if (-not $evidence.foreground_verified) {
+        $foreground = Get-Process -Id ([ProbeKeys]::ForegroundProcess()) -ErrorAction SilentlyContinue
+        $evidence.foreground_process = if ($foreground) { $foreground.ProcessName } else { '' }
+        throw 'The probe button does not own keyboard focus'
+    }
 
     [Windows.Forms.Clipboard]::SetText('ArcForge probe clipboard sentinel')
     # Insert is the documented default Narrator modifier. Route the shortcuts

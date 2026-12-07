@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'NarratorPreflight')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -163,6 +163,10 @@ if ($ChildDesktop) {
         $reportFile = $null
         $global:LASTEXITCODE = 0
         switch ($Check) {
+            'NarratorPreflight' {
+                New-Item -ItemType Directory -Force -Path $Output | Out-Null
+                & pwsh -NoProfile -STA -File "$PSScriptRoot/probe_narrator_166.ps1" -Report (Join-Path $Output 'narrator.json') *> $commandLog
+            }
             'Capture' {
                 & cargo xtask gui-capture --target $env:TARGET --directory $Output *> $commandLog
             }
