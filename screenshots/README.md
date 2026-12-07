@@ -87,6 +87,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP Save review expiration](zip-save-review/README.md) | Native Save review expiry on macOS, Windows, and Linux, plus a successful in-place Save retry on Linux |
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
+| [Portable Cleanup](portable-cleanup-replay/README.md) | File menu, owned review, Escape, staged removals, and Undo on Windows and both Wayland desktops |
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |
