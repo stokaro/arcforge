@@ -355,6 +355,14 @@ jobs:
           } else {
             ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
           }
+      - name: Exercise Windows archive context menus and row drag through native input
+        id: windows-archive-pointer
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          SOURCE: ${{ github.sha }}
+        run: ./scripts/run_windows_native_desktop.ps1 -Check ArchivePointer -Output "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET/archive-pointer"
       - name: Upload Windows input, dialog, selection, pane motion, and archive replacement evidence
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -400,7 +408,7 @@ jobs:
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - name: Require the Windows native input checks
-        if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure')
+        if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure')
         run: exit 1
   macos-current-capture:
     if: ${{ !inputs.macos_signing_smoke }}
@@ -428,6 +436,23 @@ jobs:
         env:
           ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
+      - name: Exercise AppKit archive context menus and row drag through Quartz
+        id: macos-archive-pointer
+        continue-on-error: true
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/archive-pointer"
+          mkdir -p "$output"
+          binary="$(pwd)/target/$TARGET/debug/arcforge"
+          test -x "$binary"
+          binary_hash=$(shasum -a 256 "$binary" | cut -d ' ' -f 1)
+          jq -n --arg source "$SOURCE" --arg target "$TARGET" --arg hash "$binary_hash" \
+            '{source_commit:$source,target:$target,profile:"debug",features:["native-capture"],binary_sha256:$hash}' > "$output/build-info.json"
+          python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
+          swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
+          "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output"
       # Last, because it may switch the display to a HiDPI mode.
       - name: Compare list text with the native list
         run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/type-capture"
@@ -440,6 +465,9 @@ jobs:
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
+      - name: Require macOS archive pointer verification
+        if: always() && steps.macos-archive-pointer.outcome == 'failure'
+        run: exit 1
   filename-conformance:
     if: ${{ !inputs.macos_signing_smoke }}
     name: ZIP filename interoperability

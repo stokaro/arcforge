@@ -219,5 +219,26 @@ Graphics HID events operate the popup and perform the drag. Accessibility
 observations verify the selected rows, focused windows, and staged path.
 The [replay report](macos-pointer/replay.json) also records the clicked-row
 outline against the unhighlighted pixels. [#180](https://github.com/stokaro/arcforge/issues/180)
-tracks remaining input coverage, including system drag-and-drop from a file
-manager.
+tracks this replay in the native capture jobs. External file-manager drops
+are a separate scenario.
+
+## Windows right-click and drag replay
+
+The same clean packaged `77c4f90f68252c473c5475193300f390337344fa` build
+ran in Light appearance on isolated hosted Win32 desktops with 900 × 660
+client pixels at 96 DPI. Both replays used the same `Alpha.txt`, `Beta.txt`, and
+`Docs/Readme.txt` fixture as macOS. [Workflow and artifacts](https://github.com/stokaro/arcforge/actions/runs/47936006280)
+
+| Hosted Windows desktop | Context menu after release | Staged result | Report |
+| --- | --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Composited menu](windows-pointer-x64/01-native-context-menu.png) | [List shows `Docs/Alpha.txt`](windows-pointer-x64/03-staged-drag-move.png) | [JSON](windows-pointer-x64/replay.json) |
+| Windows 11 ARM64, build 26200 | [Composited menu](windows-pointer-arm64/01-native-context-menu.png) | [List shows `Docs/Alpha.txt`](windows-pointer-arm64/03-staged-drag-move.png) | [JSON](windows-pointer-arm64/replay.json) |
+
+On Windows, the secondary button release opens the Win32 popup and selects
+`Beta.txt`. Moving the pointer and choosing Preview opens a focused
+[separate window](windows-pointer-x64/02-detached-preview.png). Escape closes
+Preview. After a second context click and Escape, one primary click selects
+`Alpha.txt` and a drag stages the move to `Docs/Alpha.txt`. Both runs observe
+these states through Win32 and UI Automation and check that the source ZIP
+bytes stay identical. The [native capture workflow](../../docs/native-captures.md#native-archive-context-menu-and-row-drag)
+describes the shared fixture and reports.

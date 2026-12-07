@@ -65,14 +65,14 @@ On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
-On the GitHub-hosted Windows ARM64 runner, native GUI capture and the two
-Windows pointer checks each execute inside a temporary Win32 input desktop.
+On the GitHub-hosted Windows ARM64 runner, native GUI capture, marquee and
+archive-open scrolling each execute inside a temporary Win32 input desktop.
+The archive row menu replay uses that desktop on both Windows architectures.
 This keeps system onboarding windows from taking foreground focus during a check.
 The launcher verifies the active desktop, waits for the check to exit, and
 restores the original desktop before the next CI step. A blocked pointer test
 fails the ARM64 job and retains the reason in its report. The standard artifacts
-contain the native frames, check output, and desktop logs. Windows x64, macOS,
-and developer captures keep their existing launch path.
+contain the native frames, check output, and desktop logs.
 
 On Windows, scenes 01, 02, 03, 41, 61, 65, 70, and 71 also attempt a full
 foreground window capture. The observer verifies the process, title, stable
@@ -822,3 +822,22 @@ supports comparison; it does not assert BetterZip fidelity by itself.
 The [filename workflow gallery](../screenshots/zip-filename-workflow/README.md) contains 30 reviewed original PNGs published by [PR #132](https://github.com/stokaro/arcforge/pull/132), covering scenes 19–28 on macOS 26 ARM64, Windows x64 and Linux x64. All seven native variants retain their original capture manifest and ten scene JSON files. These are the PR #131 captures from CI run `46199105830`, source `6e69982159b884d4f5245df5a0e4ab033018809a`; they do not validate later application revisions. The [delivery verification record](verification/zip-filename-workflow.md) pins the source, successful CI jobs, independent-reader report and limitations.
 
 Scene 26 captures and cancels the real native Save As panel. Scene 27 separately publishes a deterministic destination through the ordinary Save As worker and independently verifies the reopened ZIP; it does not establish an automated native Save-button click. macOS Undo/Redo uses the installed native Edit-menu action; Windows/Linux use application keyboard events. These records do not claim physical macOS keyboard delivery or tooltip hover. The gallery distinguishes client-area pixels, native window chrome, visually inspected platforms and metadata-only variants.
+
+## Native archive context menu and row drag
+
+CI exercises the row menu and a staged archive move using the OS pointer on
+the hosted macOS 26 ARM64 and Windows x64 and ARM64 desktops. The app builds
+from the CI checkout and opens a ZIP from `scripts/generate_archive_pointer_fixture.py`
+with ordinary startup. The macOS report accompanies the native-capture debug
+binary's build record, including its source revision and SHA-256. The macOS observer sends Core Graphics HID events,
+checks the AppKit popup and row outline, and chooses Preview on secondary
+button release. The Windows observer uses `SetCursorPos` and `SendInput` on
+an isolated Win32 desktop and waits for the popup after button release.
+
+Each observer checks detached Preview focus, a fresh primary selection after
+Escape, and the staged `Docs/Alpha.txt` move. The original ZIP must remain
+byte-identical. CI rejects mismatched application state. If the desktop
+refuses event posting, the observer records a blocked replay and the check
+fails. `archive-pointer/replay.json` and the composited PNGs are kept in the
+macOS native GUI and Windows native marquee artifacts. The replay needs a
+hosted interactive CI desktop with access to native input and screen capture.
