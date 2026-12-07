@@ -114,6 +114,7 @@ def run():
         def search_edit():
             return next((node for node in walk(root)
                          if node.getRoleName() in ("entry", "text")
+                         and "placeholder-text:Search archive" in node.getAttributes()
                          and all(node.getState().contains(flag) for flag in (
                              pyatspi.STATE_FOCUSED, pyatspi.STATE_SHOWING, pyatspi.STATE_EDITABLE))), None)
 
@@ -129,12 +130,12 @@ def run():
             wait("only the destination is selected", lambda:
                  selected(TARGET) and not any(selected(name) for name in SOURCES))
 
-        prepare_group("Cut", "ctrl+x")
+        cut_text = prepare_group("Cut", "ctrl+x")
         key("ctrl+f")
         wait("editable archive search focus", search_edit)
         key("ctrl+v")
-        wait("clipboard text in the focused search", lambda:
-             any(name in (edit_text() or "") for name in SOURCES))
+        expected_search = cut_text.replace("\n", " ")
+        wait("both paths in the focused archive search", lambda: edit_text() == expected_search)
         assert workbench() and not showing(root, MOVE_COUNT)
         key("ctrl+a")
         key("BackSpace")
