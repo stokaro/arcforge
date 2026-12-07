@@ -46,10 +46,33 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) -> Bool {
           let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
         return false
     }
+    let modifiers: [(CGKeyCode, CGEventFlags)] = [
+        (59, .maskControl), (58, .maskAlternate), (55, .maskCommand), (63, .maskSecondaryFn),
+    ].filter { flags.contains($0.1) }
+    // Deliver modifier transitions in addition to the flags on the main key.
+    // Screen readers may track active modifiers independently of key events.
+    var active: CGEventFlags = []
+    for (key, flag) in modifiers {
+        active.insert(flag)
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true) else { continue }
+        event.type = .flagsChanged
+        event.flags = active
+        event.post(tap: .cghidEventTap)
+        pause(0.03)
+    }
     down.flags = flags
     up.flags = flags
     down.post(tap: .cghidEventTap)
+    pause(0.06)
     up.post(tap: .cghidEventTap)
+    for (key, flag) in modifiers.reversed() {
+        active.remove(flag)
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { continue }
+        event.type = .flagsChanged
+        event.flags = active
+        event.post(tap: .cghidEventTap)
+        pause(0.03)
+    }
     return true
 }
 
