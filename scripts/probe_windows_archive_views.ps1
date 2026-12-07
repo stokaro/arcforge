@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [Parameter(Mandatory)][ValidateSet('light','dark')][string]$Appearance
+    [Parameter(Mandatory)][ValidateSet('light','dark')][string]$Appearance,
+    [ValidateSet(96,120)][int]$ExpectedDpi = 96
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,6 +95,11 @@ public static class PreviewDesktop
     {
         if (!SetWindowPos(hwnd, IntPtr.Zero, 12, 12, 0, 0, 0x0015))
             throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public static int[] DesktopSize()
+    {
+        return new[] { GetSystemMetrics(0), GetSystemMetrics(1) };
     }
 
     public static bool FrameReady(IntPtr hwnd, bool dark)
@@ -193,8 +199,10 @@ function Capture([IntPtr]$Window, [string]$Name) {
         [PreviewDesktop]::FrameReady($Window, $Appearance -eq 'dark')
     }
     $frame = [PreviewDesktop]::Frame($Window)
+    $dpi = [PreviewDesktop]::GetDpiForWindow($Window)
+    if ($dpi -ne $ExpectedDpi) { throw "Stage $Name used $dpi DPI instead of $ExpectedDpi DPI." }
     [PreviewDesktop]::Capture($Window, (Join-Path $Output "$Name.png"))
-    $report.stages += @{ name = $Name; pixels = @($frame.Width, $frame.Height); dpi = [PreviewDesktop]::GetDpiForWindow($Window) }
+    $report.stages += @{ name = $Name; pixels = @($frame.Width, $frame.Height); dpi = $dpi }
 }
 
 function Click-Row([string]$Name, [System.Windows.Automation.ControlType]$Type) {
@@ -220,7 +228,8 @@ $originalHash = (Get-FileHash -LiteralPath $fixture).Hash
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    appearance = $Appearance; stages = @(); controls = @(); views = [ordered]@{}; reason = $null
+    appearance = $Appearance; expected_dpi = $ExpectedDpi; desktop_pixels = [PreviewDesktop]::DesktopSize()
+    stages = @(); controls = @(); views = [ordered]@{}; reason = $null
 }
 $text = [System.Windows.Automation.ControlType]::Text
 $row = [System.Windows.Automation.ControlType]::DataItem
@@ -255,7 +264,16 @@ try {
     }
     [PreviewDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
     $report.workspace_client = [PreviewDesktop]::ClientSize($workspace)
-    if ($report.workspace_client[0] -gt 940) { throw 'The replay did not open a compact archive window.' }
+    $report.workspace_dpi = [PreviewDesktop]::GetDpiForWindow($workspace)
+    if ($report.workspace_dpi -ne $ExpectedDpi) {
+        throw "The workspace did not open at the required $ExpectedDpi DPI."
+    }
+    $report.workspace_client_points = @($report.workspace_client | ForEach-Object {
+        [Math]::Round($_ * 96 / $report.workspace_dpi)
+    })
+    if ($report.workspace_client_points[0] -lt 890 -or $report.workspace_client_points[0] -gt 940) {
+        throw 'The replay did not open a compact archive window.'
+    }
     foreach ($view in $views) {
         $record = [ordered]@{ row = $view.name; clipboard_utf8_bytes = $null; focus_restored = $false }
         $report.views[$view.id] = $record
