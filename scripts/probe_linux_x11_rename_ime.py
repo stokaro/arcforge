@@ -76,6 +76,10 @@ def main(executable, output, source):
         for name in ("notes.txt", "other.txt"):
             zip_file.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), b"Synthetic editor fixture.\n")
     original = archive.read_bytes()
+    bus = ("gdbus", "call", "--session", "--dest", "org.a11y.Bus",
+           "--object-path", "/org/a11y/bus")
+    run(*bus, "--method", "org.freedesktop.DBus.Properties.Set", "org.a11y.Status",
+        "IsEnabled", "<true>")
     report = {"status": "failed", "source_commit": source, "display": "X11/Xvfb with Openbox",
               "input_method": "IBus Mozc", "input": "XTEST key and mouse events", "frames": []}
 
@@ -132,8 +136,17 @@ def main(executable, output, source):
         finally:
             try:
                 if report["status"] != "passed" and process.poll() is None:
-                    report["last_focused_text"] = focused_text(process.pid)
                     capture("unverified")
+                    try:
+                        report["last_focused_text"] = focused_text(process.pid)
+                        report["desktop_applications"] = [
+                            [app.get_process_id(), app.name] for app in pyatspi.Registry.getDesktop(0)
+                        ]
+                        report["workspace_accessibles"] = [
+                            [node.getRoleName(), node.name] for node in list(nodes(process.pid))[:80]
+                        ]
+                    except (GLib.Error, LookupError, RuntimeError) as error:
+                        report["accessibility_diagnostic"] = str(error)
             finally:
                 process.terminate()
                 process.wait(timeout=8)
