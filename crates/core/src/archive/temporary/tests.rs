@@ -115,6 +115,324 @@ fn copy_of(session: &Arc<Session>, snapshot: &ArchiveSnapshot, entry: u64) -> Te
     copy
 }
 
+#[test]
+fn an_editor_replacing_the_file_with_identical_bytes_has_no_edit_to_import() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+
+    assert_eq!(
+        editor.observe(&cancel).unwrap().unwrap().matches_original(),
+        Some(true)
+    );
+    let replacement = copy.path().with_extension("replacement");
+    fs::write(&replacement, b"original").unwrap();
+    fs::rename(&replacement, copy.path()).unwrap();
+
+    assert_eq!(copy.state().unwrap(), CopyState::Modified);
+    assert_eq!(
+        editor.observe(&cancel).unwrap().unwrap().matches_original(),
+        Some(true)
+    );
+}
+
+#[test]
+fn an_editor_repeating_an_atomic_save_keeps_the_same_content_version() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+
+    fs::write(copy.path(), b"new text").unwrap();
+    let first = editor.observe(&cancel).unwrap().unwrap();
+    assert_eq!(first.matches_original(), Some(false));
+    let replacement = copy.path().with_extension("replacement");
+    fs::write(&replacement, b"new text").unwrap();
+    fs::rename(&replacement, copy.path()).unwrap();
+    let repeated = editor
+        .observe_after(Some(&first), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(first.same_contents(&repeated));
+    assert!(!first.same_version(&repeated));
+
+    fs::write(copy.path(), b"new edit").unwrap();
+    let latest = editor
+        .observe_after(Some(&repeated), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(!first.same_contents(&latest));
+
+    // An editor can move the file away while leaving a backup beside it.
+    fs::rename(copy.path(), &replacement).unwrap();
+    assert!(editor.observe(&cancel).unwrap().is_none());
+    assert_eq!(fs::read(&replacement).unwrap(), b"new edit");
+    cancel.cancel();
+    assert!(matches!(
+        editor.observe(&cancel),
+        Err(ArchiveError::Cancelled)
+    ));
+}
+
+#[test]
+fn editor_completion_is_bound_to_the_exact_owned_version() {
+    use sha2::{Digest as _, Sha256};
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+    let peer = copy.path().with_file_name("other.txt");
+    fs::write(&peer, b"unrelated file beside the live copy").unwrap();
+    let first = Sha256::digest(b"first save").into();
+    assert!(!session.record_editor_save(&peer, first, &cancel).unwrap());
+    assert!(
+        !session
+            .record_editor_save(&archive, first, &cancel)
+            .unwrap()
+    );
+
+    fs::write(copy.path(), b"first save").unwrap();
+    let unchecked = editor.observe(&cancel).unwrap().unwrap();
+    assert!(!unchecked.completed());
+    assert!(
+        session
+            .record_editor_save(copy.path(), first, &cancel)
+            .unwrap()
+    );
+    let completed = editor
+        .observe_after(Some(&unchecked), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(completed.completed());
+    assert!(completed.same_version(&unchecked));
+
+    // A delayed callback from the first save meets a paused second write.
+    fs::write(copy.path(), b"second").unwrap();
+    assert!(
+        !session
+            .record_editor_save(copy.path(), first, &cancel)
+            .unwrap()
+    );
+    assert!(
+        !editor
+            .observe_after(Some(&completed), &cancel)
+            .unwrap()
+            .unwrap()
+            .completed()
+    );
+    assert!(
+        editor
+            .stage_version(&completed, &cancel, &mut |_| {})
+            .unwrap()
+            .is_none()
+    );
+    fs::write(copy.path(), b"second save").unwrap();
+    let second = Sha256::digest(b"second save").into();
+    assert!(
+        session
+            .record_editor_save(copy.path(), second, &cancel)
+            .unwrap()
+    );
+    assert!(
+        !session
+            .record_editor_save(copy.path(), first, &cancel)
+            .unwrap()
+    );
+    assert!(editor.observe(&cancel).unwrap().unwrap().completed());
+}
+
+#[test]
+fn saving_an_editor_copy_refuses_stale_versions_and_existing_destinations() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+    let saved = scratch.0.join("edited.txt");
+
+    fs::write(copy.path(), b"first save").unwrap();
+    let stale = editor.observe(&cancel).unwrap().unwrap();
+    fs::write(copy.path(), b"second save").unwrap();
+    assert!(!editor.export_version(&stale, &saved, &cancel).unwrap());
+    assert!(!saved.exists());
+
+    let latest = editor.observe(&cancel).unwrap().unwrap();
+    fs::write(&saved, b"existing destination").unwrap();
+    assert!(matches!(
+        editor.export_version(&latest, &saved, &cancel),
+        Err(ArchiveError::DestinationExists(_))
+    ));
+    assert_eq!(fs::read(&saved).unwrap(), b"existing destination");
+    fs::remove_file(&saved).unwrap();
+    assert!(editor.export_version(&latest, &saved, &cancel).unwrap());
+    assert_eq!(fs::read(&saved).unwrap(), b"second save");
+    assert_eq!(fs::read(copy.path()).unwrap(), b"second save");
+}
+
+#[test]
+fn an_approved_editor_save_is_frozen_until_the_staged_archive_is_written() {
+    use std::collections::BTreeSet;
+    use std::io::Read as _;
+
+    use crate::archive::{
+        ArchiveEdits, Renames, StagedFiles, StreamLimits, Utf8Conversions, save_archive_copy,
+    };
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(
+        &archive,
+        &[
+            ("one/notes.txt", b"original"),
+            ("two/notes.txt", b"leave alone"),
+        ],
+    );
+    let original_archive = fs::read(&archive).unwrap();
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+
+    fs::write(copy.path(), b"first save").unwrap();
+    let stale = editor.observe(&cancel).unwrap().unwrap();
+    fs::write(copy.path(), b"second save").unwrap();
+    assert!(
+        editor
+            .stage_version(&stale, &cancel, &mut |_| {})
+            .unwrap()
+            .is_none()
+    );
+
+    let approved = editor.observe(&cancel).unwrap().unwrap();
+    let interrupted = CancellationToken::new();
+    assert!(matches!(
+        editor.stage_version(&approved, &interrupted, &mut |_| interrupted.cancel()),
+        Err(ArchiveError::Cancelled)
+    ));
+    assert_eq!(fs::read(copy.path()).unwrap(), b"second save");
+    let input = editor
+        .stage_version(&approved, &cancel, &mut |_| {})
+        .unwrap()
+        .unwrap();
+    let private_file = input.source.clone();
+    let mut files = StagedFiles::new();
+    files.replaced.insert(copy.entry(), input.clone());
+    drop(input);
+    fs::write(copy.path(), b"new work from the editor").unwrap();
+    assert_eq!(fs::read(&private_file).unwrap(), b"second save");
+    assert_eq!(fs::read(&archive).unwrap(), original_archive);
+
+    let destination = scratch.0.join("updated.zip");
+    save_archive_copy(
+        &snapshot,
+        ArchiveEdits {
+            removed: &BTreeSet::new(),
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+            archive_comment: None,
+            new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &files,
+        },
+        &destination,
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let mut saved = zip::ZipArchive::new(fs::File::open(destination).unwrap()).unwrap();
+    for (name, expected) in [
+        ("one/notes.txt", &b"second save"[..]),
+        ("two/notes.txt", &b"leave alone"[..]),
+    ] {
+        let mut bytes = Vec::new();
+        saved
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, expected);
+    }
+    assert_eq!(fs::read(&archive).unwrap(), original_archive);
+    assert_eq!(fs::read(copy.path()).unwrap(), b"new work from the editor");
+    drop(files);
+    assert!(!private_file.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_copy_record_uses_change_time_before_removing_a_file_without_a_hash() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &open(&archive), 0);
+    let directory = session.dir().unwrap();
+    let relative = copy.path().strip_prefix(session.path()).unwrap();
+    let mut baseline = observe(&directory, relative, false).unwrap();
+    assert_eq!(
+        super::copy::compare(&directory, relative, &baseline, false).unwrap(),
+        CopyState::Unmodified
+    );
+
+    // Model a writer that preserved size, identity, and modification time.
+    let (seconds, nanos) = baseline.change_time.unwrap();
+    baseline.change_time = Some((seconds - 1, nanos));
+    assert_eq!(
+        super::copy::compare(&directory, relative, &baseline, false).unwrap(),
+        CopyState::Modified
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_editor_copy_rejects_file_and_ancestor_links() {
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("folder/notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+    let outside = scratch.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let outside_file = outside.join("notes.txt");
+    fs::write(&outside_file, b"other bytes").unwrap();
+
+    fs::remove_file(copy.path()).unwrap();
+    fs::hard_link(&outside_file, copy.path()).unwrap();
+    assert!(editor.observe(&cancel).is_err());
+    fs::remove_file(copy.path()).unwrap();
+    symlink(&outside_file, copy.path()).unwrap();
+    assert!(editor.observe(&cancel).is_err());
+    fs::remove_file(copy.path()).unwrap();
+
+    let parent = copy.path().parent().unwrap();
+    fs::remove_dir(parent).unwrap();
+    symlink(&outside, parent).unwrap();
+    assert!(editor.observe(&cancel).is_err());
+    assert_eq!(fs::read(&outside_file).unwrap(), b"other bytes");
+}
+
 /// Every byte under `folder` except the payload folders: the markers and
 /// records a crash leaves behind. The session lock is skipped: it is always
 /// empty, and Windows refuses to read a file range another handle has locked.
@@ -193,6 +511,7 @@ fn fake_copy(session: &Path, number: u32, source: &Path, bytes: &[u8], edit: Opt
         generation: 1,
         created: 1_700_000_000_000,
         written: observe(&dir, &relative, true).unwrap(),
+        completion_binding: None,
         retained: false,
     };
     fs::write(

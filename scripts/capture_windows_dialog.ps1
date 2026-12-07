@@ -34,6 +34,7 @@ param(
     [ValidateSet('Cancel', 'Open')]
     [string]$ArchiveAction,
     [switch]$StageChanges,
+    [switch]$UpdateArchive,
     [switch]$PasswordPrompt,
     [ValidateSet('ChooseDestination', 'Store', 'StreamOtherLevels', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
     [string]$CreationAction,
@@ -85,6 +86,15 @@ try {
         throw 'The password prompt requires an owned ArcForge dialog with OK and Cancel.'
     }
     $ActionLabel = if ($StageChanges) { 'Stage Changes' } else { '' }
+    if ($UpdateArchive) {
+        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
+            $Buttons -cne 'Update Archive|Stop Watching|Ignore Once|Cancel' -or
+            $WaitForExpiry -or $StageChanges -or $CreationAction -or $WriteLimits -or
+            $ExtractWithMetadata -or $MacMetadata -or $PasswordPrompt) {
+            throw 'The editor update requires an owned ArcForge alert with the exact editor buttons.'
+        }
+        $ActionLabel = 'Update Archive'
+    }
     if ($CreationAction) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $StageChanges -or $WaitForExpiry) {
             throw 'New Archive actions require an owned ArcForge review.'

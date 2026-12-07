@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::file_picker::{FilePickerFuture, FilePickerMode, FilePickerRequest};
@@ -160,6 +161,399 @@ fn first_name(workspace: &ArchiveWorkspace) -> String {
         .unwrap()
         .to_string_lossy()
         .into_owned()
+}
+
+fn sample_editor(workspace: &mut ArchiveWorkspace, now: &mut Instant) {
+    *now += Duration::from_secs(1);
+    if let Some(reason) = workspace.temporary.editors.sample(*now) {
+        workspace.error = Some(reason);
+    }
+}
+
+fn show_editor_offer(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    workspace.service_native_picker(&NoNativeParent, context);
+}
+
+#[test]
+fn an_editor_document_package_is_preserved_and_explained() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let document = path.join("data");
+    fs::write(&document, b"saved document bundle").unwrap();
+
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    let error = workspace.error.as_deref().unwrap();
+    assert!(error.contains("document package") && error.contains("Use Save As in the editor"));
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .replaced
+            .is_empty()
+    );
+    assert_eq!(fs::read(document).unwrap(), b"saved document bundle");
+}
+
+#[test]
+fn opt_in_cannot_hide_a_conflict_with_an_unconfirmed_editor_save() {
+    use crate::row_menu::{MenuCommand, MenuEntry};
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    workspace.run_menu_command(
+        MenuCommand::SetAutomaticEditorSaves {
+            entry: 0,
+            enabled: true,
+        },
+        &context,
+    );
+    fs::write(&path, b"unconfirmed editor work").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    workspace.source_changed = true;
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == Some(0))
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    let document = workspace.document.as_ref().unwrap();
+    let menu = workspace.row_menu(document, &RowKey::Entry(0));
+    assert!(menu.iter().any(|item| matches!(
+        item,
+        MenuEntry::Item {
+            command: MenuCommand::SetAutomaticEditorSaves {
+                entry: 0,
+                enabled: false
+            },
+            enabled: true,
+            checked: Some(true),
+            ..
+        }
+    )));
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Save Copy…");
+    assert!(!workspace.toolbar_state().dirty);
+}
+
+#[test]
+fn only_a_completed_save_is_staged_automatically_after_opt_in() {
+    use crate::row_menu::MenuCommand::SetAutomaticEditorSaves;
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let session = workspace.temporary.session().unwrap();
+    let mut now = Instant::now();
+
+    workspace.run_menu_command(
+        SetAutomaticEditorSaves {
+            entry: 0,
+            enabled: true,
+        },
+        &context,
+    );
+    assert!(workspace.status.contains("editor's save hook"));
+    let peer = path.with_extension("editor-replacement");
+    fs::write(&peer, b"paused").unwrap();
+    fs::rename(&peer, &path).unwrap();
+    for _ in 0..4 {
+        sample_editor(&mut workspace, &mut now);
+    }
+    show_editor_offer(&mut workspace, &context);
+    assert!(!workspace.toolbar_state().dirty);
+    assert!(asked.lock().unwrap().is_empty());
+
+    fs::write(&path, b"finished version").unwrap();
+    // Fingerprint of the bytes reported by the cooperating test editor.
+    let completed = [
+        180, 225, 92, 8, 97, 213, 134, 202, 51, 57, 118, 169, 191, 45, 132, 67, 33, 91, 151, 185,
+        17, 218, 34, 180, 17, 126, 159, 225, 43, 109, 251, 226,
+    ];
+    assert!(
+        session
+            .record_editor_save(&path, completed, &CancellationToken::default())
+            .unwrap()
+    );
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert!(asked.lock().unwrap().is_empty());
+    let files = workspace.document.as_ref().unwrap().edits.files();
+    assert_eq!(
+        fs::read(&files.replaced[&0].source).unwrap(),
+        b"finished version"
+    );
+
+    // The receipt cannot authorize a later save. Disabling while the
+    // editor has moved its copy aside restores manual review.
+    fs::rename(&path, &peer).unwrap();
+    sample_editor(&mut workspace, &mut now);
+    workspace.run_menu_command(
+        SetAutomaticEditorSaves {
+            entry: 0,
+            enabled: false,
+        },
+        &context,
+    );
+    fs::write(&path, b"new output").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+}
+
+#[test]
+fn a_directly_recreated_editor_file_does_not_stage_during_a_paused_write() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    let moved = path.with_extension("backup");
+    fs::rename(&path, &moved).unwrap();
+    fs::write(&path, b"partial").unwrap();
+    for _ in 0..4 {
+        sample_editor(&mut workspace, &mut now);
+    }
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(!workspace.toolbar_state().dirty);
+
+    // The editor completes the save while the review is still open.
+    fs::write(&path, b"finished in-place save").unwrap();
+    settle(&mut workspace, &context);
+    assert!(!workspace.toolbar_state().dirty);
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    let updated = &workspace.document.as_ref().unwrap().edits.files().replaced[&0].source;
+    assert_eq!(fs::read(updated).unwrap(), b"finished in-place save");
+}
+
+#[test]
+fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"A/notes.txt", b"first"), (b"B/notes.txt", b"second")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[
+            NativeAlertAnswer::Action(0),
+            NativeAlertAnswer::Action(0),
+            NativeAlertAnswer::Action(0),
+        ],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+
+    fs::write(&path, b"").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert!(asked.lock().unwrap().is_empty());
+    fs::write(&path, b"first changed").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert!(asked.lock().unwrap().is_empty());
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    let update_mnemonics: Vec<_> = asked.lock().unwrap()[0]
+        .actions
+        .iter()
+        .map(|action| crate::zenity::with_mnemonic(&action.label, action.access_key))
+        .collect();
+    assert_eq!(
+        update_mnemonics,
+        ["_Update Archive", "Stop _Watching", "_Ignore Once"]
+    );
+    settle(&mut workspace, &context);
+    assert!(workspace.toolbar_state().dirty, "{:?}", workspace.error);
+
+    // Another save from the same editor can update its own replacement.
+    let peer = path.with_extension("editor-replacement");
+    fs::write(&peer, b"latest approved").unwrap();
+    fs::rename(&peer, &path).unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    // Restoring the original text still supersedes the earlier staged edit.
+    fs::write(&path, b"first").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 3);
+    for (command, expected) in [
+        (WorkspaceCommand::Undo, &b"latest approved"[..]),
+        (WorkspaceCommand::Redo, &b"first"[..]),
+    ] {
+        workspace.dispatch_command(command, &context);
+        finish_job(&mut workspace);
+        let files = workspace.document.as_ref().unwrap().edits.files();
+        assert_eq!(files.replaced.len(), 1);
+        assert_eq!(fs::read(&files.replaced[&0].source).unwrap(), expected);
+    }
+
+    fs::write(&path, b"another unsaved-to-archive version").unwrap();
+    let saved = fixture.directory.join("edited.zip");
+    workspace.start_save_as(saved.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), saved);
+    for (entry, expected) in [(0, &b"first"[..]), (1, &b"second"[..])] {
+        let payload = arcforge_core::archive::preview_entry_payload(
+            &document.source,
+            entry,
+            &ArchiveLimits::default(),
+            &CancellationToken::default(),
+        )
+        .unwrap();
+        assert_eq!(payload.bytes.as_slice(), expected);
+    }
+}
+
+#[test]
+fn ignoring_an_editor_save_watches_for_the_next_and_stopping_preserves_the_copy() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Action(1)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let original = fs::read(&path).unwrap();
+    let mut now = Instant::now();
+    fs::write(&path, b"ignore these edits").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+
+    // Save the same bytes via a different file identity and skip a missing
+    // sample, as happens while a rename-based editor swaps the files.
+    let peer = path.with_extension("editor-replacement");
+    fs::rename(&path, &peer).unwrap();
+    sample_editor(&mut workspace, &mut now);
+    fs::write(&path, fs::read(&peer).unwrap()).unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+
+    // Restore the baseline, then make the first edit again. Ignore Once
+    // applies only until an intervening stable save.
+    fs::write(&path, original).unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    fs::write(&path, b"ignore these edits").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(fs::read(&path).unwrap(), b"ignore these edits");
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn external_archive_change_routes_editor_bytes_to_save_copy() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let destination = fixture.directory.join("kept.txt");
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(destination.clone()));
+    let mut now = Instant::now();
+    fs::write(&path, b"editor contents").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    let other_archive = stored_zip_entries(&[(b"other.txt", b"someone else's archive")]);
+    fs::write(&fixture.path, &other_archive).unwrap();
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].actions[0].label, "Save Copy…");
+    assert!(asked[1].detail.contains("original archive has changed"));
+    assert_eq!(fs::read(destination).unwrap(), b"editor contents");
+    assert_eq!(fs::read(&path).unwrap(), b"editor contents");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert_eq!(fs::read(&fixture.path).unwrap(), other_archive);
+    assert!(!workspace.toolbar_state().dirty);
+}
+
+#[test]
+fn a_new_editor_save_during_confirmation_gets_its_own_update_offer() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"version first offered").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    fs::write(&path, b"newer version").unwrap();
+    settle(&mut workspace, &context);
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].actions[0].label, "Update Archive");
+    let files = workspace.document.as_ref().unwrap().edits.files();
+    assert_eq!(
+        fs::read(&files.replaced[&0].source).unwrap(),
+        b"newer version"
+    );
 }
 
 #[test]
@@ -861,8 +1255,8 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
     assert!(ended.is_dir());
     *answer.lock().unwrap() = Some(recovery_answer);
 
-    // The run ends once the alert is answered and the ended session is
-    // gone, whoever deleted it.
+    // The capture handles the answer and waits for normal window-close
+    // cleanup before reporting a completed run.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !workspace
         .finish_native_capture()
@@ -889,10 +1283,6 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
         *asked.lock().unwrap(),
         [question.question.clone(), recovery.question.clone()]
     );
-    // Quitting now removes the restored copy without a question.
-    assert!(workspace.hold_window_close());
-    settle(&mut workspace, &context);
     assert!(workspace.temporary.exit_done());
-    assert!(!changed.exists());
-    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert!(!changed.exists(), "capture exit releases the restored copy");
 }

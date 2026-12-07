@@ -55,6 +55,10 @@ pub(super) enum Change {
     PaneSizes(PaneSizes),
     DesktopToolbar(DesktopToolbar),
     DesktopToolbarVisible(bool),
+    PreferredEditor {
+        extension: String,
+        id: Option<String>,
+    },
     ResetOwned,
 }
 
@@ -88,6 +92,9 @@ impl Change {
             Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
             Self::DesktopToolbar(layout) => settings.set_desktop_toolbar(*layout),
             Self::DesktopToolbarVisible(visible) => settings.set_desktop_toolbar_visible(*visible),
+            Self::PreferredEditor { extension, id } => {
+                settings.set_preferred_editor(extension, id.as_deref());
+            }
             Self::ResetOwned => settings.reset_owned(),
         }
     }
@@ -108,6 +115,7 @@ impl Change {
             Self::PaneSizes(_) => "pane sizes",
             Self::DesktopToolbar(_) => "toolbar layout",
             Self::DesktopToolbarVisible(_) => "toolbar visibility",
+            Self::PreferredEditor { .. } => "preferred editor",
             Self::ResetOwned => "workspace settings",
         }
     }
@@ -634,6 +642,7 @@ impl ArchiveWorkspace {
         super::appearance::apply(context, self.appearance);
         self.zip_write_profile = ZipWriteProfile::default();
         self.apple_double_choice = AppleDoubleChoice::default();
+        self.preferred_editors.clear();
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
         self.show_inspector = true;
@@ -708,6 +717,7 @@ impl ArchiveWorkspace {
                 self.appearance = settings.appearance();
                 self.zip_write_profile = settings.zip_write_profile();
                 self.apple_double_choice = settings.apple_double();
+                self.preferred_editors = settings.preferred_editors();
                 self.set_hidden_files_shown(settings.show_hidden_files());
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();

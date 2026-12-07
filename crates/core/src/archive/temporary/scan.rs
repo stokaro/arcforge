@@ -281,7 +281,7 @@ impl Session {
 }
 
 /// The ID in a session folder's name: 32 lowercase hexadecimal digits.
-fn session_id(name: &str) -> Option<&str> {
+pub(super) fn session_id(name: &str) -> Option<&str> {
     let id = name.strip_prefix(SESSION_PREFIX)?;
     (id.len() == 32
         && id

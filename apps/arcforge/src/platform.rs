@@ -1424,9 +1424,11 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
                 enabled: *enabled,
                 checked: checked.unwrap_or(false),
                 application_icon: match command {
-                    MenuCommand::OpenWith { application, .. } => {
-                        Some(application.id.clone().into())
-                    }
+                    MenuCommand::OpenWith { application, .. }
+                    | MenuCommand::SetPreferredEditor {
+                        application: Some(application),
+                        ..
+                    } => Some(application.id.clone().into()),
                     _ => None,
                 },
             },
@@ -1470,7 +1472,11 @@ fn windows_menu(
                 checked: checked.unwrap_or(false),
                 radio: *radio,
                 icon: match command {
-                    MenuCommand::OpenWith { application, .. } => application.windows_icon.clone(),
+                    MenuCommand::OpenWith { application, .. }
+                    | MenuCommand::SetPreferredEditor {
+                        application: Some(application),
+                        ..
+                    } => application.windows_icon.clone(),
                     _ => None,
                 },
                 // Open is what a double-click does.
