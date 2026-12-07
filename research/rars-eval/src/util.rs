@@ -311,3 +311,20 @@ pub fn unlock(path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// `builder` at ArcForge's `level`: 1 to 5, or 6 for Smallest, which
+/// records level 5 as ArcForge does. A RAR 5 or RAR 7 builder takes
+/// ArcForge's settings for the level; another family takes the level.
+pub fn arcforge_level(builder: rars::Builder, level: u8) -> rars::Result<rars::Builder> {
+    let builder = builder.compression_level(Some(level.min(5)));
+    if !matches!(
+        builder.format(),
+        rars::ArchiveVersion::Rar50 | rars::ArchiveVersion::Rar70
+    ) {
+        return Ok(builder);
+    }
+    Ok(match crate::levels::rar5_settings(level)? {
+        Some(settings) => builder.rar50_settings(settings),
+        None => builder,
+    })
+}

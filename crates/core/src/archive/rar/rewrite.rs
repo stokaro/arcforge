@@ -74,7 +74,7 @@ use super::super::{
     MAX_RAR15_COMMENT_BYTES, PasswordEvidence, Publication, ReviewRewrite, RewriteCommentChange,
     RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
-use super::levels::rar5_settings;
+use super::rar5_settings;
 use super::{
     ArchiveFacts, COMMENT_MEMORY, CommentRead, DICTIONARY_MAX, MemberKind, RAR_DEFAULT_LEVEL,
     RarProvider, RarSession, codec_id, dictionary_bytes, map_error, member_crc32, member_kind,

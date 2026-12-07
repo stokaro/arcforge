@@ -44,9 +44,9 @@ and write the same bytes (#605), it reproduced them again the same day.
 
 The harness is a standalone crate, `research/rars-eval`, outside the product
 workspace. Its manifest pins the same rars commit as the product's, which
-`cargo xtask rars-pin` checks. The harness names a compression tuning
-wherever it records a size or a time, since the default tuning changed from
-rars's own ladder in 0.13.2 to the rar-like one.
+`cargo xtask rars-pin` checks. Where it records a size or a time it
+writes with ArcForge's levels, which it takes from
+`crates/core/src/archive/rar/levels.rs` (#629), or names rars's ladder.
 
 ```sh
 cd research/rars-eval
@@ -130,8 +130,8 @@ quick open, a recovery record and high-precision times.
 | Malformed archives | verified, stricter | 30 agree with UnRAR; 3 that UnRAR reads, rars refuses |
 | Create RAR 5 and RAR 7, all levels, solid, volumes, passwords, encrypted headers, comments, BLAKE2, lock, quick open, recovery records | verified | 36 plans; UnRAR 7.23 reads all, matching the source tree |
 | Create RAR 1.4, 1.5, 2.0 and 2.9 | verified | 30 plans; UnRAR 7.23 reads all. Official RAR 7 no longer creates these formats |
-| Create with RAR-like levels (`CompressionTuning::RarLike`, the default) | verified | 6 plans; UnRAR reads all. Since the move, upstream's ladder with ArcForge's level 3 to 5 settings (#403); the benchmark archives were the same size to the byte as before it until rars `fda3ff61`, whose level 3, lazy where that packs smaller or codes faster, packs the benchmark set 1.3 percent smaller than RAR 7.23 (see [Benchmarks](#benchmarks)). Levels 4 and 5 still write the same bytes |
-| Create with rars's own ladder (`CompressionTuning::Rars`), ArcForge's Smallest | verified | Writes what the copy of 0.13.2 wrote, byte for byte (`tests/builder_tuning.rs`); UnRAR 6.24 tests ArcForge's Smallest archives, solid and not. See [Benchmarks](#benchmarks) |
+| Create with ArcForge's levels (the rar-like ladder until #629) | verified | 6 plans; UnRAR reads all. Since the move, upstream's ladder with ArcForge's level 3 to 5 settings (#403), and since #629 ArcForge's own rows, which write the same bytes; the benchmark archives were the same size to the byte as before it until rars `fda3ff61`, whose level 3, lazy where that packs smaller or codes faster, packs the benchmark set 1.3 percent smaller than RAR 7.23 (see [Benchmarks](#benchmarks)). Levels 4 and 5 still write the same bytes |
+| Create with rars's own ladder, ArcForge's Smallest | verified | Writes what the copy of 0.13.2 wrote at level 5, byte for byte (`tests/builder_tuning.rs` until #629; ArcForge's `levels_tests` pins it since); the ladder itself left rars in #629; UnRAR 6.24 tests ArcForge's Smallest archives, solid and not. See [Benchmarks](#benchmarks) |
 | Create RAR 7 archives with dictionaries over 4 GiB | unsupported in practice | rars asks for 72 GiB of working memory for 4224 MiB, where RAR uses 10.2 GiB |
 | Edit (rename, delete) archives rars made | verified | RAR 5, solid, encrypted, RAR 2.9 and RAR 2.9 encrypted |
 | Edit archives RAR 7.23 made | verified | 11 cases edited; stock 0.13.2 refused them, and upstream merged ArcForge's fix (bitplane/rars#996) |

@@ -64,7 +64,7 @@ use super::super::{
     InputAction, NewArchiveEncryption, NewArchiveInputs, OpenProgressSink, StagedInput,
     StreamLimits,
 };
-use super::levels::rar5_settings;
+use super::rar5_settings;
 use super::{DICTIONARY_MAX, RarProvider, map_error};
 
 /// The RAR format a new archive is written in.
@@ -112,7 +112,7 @@ pub const RAR_DEFAULT_LEVEL: u8 = 3;
 /// ArcForge's choice past RAR's Best, for RAR 5 only: rars's own search at
 /// level 5, which packs a little smaller than RAR's Best at several times
 /// its time. The archive records level 5, as RAR has no higher one.
-pub const RAR_SMALLEST_LEVEL: u8 = 6;
+pub const RAR_SMALLEST_LEVEL: u8 = super::levels::SMALLEST_LEVEL;
 /// The choice that offers [`RAR_SMALLEST_LEVEL`], saying what it costs.
 pub const RAR_SMALLEST_CHOICE: &str = "Smallest (slower than RAR)";
 const LEVEL_NAMES: [&str; 7] = [

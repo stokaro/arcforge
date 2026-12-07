@@ -30,6 +30,8 @@ mod header_encrypted_tests;
 pub(in crate::archive) mod key_derivation_tests;
 mod levels;
 #[cfg(test)]
+mod levels_tests;
+#[cfg(test)]
 mod password_tests;
 mod recovery;
 #[cfg(test)]
@@ -1712,6 +1714,12 @@ fn dictionary_past_max(dictionary: u64) -> ArchiveError {
 }
 
 /// The ArcForge error for a rars error, for `entry` when it belongs to one.
+/// What a RAR 5 archive compresses with at `level`; see
+/// [`levels::rar5_settings`].
+fn rar5_settings(level: u8) -> Result<Option<rars::Rar50Settings>, ArchiveError> {
+    levels::rar5_settings(level).map_err(|error| map_error(&error, None))
+}
+
 pub(super) fn map_error(error: &rars::Error, entry: Option<EntryId>) -> ArchiveError {
     let message = error.to_string();
     if let rars::Error::Rar50DictionaryLimitExceeded { required, .. } = error.root_cause() {

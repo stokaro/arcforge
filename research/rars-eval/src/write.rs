@@ -31,8 +31,8 @@ pub struct Plan {
     pub comment: bool,
     pub locked: bool,
     pub quick_open: bool,
-    /// Levels tuned like rar's rather than rars's own ladder.
-    pub rar_like: bool,
+    /// ArcForge's RAR 5 levels rather than rars's ladder.
+    pub arcforge_levels: bool,
     pub features: &'static [&'static str],
 }
 
@@ -167,20 +167,22 @@ pub fn plans() -> Vec<Plan> {
             locked: true,
             ..plan(id("locked"), format, &["compressed", "locked"])
         });
+        // The ids are older than ArcForge's levels, which were rars's
+        // rar-like ladder until #629, and stay so recorded results compare.
         for (level, suffix) in [(3, "rar-like-m3"), (5, "rar-like-m5")] {
             plans.push(Plan {
                 level: Some(level),
-                rar_like: true,
-                ..plan(id(suffix), format, &["compressed", "rar-like-tuning"])
+                arcforge_levels: true,
+                ..plan(id(suffix), format, &["compressed", "arcforge-levels"])
             });
         }
         plans.push(Plan {
             solid: true,
-            rar_like: true,
+            arcforge_levels: true,
             ..plan(
                 id("rar-like-solid"),
                 format,
-                &["compressed", "solid", "rar-like-tuning"],
+                &["compressed", "solid", "arcforge-levels"],
             )
         });
         plans.push(Plan {
@@ -221,11 +223,6 @@ pub fn build(
     let mut builder = Builder::new(format)
         .store(plan.store)
         .compression_level(plan.level)
-        .compression_tuning(if plan.rar_like {
-            rars::CompressionTuning::RarLike
-        } else {
-            rars::CompressionTuning::Rars
-        })
         .solid(plan.solid)
         .password(plan.password.then(|| PASSWORD.as_bytes().to_vec()))
         .header_encryption(plan.header_encryption)
@@ -234,6 +231,9 @@ pub fn build(
         .recovery_percent(plan.recovery_percent)
         .volume_size(plan.volume_size)
         .comment(plan.comment.then(|| COMMENT.as_bytes().to_vec()));
+    if plan.arcforge_levels {
+        builder = crate::util::arcforge_level(builder, plan.level.unwrap_or(3))?;
+    }
     if plan.locked || plan.quick_open {
         builder = builder.archive_metadata(None, plan.locked, plan.quick_open)?;
     }

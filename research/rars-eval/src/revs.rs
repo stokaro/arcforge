@@ -743,9 +743,7 @@ pub fn run(tools: &Tools, args: &[String]) -> Result<()> {
     // rars writes the volume set; official RAR adds recovery volumes to it.
     let rars_dir = fresh_dir(&work.join("rars-set"))?;
     let started = Instant::now();
-    let mut builder = Builder::new(ArchiveVersion::Rar50)
-        .compression_level(Some(3))
-        .compression_tuning(rars::CompressionTuning::RarLike)
+    let mut builder = crate::util::arcforge_level(Builder::new(ArchiveVersion::Rar50), 3)?
         .volume_size(Some(VOLUME_BYTES));
     builder.add_path(&work.join("input/data"), b"data")?;
     let written = builder.write_volumes_to_path(
