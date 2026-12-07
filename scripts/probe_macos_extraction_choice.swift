@@ -168,8 +168,13 @@ func run() throws {
     try VNImageRequestHandler(url: output).perform([text])
     let visible = (text.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     let choices = ["Replace", "Replace if newer", "Keep both", "Skip"]
-    let observed = choices.filter { choice in visible.contains { $0.caseInsensitiveCompare(choice) == .orderedSame } }
-    try require(observed == choices, "The open menu pixels did not show all four conflict actions.")
+    let labels = visible.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    let observed = choices.filter { choice in
+        let label = choice.lowercased()
+        // Vision can transcribe the native checkmark together with its label.
+        return labels.contains { $0 == label || $0.hasSuffix(" " + label) }
+    }
+    try require(observed == choices, "The open menu pixels showed these conflict actions: \(observed).")
     dismiss()
     let closeDeadline = Date().addingTimeInterval(2)
     while Date() < closeDeadline && windows().contains(where: { number($0) == menuID && owner($0) == pid }) {
