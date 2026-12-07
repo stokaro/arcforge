@@ -10432,6 +10432,73 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
 }
 
 #[test]
+fn command_catalog_drawn_window_scrolls_to_the_last_command_and_closes_with_escape() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    let size = egui::vec2(1100.0, 620.0);
+    for index in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, index, vec![]);
+    }
+
+    let first = arcforge_core::COMMANDS.first().unwrap().name;
+    let last = arcforge_core::COMMANDS.last().unwrap().name;
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let (label, clip) = painted_text_rect(&output, first).expect("the first catalog command");
+    assert!(clip.contains_rect(label));
+    let shows_last_command = |frame: &egui::FullOutput| {
+        painted_text_rect(frame, last).is_some_and(|(label, clip)| clip.contains_rect(label))
+    };
+    assert!(!shows_last_command(&output));
+    let hover = label.center();
+    for index in 4..12 {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            index,
+            vec![
+                egui::Event::PointerMoved(hover),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -180.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let scrolled = native_workspace_frame(&context, &mut workspace, size, 12, vec![]);
+    assert!(
+        shows_last_command(&scrolled),
+        "scrolling shows the last command"
+    );
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        13,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(
+        !workspace.show_commands,
+        "Escape closes the workspace catalog"
+    );
+    assert_eq!(workspace.selection_count(), 1);
+}
+
+#[test]
 fn command_catalog_uses_one_owned_window_and_never_draws_the_fallback() {
     use std::cell::Cell;
     use std::rc::Rc;

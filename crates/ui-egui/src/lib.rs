@@ -2999,6 +2999,8 @@ impl ArchiveWorkspace {
                 self.cancel_add_review();
             } else if self.cleanup_review.is_some() {
                 self.cancel_cleanup_review();
+            } else if self.show_commands && !self.command_catalog.has_presenter() {
+                self.show_commands = false;
             } else if self.file_job_active() {
                 self.cancel();
             } else if self.extraction.open {
@@ -10373,7 +10375,8 @@ impl ArchiveWorkspace {
         }
         egui::Window::new("Command availability")
             .open(&mut self.show_commands)
-            .default_width(560.0)
+            .default_size([560.0, 420.0])
+            .vscroll(true)
             .show(context, |ui| {
                 ui.label("GUI and CLI share this command catalog.");
                 ui.separator();
