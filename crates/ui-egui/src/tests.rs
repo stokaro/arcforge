@@ -4181,6 +4181,38 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
 }
 
 #[test]
+fn inspector_encoding_trigger_fits_when_zoom_leaves_a_narrow_pane() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let value = "Selected archive name";
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(125.0, 280.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            let available = ui.available_rect_before_wrap();
+            let button = row_menu::native_choice_button(ui, "Filename encoding", value, 160.0);
+            assert!(
+                available.contains_rect(button.rect),
+                "{available:?} vs {:?}",
+                button.rect
+            );
+        },
+    );
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.unwrap();
+    assert!(update.nodes.iter().any(|(_, node)| {
+        node.role() == egui::accesskit::Role::ComboBox
+            && node.label() == Some("Filename encoding, Selected archive name")
+    }));
+}
+
+#[test]
 fn inspector_entry_encoding_menu_reviews_one_entry_and_rejects_stale_answers() {
     use super::filename_review::{PreparedChange, ReviewScope};
 
