@@ -936,7 +936,15 @@ fn capture(
             if *scene == "98-appledouble-review" {
                 storage_fixtures.verify_unwritten(&storage_directory)?;
             }
-            if temporary_scene(scene) {
+            let release_timeout = *scene == "83-changed-copy-question"
+                && std::env::var("ARCFORGE_CAPTURE_RELEASE_TIMEOUT").as_deref() == Ok("1");
+            if release_timeout {
+                validate_temporary_alert_state(&observed, scene)?;
+                if temporary_open_copies(&temporary)? != opened_copies || opened_copies.len() != 2 {
+                    return Err("release verification removed an unchecked editor copy".into());
+                }
+                recorded["temporary_copies"] = json!({"retained_after_timeout": 2});
+            } else if temporary_scene(scene) {
                 recorded["temporary_copies"] =
                     verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
             }
@@ -1009,6 +1017,13 @@ fn capture(
                     "alert"
                 });
                 recorded["native_window"] = alert;
+                if release_timeout {
+                    if file_sha256(&fixture)? != fixture_hash {
+                        return Err("the timeout capture changed the sample archive".into());
+                    }
+                    evidence["release_timeout"] = recorded;
+                    return Ok(());
+                }
             } else if matches!(
                 *scene,
                 "04-open-panel"
@@ -4467,6 +4482,23 @@ fn validate_editor_update(value: &Value) -> Result<()> {
 fn validate_temporary_alert_state(value: &Value, scene: &str) -> Result<()> {
     let alert = &value["temporary_alert"];
     let detail = alert["detail"].as_str().unwrap_or_default();
+    if scene == "83-changed-copy-question"
+        && std::env::var("ARCFORGE_CAPTURE_RELEASE_TIMEOUT").as_deref() == Ok("1")
+    {
+        return if alert["question"] == "ArcForge could not remove the remaining temporary copies."
+            && detail.starts_with("ArcForge could not finish checking the temporary copy in time")
+            && detail.contains("keeps them in its private temporary folder")
+            && alert["actions"] == json!(["Try Again", "Quit Anyway"])
+            && alert["kind"] == "warning"
+            && alert["quitting"] == true
+            && alert["copies"] == 2
+            && alert["unchanged_copy_removed"] == false
+        {
+            Ok(())
+        } else {
+            Err(format!("the native quit alert did not report the release timeout: {alert}").into())
+        };
+    }
     let valid = if scene == "83-changed-copy-question" {
         value["archive_name"] == "workspace-demo.zip"
             && alert["file_name"] == "Handbook.txt"

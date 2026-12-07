@@ -1,0 +1,78 @@
+name: Capture ArcForge editor-release timeout on native desktops
+
+on:
+  push:
+    branches: [probe/editor-release-timeout-37]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      ARCFORGE_CAPTURE_RELEASE_TIMEOUT: "1"
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted native desktop session
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Linux capture and desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin desktop-file-utils dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
+      - name: Select AppKit SDK
+        if: runner.os == 'macOS'
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$sdk" >> "$GITHUB_ENV"
+      - name: Install the pinned toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: editor-release-timeout-${{ matrix.target }}
+          save-if: "false"
+      - name: Prepare Windows software OpenGL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the quit dialog when the verification deadline is exhausted
+        run: |
+          output="$RUNNER_TEMP/arcforge-release-timeout"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$output"
+          else
+            cargo xtask gui-capture --target "$TARGET" --directory "$output"
+          fi
+      - name: Retain the native dialog PNG and verification records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: editor-release-timeout-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/arcforge-release-timeout/83-changed-copy-question-native-window.*
+            ${{ runner.temp }}/arcforge-release-timeout/client/83-changed-copy-question.json
+            ${{ runner.temp }}/arcforge-release-timeout/capture-run.json
+            ${{ runner.temp }}/arcforge-release-timeout/app.stderr.log
+            ${{ runner.temp }}/arcforge-release-timeout/linux-session/
+          retention-days: 7

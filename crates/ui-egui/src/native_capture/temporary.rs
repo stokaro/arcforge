@@ -195,6 +195,10 @@ impl ArchiveWorkspace {
             let archive = crate::archive_label(changed.source());
             let edit = edit_copy(changed.path(), unchanged.path(), archive)
                 .map_err(|error| format!("{}: {error}", scene.name()))?;
+            if std::env::var("ARCFORGE_CAPTURE_RELEASE_TIMEOUT").as_deref() == Ok("1") {
+                restore_copy(&edit.path, &edit.bytes, edit.modified)
+                    .map_err(|error| format!("{}: {error}", scene.name()))?;
+            }
             self.capture_copy_edit = Some(edit);
             self.capture_temporary_scene = Some(scene);
             // What closing the window or Quit runs.

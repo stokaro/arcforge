@@ -161,6 +161,14 @@ fn run(job: Job) -> Reply {
         }
         Job::Release(why, copies) => {
             let started = std::time::Instant::now();
+            #[cfg(feature = "native-capture")]
+            let started = if why == Why::Exit
+                && std::env::var("ARCFORGE_CAPTURE_RELEASE_TIMEOUT").as_deref() == Ok("1")
+            {
+                started - std::time::Duration::from_secs(11)
+            } else {
+                started
+            };
             for copy in copies {
                 match copy.release(started) {
                     Released::Removed => handled.removed += 1,
