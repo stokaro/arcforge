@@ -1,0 +1,23 @@
+{
+  "status": "verified",
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "desktop": "GNOME",
+  "appearance": "dark",
+  "display_scale": 2,
+  "architecture": "aarch64",
+  "frames": [
+    "01-general.png",
+    "02-filename-review.png",
+    "03-command-availability.png",
+    "04-reset-confirmation.png",
+    "05-reset-confirmed.png"
+  ],
+  "reset_helpers": [
+    "arcforge-alert-gtk",
+    "arcforge-alert-gtk"
+  ],
+  "filename_review_cancel_kept_choice": true,
+  "reset_cancel_kept_settings": true,
+  "reset_preserved_unknown_setting": true,
+  "source_unchanged": true
+}
