@@ -35,11 +35,29 @@ separate evidence from a running screen reader.
 | Extraction conflict review | Navigate both fixture paths, choose Keep both for one row, and leave the other unresolved. Dismiss with Escape. | List rows and file types, the selected row's choice, the decision count, and disabled Extract. The original files remain at the destination. |
 | Extraction progress and result | Focus the cancellation action while the destination is checked. Cancel and return to the archive. In a separate completed extraction, dismiss the report. | The progress or checking state, Cancel, and the resulting status. The cancellation replay retains the same archive and destination contents. |
 
-The operating-system dialogs, menu popups, and window chrome differ by
-platform. On Linux, compare the workspace menus and extraction controls with
-the portable captures. Use the system picker, GTK dialog or documented
-desktop companion where ArcForge has one. The in-list drag badge is part of
-the workspace's own drag session. [Platform presentation notes](../reference/betterzip-6.md)
+## Drawn controls
+
+- **Linux menus and choice popups.** The workspace is a winit window, and
+  the desktop portals supply file and folder selection services. The
+  workspace draws its application and context menus, Appearance submenu,
+  checksum and filename-encoding pickers, and the per-file extraction
+  choices. There is no GTK or Qt control host inside the workspace.
+  [Context menus](../../screenshots/archive-context-menu/README.md) ·
+  [Checksums](../../screenshots/inspector-checksums/README.md) ·
+  [Extraction choices](../../screenshots/zip-extract-into/README.md)
+- **Linux Settings and archive panels.** The window manager supplies the
+  frame for the separate Settings window. ArcForge uses the workspace
+  renderer for its Settings content, the command catalog, and the
+  extraction form and report. These controls edit ArcForge's own commands
+  and state. The desktop portals provide no Settings, command catalog, or
+  extraction-form service. ArcForge can use the native picker or a desktop
+  companion for supported file, path, and confirmation dialogs.
+  [Settings](../../screenshots/secondary-window-accessibility/README.md) ·
+  [Linux Open by Path](../../screenshots/linux-open-by-path/README.md)
+- **In-list drag badge.** The workspace draws the badge during an internal
+  archive-list drag. OS drag images belong to an OS drag session, which
+  starts when a file is dragged out of the application.
+  [Drag badge captures](../../screenshots/zip-drag-targets/README.md)
 
 The [extraction gallery](../../screenshots/zip-extract-into/README.md), [encoding
 picker gallery](../../screenshots/inspector-filename-encoding/README.md),
