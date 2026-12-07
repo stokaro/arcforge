@@ -145,15 +145,21 @@ def run():
                      if item["text"] and item["text"].strip()]
             for close in (item for item in words if item["text"] == "Close"):
                 left, top = int(close["left"]), int(close["top"])
-                line = sorted(
-                    (item for item in words if abs(int(item["top"]) - top) <= 6 * SCALE
-                     and left - 415 * SCALE < int(item["left"]) < left),
-                    key=lambda item: int(item["left"]))
-                observed = " ".join(item["text"] for item in line)
-                if observed.strip("[]| ") == expected:
-                    report["observed_search_text"] = expected
-                    return True
+                if not any(item["text"] == "search" and abs(int(item["top"]) - top) <= 5 * SCALE
+                           and left < int(item["left"]) < left + 75 * SCALE for item in words):
+                    continue
+                region = (f"{375 * SCALE}x{26 * SCALE}"
+                          f"+{left - 385 * SCALE}+{top - 8 * SCALE}")
+                cropped = subprocess.check_output(
+                    ["convert", str(frame), "-crop", region, "+repage", "-resize", "300%", "png:-"],
+                    timeout=6)
+                text = subprocess.check_output(
+                    ["tesseract", "stdin", "stdout", "--psm", "7"], input=cropped,
+                    stderr=subprocess.DEVNULL, timeout=6).decode()
+                observed = " ".join(text.split())
                 report["observed_search_text"] = observed
+                if observed.strip("[]| ") == expected:
+                    return True
             return False
 
         def select_destination():
@@ -208,7 +214,8 @@ def run():
         assert not any(row(name) for name in DESTINATIONS)
         key("ctrl+shift+z")
         wait("one Redo returns both moved paths", lambda:
-             workbench(dirty=True) and all(row(name) for name in DESTINATIONS) and showing(root, MOVE_COUNT))
+             workbench(dirty=True) and all(row(name) for name in DESTINATIONS)
+             and not any(row(name) for name in SOURCES) and showing(root, MOVE_COUNT))
         key("ctrl+z")
         wait("clean archive before copy", workbench)
         key("ctrl+2")
