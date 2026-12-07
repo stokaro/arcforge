@@ -2765,20 +2765,20 @@ impl NativeShell {
                 NSColor::tertiaryLabelColor()
             };
             if let (
-                Some(label_text),
+                Some(list_text),
                 Some(selected_background),
                 Some(selected_text),
                 Some(disclosure),
                 Some(separator),
             ) = (
-                srgb(&NSColor::labelColor(), &space),
+                srgb(&NSColor::textColor(), &space),
                 srgb(&background, &space),
                 srgb(&text, &space),
                 srgb(&disclosure, &space),
                 srgb(&NSColor::separatorColor(), &space),
             ) {
                 result.set(Some(crate::WorkspaceColors {
-                    label_text,
+                    list_text,
                     selected_background,
                     selected_text,
                     disclosure,

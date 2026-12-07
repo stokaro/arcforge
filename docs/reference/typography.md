@@ -39,8 +39,9 @@ For the 11–17 pt workspace sizes, `CTFontCopyVariation` reports `opsz=17`
 for the regular and semibold AppKit system font on macOS 27. ArcForge uses
 that coordinate on macOS and keeps 14 on the other platforms, clamping it
 to the loaded face's range. The macOS workspace also resolves the primary
-label color from `NSColor.labelColor` in the window's appearance. Egui
-continues to shape and rasterize the workspace glyphs.
+file-list color from `NSColor.textColor` in the window's appearance. This is
+the full-contrast ink used by the AppKit list reference. Egui continues to
+shape and rasterize the workspace glyphs.
 
 `typography::selection()` exposes each primary font's source path, embedded/system
 status, own full-name record, collection index, selected weight, and variation

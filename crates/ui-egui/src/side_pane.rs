@@ -119,9 +119,78 @@ pub(super) fn macos_pane_scroll_style(ui: &mut Ui, always_visible: bool) -> Arc<
     rows
 }
 
+/// Keep the original scroll and input viewport while drawing the preceding
+/// virtual rows underneath the native titlebar as they scroll off the list.
+pub(super) fn show_files_rows(
+    scroll: egui::ScrollArea,
+    ui: &mut Ui,
+    row_height: f32,
+    count: usize,
+    native_titlebar: bool,
+    draw: impl FnOnce(&mut Ui, std::ops::Range<usize>, egui::Rect, Option<std::ops::Range<f32>>),
+) {
+    use crate::appearance::ContrastScroll as _;
+
+    let scroll = scroll.auto_shrink([false, false]);
+    if !native_titlebar {
+        scroll.show_rows_contrasted(ui, row_height, count, |ui, range| {
+            draw(ui, range, ui.clip_rect(), None);
+        });
+        return;
+    }
+    let titlebar_top = ui.ctx().content_rect().top() + 6.0;
+    scroll.show_viewport(ui, |ui, viewport| {
+        let input_clip = ui.clip_rect();
+        let content = ui.max_rect();
+        ui.set_height(row_height * count as f32);
+        let edge = (viewport.top() > 0.5 / ui.pixels_per_point())
+            .then_some(titlebar_top.min(input_clip.top())..input_clip.top() + 12.0);
+        let render_top = edge.as_ref().map_or(input_clip.top(), |edge| edge.start);
+        let first = ((render_top - content.top()) / row_height).floor() as usize;
+        let end = ((viewport.bottom() / row_height).ceil() as usize + 1).min(count);
+        let first = first.min(end);
+        let bounds = egui::Rect::from_x_y_ranges(
+            content.x_range(),
+            (content.top() + first as f32 * row_height)..=(content.top() + end as f32 * row_height),
+        );
+        ui.scope_builder(UiBuilder::new().max_rect(bounds), |ui| {
+            let mut rendering = input_clip;
+            rendering.min.y = render_top;
+            ui.set_clip_rect(rendering);
+            ui.skip_ahead_auto_ids(first);
+            draw(ui, first..end, input_clip, edge);
+        });
+    });
+}
+
 pub(super) fn next_paint_shape(ui: &Ui) -> egui::layers::ShapeIdx {
     ui.ctx()
         .graphics_mut(|layers| layers.entry(ui.layer_id()).next_idx())
+}
+
+/// Keep the stationary Files heading above the decorative rows that pass beneath it.
+pub(super) fn raise_files_heading(
+    ui: &Ui,
+    start: egui::layers::ShapeIdx,
+    end: egui::layers::ShapeIdx,
+) {
+    use egui::{Shape, layers::ShapeIdx};
+
+    ui.ctx().graphics_mut(|layers| {
+        let list = layers.entry(ui.layer_id());
+        for index in start.0..end.0 {
+            let mut item = None;
+            list.mutate_shape(ShapeIdx(index), |shape| {
+                item = Some((
+                    shape.clip_rect,
+                    std::mem::replace(&mut shape.shape, Shape::Noop),
+                ));
+            });
+            if let Some((clip, shape)) = item {
+                list.add(clip, shape);
+            }
+        }
+    });
 }
 
 /// Lower opacity on the scrolled row's ink and icons, leaving the AppKit
@@ -156,7 +225,8 @@ pub(super) fn fade_scroll_edge(ui: &Ui, start: egui::layers::ShapeIdx, edge: std
                 let band = egui::Rect::from_x_y_ranges(clip.x_range(), top..=bottom);
                 if band.is_positive() && band.intersects(visible) {
                     let mut faded = shape.clone();
-                    let opacity = (step as f32 - 0.5) / STEPS as f32;
+                    let t = (step as f32 - 0.5) / STEPS as f32;
+                    let opacity = if length > 24.0 { t * t } else { t };
                     if let Shape::Text(text) = &mut faded {
                         text.opacity_factor *= opacity;
                     } else {
@@ -601,6 +671,68 @@ impl SidePane {
 #[cfg(test)]
 mod tests {
     use super::hairline_width;
+
+    #[test]
+    fn files_scrolled_under_the_titlebar_keeps_its_normal_input_clip() {
+        let context = egui::Context::default();
+        let render = |offset| {
+            let mut observed = None;
+            let mut output = context.run_ui(Default::default(), |ui| {
+                let head = super::next_paint_shape(ui);
+                ui.painter().text(
+                    egui::pos2(16.0, 60.0),
+                    egui::Align2::LEFT_TOP,
+                    "Files",
+                    egui::FontId::proportional(11.0),
+                    egui::Color32::BLACK,
+                );
+                let tail = super::next_paint_shape(ui);
+                ui.add_space(88.0);
+                super::show_files_rows(
+                    egui::ScrollArea::vertical().vertical_scroll_offset(offset),
+                    ui,
+                    24.0,
+                    70,
+                    true,
+                    |ui, range, input_clip, edge| {
+                        ui.painter().text(
+                            ui.max_rect().left_top(),
+                            egui::Align2::LEFT_TOP,
+                            "Document.zip",
+                            egui::FontId::proportional(13.0),
+                            egui::Color32::BLACK,
+                        );
+                        observed =
+                            Some((ui.clip_rect(), ui.max_rect().top(), range, input_clip, edge));
+                    },
+                );
+                super::raise_files_heading(ui, head, tail);
+            });
+            output.textures_delta.clear();
+            let captions: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(captions, ["Document.zip", "Files"]);
+            observed.unwrap()
+        };
+        let (paint, first_y, range, input, edge) = render(0.0);
+        assert_eq!(paint, input);
+        assert_eq!(range.start, 0);
+        assert!(first_y >= input.top());
+        assert!(edge.is_none());
+        let (paint, first_y, range, scrolled_input, edge) = render(173.0);
+        assert_eq!(input, scrolled_input);
+        assert!(range.start < 173 / 24);
+        assert!(first_y < scrolled_input.top());
+        let edge = edge.unwrap();
+        assert_eq!(paint.top(), edge.start);
+        assert!(paint.top() < 12.0 && edge.end > scrolled_input.top());
+    }
 
     #[test]
     fn the_files_edge_fades_the_partial_row_without_covering_the_background() {

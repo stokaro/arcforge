@@ -380,7 +380,7 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 /// Colors in sRGB, resolved against the owning AppKit window's appearance.
 pub struct WorkspaceColors {
-    pub label_text: [u8; 4],
+    pub list_text: [u8; 4],
     pub selected_background: [u8; 4],
     pub selected_text: [u8; 4],
     pub disclosure: [u8; 4],

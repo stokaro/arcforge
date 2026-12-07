@@ -500,7 +500,7 @@ enum PreviewDisplay {
 }
 
 pub struct NativeWorkspaceColors {
-    pub label_text: egui::Color32,
+    pub list_text: egui::Color32,
     pub selected_background: egui::Color32,
     pub selected_text: egui::Color32,
     pub disclosure: egui::Color32,
@@ -2661,9 +2661,7 @@ impl ArchiveWorkspace {
             // Resolve the color on the titlebar's backing once. Painting the
             // translucent system color on a sidebar would darken the join.
             let separator = titlebar_surface.blend(colors.separator);
-            let labels = &mut ui.visuals_mut().widgets.noninteractive;
-            labels.bg_stroke = egui::Stroke::new(width, separator);
-            labels.fg_stroke.color = colors.label_text;
+            ui.visuals_mut().widgets.noninteractive.bg_stroke = egui::Stroke::new(width, separator);
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
@@ -6726,6 +6724,12 @@ impl ArchiveWorkspace {
         Some((bounds, &self.favorites_query, self.selected_place.is_some()))
     }
 
+    fn list_text_color(&self, ui: &egui::Ui) -> egui::Color32 {
+        self.native_workspace_colors
+            .as_ref()
+            .map_or_else(|| ui.visuals().text_color(), |colors| colors.list_text)
+    }
+
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
         #[cfg(feature = "native-capture")]
         {
@@ -6942,6 +6946,8 @@ impl ArchiveWorkspace {
                 if cancel_label {
                     self.favorite_label_edit = None;
                 }
+                let native_titlebar = native_footer && self.native_titlebar_inset > 0.0;
+                let heading_start = native_titlebar.then(|| side_pane::next_paint_shape(ui));
                 ui.add_space(6.0);
                 ui.add(
                     egui::Label::new(
@@ -6975,6 +6981,7 @@ impl ArchiveWorkspace {
                         ui.weak("Loading Files…");
                     });
                 }
+                let heading_end = native_titlebar.then(|| side_pane::next_paint_shape(ui));
                 let mut row_menu = None;
                 let mut toggle = None;
                 let mut open = None;
@@ -7001,17 +7008,19 @@ impl ArchiveWorkspace {
                     None => scroll,
                 };
                 let layout_right = ui.max_rect().right();
-                scroll.auto_shrink([false, false]).show_rows_contrasted(
+                side_pane::show_files_rows(
+                    scroll,
                     ui,
                     METRICS.sidebar_row,
                     self.favorites_rows.len(),
-                    |ui, range| {
+                    native_titlebar,
+                    |ui, range, input_clip, scroll_edge| {
                         if let Some(style) = row_style {
                             ui.set_style(style);
                         }
                         #[cfg(feature = "native-capture")]
                         {
-                            self.capture_favorites_viewport = Some(ui.clip_rect());
+                            self.capture_favorites_viewport = Some(input_clip);
                         }
                         // The slide clips the full-width row without reflowing its label.
                         let row_viewport_right = if fraction < 1.0 {
@@ -7028,16 +7037,13 @@ impl ArchiveWorkspace {
                                 .max(favorites_row_width(ui, row, prioritize_names));
                         }
                         let content_width = self.favorites_content_width.max(ui.available_width());
-                        let clip_top = ui.clip_rect().top();
-                        let scroll_edge = (native_footer
-                            && (range.start > 0
-                                || ui.cursor().top() < clip_top - 0.5 / ui.pixels_per_point()))
-                        .then_some(clip_top..clip_top + 16.0);
                         for index in range {
                             let row = &self.favorites_rows[index];
                             if matches!(row.kind, FavoritesRowKind::LoadMore) {
-                                ui.allocate_space(egui::vec2(content_width, METRICS.sidebar_row));
-                                if load_more.is_none()
+                                let (_, rect) = ui
+                                    .allocate_space(egui::vec2(content_width, METRICS.sidebar_row));
+                                if (scroll_edge.is_none() || rect.bottom() > input_clip.top())
+                                    && load_more.is_none()
                                     && self
                                         .filesystem
                                         .as_ref()
@@ -7061,12 +7067,21 @@ impl ArchiveWorkspace {
                                 row.depth,
                                 std::mem::discriminant(&row.kind),
                             ));
-                            let response = ui.interact(rect, id, egui::Sense::click());
+                            let input_bounds = rect.intersect(input_clip);
+                            let response = if scroll_edge.is_some() {
+                                input_bounds
+                                    .is_positive()
+                                    .then(|| ui.interact(input_bounds, id, egui::Sense::click()))
+                            } else {
+                                Some(ui.interact(rect, id, egui::Sense::click()))
+                            };
                             #[cfg(feature = "native-capture")]
-                            if matches!(
-                                row.kind,
-                                FavoritesRowKind::Directory { .. } | FavoritesRowKind::Archive
-                            ) {
+                            if response.is_some()
+                                && matches!(
+                                    row.kind,
+                                    FavoritesRowKind::Directory { .. } | FavoritesRowKind::Archive
+                                )
+                            {
                                 self.capture_favorites_rows.push((row.path.clone(), rect));
                             }
                             let selected = match row.kind {
@@ -7091,8 +7106,11 @@ impl ArchiveWorkspace {
                             let enabled = !self.native_picker_pending()
                                 && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
                             let contrast = appearance::system_contrast(ui.ctx());
-                            let focus_rect = response.interact_rect.shrink(1.0);
-                            if enabled && response.has_focus() && focus_rect.is_positive() {
+                            let focus_rect = input_bounds.shrink(1.0);
+                            if enabled
+                                && response.as_ref().is_some_and(egui::Response::has_focus)
+                                && focus_rect.is_positive()
+                            {
                                 let color = contrast.map_or_else(selection_color, |colors| {
                                     if selected {
                                         colors.selected_text
@@ -7118,7 +7136,7 @@ impl ArchiveWorkspace {
                             } else if matches!(row.kind, FavoritesRowKind::Notice) || !enabled {
                                 quiet_color(ui)
                             } else {
-                                ui.visuals().text_color()
+                                self.list_text_color(ui)
                             };
                             let icon_rect = egui::Rect::from_min_size(
                                 egui::pos2(icon_left, rect.center().y - icon_size / 2.0),
@@ -7289,6 +7307,7 @@ impl ArchiveWorkspace {
                             if let Some((edge, start)) = edge.zip(paint_start) {
                                 side_pane::fade_scroll_edge(ui, start, edge.clone());
                             }
+                            let Some(response) = response else { continue };
                             response.widget_info(|| {
                                 if cfg!(target_os = "macos") {
                                     // AppKit exposes a list option's name through its value.
@@ -7390,6 +7409,9 @@ impl ArchiveWorkspace {
                         }
                     },
                 );
+                if let Some((start, end)) = heading_start.zip(heading_end) {
+                    side_pane::raise_files_heading(ui, start, end);
+                }
                 if let Some((row, anchor, focus)) = row_menu {
                     self.open_files_context_menu(row, anchor, ui.ctx(), focus);
                 }
@@ -8176,7 +8198,7 @@ impl ArchiveWorkspace {
                                         native_colors
                                             .map_or(foreground, |colors| colors.selected_text)
                                     } else {
-                                        ui.visuals().text_color()
+                                        self.list_text_color(ui)
                                     };
                                     let name_gutter = 4.0
                                         + DISCLOSURE_WIDTH

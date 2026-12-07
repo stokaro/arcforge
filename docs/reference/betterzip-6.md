@@ -834,9 +834,9 @@ the wider saved width.
 
 The macOS Files list uses the workspace renderer to virtualize large trees and
 scroll them horizontally and vertically. At the top edge of a scrolled list,
-Files fades the clipped rows into the underlying native material. The fade
-applies to the painted text, icons, and selection, while row positions and hit
-targets keep their existing bounds. Files, Inspector, and the previews inside
+Files lets rows continue under the native titlebar and fades their text, icons,
+and selection into its material. The existing list boundary still limits row
+input, so the painting under the titlebar cannot capture a click. Files, Inspector, and the previews inside
 Inspector share the same scrollbar appearance, which follows the AppKit
 [preferred scroller style](https://developer.apple.com/documentation/appkit/nsscroller/preferredscrollerstyle).
 The visible knob stays 6 pt wide while idle, hovered, or dragged. The track
