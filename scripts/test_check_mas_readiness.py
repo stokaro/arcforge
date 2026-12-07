@@ -34,6 +34,8 @@ class PreflightTests(unittest.TestCase):
             certificate = cls.root / f"{kind}.pem"
             cls.openssl(
                 "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                # LibreSSL defaults to explicit parameters; Apple .p8 keys use named curves.
+                "-pkeyopt", "ec_param_enc:named_curve",
                 "-nodes", "-days", "2", "-subj", f"/CN={prefix}: Test Only/OU={checker.TEAM_ID}",
                 "-keyout", str(key), "-out", str(certificate),
             )
@@ -46,17 +48,6 @@ class PreflightTests(unittest.TestCase):
         cls.api_pem = cls.openssl(
             "pkcs8", "-topk8", "-nocrypt", "-in", str(cls.root / "app.key"),
         ).decode()
-        # Temporary diagnostics use only the generated test key's public data.
-        # No Apple credential is read by this fixture or this test-only job.
-        public_pem = checker.command(["/usr/bin/openssl", "pkey", "-pubout"], cls.api_pem.encode())
-        raw_der = checker.command(["/usr/bin/openssl", "pkey", "-pubin", "-outform", "DER"], public_pem)
-        normalized_der = checker.command(
-            ["/usr/bin/openssl", "ec", "-pubin", "-pubout", "-param_enc", "named_curve",
-             "-conv_form", "uncompressed", "-outform", "DER"], public_pem,
-        )
-        print("Synthetic fixture crypto version:", cls.openssl("version").decode().strip())
-        print("Synthetic fixture public DER:", len(raw_der), raw_der[:40].hex())
-        print("Synthetic fixture normalized DER:", len(normalized_der), normalized_der[:40].hex())
         cls.now = datetime.datetime.now(datetime.timezone.utc)
 
     @classmethod
@@ -227,7 +218,7 @@ class PreflightTests(unittest.TestCase):
 
     def test_api_key_accepts_compressed_p256_public_representation(self):
         compressed = self.real_command(
-            ["/usr/bin/openssl", "ec", "-conv_form", "compressed"], self.api_pem.encode(),
+            ["/usr/bin/openssl", "ec", "-param_enc", "named_curve", "-conv_form", "compressed"], self.api_pem.encode(),
         )
         pkcs8 = self.real_command(
             ["/usr/bin/openssl", "pkcs8", "-topk8", "-nocrypt"], compressed,
@@ -237,12 +228,14 @@ class PreflightTests(unittest.TestCase):
     def test_api_key_must_use_p256(self):
         self.values["ASC_API_KEY"] = self.openssl(
             "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:secp384r1",
+            "-pkeyopt", "ec_param_enc:named_curve",
         ).decode()
         self.assertIn("EC P-256", self.validate()[0])
 
     def test_api_key_rejects_another_256_bit_curve(self):
         key = self.openssl(
             "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:secp256k1",
+            "-pkeyopt", "ec_param_enc:named_curve",
         ).decode()
         with self.assertRaisesRegex(checker.CheckError, "EC P-256"):
             checker.api_key(key)
