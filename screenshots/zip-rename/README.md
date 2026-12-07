@@ -1,5 +1,7 @@
 # Rename in a ZIP archive
 
+See [Japanese input during inline rename on macOS](macos-26-ime/README.md) for the native candidate and cancellation replay.
+
 Choose **Rename…** from the row's context menu. The inline editor selects the
 name stem and keeps the extension visible. Press Return to apply the rename
 or Escape to cancel. After applying, the row stays selected, the inspector
