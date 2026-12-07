@@ -468,8 +468,10 @@ function Open-NativeRename {
     $item = Wait-For 'enabled Rename archive in the native File menu' {
         [ArchiveMenuDesktop]::PopupItem($process.Id, $renameLabel, $false)
     }
-    [ArchiveMenuDesktop]::Move($workspace, $item.Left + [int]($item.Width / 2),
-        $item.Top + [int]($item.Height / 2))
+    $itemX = $item.Left + [int]($item.Width / 2)
+    # A keyboard-opened popup can appear under the stationary pointer left by the preceding click.
+    [ArchiveMenuDesktop]::Move($workspace, $itemX, $item.Top - 2)
+    [ArchiveMenuDesktop]::Move($workspace, $itemX, $item.Top + [int]($item.Height / 2))
     $null = Wait-For 'the pointer highlights Rename archive' {
         [ArchiveMenuDesktop]::PopupItem($process.Id, $renameLabel, $true)
     }
@@ -546,6 +548,7 @@ try {
         if ($active -ne [IntPtr]::Zero) {
             $report.active_controls = @(Read-Controls $active)
             $report.value_controls = [ArchiveMenuDesktop]::DescribeValueControls($active)
+            $report.popup_labels = [ArchiveMenuDesktop]::PopupLabels($process.Id)
         }
     }
     throw
