@@ -757,10 +757,14 @@ public sealed class ArcForgeMarquee
         var dialogThread = GetWindowThreadProcessId(dialog, out _);
         Until(() => ThreadInfo(dialogThread).Focus == edit ? new object() : null, "focus in the command catalog");
         var text = AutomationElement.FromHandle(edit);
-        var content = ((TextPattern)text.GetCurrentPattern(TextPattern.Pattern)).DocumentRange;
+        var pattern = (TextPattern)text.GetCurrentPattern(TextPattern.Pattern);
+        var content = pattern.DocumentRange;
         if (!Equals(content.GetAttributeValue(TextPattern.IsReadOnlyAttribute), true) ||
             !content.GetText(-1).Contains("List commands and their implementation status"))
             throw new InvalidOperationException("Windows UI Automation did not expose the read-only command catalog.");
+        foreach (var selection in pattern.GetSelection())
+            if (selection.GetText(1).Length != 0)
+                throw new InvalidOperationException("The command catalog opened with text selected.");
         var frame = CaptureDialog(dialog, "command-catalog-windows.png");
         Send(Key(Control), Key(End), Key(End, 2), Key(Control, 2));
         const uint GetFirstVisibleLine = 0x00ce;
