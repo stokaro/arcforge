@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Check Mac App Store credential inputs locally; never build, sign or upload.
+
+This checks formats, private-key/certificate matching, identity labels, dates,
+and the profile's app/team/certificate selection. It does not establish Apple's
+certificate trust/revocation status, API permissions, agreements, or app readiness.
+Credential payloads pass through pipes, never command arguments or output files.
+"""
+
+import argparse
+import base64
+import binascii
+import datetime
+import os
+from pathlib import Path
+import plistlib
+import re
+import ssl
+import subprocess
+import sys
+import uuid
+
+
+TEAM_ID = "G663WAP3L2"
+BUNDLE_ID = "com.stokaro.arcforge"
+PLACEHOLDER_PREFIX = "PLACEHOLDER_REPLACE_WITH_"
+PASSWORD_ENV = "ARCFORGE_MAS_PREFLIGHT_PASSWORD"
+SECRETS = (
+    "MAS_APP_CERT_P12",
+    "MAS_APP_CERT_PASSWORD",
+    "MAS_INSTALLER_CERT_P12",
+    "MAS_INSTALLER_CERT_PASSWORD",
+    "MAS_PROVISIONING_PROFILE",
+    "ASC_API_KEY",
+    "ASC_API_KEY_ID",
+    "ASC_API_ISSUER_ID",
+)
+VARIABLES = ("MAS_BUNDLE_ID", "MAS_TEAM_ID")
+BASE64_INPUTS = (
+    "MAS_APP_CERT_P12", "MAS_INSTALLER_CERT_P12", "MAS_PROVISIONING_PROFILE",
+)
+LIMITATIONS = (
+    "These are local credential checks only. Apple certificate trust/revocation, "
+    "App Store Connect access, agreements, the sandboxed app, packaging, "
+    "TestFlight and review remain separate checks. Nothing was built or uploaded."
+)
+
+
+class CheckError(Exception):
+    """A fixed, secret-free diagnostic suitable for CI logs."""
+
+
+def command(args, payload=b"", password=None):
+    # Do not expose credentials to unrelated tools or inherit Developer ID keys.
+    environment = {
+        key: value for key, value in os.environ.items()
+        if key not in SECRETS and not key.startswith("APPLE_") and key != PASSWORD_ENV
+    }
+    environment["LC_ALL"] = "C"
+    if password is not None:
+        environment[PASSWORD_ENV] = password
+    try:
+        result = subprocess.run(
+            args, input=payload, capture_output=True, check=False,
+            env=environment, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise CheckError("local validation tool is unavailable or timed out") from None
+    if result.returncode:
+        # Even malformed inputs or a child failure must not echo any payload.
+        raise CheckError("local validation rejected the input; check format and password")
+    return result.stdout
+
+
+def decode_base64(value):
+    try:
+        decoded = base64.b64decode("".join(value.split()), validate=True)
+    except (ValueError, binascii.Error):
+        raise CheckError("must contain Base64-encoded file bytes") from None
+    if not decoded:
+        raise CheckError("must contain Base64-encoded file bytes")
+    return decoded
+
+
+def certificate(pkcs12, password, identity_prefixes, now):
+    password_option = ["-passin", f"env:{PASSWORD_ENV}"]
+    pem = command(
+        ["/usr/bin/openssl", "pkcs12", "-clcerts", "-nokeys", *password_option],
+        pkcs12, password,
+    )
+    if pem.count(b"-----BEGIN CERTIFICATE-----") != 1:
+        raise CheckError("export exactly one signing identity, including its private key")
+    key = command(
+        ["/usr/bin/openssl", "pkcs12", "-nocerts", "-nodes", *password_option],
+        pkcs12, password,
+    )
+    if len(re.findall(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----", key)) != 1:
+        raise CheckError("PKCS#12 must include exactly one private key")
+    key_public = command(["/usr/bin/openssl", "pkey", "-pubout", "-outform", "DER"], key)
+    certificate_public_pem = command(["/usr/bin/openssl", "x509", "-pubkey", "-noout"], pem)
+    certificate_public = command(
+        ["/usr/bin/openssl", "pkey", "-pubin", "-outform", "DER"], certificate_public_pem,
+    )
+    if key_public != certificate_public:
+        raise CheckError("the private key does not match the signing certificate")
+    details = command(
+        ["/usr/bin/openssl", "x509", "-noout", "-subject", "-dates", "-nameopt", "sep_multiline"],
+        pem,
+    ).decode("utf-8", errors="replace")
+    fields = dict(re.findall(r"^\s*(CN|OU|notBefore|notAfter)\s*=\s*(.+)$", details, re.MULTILINE))
+    if fields.get("OU") != TEAM_ID:
+        raise CheckError("certificate must belong to the configured V-Media team")
+    if not fields.get("CN", "").startswith(identity_prefixes):
+        raise CheckError("use the App Store distribution identity, not Developer ID or development")
+    try:
+        starts = ssl.cert_time_to_seconds(fields["notBefore"])
+        expires = ssl.cert_time_to_seconds(fields["notAfter"])
+    except (KeyError, ValueError, OverflowError):
+        raise CheckError("certificate validity dates could not be checked") from None
+    if not starts <= now.timestamp() < expires:
+        raise CheckError("certificate is expired or is not valid yet")
+    return command(["/usr/bin/openssl", "x509", "-outform", "DER"], pem)
+
+
+def api_key(pem):
+    stripped = pem.strip()
+    lines = stripped.splitlines()
+    if not lines or lines[0] != "-----BEGIN PRIVATE KEY-----" or lines[-1] != "-----END PRIVATE KEY-----":
+        raise CheckError("use the original raw PKCS#8 .p8 file text, not Base64")
+    public_key = command(["/usr/bin/openssl", "pkey", "-pubout"], stripped.encode())
+    details = command(
+        ["/usr/bin/openssl", "ec", "-pubin", "-text", "-noout"], public_key,
+    )
+    if b"ASN1 OID: prime256v1" not in details:
+        raise CheckError("App Store Connect requires an EC P-256 API private key")
+
+
+def profile(cms, app_certificate, now):
+    # Apple's tool accepts stdin when -i is omitted; no profile file is created.
+    decoded = command(["/usr/bin/security", "cms", "-D"], cms)
+    try:
+        data = plistlib.loads(decoded)
+    except Exception:
+        raise CheckError("the decoded provisioning profile is not a valid property list") from None
+    if not isinstance(data, dict):
+        raise CheckError("the provisioning profile must contain a dictionary")
+    if data.get("Platform") != ["OSX"] or data.get("TeamIdentifier") != [TEAM_ID]:
+        raise CheckError("use a macOS profile for the configured V-Media team")
+    expires = data.get("ExpirationDate")
+    if not isinstance(expires, datetime.datetime):
+        raise CheckError("profile expiration date is missing")
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=datetime.timezone.utc)
+    if expires <= now:
+        raise CheckError("provisioning profile is expired")
+    entitlements = data.get("Entitlements")
+    if not isinstance(entitlements, dict):
+        raise CheckError("profile entitlements are missing")
+    prefixes = data.get("ApplicationIdentifierPrefix")
+    if not isinstance(prefixes, list) or not prefixes or any(not isinstance(value, str) for value in prefixes):
+        raise CheckError("profile application identifier prefix is missing")
+    app_id = entitlements.get("com.apple.application-identifier")
+    if app_id not in {f"{prefix}.{BUNDLE_ID}" for prefix in prefixes}:
+        raise CheckError("use the explicit com.stokaro.arcforge App ID, not a wildcard or another app")
+    if entitlements.get("com.apple.developer.team-identifier") != TEAM_ID:
+        raise CheckError("profile entitlement team does not match the configured team")
+    if (
+        "ProvisionedDevices" in data or data.get("ProvisionsAllDevices") is True
+        or entitlements.get("get-task-allow") is True
+        or entitlements.get("com.apple.security.get-task-allow") is True
+    ):
+        raise CheckError("use an App Store Connect distribution profile, not a development or direct-distribution profile")
+    if app_certificate is not None and app_certificate not in data.get("DeveloperCertificates", []):
+        raise CheckError("profile does not include MAS_APP_CERT_P12's certificate; regenerate it with that identity")
+
+
+def validate(values, now=None):
+    """Return only fixed diagnostics; never return supplied credential values."""
+    issues = []
+    for name in (*SECRETS, *VARIABLES):
+        value = values.get(name, "")
+        if not value.strip():
+            issues.append(f"{name}: missing")
+        elif value.strip().startswith(PLACEHOLDER_PREFIX):
+            issues.append(f"{name}: replace the placeholder")
+    # Do not invoke any tool if even one required input is still a placeholder.
+    if issues:
+        return issues
+    if values["MAS_TEAM_ID"] != TEAM_ID:
+        issues.append("MAS_TEAM_ID: must be G663WAP3L2")
+    if values["MAS_BUNDLE_ID"] != BUNDLE_ID:
+        issues.append("MAS_BUNDLE_ID: must be com.stokaro.arcforge")
+    if not re.fullmatch(r"[A-Z0-9]{10}", values["ASC_API_KEY_ID"]):
+        issues.append("ASC_API_KEY_ID: expected a 10-character App Store Connect key ID")
+    try:
+        uuid.UUID(values["ASC_API_ISSUER_ID"])
+    except ValueError:
+        issues.append("ASC_API_ISSUER_ID: expected the team API issuer UUID")
+    decoded = {}
+    for name in BASE64_INPUTS:
+        try:
+            decoded[name] = decode_base64(values[name])
+        except CheckError as error:
+            issues.append(f"{name}: {error}")
+    if issues:
+        return issues
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    app_certificate = None
+    for name, password, prefixes in (
+        ("MAS_APP_CERT_P12", "MAS_APP_CERT_PASSWORD", ("Apple Distribution:", "3rd Party Mac Developer Application:")),
+        ("MAS_INSTALLER_CERT_P12", "MAS_INSTALLER_CERT_PASSWORD", ("3rd Party Mac Developer Installer:",)),
+    ):
+        try:
+            der = certificate(decoded[name], values[password], prefixes, now)
+            if name == "MAS_APP_CERT_P12":
+                app_certificate = der
+        except CheckError as error:
+            issues.append(f"{name} / {password}: {error}")
+    try:
+        api_key(values["ASC_API_KEY"])
+    except CheckError as error:
+        issues.append(f"ASC_API_KEY: {error}")
+    try:
+        profile(decoded["MAS_PROVISIONING_PROFILE"], app_certificate, now)
+    except CheckError as error:
+        issues.append(f"MAS_PROVISIONING_PROFILE: {error}")
+    return issues
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--summary", type=Path, help="write a secret-free Markdown check summary")
+    args = parser.parse_args(argv)
+    try:
+        issues = validate(os.environ)
+    except Exception:
+        # Unexpected parser/tool errors must not print credential-bearing traces.
+        issues = ["Preflight could not complete; no credential payloads were logged."]
+    state = "Inputs need attention" if issues else "Local credential checks passed"
+    lines = ["## Mac App Store credential preflight", "", f"**{state}**", ""]
+    if issues:
+        lines.extend(f"- {issue}" for issue in issues)
+        lines.append("")
+    else:
+        lines.extend([
+            "Checked the configured app/team, both PKCS#12 identities and private keys,",
+            "certificate dates, profile selection/expiration, and EC P-256 API key format.",
+            "",
+        ])
+    lines.append(LIMITATIONS)
+    summary = "\n".join(lines) + "\n"
+    print(summary, end="")
+    if args.summary:
+        args.summary.write_text(summary, encoding="utf-8")
+    return 1 if issues else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

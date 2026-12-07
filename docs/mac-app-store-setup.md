@@ -1,0 +1,93 @@
+# Mac App Store setup
+
+Tracking: [publication checklist #571](https://github.com/stokaro/arcforge/issues/571).
+The [distribution decision](decisions/macos-distribution.md) keeps store-only
+restrictions out of the full direct/website edition.
+
+## Prepared GitHub configuration
+
+The repository's [mac-app-store environment](https://github.com/stokaro/arcforge/settings/environments/29918933940/edit)
+was created with access limited to the `main` branch. It contains eight
+explicitly invalid secret placeholders. Replacing a placeholder does not build,
+submit or publish an application.
+
+| Environment secret | Required value |
+| --- | --- |
+| `MAS_APP_CERT_P12` | Base64 of a PKCS#12 export containing the Apple Distribution / Mac App Distribution certificate and its private key |
+| `MAS_APP_CERT_PASSWORD` | Password used when exporting that PKCS#12 identity |
+| `MAS_INSTALLER_CERT_P12` | Base64 of the Mac Installer Distribution identity, including its private key |
+| `MAS_INSTALLER_CERT_PASSWORD` | Password for the installer PKCS#12 identity |
+| `MAS_PROVISIONING_PROFILE` | Base64 of the Mac App Store Connect distribution profile for this app and application certificate |
+| `ASC_API_KEY` | Original raw PKCS#8 `.p8` text of an App Store Connect team API key |
+| `ASC_API_KEY_ID` | ID of that API key |
+| `ASC_API_ISSUER_ID` | Team API issuer UUID |
+
+Non-secret environment variables are already set:
+
+| Variable | Value | Purpose |
+| --- | --- | --- |
+| `MAS_BUNDLE_ID` | `com.stokaro.arcforge` | Registered application identity |
+| `MAS_TEAM_ID` | `G663WAP3L2` | V-Media's Apple team |
+| `MAS_SUBMISSION_ENABLED` | `false` | Reserved for the future upload/submission workflow; unused by the current read-only preflight |
+
+The existing organization `APPLE_*` secrets belong to the Developer ID channel.
+The new environment does not overwrite or implicitly substitute them. The
+PKCS#12 password is the export password, not the Apple account password. API
+keys and private signing keys belong in the GitHub secret editor, never in an
+issue, source file or screenshot.
+
+An App Store Connect team key must have enough permission for the chosen upload
+operation. Do not select Admin merely to simplify setup; team keys have
+account-wide app scope, while their role controls the permitted actions.
+The actual account and key permissions still need verification against Apple.
+
+## Run credential preflight
+
+After merging the preparation workflow, open **Actions → Mac App Store
+credential preflight → Run workflow**, select `main`, and run it. The job
+uses the `mac-app-store` environment and writes a summary listing any missing,
+placeholder or locally invalid inputs by name.
+
+The [validator](../scripts/check_mas_readiness.py) checks file formats,
+PKCS#12 private-key/certificate matching, distribution identity labels, dates,
+team/app/profile selection, profile membership of the app certificate, and the
+EC P-256 API key format. Credential payloads go through subprocess pipes and
+are excluded from logs, arguments and output files. The exported identity
+password is passed only to its validation process.
+
+Passing means these local checks succeeded. It does **not** prove Apple's
+certificate trust/revocation state, API permissions, agreements, a working
+sandboxed app, successful upload or review approval. No application is built,
+signed or uploaded by this workflow. The `MAS_SUBMISSION_ENABLED` variable
+cannot turn it into an uploader.
+
+The workflow also runs its credential-free tests on Linux and macOS for relevant
+pull requests and main-branch changes. Run those tests locally with:
+
+```sh
+python3 -B -m unittest discover -s scripts -p test_check_mas_readiness.py -v
+```
+
+Native CMS/profile verification and Apple service access need the real signing
+assets. The tests use generated test identities and a synthetic profile at that
+boundary; they are not evidence of a valid Apple account.
+
+## Owner's remaining inputs
+
+[#640](https://github.com/stokaro/arcforge/issues/640) holds the account checklist:
+current Paid Apps Agreement, bank/tax information, applicable EU trader details,
+Small Business Program enrollment if eligible, real signing assets, pricing,
+territories and final review/release decisions. Account status is not inferred
+from membership payment or the existence of these placeholders.
+
+The engineering tasks in #633–#639 remain implementation work, not chores for
+the owner. [Store copy, support/privacy drafts and screenshot scenes](../appstore/README.md)
+are ready for review against the final candidate. The drafts deliberately leave
+unknown account values, price, compliance answers and live website URLs unset.
+
+## References
+
+- [Apple certificates](https://developer.apple.com/help/account/certificates/certificates-overview/)
+- [App Store Connect provisioning profile](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)
+- [App Store Connect API keys](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)
+- [Uploading builds](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds)

@@ -1,0 +1,69 @@
+name: Mac App Store credential preflight
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mac-app-store-readiness.yml
+      - .github/workflows/release.yml
+      - Cargo.toml
+      - release/targets.json
+      - scripts/check_mas_readiness.py
+      - scripts/test_check_mas_readiness.py
+      - scripts/release_assets.py
+      - scripts/test_release_assets.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/mac-app-store-readiness.yml
+      - .github/workflows/release.yml
+      - Cargo.toml
+      - release/targets.json
+      - scripts/check_mas_readiness.py
+      - scripts/test_check_mas_readiness.py
+      - scripts/release_assets.py
+      - scripts/test_release_assets.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Credential-free preflight tests (${{ matrix.runner }})
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s scripts -p test_check_mas_readiness.py -v
+      - run: python3 -B -m unittest discover -s scripts -p test_release_assets.py -v
+  credentials:
+    name: Validate App Store credential inputs locally
+    needs: tests
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stokaro/arcforge'
+    runs-on: macos-15
+    timeout-minutes: 10
+    environment: mac-app-store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check credentials without building or uploading
+        env:
+          MAS_APP_CERT_P12: ${{ secrets.MAS_APP_CERT_P12 }}
+          MAS_APP_CERT_PASSWORD: ${{ secrets.MAS_APP_CERT_PASSWORD }}
+          MAS_INSTALLER_CERT_P12: ${{ secrets.MAS_INSTALLER_CERT_P12 }}
+          MAS_INSTALLER_CERT_PASSWORD: ${{ secrets.MAS_INSTALLER_CERT_PASSWORD }}
+          MAS_PROVISIONING_PROFILE: ${{ secrets.MAS_PROVISIONING_PROFILE }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          MAS_BUNDLE_ID: ${{ vars.MAS_BUNDLE_ID }}
+          MAS_TEAM_ID: ${{ vars.MAS_TEAM_ID }}
+        run: python3 -B scripts/check_mas_readiness.py --summary "$GITHUB_STEP_SUMMARY"
