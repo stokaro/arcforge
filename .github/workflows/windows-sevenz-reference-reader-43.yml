@@ -1,0 +1,26 @@
+name: Verify the independent Windows 7z reader
+
+on:
+  push:
+    branches: [verify/windows-sevenz-reference-reader-43]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read a 7z from the verified Mac package using Windows libarchive
+        run: python scripts/probe_windows_sevenz_reader.py
