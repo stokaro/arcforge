@@ -199,7 +199,7 @@ do {
         (attribute(window, "AXTitle") as? String)?.contains(input.lastPathComponent) == true
             ? true : nil
     }
-    try pressCommand(ax, "View", "Columns")
+    try pressCommand(ax, "View", "as Columns")
     try capture("00-compact-workspace", frame)
     report["root_named_controls"] = descendants(window).prefix(120).compactMap { node in
         let names = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
