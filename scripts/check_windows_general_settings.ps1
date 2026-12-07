@@ -371,7 +371,7 @@ function Visible-Control(
     $any = [System.Windows.Automation.Condition]::TrueCondition
     foreach ($candidate in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $any)) {
         $current = $candidate.Current
-        if (($Name -eq '' -or $current.Name.TrimEnd('…') -eq $Name) -and
+        if (($Name -eq '' -or ([string]$current.Name).TrimEnd('…') -eq $Name) -and
             (-not $Type -or $current.ControlType -eq $Type) -and
             -not $current.IsOffscreen -and $current.IsEnabled) {
             return $candidate
@@ -511,26 +511,17 @@ try {
     Capture-Window $workspace '02-filename-review'
     Click-Visible $workspace (Visible-Control $workspace 'Cancel' $button)
     Await-Workspace
+    $null = Wait-For 'the unchanged legacy row after Cancel' {
+        (Visible-Control $workspace 'Legacy-S¢ren.txt' $row) -and
+            -not (Visible-Control $workspace 'Legacy-Søren.txt' $row)
+    }
     $settingsWindow = Open-Settings
     $automatic = Show-FallbackOptions $settingsWindow
     Click-Visible $settingsWindow $automatic
     $report.steps.filename_review_cancel_kept_choice = $true
 
-    $report.stage = 'command-catalog'
-    $catalog = Wait-For 'the Settings command availability button' {
-        Visible-Control $settingsWindow 'Command availability' $button
-    }
-    Click-Visible $settingsWindow $catalog
-    $null = Wait-For 'the command availability content in the original workspace' {
-        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            (Visible-Control $workspace 'GUI and CLI share this command catalogue.')
-    }
-    Capture-Window $workspace '03-command-availability'
-    Click-Visible $workspace (Visible-Control $workspace 'Close window' $button)
-    $null = Wait-For 'the command availability content to close' {
-        -not (Visible-Control $workspace 'GUI and CLI share this command catalogue.')
-    }
-    $report.steps.command_catalog_available = $true
+    [ArchiveMenuDesktop]::Key($settingsWindow, 0x1b, 0)
+    Await-Workspace
 
     $report.stage = 'reset-cancel'
     $alert = Open-Reset
@@ -558,6 +549,24 @@ try {
             $saved['settings_probe'] -and $saved['settings_probe']['keep'] -eq $true -and (Folder-Order $false)
     }
     Capture-Window $workspace '05-reset-confirmed'
+    $report.stage = 'command-catalog'
+    $settingsWindow = Open-Settings
+    $catalog = Wait-For 'the Settings command availability button' {
+        Visible-Control $settingsWindow 'Command availability' $button
+    }
+    Click-Visible $settingsWindow $catalog
+    $null = Wait-For 'the command availability content in the original workspace' {
+        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
+            (Visible-Control $workspace 'GUI and CLI share this command catalogue.')
+    }
+    Capture-Window $workspace '03-command-availability'
+    $closeCatalog = Visible-Control $workspace 'Close window' $button
+    $closeCatalog.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-For 'the command availability content to close' {
+        -not (Visible-Control $workspace 'GUI and CLI share this command catalogue.')
+    }
+    $report.steps.command_catalog_available = $true
+
     if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash) { throw 'The original ZIP changed.' }
     $report.steps.source_unchanged = $true
     $report.steps.reset_preserved_unknown_setting = $true
@@ -565,6 +574,7 @@ try {
     $report.status = 'passed'
 } catch {
     $report.error = $_.Exception.Message
+    $report.error_line = $_.InvocationInfo.ScriptLineNumber
     if ($process) { $report.windows_at_failure = [ArchiveMenuDesktop]::DescribeWindows($process.Id).Trim() }
     $active = [ArchiveMenuDesktop]::GetForegroundWindow()
     if ($active -ne [IntPtr]::Zero) {
