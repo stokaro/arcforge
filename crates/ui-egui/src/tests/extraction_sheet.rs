@@ -378,6 +378,182 @@ fn extracting_directly_into_a_folder_keeps_what_is_already_there() {
 }
 
 #[test]
+fn extraction_options_present_native_choices_and_do_not_write() {
+    use super::super::row_menu::MenuEntry;
+
+    let fixture = archive(&[(b"Project/a.txt", b"new")]);
+    let out = folder(&fixture);
+    let existing = out.join("a.txt");
+    fs::write(&existing, b"old").unwrap();
+    let source = fs::read(&fixture.path).unwrap();
+    let size = egui::vec2(1100.0, 800.0);
+
+    for (placement, flatten, initial, choices) in [
+        (
+            Placement::ExistingDirectory,
+            false,
+            "Ask",
+            &["Ask", "Replace", "Replace if newer", "Keep both", "Skip"][..],
+        ),
+        (
+            Placement::ExistingDirectory,
+            false,
+            "Merge",
+            &["Merge", "Ask", "Keep both", "Skip"],
+        ),
+        (
+            Placement::NewDirectory,
+            true,
+            "Stop",
+            &["Stop", "Keep both", "Skip the later file"],
+        ),
+    ] {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut workspace = open(&fixture);
+        workspace.set_native_context_menus(true);
+        workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+        workspace.extraction.placement = placement;
+        workspace.extraction.placement_chosen = true;
+        workspace.extraction_defaults.flatten = flatten;
+        let target = workspace.extraction.target();
+
+        for pass in 0..2 {
+            native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
+        }
+        let ready = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let (label, _) = painted_text_rect(&ready, initial).expect("the option picker");
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            label.center(),
+            egui::PointerButton::Primary,
+            3,
+        );
+        let menu = workspace
+            .take_context_menu()
+            .expect("the operating system should own the options");
+        assert_eq!(menu.entries.len(), choices.len());
+        for (entry, &expected) in menu.entries.iter().zip(choices) {
+            assert!(matches!(entry, MenuEntry::Item {
+                title, enabled: true, checked: Some(selected), radio: true, ..
+            } if title == expected && *selected == (expected == initial)));
+        }
+        let keep_both = choices
+            .iter()
+            .position(|choice| *choice == "Keep both")
+            .unwrap();
+        workspace.answer_context_menu(Some(keep_both), &context);
+        let defaults = &workspace.extraction_defaults;
+        if initial == "Merge" {
+            assert_eq!(defaults.folders, ConflictChoice::KeepBoth);
+            assert_eq!(defaults.files, ConflictChoice::Stop);
+        } else {
+            assert_eq!(defaults.files, ConflictChoice::KeepBoth);
+            assert_eq!(defaults.folders, ConflictChoice::Merge);
+        }
+        assert!(matches!(
+            workspace.extraction.state,
+            ExtractionState::Editing
+        ));
+        assert_eq!(fs::read(&existing).unwrap(), b"old");
+        assert_eq!(fs::read(&fixture.path).unwrap(), source);
+        if placement == Placement::NewDirectory {
+            assert!(!target.exists());
+        }
+        if initial == "Ask" {
+            let ready = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+            let update = ready.platform_output.accesskit_update.unwrap();
+            let picker = update
+                .nodes
+                .into_iter()
+                .find(|(_, node)| {
+                    node.role() == egui::accesskit::Role::ComboBox
+                        && node.label() == Some("If a file exists, Keep both")
+                })
+                .expect("accessible name and selected action")
+                .0;
+            assert_eq!(update.focus, picker);
+            let space = |pressed| egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                size,
+                7,
+                vec![space(true), space(false)],
+            );
+            let menu = workspace
+                .take_context_menu()
+                .expect("Space opens the system menu");
+            assert!(matches!(
+                menu.entry(keep_both),
+                Some(MenuEntry::Item {
+                    checked: Some(true),
+                    ..
+                })
+            ));
+            workspace.answer_context_menu(None, &context);
+            assert!(workspace.extraction.open);
+            assert_eq!(
+                workspace.extraction_defaults.files,
+                ConflictChoice::KeepBoth
+            );
+
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                size,
+                8,
+                vec![space(true), space(false)],
+            );
+            workspace
+                .take_context_menu()
+                .expect("the dismissed picker remains focused");
+            workspace.close_extraction_sheet();
+            workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+            workspace.answer_context_menu(Some(1), &context);
+            assert_eq!(
+                workspace.extraction_defaults.files,
+                ConflictChoice::KeepBoth
+            );
+
+            let ready = native_workspace_frame(&context, &mut workspace, size, 9, vec![]);
+            let (label, _) = painted_text_rect(&ready, "Keep both").expect("current file action");
+            click_workspace(
+                &context,
+                &mut workspace,
+                size,
+                label.center(),
+                egui::PointerButton::Primary,
+                10,
+            );
+            workspace
+                .take_context_menu()
+                .expect("file choices in edit review");
+            workspace.start_extraction(&context);
+            assert!(workspace.extraction.metadata_review.is_some());
+            workspace.answer_context_menu(Some(1), &context);
+            assert_eq!(
+                workspace.extraction_defaults.files,
+                ConflictChoice::KeepBoth
+            );
+            assert_eq!(
+                workspace.extraction.request.as_ref().unwrap().options.files,
+                ConflictChoice::KeepBoth
+            );
+            assert_eq!(fs::read(&existing).unwrap(), b"old");
+        }
+    }
+}
+
+#[test]
 fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
     let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
     let out = folder(&fixture);

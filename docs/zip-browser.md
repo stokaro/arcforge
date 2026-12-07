@@ -1819,7 +1819,13 @@ In the desktop, Extract All/Selected opens a native folder panel to choose a fol
 
 For Directly in, the sheet offers **If a file exists** (Ask, Replace, Replace if newer, Keep both, Skip) and **If a folder exists** (Merge, Ask, Keep both, Skip). Ask is the core's Stop: when the extraction stops at existing items, the sheet checks the folder again and lists every item that needs a choice, with what is there now, a choice per row and Apply to all buttons. A row offers only choices that can resolve it: a folder in the way of a file, a file in the way of a folder, and the source archive can only be skipped or kept with a new name. Extract stays unavailable until every row has a choice, and nothing is written before that. If another item appears in the meantime, the extraction stops again and the list shows only the new items; the earlier choices are kept. Back returns to the options and drops the choices, because changed options can change the outputs. Cancel, Escape and the close button end the list without writing. Extract in the list waits while another task of the window runs, such as a save, and never cancels it; if an edit, Undo or another filename interpretation changed the archive meanwhile, the sheet returns to the options. **Leave out the archive's folders** and **Leave out empty folders** set the layout options. In a new folder, the flat layout adds **If names repeat** (Stop, Keep both, Skip the later file) for two files with the same name. The sheet remembers these options while ArcForge runs, except Replace and Replace if newer: they apply to the extraction they were chosen for, and the next one starts at Ask, so a later extraction into another folder never replaces files without a list.
 
-In the conflict list, **Choose…** opens the system menu on macOS and Windows. The button then shows the chosen action. Escape closes the menu and keeps the previous choice. On Linux the choices use the workspace popup, since the current Linux window does not provide a native menu presenter.
+In the extraction options, **If a file exists**, **If a folder exists**, and
+**If names repeat** open system menus on macOS and Windows. The menu marks the
+current choice, and keyboard focus returns to its control after a selection or
+Escape. The menu changes the extraction options before any files are written.
+In the conflict list, **Choose…** uses the same system menu and shows the chosen
+action on the button. On Linux these choices use workspace popups, since the
+current Linux window does not provide a native menu presenter.
 
 With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 

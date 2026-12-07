@@ -430,6 +430,67 @@ pub(super) const FOLDER_CHOICES: [ConflictChoice; 4] = [
     ConflictChoice::Skip,
 ];
 
+/// A choice in the extraction options, before any destination checks or writes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionPolicy {
+    ExistingFile,
+    ExistingFolder,
+    DuplicateName,
+}
+
+impl ExtractionPolicy {
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::ExistingFile => "If a file exists",
+            Self::ExistingFolder => "If a folder exists",
+            Self::DuplicateName => "If names repeat",
+        }
+    }
+
+    pub(super) fn choices(self) -> &'static [ConflictChoice] {
+        match self {
+            Self::ExistingFile => &FILE_CHOICES,
+            Self::ExistingFolder => &FOLDER_CHOICES,
+            Self::DuplicateName => &DUPLICATE_CHOICES,
+        }
+    }
+
+    fn labels(self) -> fn(ConflictChoice) -> &'static str {
+        match self {
+            Self::ExistingFile | Self::ExistingFolder => choice_label,
+            Self::DuplicateName => duplicate_label,
+        }
+    }
+
+    pub(super) fn label(self, choice: ConflictChoice) -> &'static str {
+        self.labels()(choice)
+    }
+
+    pub(super) fn current(self, defaults: &ExtractionDefaults) -> ConflictChoice {
+        match self {
+            Self::ExistingFolder => defaults.folders,
+            Self::DuplicateName if !DUPLICATE_CHOICES.contains(&defaults.files) => {
+                ConflictChoice::Stop
+            }
+            Self::ExistingFile | Self::DuplicateName => defaults.files,
+        }
+    }
+
+    pub(super) fn set(self, defaults: &mut ExtractionDefaults, choice: ConflictChoice) {
+        match self {
+            Self::ExistingFolder => defaults.folders = choice,
+            Self::ExistingFile | Self::DuplicateName => defaults.files = choice,
+        }
+    }
+
+    pub(super) fn is_visible(self, placement: Placement, flatten: bool) -> bool {
+        match self {
+            Self::ExistingFile | Self::ExistingFolder => placement == Placement::ExistingDirectory,
+            Self::DuplicateName => placement == Placement::NewDirectory && flatten,
+        }
+    }
+}
+
 /// What is at a blocked item's path, in the list's second column.
 pub(super) fn existing_label(item: &PreviewItem) -> &'static str {
     if matches!(
@@ -560,7 +621,7 @@ pub(super) fn report_apple_double(report: &ExtractionReport) -> Option<String> {
 }
 
 /// A popup that picks one of `choices`.
-pub(super) fn choice_picker(
+fn choice_picker(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     current: &mut Option<ConflictChoice>,
@@ -570,7 +631,7 @@ pub(super) fn choice_picker(
     labeled_picker(ui, id, current, choices, width, choice_label)
 }
 
-pub(super) fn labeled_picker(
+fn labeled_picker(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     current: &mut Option<ConflictChoice>,
@@ -588,6 +649,57 @@ pub(super) fn labeled_picker(
             }
         });
     *current != previous
+}
+
+/// Show the trigger for a system popup and describe its current value to assistive technology.
+fn native_choice_button(ui: &mut egui::Ui, name: &str, value: &str, width: f32) -> egui::Response {
+    let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
+        super::paint_disclosure(
+            ui.painter(),
+            atom.rect,
+            true,
+            atom.fallback_text_color,
+            None,
+        );
+    });
+    let button = ui.add_sized(
+        egui::vec2(width, ui.spacing().interact_size.y),
+        egui::Button::new(value).right_text(disclosure),
+    );
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::ComboBox,
+            button.enabled(),
+            format!("{name}, {value}"),
+        )
+    });
+    button
+}
+
+pub(super) fn option_picker(
+    ui: &mut egui::Ui,
+    policy: ExtractionPolicy,
+    defaults: &mut ExtractionDefaults,
+    native_choices: bool,
+) -> Option<egui::Response> {
+    let current = policy.current(defaults);
+    if native_choices {
+        let button = native_choice_button(ui, policy.title(), policy.label(current), 160.0);
+        return button.clicked().then_some(button);
+    }
+    let mut choice = Some(current);
+    if labeled_picker(
+        ui,
+        policy.title(),
+        &mut choice,
+        policy.choices(),
+        160.0,
+        policy.labels(),
+    ) && let Some(choice) = choice
+    {
+        policy.set(defaults, choice);
+    }
+    None
 }
 
 /// `text` in the body font, cut at its start with "…" to fit `width`. A
@@ -715,27 +827,12 @@ pub(super) fn conflicts_ui(
                             cell_label(ui, 90.0, row_height, kind);
                             if native_choices {
                                 let label = choice.map_or("Choose…", choice_label);
-                                let disclosure =
-                                    egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
-                                        super::paint_disclosure(
-                                            ui.painter(),
-                                            atom.rect,
-                                            true,
-                                            atom.fallback_text_color,
-                                            None,
-                                        );
-                                    });
-                                let button = ui.add_sized(
-                                    egui::vec2(140.0, ui.spacing().interact_size.y),
-                                    egui::Button::new(label).right_text(disclosure),
+                                let button = native_choice_button(
+                                    ui,
+                                    &format!("Action for {shown}"),
+                                    label,
+                                    140.0,
                                 );
-                                button.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::Role::ComboBox,
-                                        button.enabled(),
-                                        format!("Action for {shown}, {label}"),
-                                    )
-                                });
                                 if button.clicked() {
                                     step = ConflictStep::ShowChoices {
                                         row,

@@ -66,6 +66,7 @@ pub use appearance::SystemContrast;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
+pub use extract_into::ExtractionPolicy;
 pub use file_icons::FileIconSource;
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
@@ -110,11 +111,10 @@ use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
-    ConflictChoice, DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits,
-    ExtractionOptions, ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat,
-    ListingScope, NameCandidateId, NameProvenance, NameState, Placement, UpdateMode,
-    escape_display,
+    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
+    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId,
+    NameProvenance, NameState, Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -4992,6 +4992,7 @@ impl ArchiveWorkspace {
         } else {
             (top_level.placement(self.extraction_defaults.flatten), false)
         };
+        self.dismiss_extraction_options_menu();
         self.extraction = ExtractionDialog {
             open: true,
             scope,
@@ -5057,6 +5058,7 @@ impl ArchiveWorkspace {
         if self.extraction.metadata_review.is_some() {
             return;
         }
+        self.dismiss_extraction_options_menu();
         self.extraction.open = false;
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
@@ -5117,6 +5119,7 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        self.dismiss_extraction_options_menu();
         // A selected folder holds entries the selection does not list, so
         // any encrypted entry then asks, as extracting everything does.
         let encrypted = match &selection {
@@ -10052,6 +10055,7 @@ impl ArchiveWorkspace {
         let mut dismiss = false;
         let mut change_parent = false;
         let mut conflict_step = extract_into::ConflictStep::Stay;
+        let mut policy_menu = None;
         let mut window = egui::Window::new("Extract")
             .id(egui::Id::unique("extraction_sheet"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 100.0])
@@ -10152,17 +10156,15 @@ impl ArchiveWorkspace {
                     if !new_folder {
                         ui.add_space(8.0);
                         egui::Grid::new("extraction_conflict_choices").num_columns(2).show(ui, |ui| {
-                            let defaults = &mut self.extraction_defaults;
-                            ui.label("If a file exists");
-                            let mut files = Some(defaults.files);
-                            extract_into::choice_picker(ui, "extraction_files", &mut files, &extract_into::FILE_CHOICES, 160.0);
-                            defaults.files = files.unwrap_or(defaults.files);
-                            ui.end_row();
-                            ui.label("If a folder exists");
-                            let mut folders = Some(defaults.folders);
-                            extract_into::choice_picker(ui, "extraction_folders", &mut folders, &extract_into::FOLDER_CHOICES, 160.0);
-                            defaults.folders = folders.unwrap_or(defaults.folders);
-                            ui.end_row();
+                            for policy in [ExtractionPolicy::ExistingFile, ExtractionPolicy::ExistingFolder] {
+                                ui.label(policy.title());
+                                if let Some(button) = extract_into::option_picker(
+                                    ui, policy, &mut self.extraction_defaults, self.native_context_menus,
+                                ) {
+                                    policy_menu = Some((policy, button));
+                                }
+                                ui.end_row();
+                            }
                         });
                     }
                     ui.add_space(6.0);
@@ -10172,11 +10174,12 @@ impl ArchiveWorkspace {
                         // same name can meet; there is no list to ask with.
                         ui.indent("extraction_duplicates", |ui| {
                             ui.horizontal(|ui| {
-                                ui.label("If names repeat");
-                                let defaults = &mut self.extraction_defaults;
-                                let mut files = Some(if extract_into::DUPLICATE_CHOICES.contains(&defaults.files) { defaults.files } else { ConflictChoice::Stop });
-                                if extract_into::labeled_picker(ui, "extraction_duplicates_choice", &mut files, &extract_into::DUPLICATE_CHOICES, 160.0, extract_into::duplicate_label) {
-                                    defaults.files = files.unwrap_or(defaults.files);
+                                let policy = ExtractionPolicy::DuplicateName;
+                                ui.label(policy.title());
+                                if let Some(button) = extract_into::option_picker(
+                                    ui, policy, &mut self.extraction_defaults, self.native_context_menus,
+                                ) {
+                                    policy_menu = Some((policy, button));
                                 }
                             });
                         });
@@ -10329,6 +10332,9 @@ impl ArchiveWorkspace {
         }
         if edit {
             self.extraction.state = ExtractionState::Editing;
+        }
+        if let Some((policy, button)) = policy_menu {
+            self.open_extraction_policy_menu(policy, &button);
         }
         self.apply_conflict_step(conflict_step, context);
         if change_parent {
