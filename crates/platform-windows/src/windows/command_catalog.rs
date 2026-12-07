@@ -3,9 +3,11 @@
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows_sys::Win32::UI::Controls::EM_SETSEL;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, DialogBoxIndirectParamW, ES_MULTILINE, ES_READONLY, EndDialog, GetDlgItem,
-    IDCANCEL, IDOK, IsWindow, SetWindowTextW, WM_CLOSE, WM_COMMAND, WM_INITDIALOG,
+    IDCANCEL, IDOK, IsWindow, SendMessageW, SetWindowTextW, WM_CLOSE, WM_COMMAND, WM_INITDIALOG,
     WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
 };
 
@@ -83,15 +85,16 @@ unsafe extern "system" fn dialog_proc(
     // belong to this dialog and the UTF-16 pointer is valid during initialization.
     unsafe {
         if message == WM_INITDIALOG {
-            if lparam == 0
-                || SetWindowTextW(
-                    GetDlgItem(dialog, i32::from(CATALOG_TEXT)),
-                    lparam as *const u16,
-                ) == 0
-            {
+            let edit = GetDlgItem(dialog, i32::from(CATALOG_TEXT));
+            if lparam == 0 || SetWindowTextW(edit, lparam as *const u16) == 0 {
                 EndDialog(dialog, TEXT_UNAVAILABLE);
+                return 1;
             }
-            return 1;
+            SetFocus(edit);
+            SendMessageW(edit, EM_SETSEL, 0, 0);
+            // The dialog already focused the edit. The default focus route
+            // selects the whole contents of a newly focused edit control.
+            return 0;
         }
         if message == WM_CLOSE || (message == WM_COMMAND && (button == IDOK || button == IDCANCEL))
         {
