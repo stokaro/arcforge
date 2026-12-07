@@ -11,7 +11,8 @@ import pyatspi
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
-    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, rect, showing,
+    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin,
+    mouse, pointer_position, rect, showing,
 )
 
 
@@ -92,13 +93,25 @@ def run():
         def click_control(control):
             x, y, width, height = rect(control)
             assert width > 0 and height > 0, control.name
-            click((round((origin[0] + (x + width / 2) / unit) * SCALE),
-                   round((origin[1] + (y + height / 2) / unit) * SCALE)))
+            point = (round((origin[0] + (x + width / 2) / unit) * SCALE),
+                     round((origin[1] + (y + height / 2) / unit) * SCALE))
+            mouse("mousemove", *point)
+
+            def pointer_here():
+                position = pointer_position(trace, initial["surface"])
+                if position is None:
+                    return False
+                observed = tuple(round((offset + value) * SCALE) for offset, value in zip(origin, position))
+                return all(abs(left - right) <= 3 for left, right in zip(point, observed))
+
+            wait(f"pointer delivered to {control.name}", pointer_here)
+            click(point)
 
         def prepare_group(action, shortcut):
             click_control(wait("the first source row", lambda: row(SOURCES[0])))
             wait("only the first source is selected", lambda: selected(SOURCES[0]) and not selected(SOURCES[1]))
-            key("shift+Down")
+            # Keep Shift down across the frame that handles the arrow key.
+            mouse("keydown", "Shift_L", "sleep", 0.1, "key", "Down", "sleep", 0.15, "keyup", "Shift_L")
             wait("both sources selected", lambda: all(selected(name) for name in SOURCES))
             key(shortcut)
             wait(f"{action} two items", lambda: any(
@@ -147,6 +160,7 @@ def run():
         marker = "A different clipboard owner"
         subprocess.run(["wl-copy", "--type", "text/plain"], input=marker, text=True, check=True, timeout=5)
         wait("the external clipboard owner and payload", lambda: clipboard() == marker)
+        wait("archive and destination retain focus before Paste", lambda: workbench() and selected(TARGET))
         key("ctrl+v")
         wait("clipboard replacement refused with visible status", lambda: showing(root, REJECTION))
         assert workbench() and fixture.read_bytes() == original and selected(TARGET)
@@ -190,8 +204,13 @@ def run():
         key("ctrl+z")
         wait("one Undo removes both copies", lambda: workbench()
              and all(row(name) for name in SOURCES) and not any(row(name) for name in DESTINATIONS))
+        key("ctrl+shift+z")
+        wait("one Redo returns both copies", lambda: workbench(dirty=True) and showing(root, COPY_COUNT)
+             and all(row(name) for name in (*SOURCES, *DESTINATIONS)))
+        key("ctrl+z")
+        wait("clean workspace after the second Undo", workbench)
         assert fixture.read_bytes() == original
-        report.update(status="verified", group_copy_undo=True, source_unchanged=True)
+        report.update(status="verified", group_copy_undo_redo=True, source_unchanged=True)
     except Exception as error:
         report["failure"] = str(error)
         report["window_state"] = window_state(trace)
