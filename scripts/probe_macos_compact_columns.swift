@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import Vision
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -50,12 +51,6 @@ func hasName(_ element: AXUIElement, _ name: String) -> Bool {
     ["AXTitle", "AXDescription", "AXValue"].contains { attribute(element, $0) as? String == name }
 }
 
-func findBounds(_ root: AXUIElement, _ name: String, inside area: CGRect) -> CGRect? {
-    descendants(root).lazy.filter { hasName($0, name) }.compactMap(bounds).first {
-        area.contains(CGPoint(x: $0.midX, y: $0.midY))
-    }
-}
-
 func pressCommand(_ app: AXUIElement, _ menuName: String, _ command: String) throws {
     let menu = try wait("The \(menuName) menu did not appear") {
         related(app, "AXMenuBar").flatMap { bar in
@@ -71,8 +66,8 @@ func pressCommand(_ app: AXUIElement, _ menuName: String, _ command: String) thr
             attribute($0, "AXRole") as? String == "AXMenuItem" && hasName($0, command)
         }
     }
-    try require(AXUIElementPerformAction(item, kAXPressAction as CFString) == .success,
-                "Could not press the \(command) menu command")
+    guard let itemBounds = bounds(item) else { throw Failure("Could not locate the \(command) menu command") }
+    try click(itemBounds)
 }
 
 func wait<T>(_ description: String, _ check: () -> T?) throws -> T {
@@ -151,6 +146,26 @@ func capture(_ name: String, _ rect: CGRect) throws {
     try require(command.terminationStatus == 0, "The native screenshot failed")
 }
 
+func paintedName(_ name: String, in area: CGRect) -> CGRect? {
+    let region = area.integral
+    do {
+        try capture("row-observation", region)
+        let frame = output.appendingPathComponent("row-observation.png")
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(url: frame).perform([request])
+        guard let hit = request.results?.first(where: {
+            $0.topCandidates(1).first?.string == name
+        }) else { return nil }
+        let box = hit.boundingBox
+        return CGRect(x: region.minX + box.minX * region.width,
+                      y: region.minY + (1 - box.maxY) * region.height,
+                      width: box.width * region.width, height: box.height * region.height)
+    } catch {
+        return nil
+    }
+}
+
 do {
     let archiveBytes = try Data(contentsOf: input)
     let settings = output.appendingPathComponent("settings")
@@ -193,8 +208,8 @@ do {
         return actual
     }
     report["workspace_points"] = values(frame)
-    let rows = CGRect(x: frame.minX + 145, y: frame.minY + 55,
-                      width: frame.width - 365, height: 260)
+    let rows = CGRect(x: frame.minX + 180, y: frame.minY + 92,
+                      width: frame.width - 472, height: 230)
     _ = try wait("The fixture archive did not open") {
         (attribute(window, "AXTitle") as? String)?.contains(input.lastPathComponent) == true
             ? true : nil
@@ -207,17 +222,17 @@ do {
         let name = names.joined(separator: " | ")
         return ["name": name, "bounds": bounds(node).map(values) ?? []]
     }
-    let folder = try wait("Columns did not show the root folder") { findBounds(window, "Docs", inside: rows) }
-    let before = try wait("Columns did not show the root entry") { findBounds(window, "Top.txt", inside: rows) }
+    let folder = try wait("Columns did not show the root folder") { paintedName("Docs", in: rows) }
+    let before = try wait("Columns did not show the root entry") { paintedName("Top.txt", in: rows) }
     try capture("01-root-column", frame)
     try click(folder)
-    let child = try wait("The child column did not open") { findBounds(window, "Column.txt", inside: rows) }
-    let after = try wait("The parent column row disappeared") { findBounds(window, "Top.txt", inside: rows) }
+    let child = try wait("The child column did not open") { paintedName("Column.txt", in: rows) }
+    let after = try wait("The parent column row disappeared") { paintedName("Top.txt", in: rows) }
     report["parent_before"] = values(before)
     report["parent_after"] = values(after)
     report["child"] = values(child)
     try capture("02-parent-and-child", frame)
-    try require(abs(before.minX - after.minX) <= 1, "Opening the child moved the parent column")
+    try require(abs(before.minX - after.minX) <= 2, "Opening the child moved the parent column")
     try require(child.minX > after.minX, "The child was not drawn to the right of the parent")
 
     try click(child)
