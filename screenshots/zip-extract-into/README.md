@@ -71,6 +71,21 @@ the interactive desktop at 96 DPI in light mode. The [capture
 record](win32-extraction-form/capture-provenance.json) identifies the fixture,
 build, owner and dialog windows, and original PNGs.
 
+## Win32 conflict review
+
+![Owned Windows conflict review with Keep both selected for README.txt](win32-conflict-review/01-win32-conflict-review.png)
+
+The Windows review uses a system list and combo boxes. The observer chooses
+Keep both through the selected row's combo box and verifies that Extract
+stays disabled. ArcForge records the same two conflict paths and the one
+decision against that window, with the destination and archive untouched.
+
+The [Windows x64 run](https://github.com/stokaro/arcforge/actions/runs/47808399769)
+built [checkout `1d0c5f39`](https://github.com/stokaro/arcforge/commit/1d0c5f393b75e779480d58bcbbbfada3a6f9ff8d),
+whose application code matches `f31907ee`. The [capture
+record](win32-conflict-review/capture-provenance.json) identifies the original
+dialog pixels at 96 DPI, the app and owner windows, and the workspace result.
+
 ## Earlier cross-platform captures
 
 The macOS and Linux images came from [native CI run 46235041272](https://github.com/stokaro/arcforge/actions/runs/46235041272), which
