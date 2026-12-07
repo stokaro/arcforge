@@ -25,6 +25,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: windows-extraction-options
+      - name: Build the native capture application
+        shell: pwsh
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare the capture renderer
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
