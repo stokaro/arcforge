@@ -496,11 +496,9 @@ impl ArchiveWorkspace {
             .map(|encoding| MenuEntry::Item {
                 title: match encoding {
                     None => super::AUTOMATIC_ENCODING,
-                    // The Win32 menu's UI Automation provider returned an
-                    // empty name when this label began with "Shift JIS".
-                    Some(FilenameEncoding::ShiftJis) if cfg!(windows) => {
-                        "Japanese (Shift JIS, WHATWG)"
-                    }
+                    // Windows UI Automation truncates native menu names at
+                    // "Shift JIS". Use the encoding's short alias here.
+                    Some(FilenameEncoding::ShiftJis) if cfg!(windows) => "Japanese (SJIS, WHATWG)",
                     Some(encoding) => encoding.label(),
                 }
                 .into(),
