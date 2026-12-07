@@ -40,6 +40,14 @@ def focused_filename(dialog, expected):
     return None
 
 
+
+def capture_picker(scene):
+    # The focused file-name insertion cursor blinks while the chooser is
+    # ready. AT-SPI confirms its focus and value before taking this frame.
+    subprocess.run(["import", "-window", "root", str(OUTPUT / f"{scene}.png")],
+                   check=True, timeout=8)
+
+
 def run():
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     assert os.environ.get("XDG_SESSION_TYPE") == "wayland"
@@ -113,7 +121,7 @@ def run():
 
         name, _ = open_rename()
         report["rename_picker"] = name
-        capture(OUTPUT, "01-rename-picker")
+        capture_picker("01-rename-picker")
         key("Escape")
         wait("the original archive regains keyboard focus", lambda: workspace(original_title))
         assert source.read_bytes() == original_bytes and not destination.exists()
@@ -124,7 +132,7 @@ def run():
         key("ctrl+a")
         subprocess.run(["xdotool", "type", "--clearmodifiers", RENAMED], check=True, timeout=5)
         wait("the exact new name in the native chooser", lambda: focused_filename(dialog, RENAMED))
-        capture(OUTPUT, "03-new-archive-name")
+        capture_picker("03-new-archive-name")
         key("Return")
         wait("the renamed archive reopens in the same window", lambda:
              destination.is_file() and not source.exists() and workspace(moved_title))

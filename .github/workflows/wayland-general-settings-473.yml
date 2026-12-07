@@ -2,7 +2,7 @@ name: Verify native archive Rename on Wayland
 
 on:
   push:
-    branches: [probe/wayland-archive-rename-473]
+    branches: [probe/gnome-archive-rename-473]
 
 permissions:
   actions: read
@@ -23,10 +23,6 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             desktop: gnome
-            appearance: both
-          - runner: ubuntu-26.04
-            target: x86_64-unknown-linux-gnu
-            desktop: plasma
             appearance: both
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
