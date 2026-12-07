@@ -156,10 +156,18 @@ do {
     AXUIElementSetMessagingTimeout(ax, 0.6)
     let window = try wait("ArcForge did not expose a main window") { related(ax, "AXMainWindow") }
     _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
-    let frame = try wait("ArcForge did not become foreground at a compact width") {
-        isForeground() ? bounds(window) : nil
+    _ = try wait("ArcForge did not become foreground") { isForeground() ? true : nil }
+    if let initial = bounds(window) {
+        report["initial_workspace_points"] = values(initial)
     }
-    try require((880...920).contains(frame.width), "The actual workspace was not compact: \(frame)")
+    var compact = CGSize(width: 900, height: 660)
+    guard let axSize = AXValueCreate(.cgSize, &compact),
+          AXUIElementSetAttributeValue(window, "AXSize" as CFString, axSize) == .success
+    else { throw Failure("AppKit did not accept the compact window size") }
+    let frame = try wait("The Mac window did not settle at a compact width") {
+        guard let actual = bounds(window), (880...920).contains(actual.width) else { return nil as CGRect? }
+        return actual
+    }
     report["workspace_points"] = values(frame)
     let rows = CGRect(x: frame.minX + 170, y: frame.minY + 80,
                       width: frame.width - 450, height: 230)
@@ -201,4 +209,7 @@ do {
 }
 try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     .write(to: output.appendingPathComponent("replay.json"))
-if let failure { throw Failure(failure) }
+if let failure {
+    FileHandle.standardError.write(Data((failure + "\n").utf8))
+    exit(EXIT_FAILURE)
+}
