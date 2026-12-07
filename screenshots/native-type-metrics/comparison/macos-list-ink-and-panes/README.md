@@ -23,6 +23,8 @@ The [composed Files and preview window](files-and-preview.png) was captured on
 hosted macOS 26.7.2 (25G332) in Light at 1×. The original frame is 1280 × 800
 pixels. It shows the thin trackless scrollers
 against both panes. The workflow checked merge commit `b7c0e2df`, whose tree
-matches the branch at `1b3f5ad6`. This scene shows the list at rest. The
-under-titlebar paint and input bounds are exercised by the Files edge tests.
+matches the branch at `1b3f5ad6`. This scene shows the list at rest.
+[The separate Retina scroll replay](../../../sidebar-resize/README.md#files-scroll-beneath-the-titlebar)
+shows rows under the live AppKit titlebar in Light and Dark. The Files edge
+tests exercise the paint and input bounds.
 [Hosted native verification](https://github.com/stokaro/arcforge/actions/runs/47871267141/job/146811400335)
