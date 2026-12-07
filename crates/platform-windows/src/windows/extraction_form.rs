@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows_sys::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED, EM_SETLIMITTEXT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -14,6 +14,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, IDCANCEL, IDOK, IsWindow, SW_HIDE,
     SW_SHOWNA, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WM_CLOSE,
     WM_COMMAND, WM_INITDIALOG, WM_TIMER, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
+};
+
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, IsWindowVisible, MapDialogRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos,
 };
 
 use super::dialog_template::Template;
@@ -39,6 +44,10 @@ const LIMITS_TOGGLE: u16 = 113;
 const LIMITS: u16 = 114;
 const EDIT_LIMIT: usize = 32_767;
 const UPDATE_TIMER: usize = 1;
+const COLLAPSED_HEIGHT: u16 = 236;
+const FOOTER_Y: u16 = 214;
+const LIMITS_HEIGHT: u16 = 36;
+const FOOTER_BUTTONS: [(u16, u16); 2] = [(IDOK as u16, 213), (IDCANCEL as u16, 276)];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExtractionPolicyControl {
@@ -245,14 +254,7 @@ unsafe fn command(dialog: HWND, state: &Session<'_>, wparam: WPARAM) -> isize {
                 return 1;
             }
             if id == LIMITS_TOGGLE {
-                ShowWindow(
-                    control(dialog, LIMITS),
-                    if checked(dialog, id) {
-                        SW_SHOWNA
-                    } else {
-                        SW_HIDE
-                    },
-                );
+                show_limits(dialog, checked(dialog, id));
                 return 1;
             }
         }
@@ -417,8 +419,62 @@ fn set_checked(dialog: HWND, id: u16, value: bool) {
     unsafe { SendMessageW(control(dialog, id), BM_SETCHECK, checked as usize, 0) };
 }
 
+fn show_limits(dialog: HWND, expanded: bool) {
+    let limits = control(dialog, LIMITS);
+    // SAFETY: The dialog and its controls belong to this callback thread. The
+    // rectangles are the current window size and coordinates in dialog units.
+    unsafe {
+        if (IsWindowVisible(limits) != 0) == expanded {
+            return;
+        }
+        let mut frame = RECT::default();
+        let mut extra = RECT {
+            bottom: i32::from(LIMITS_HEIGHT),
+            ..RECT::default()
+        };
+        if GetWindowRect(dialog, &mut frame) == 0 || MapDialogRect(dialog, &mut extra) == 0 {
+            set_checked(dialog, LIMITS_TOGGLE, !expanded);
+            return;
+        }
+        let footer = FOOTER_Y + if expanded { LIMITS_HEIGHT } else { 0 };
+        for (id, x) in FOOTER_BUTTONS {
+            let mut placement = RECT {
+                left: i32::from(x),
+                top: i32::from(footer),
+                ..RECT::default()
+            };
+            if MapDialogRect(dialog, &mut placement) != 0 {
+                SetWindowPos(
+                    control(dialog, id),
+                    null_mut(),
+                    placement.left,
+                    placement.top,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+        let delta = if expanded {
+            extra.bottom
+        } else {
+            -extra.bottom
+        };
+        SetWindowPos(
+            dialog,
+            null_mut(),
+            0,
+            0,
+            frame.right - frame.left,
+            frame.bottom - frame.top + delta,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        ShowWindow(limits, if expanded { SW_SHOWNA } else { SW_HIDE });
+    }
+}
+
 fn extraction_template() -> Template {
-    let mut template = Template::new("Extract archive", [342, 272], 21);
+    let mut template = Template::new("Extract archive", [342, COLLAPSED_HEIGHT], 21);
     for (id, rect, text, style) in [
         (HEADING, [9, 8, 324, 13], "", SS_NOPREFIX),
         (u16::MAX, [9, 29, 90, 12], "&Scope", 0),
@@ -482,7 +538,7 @@ fn extraction_template() -> Template {
     template.item(
         0x80,
         IDOK as u16,
-        [213, 250, 57, 14],
+        [FOOTER_BUTTONS[0].1, FOOTER_Y, 57, 14],
         WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
         0,
         "Continue…",
@@ -490,7 +546,7 @@ fn extraction_template() -> Template {
     template.item(
         0x80,
         IDCANCEL as u16,
-        [276, 250, 57, 14],
+        [FOOTER_BUTTONS[1].1, FOOTER_Y, 57, 14],
         WS_TABSTOP,
         0,
         "Cancel",
