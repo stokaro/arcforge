@@ -385,6 +385,7 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
     let existing = out.join("Project/a.txt");
     fs::write(&existing, b"old").unwrap();
     let context = egui::Context::default();
+    context.enable_accesskit();
     let mut workspace = open(&fixture);
     workspace.set_native_context_menus(true);
     workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
@@ -420,12 +421,46 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
     );
     assert_eq!(fs::read(&existing).unwrap(), b"old");
     assert!(!out.join("Project/b.txt").exists());
-    workspace.apply_conflict_step(
-        ConflictStep::ShowChoices {
-            row: 0,
-            anchor: menu.anchor,
-        },
+    let ready = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let picker = ready
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::ComboBox
+                && node.label() == Some("Action for Project/a.txt, Keep both")
+        })
+        .expect("the accessible conflict action for this file")
+        .0;
+    native_workspace_frame(
         &context,
+        &mut workspace,
+        size,
+        7,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: picker,
+                data: None,
+            },
+        )],
+    );
+    let space = |pressed| egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        8,
+        vec![space(true), space(false)],
     );
     let menu = workspace.take_context_menu().unwrap();
     assert!(matches!(
