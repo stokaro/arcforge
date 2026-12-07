@@ -4,8 +4,12 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'The caption geometry probe requires the isolated hosted desktop.'
 }
 New-Item -ItemType Directory -Force $Output | Out-Null
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing.Common
-$dependencies = @([Windows.Forms.Form].Assembly.Location, [Drawing.Bitmap].Assembly.Location) + @(
+Add-Type -AssemblyName System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing.Common
+$dependencies = @(
+    [Windows.Forms.Form].Assembly.Location,
+    [Windows.Forms.Message].Assembly.Location,
+    [Drawing.Bitmap].Assembly.Location
+) + @(
     Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([Drawing.Bitmap].Assembly.Location)) `
         -Filter 'System.Private.Windows.*.dll' | ForEach-Object { $_.FullName }
 )
