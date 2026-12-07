@@ -124,7 +124,11 @@ fn file_names(directory: &Path) -> BTreeSet<String> {
 }
 
 fn parsed(bytes: &[u8]) -> rars::rar50::Archive {
-    rars::rar50::Archive::parse_with_password(bytes, Some(PASSWORD.as_bytes())).unwrap()
+    rars::rar50::Archive::parse_with_options(
+        bytes,
+        rars::ArchiveReadOptions::with_password(PASSWORD.as_bytes()),
+    )
+    .unwrap()
 }
 
 fn vint(bytes: &[u8], at: &mut usize) -> usize {

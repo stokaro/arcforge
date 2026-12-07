@@ -663,9 +663,11 @@ fn new_rar5_archives_store_checksums_in_the_form_rar_does() {
         let mut checked = 0;
         for volume in &volumes {
             let bytes = fs::read(volume).unwrap();
-            let parsed =
-                rars::rar50::Archive::parse_with_password(&bytes, Some(SENTINEL.as_bytes()))
-                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+            let parsed = rars::rar50::Archive::parse_with_options(
+                &bytes,
+                rars::ArchiveReadOptions::with_password(SENTINEL.as_bytes()),
+            )
+            .unwrap_or_else(|error| panic!("{label}: {error}"));
             for file in parsed.files().filter(|file| !file.is_directory()) {
                 let name = String::from_utf8_lossy(&file.name).into_owned();
                 let Some(encryption) = file.encryption.as_ref() else {

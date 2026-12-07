@@ -617,7 +617,7 @@ pub fn op(name: &str, args: &[String]) -> std::result::Result<(), String> {
             let mut options = ArchiveReadOptions::new();
             if args[1] != "none" {
                 let limit = args[1].parse().map_err(|_| "bad limit".to_string())?;
-                options = options.with_rar50_dictionary_size_limit(limit);
+                options = options.with_max_rar50_dictionary_bytes(limit);
             }
             archive.test_with_options(options).map_err(describe)?;
         }
