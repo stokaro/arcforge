@@ -3851,6 +3851,16 @@ impl ArchiveWorkspace {
                 };
                 Some(menu)
             } else if egui::Popup::is_any_open(context) {
+                let elapsed = context.input(|input| input.time);
+                let opened = context.data_mut(|data| {
+                    let id = egui::Id::unique("capture-linux-extraction-popup-opened");
+                    *data.get_temp_mut_or_insert_with(id, || elapsed)
+                });
+                let animation = f64::from(context.global_style().animation_time);
+                if elapsed - opened < animation {
+                    context.request_repaint_after(std::time::Duration::from_secs_f64(animation));
+                    return Ok(None);
+                }
                 Some((false, Vec::new()))
             } else {
                 return Ok(None);

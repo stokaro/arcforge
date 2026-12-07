@@ -774,11 +774,11 @@ impl Session {
                     && std::env::var("ARCFORGE_CAPTURE_CONFLICT_MENU").as_deref() == Ok("1")
                     && self.pending_input.is_empty()
                     && let Some(position) = context.data_mut(|data| {
-                        let clicked = egui::Id::new("capture-extraction-conflict-clicked");
+                        let clicked = egui::Id::unique("capture-extraction-conflict-clicked");
                         if data.get_temp::<bool>(clicked).is_some() {
                             return None;
                         }
-                        let picker = egui::Id::new("capture-extraction-conflict-picker");
+                        let picker = egui::Id::unique("capture-extraction-conflict-picker");
                         let position = data.get_temp::<egui::Pos2>(picker)?;
                         data.insert_temp(clicked, true);
                         Some(position)

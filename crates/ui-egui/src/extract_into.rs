@@ -607,7 +607,7 @@ fn record_capture_picker(ui: &egui::Ui, response: &egui::Response) {
     if ui.clip_rect().contains(response.rect.center()) {
         ui.ctx().data_mut(|data| {
             data.insert_temp(
-                egui::Id::new("capture-extraction-conflict-picker"),
+                egui::Id::unique("capture-extraction-conflict-picker"),
                 response.rect.center(),
             );
         });
