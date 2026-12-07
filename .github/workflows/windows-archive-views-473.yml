@@ -9,8 +9,8 @@ permissions:
   actions: read
 
 env:
-  SOURCE: 26bdd50fa4219d7fcafb85020ac4d43dd2bdec65
-  PACKAGE_RUN: 47722098466
+  SOURCE: 944030f1374f277630620e88c243fadaed8df435
+  PACKAGE_RUN: 47756850362
 
 jobs:
   win32:
@@ -37,7 +37,7 @@ jobs:
           name: arcforge-${{ matrix.target }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/arcforge-package
-      - name: Verify the exact clean main package
+      - name: Verify the exact clean product package
         run: |
           $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
           $bundle = "arcforge-0.1.0-dev-$env:TARGET"

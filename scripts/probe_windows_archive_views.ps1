@@ -279,7 +279,14 @@ try {
         $report.views[$view.id] = $record
         [PreviewDesktop]::Key($workspace, $view.key, 0x11)
         $null = Wait-For "the $($view.caption) workspace label" { Find-Control $workspace $view.caption $text }
-        if ($view.id -eq 'columns') { $folderX = Click-Row 'Docs' $listItem }
+        if ($view.id -eq 'columns') {
+            $parentBefore = Wait-For 'the root entry before navigation' {
+                Find-Control $workspace 'Top.txt' $listItem
+            }
+            $parentBeforeX = $parentBefore.Current.BoundingRectangle.X
+            Capture $workspace 'columns-root'
+            $folderX = Click-Row 'Docs' $listItem
+        }
         $selectedX = Click-Row $view.name $view.type
         if ($view.id -eq 'columns' -and $selectedX -le $folderX) { throw 'The child row did not appear in the next column.' }
         $expected = $payloads[$view.file]
@@ -289,6 +296,17 @@ try {
             (Find-Control $workspace '1 selected') -and (Find-Control $workspace $previewStatus)
         }
         Capture $workspace "$($view.id)-selected"
+        if ($view.id -eq 'columns') {
+            $parentAfter = Wait-For 'the root entry alongside the selected child' {
+                Find-Control $workspace 'Top.txt' $listItem
+            }
+            $parentAfterX = $parentAfter.Current.BoundingRectangle.X
+            $record['parent_before_x'] = $parentBeforeX
+            $record['parent_after_x'] = $parentAfterX
+            if ($parentAfter.Current.IsOffscreen -or [Math]::Abs($parentAfterX - $parentBeforeX) -gt 1) {
+                throw "Opening the child moved the parent column ($parentBeforeX to $parentAfterX)."
+            }
+        }
         [PreviewDesktop]::Key($workspace, 0x20, 0)
         $preview = Wait-For "the focused $($view.file) Preview" {
             $handle = [PreviewDesktop]::Find($process.Id, "$($view.file) — Preview")
