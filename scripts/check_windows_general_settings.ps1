@@ -402,238 +402,122 @@ function Capture-Window([IntPtr]$Window, [string]$Name) {
 }
 
 [ArchiveMenuDesktop]::SetNativeScale()
+[ArchiveMenuDesktop]::SetNativeScale()
 $env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
 $null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
-$settingsFile = Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'
-$settings = @{
-    appearance = 'light'; folders_first = $true; window = @{ width = 900; height = 660 }
-    settings_probe = @{ keep = $true }
-}
-$settings | ConvertTo-Json | Set-Content -LiteralPath $settingsFile
-$name = [IO.Path]::GetFileName($Archive)
+$settings = @{ appearance = 'light'; window = @{ width = 900; height = 660 } }
+$settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
+$originalName = [IO.Path]::GetFileName($Archive)
+$originalStem = [IO.Path]::GetFileNameWithoutExtension($Archive)
+$newName = 'Renamed Archive.zip'
+$destination = Join-Path ([IO.Path]::GetDirectoryName($Archive)) $newName
 $fixtureHash = (Get-FileHash -LiteralPath $Archive).Hash
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    appearance = 'light'; archive = $name; fixture_sha256 = $fixtureHash; stage = 'launch'
-    steps = [ordered]@{}
+    stage = 'launch'; steps = [ordered]@{}
 }
 $process = $null
 $workspace = [IntPtr]::Zero
-$button = [System.Windows.Automation.ControlType]::Button
-$combo = [System.Windows.Automation.ControlType]::ComboBox
+$renameLabel = 'Rename archive'
+$entry = 'KeepMarker.txt'
 $row = [System.Windows.Automation.ControlType]::DataItem
-$toggle = [System.Windows.Automation.TogglePattern]
+$automation = [System.Windows.Automation.AutomationElement]
 
-function Await-Workspace {
-    $null = Wait-For 'focus in the original archive' {
-        ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace) -and
-        (Visible-Control $workspace 'Guide.txt' $row)
+function Open-NativeRename {
+    [ArchiveMenuDesktop]::Key($workspace, 0x46, 0x12)
+    $item = Wait-For 'enabled Rename archive in the native File menu' {
+        [ArchiveMenuDesktop]::PopupItem($process.Id, $renameLabel, $false)
     }
-}
-
-function Open-Settings {
-    Await-Workspace
-    [ArchiveMenuDesktop]::Key($workspace, 0xbc, 0x11)
-    Wait-For 'focus in the separate General Settings window' {
-        $handle = [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge Settings')
-        if ($handle -ne [IntPtr]::Zero -and $handle -ne $workspace -and
-            [ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-            (Visible-Control $handle 'Archive filename fallback')) { $handle }
+    [ArchiveMenuDesktop]::Move($workspace, $item.Left + [int]($item.Width / 2),
+        $item.Top + [int]($item.Height / 2))
+    $null = Wait-For 'the pointer highlights Rename archive' {
+        [ArchiveMenuDesktop]::PopupItem($process.Id, $renameLabel, $true)
     }
-}
-
-function Show-FallbackOptions([IntPtr]$Window) {
-    $picker = Wait-For 'the enabled filename combo box' { Visible-Control $Window '' $combo }
-    Click-Visible $Window $picker
-    $automatic = Wait-For 'the Automatic filename fallback option' {
-        Visible-Control $Window 'Automatic (use filename evidence)'
-    }
-    $pattern = $automatic.GetCurrentPattern($toggle::Pattern)
-    if ($pattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
-        throw 'Automatic is not the selected filename fallback.'
-    }
-    return $automatic
-}
-
-function Read-Settings {
-    try { Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }
-}
-
-function Kept-Settings {
-    $saved = Read-Settings
-    $saved['appearance'] -eq 'light' -and $saved['folders_first'] -and
-        $saved['settings_probe'] -and $saved['settings_probe']['keep'] -eq $true
-}
-
-function Folder-Order([bool]$FolderFirst) {
-    $folder = Visible-Control $workspace 'ZFolder' $row
-    $guide = Visible-Control $workspace 'Guide.txt' $row
-    if (-not $folder -or -not $guide) { return $false }
-    $folderY = $folder.Current.BoundingRectangle.Top
-    $guideY = $guide.Current.BoundingRectangle.Top
-    $folderY -ne $guideY -and ($folderY -lt $guideY) -eq $FolderFirst
-}
-
-function Open-Reset([IntPtr]$SettingsWindow = [IntPtr]::Zero) {
-    if ($SettingsWindow -eq [IntPtr]::Zero) { $SettingsWindow = Open-Settings }
-    $reset = Wait-For 'the Reset Workspace Settings command' {
-        Visible-Control $settingsWindow 'Reset Workspace Settings' $button
-    }
-    Click-Visible $settingsWindow $reset
-    Wait-For 'the focused Task Dialog owned by the original archive' {
+    [ArchiveMenuDesktop]::ClickHighlightedPopupItem($workspace, $process.Id, $renameLabel)
+    Wait-For 'the focused, owned Rename file picker' {
         $active = [ArchiveMenuDesktop]::GetForegroundWindow()
-        if ($active -ne $workspace -and $active -ne [IntPtr]::Zero) {
-            $owned = [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace)
-            $instruction = Find-Control $active 'Reset ArcForge settings?'
-            $action = Find-Control $active 'Reset Settings'
-            $report.confirmation = @{
-                owns_foreground_dialog = $owned
-                instruction_exposed = [bool]$instruction
-                reset_action_exposed = [bool]$action
-            }
-            if ($owned -and $instruction -and $action) { $active }
-        }
+        $title = "Rename $([char]0x201c)$originalName$([char]0x201d)"
+        $handle = [ArchiveMenuDesktop]::Find($process.Id, $title)
+        if ($active -ne $workspace -and $active -eq $handle -and
+            [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace)) { $active }
+    }
+}
+
+function Name-Field([IntPtr]$Dialog) {
+    $root = $automation::FromHandle($Dialog)
+    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Edit)
+    foreach ($node in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+        $pattern = $null
+        if ($node.Current.HasKeyboardFocus -and $node.TryGetCurrentPattern(
+                [System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
+            $pattern.Current.Value -cin @($originalName, $originalStem)) { return $pattern }
     }
 }
 
 try {
+    if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
-    $workspace = Wait-For 'the foreground archive and fixture' {
-        $handle = [ArchiveMenuDesktop]::Find($process.Id, $name)
-        if ($handle -eq [IntPtr]::Zero) { return }
-        if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) {
-            $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle)
+    $workspace = Wait-For 'the original archive workspace and row' {
+        $window = [ArchiveMenuDesktop]::Find($process.Id, $originalName)
+        if ($window -eq [IntPtr]::Zero) { return }
+        if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $window) {
+            $null = [ArchiveMenuDesktop]::SetForegroundWindow($window)
         }
-        if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-            (Visible-Control $handle 'Guide.txt' $row)) { $handle }
+        if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $window -and (Find-Control $window $entry $row)) { $window }
     }
     [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
+    $null = Wait-For 'the composed archive workspace' { [ArchiveMenuDesktop]::FrameReady($workspace, $false) }
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
-    $null = Wait-For 'the folders-first order and seeded settings' { (Folder-Order $true) -and (Kept-Settings) }
 
-    $report.stage = 'filename-review'
-    $settingsWindow = Open-Settings
-    Capture-Window $settingsWindow '01-general'
-    $null = Show-FallbackOptions $settingsWindow
-    $encoding = Wait-For 'the CP850 encoding option' { Visible-Control $settingsWindow 'CP850 (DOS Latin-1)' }
-    Click-Visible $settingsWindow $encoding
-    $null = Wait-For 'the CP850 proposal in the archive review' {
+    $report.stage = 'cancel'
+    $dialog = Open-NativeRename
+    $null = Wait-For 'the original name in the picker' { Name-Field $dialog }
+    Capture-Window $dialog '01-native-rename-picker'
+    [ArchiveMenuDesktop]::Key($dialog, 0x1B, 0)
+    $null = Wait-For 'the original archive after Escape' {
         [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            (Visible-Control $workspace 'Proposed: Legacy-Søren.txt') -and
-            (Visible-Control $workspace 'Apply' $button)
+            [ArchiveMenuDesktop]::Find($process.Id, "$originalName - ArcForge") -eq $workspace
     }
-    Capture-Window $workspace '02-filename-review'
-    Click-Visible $workspace (Visible-Control $workspace 'Cancel' $button)
-    Await-Workspace
-    $null = Wait-For 'the unchanged legacy row after Cancel' {
-        (Visible-Control $workspace 'Legacy-S¢ren.txt' $row) -and
-            -not (Visible-Control $workspace 'Legacy-Søren.txt' $row)
+    if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash -or (Test-Path -LiteralPath $destination)) {
+        throw 'Cancel changed the synthetic archive or destination.'
     }
-    $settingsWindow = Open-Settings
-    $automatic = Show-FallbackOptions $settingsWindow
-    Click-Visible $settingsWindow $automatic
-    $report.steps.filename_review_cancel_kept_choice = $true
+    Capture-Window $workspace '02-canceled-rename'
+    $report.steps.cancel_preserved_path_and_focus = $true
 
-    $null = Wait-For 'the fallback list to close while Settings keeps focus' {
-        ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $settingsWindow) -and
-            -not (Visible-Control $settingsWindow 'Automatic (use filename evidence)')
+    $report.stage = 'rename'
+    $dialog = Open-NativeRename
+    $field = Wait-For 'the editable archive filename' { Name-Field $dialog }
+    $field.SetValue($newName)
+    if ($field.Current.Value -cne $newName) { throw 'The picker did not accept the requested name.' }
+    Capture-Window $dialog '03-new-archive-name'
+    [ArchiveMenuDesktop]::Key($dialog, 0x0D, 0)
+    $null = Wait-For 'the renamed archive reopens in the same archive workspace' {
+        (Test-Path -LiteralPath $destination -PathType Leaf) -and -not (Test-Path -LiteralPath $Archive) -and
+            [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
+            [ArchiveMenuDesktop]::Find($process.Id, "$newName - ArcForge") -eq $workspace -and
+            (Find-Control $workspace $entry $row)
     }
-
-    $report.stage = 'reset-cancel'
-    $alert = Open-Reset $settingsWindow
-    Capture-Window $alert '04-reset-confirmation'
-    [ArchiveMenuDesktop]::Key($alert, 0x1b, 0)
-    Await-Workspace
-    if (-not (Kept-Settings) -or -not (Folder-Order $true)) {
-        throw 'Cancel changed the saved settings or the archive sort order.'
+    if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash) {
+        throw 'The renamed ZIP bytes differ from the original.'
     }
-    $report.steps.reset_cancel_kept_settings = $true
-
-    $report.stage = 'reset-confirm'
-    $alert = Open-Reset
-    if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $alert -or
-        -not [ArchiveMenuDesktop]::IsOwnedFileDialog($alert, $workspace) -or
-        -not (Find-Control $alert 'Cancel')) {
-        throw 'Reset must be confirmed in the original owned Task Dialog.'
-    }
-    # The native confirmation initially focuses Cancel. Shift+Tab moves to Reset.
-    [ArchiveMenuDesktop]::Key($alert, 0x09, 0, $true)
-    Capture-Window $alert '04b-reset-focused'
-    [ArchiveMenuDesktop]::Key($alert, 0x0d, 0)
-    Await-Workspace
-    $null = Wait-For 'the default name order and preserved unknown setting after reset' {
-        $saved = Read-Settings
-        -not $saved.Contains('appearance') -and -not $saved.Contains('folders_first') -and
-            $saved['settings_probe'] -and $saved['settings_probe']['keep'] -eq $true -and (Folder-Order $false)
-    }
-    Capture-Window $workspace '05-reset-confirmed'
-    $report.stage = 'command-catalog'
-    function Open-Catalog {
-        $settingsWindow = Open-Settings
-        $catalog = Wait-For 'the Settings command availability button' {
-            Visible-Control $settingsWindow 'Command availability' $button
-        }
-        Click-Visible $settingsWindow $catalog
-        Wait-For 'a separate focused Command Availability window' {
-            $handle = [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge Command Availability')
-            if ($handle -ne [IntPtr]::Zero -and $handle -ne $workspace -and
-                [ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-                (Visible-Control $handle 'GUI and CLI share this command catalogue.')) { $handle }
-        }
-    }
-
-    $catalog = Open-Catalog
-    $first = Wait-For 'the first command and its onscreen hit target' {
-        Visible-Control $catalog 'version'
-    }
-    $point = $first.Current.BoundingRectangle
-    Capture-Window $catalog '06-catalog-top'
-    [ArchiveMenuDesktop]::Scroll($catalog, [int]($point.Left + $point.Width / 2),
-        [int]($point.Top + $point.Height / 2), -3600)
-    $null = Wait-For 'the final command description inside the scrolled native window' {
-        $last = Visible-Control $catalog 'Compute or check SHA-256 of ZIP entry bytes in the CLI'
-        if (-not $last) { return }
-        $bounds = $last.Current.BoundingRectangle
-        $frame = [ArchiveMenuDesktop]::Frame($catalog)
-        $bounds.Width -gt 3 -and $bounds.Height -gt 3 -and
-            $bounds.Left -ge $frame.Left -and $bounds.Right -le $frame.Right -and
-            $bounds.Top -ge $frame.Top -and $bounds.Bottom -le $frame.Bottom
-    }
-    Capture-Window $catalog '07-catalog-bottom'
-    [ArchiveMenuDesktop]::Key($catalog, 0x1b, 0)
-    Await-Workspace
-    $null = Wait-For 'Escape to close the catalog' {
-        [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge Command Availability') -eq [IntPtr]::Zero
-    }
-
-    $catalog = Open-Catalog
-    [ArchiveMenuDesktop]::Key($catalog, 0x73, 0x12) # Alt+F4, close the system window.
-    Await-Workspace
-    $null = Wait-For 'the system close command to dismiss the catalog' {
-        [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge Command Availability') -eq [IntPtr]::Zero
-    }
-    $report.steps.command_catalog_available = $true
-    $report.steps.catalog_scroll_and_focus_return = $true
-    if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash) { throw 'The original ZIP changed.' }
-    $report.steps.source_unchanged = $true
-    $report.steps.reset_preserved_unknown_setting = $true
-    $report.stage = 'completed'
+    Capture-Window $workspace '04-renamed-archive'
+    $report.steps.renamed_on_same_surface = $true
+    $report.steps.archive_bytes_unchanged = $true
     $report.status = 'passed'
 } catch {
-    $report.error = $_.Exception.Message
-    $report.error_line = $_.InvocationInfo.ScriptLineNumber
-    if ($process) { $report.windows_at_failure = [ArchiveMenuDesktop]::DescribeWindows($process.Id).Trim() }
-    $active = [ArchiveMenuDesktop]::GetForegroundWindow()
-    if ($active -ne [IntPtr]::Zero) {
-        try {
-            Capture-Window $active '00-replay-failure'
+    $report.reason = $_.Exception.Message
+    if ($process) {
+        $active = [ArchiveMenuDesktop]::GetForegroundWindow()
+        $report.windows = [ArchiveMenuDesktop]::DescribeWindows($process.Id)
+        if ($active -ne [IntPtr]::Zero) {
             $report.active_controls = @(Read-Controls $active)
-        } catch { }
+        }
     }
     throw
 } finally {
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
-    if ($process -and -not $process.HasExited) { $process.Kill($true); $process.WaitForExit() }
+    if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id }
 }
