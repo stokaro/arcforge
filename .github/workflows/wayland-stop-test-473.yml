@@ -1,0 +1,101 @@
+name: Verify stopping Test Archive on Wayland
+
+on:
+  push:
+    branches: [probe/wayland-stop-test-473]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: 77c4f90f68252c473c5475193300f390337344fa
+  PACKAGE_RUN: 47843362081
+
+  ARCFORGE_WAYLAND_REPLAY: probe_wayland_stop_test.py
+
+jobs:
+  stop-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+            appearance: both
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            desktop: plasma
+            appearance: both
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install a disposable GNOME desktop
+        if: matrix.desktop == 'gnome'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick tesseract-ocr libgtk-4-1 libadwaita-1-0 \
+            python3-gi python3-pyatspi at-spi2-core fonts-cantarell wl-clipboard
+      - name: Install a disposable Plasma desktop
+        if: matrix.desktop == 'plasma'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick python3-gi python3-pyatspi \
+            at-spi2-core libegl-mesa0 libgl1-mesa-dri tesseract-ocr libgtk-4-1 libadwaita-1-0 wl-clipboard
+      - name: Verify the exact packaged application
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/package"
+          output="$RUNNER_TEMP/stop-test"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$dist" "$output"
+          cd "$dist"
+          for ((attempt = 1; attempt <= 36; attempt++)); do
+            if gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"; then
+              break
+            fi
+            sleep 15
+          done
+          sha256sum -c "$bundle.tar.gz.sha256"
+          tar -xzf "$bundle.tar.gz"
+          test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
+          cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
+          printf 'WORKSPACE_APP=%s/%s/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
+      - name: Prepare the intact Stop fixture
+        run: |
+          python3 scripts/generate_windows_test_archive_fixtures.py "$RUNNER_TEMP"
+          printf 'ARCFORGE_STOP_FIXTURE=%s/Stop Replay.zip\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Start and stop Test Archive on GNOME at 200 percent
+        if: matrix.desktop == 'gnome'
+        run: bash scripts/run_gnome_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/stop-test" "$SOURCE"
+      - name: Start and stop Test Archive on Plasma
+        if: matrix.desktop == 'plasma'
+        run: |
+          result=0
+          for appearance in light dark; do
+            bash scripts/run_plasma_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/stop-test/$appearance" "$SOURCE" "$appearance" || result=1
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: stop-test-${{ matrix.desktop }}-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/stop-test/**/*.png
+            ${{ runner.temp }}/stop-test/**/*.log
+            ${{ runner.temp }}/stop-test/**/replay.json
+            ${{ runner.temp }}/stop-test/**/versions.txt
+            ${{ runner.temp }}/stop-test/**/wayland-info.txt
+            ${{ runner.temp }}/stop-test/**/display-config.txt
+            ${{ runner.temp }}/stop-test/build-info.json
+          retention-days: 7
