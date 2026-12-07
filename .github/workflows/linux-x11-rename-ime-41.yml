@@ -1,0 +1,50 @@
+name: Replay archive rename with Anthy on X11
+
+on:
+  push:
+    branches: [verify/linux-x11-rename-ime-41]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the desktop, input method, and build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev \
+            libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            libgtk-4-dev libadwaita-1-dev ibus ibus-anthy python3-pyatspi xvfb xauth xdotool \
+            openbox imagemagick dbus-x11
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Build the native workspace
+        run: cargo build --locked -p arcforge
+      - name: Replay cancellation and confirmation with native IBus composition
+        env:
+          GDK_BACKEND: x11
+          XDG_SESSION_TYPE: x11
+          XMODIFIERS: '@im=ibus'
+          GTK_IM_MODULE: ibus
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/archive-rename-ime-x11"
+          mkdir -p "$output"
+          unset WAYLAND_DISPLAY
+          xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- \
+            /usr/bin/python3 scripts/probe_linux_x11_rename_ime.py \
+            "$PWD/target/debug/arcforge" "$output" "$(git rev-parse HEAD^)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: linux-x11-rename-ime
+          path: ${{ runner.temp }}/archive-rename-ime-x11
+          if-no-files-found: warn
