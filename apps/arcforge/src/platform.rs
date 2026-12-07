@@ -1043,7 +1043,11 @@ impl NativeShell {
             && let Some(owner) = owner_window()
         {
             let repaint = context.clone();
-            self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
+            if !std::env::var("ARCFORGE_PROBE_STANDARD_WINDOWS_MENU")
+                .is_ok_and(|value| value == "1")
+            {
+                self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
+            }
             attach_standard_menu = self.title_bar.is_none();
         }
         if let Some(band) = &self.title_bar {

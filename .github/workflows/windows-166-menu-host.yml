@@ -1,0 +1,67 @@
+name: Compare the native and integrated Windows application menus
+
+on:
+  push:
+    branches: [probe/windows-166-menu-host]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        menu: [integrated, win32]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      ARCFORGE_PROBE_SOURCE: fd43991eb2930dc1bd35104562271e1967c5b145
+      ARCFORGE_PROBE_MENU_MODE: ${{ matrix.menu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Confirm the application tree outside the menu-host probe
+        shell: bash
+        run: |
+          git diff --exit-code "$ARCFORGE_PROBE_SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor ':!apps/arcforge/src/platform.rs'
+      - name: Install the pinned toolchain
+        shell: pwsh
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: windows-166-menu-host
+          save-if: false
+      - name: Build the diagnostic application
+        shell: pwsh
+        run: cargo build --locked --target $env:TARGET -p arcforge
+      - name: Prepare the capture renderer
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the workspace and Appearance submenu
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'arcforge-windows-menu-host'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          $fixture = Join-Path $output 'WindowsMenuReplay.zip'
+          python -c 'from sys import argv; from zipfile import ZipFile, ZipInfo; z=ZipFile(argv[1],"x"); z.writestr(ZipInfo("Guide.txt",(2026,1,15,10,30,0)),b"ArcForge guide.\n"); z.close()' $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture creation failed.' }
+          $application = (Resolve-Path "./target/$env:TARGET/debug/arcforge.exe").Path
+          ./scripts/probe_windows_appearance_166.ps1 -Application $application -Fixture $fixture -Output $output -StandardMenu:($env:ARCFORGE_PROBE_MENU_MODE -eq 'win32')
+      - name: Keep the original menu and workspace captures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-166-menu-host-${{ matrix.menu }}
+          path: |
+            ${{ runner.temp }}/arcforge-windows-menu-host/*.png
+            ${{ runner.temp }}/arcforge-windows-menu-host/*.json
+          retention-days: 7
+      - name: Remove the CI capture renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
