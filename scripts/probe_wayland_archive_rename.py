@@ -1,4 +1,4 @@
-"""Exercise the archive-file Rename command in native Wayland choosers."""
+"""Exercise Files row Refresh and Rename on actual Wayland desktops."""
 
 import json
 import os
@@ -9,17 +9,19 @@ from zipfile import ZipFile
 import pyatspi
 from gi.repository import GLib
 
-from check_wayland_archive_close import click
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
-    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, client_origin, rect, showing,
+    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, rect, showing,
 )
 
 
 ORIGINAL = "Rename Source.zip"
 RENAMED = "Renamed Archive.zip"
 ENTRY = "KeepMarker.txt"
+PINNED = "Replay files"
+TARGET = "Refresh target"
+SIBLING = "Refreshed.zip"
 
 
 def focused_filename(dialog, expected):
@@ -54,12 +56,20 @@ def run():
     OUTPUT.mkdir()
     profile = OUTPUT / "portable"
     profile.mkdir()
+    fixture_root = OUTPUT / "file-probe-fixtures"
+    target = fixture_root / TARGET
+    target.mkdir(parents=True)
     (profile / "settings.json").write_text(json.dumps({
         "appearance": APPEARANCE, "window": {"width": 1180, "height": 680},
-        "pane_sizes": {"favorites": 180, "inspector": 290},
+        "pane_sizes": {"favorites": 205, "inspector": 275},
+        "favorite_places": [{
+            "label": PINNED,
+            "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(fixture_root).hex()},
+        }],
     }) + "\n")
-    source = OUTPUT / ORIGINAL
-    destination = OUTPUT / RENAMED
+    source = target / ORIGINAL
+    destination = target / RENAMED
+    sibling = target / SIBLING
     with ZipFile(source, "x") as archive:
         archive.writestr(ENTRY, b"Original synthetic ZIP for ArcForge's Rename replay.\n")
     original_bytes = source.read_bytes()
@@ -68,7 +78,8 @@ def run():
     env.pop("DISPLAY", None)
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"status": "failed", "source_commit": SOURCE, "desktop": env["XDG_CURRENT_DESKTOP"],
-              "appearance": APPEARANCE, "display_scale": SCALE, "architecture": platform.machine()}
+              "appearance": APPEARANCE, "display_scale": SCALE, "architecture": platform.machine(),
+              "stage": "open workspace"}
 
     with trace.open("wb") as stream:
         app = subprocess.Popen([APPLICATION, source], env=env, stdout=stream, stderr=subprocess.STDOUT)
@@ -91,11 +102,17 @@ def run():
         unit = rect(header)[3] / 27
         origin = client_origin(trace, initial["surface"])
 
-        def click_control(control):
+        def click_control(control, button=1):
             x, y, width, height = rect(control)
             assert width > 0 and height > 0
             click((round((origin[0] + (x + width / 2) / unit) * SCALE),
-                   round((origin[1] + (y + height / 2) / unit) * SCALE)))
+                   round((origin[1] + (y + height / 2) / unit) * SCALE)), button)
+
+        def files_row(name):
+            header_x, _, _, _ = rect(header)
+            return next((node for node in walk(root) if node.name == name
+                         and node.getState().contains(pyatspi.STATE_SHOWING)
+                         and 0 <= rect(node)[0] < header_x and rect(node)[2] > 0), None)
 
         def file_menu_item(prefix):
             return next((node for node in walk(root) if node.name and node.name.casefold().startswith(prefix)
@@ -114,31 +131,62 @@ def run():
                         return program.name, dialog
             return None
 
+        def files_action(row_name, menu_command, frame=None):
+            click_control(wait(f"visible Files row: {row_name}", lambda: files_row(row_name)), 3)
+            wait("the Files row context menu", lambda: file_menu_item("show in file manager"))
+            menu_item = wait(f"enabled Files row action: {menu_command}", lambda: file_menu_item(menu_command))
+            if frame:
+                capture(OUTPUT, frame)
+            click_control(menu_item)
+
         def open_rename():
-            key("alt+f")
-            click_control(wait("File → Rename Archive", lambda: file_menu_item("rename archive")))
+            files_action(ORIGINAL, "rename archive")
             return wait("the owned Rename archive file panel", chooser)
 
+        report["stage"] = "refresh"
+        pinned = wait("the pinned synthetic fixture root", lambda: files_row(PINNED))
+        if not files_row(TARGET):
+            click_control(pinned)
+        target_row = wait("the nested folder", lambda: files_row(TARGET))
+        if not files_row(ORIGINAL):
+            click_control(target_row)
+        wait("the cached archive row", lambda: files_row(ORIGINAL))
+        click_control(files_row(TARGET))
+        wait("the collapsed folder hides its archive", lambda: not files_row(ORIGINAL))
+        with sibling.open("xb") as new_archive:
+            new_archive.write(original_bytes)
+        click_control(files_row(TARGET))
+        wait("the old listing after reopening the cached folder", lambda: files_row(ORIGINAL))
+        assert not files_row(SIBLING), "The watcher discovered the new sibling before explicit Refresh."
+        capture(OUTPUT, "01-cached-files")
+        files_action(TARGET, "refresh folder", "02-files-refresh-menu")
+        wait("the new sibling after manual Refresh", lambda: files_row(SIBLING))
+        assert workspace(original_title) and source.read_bytes() == sibling.read_bytes() == original_bytes
+        capture(OUTPUT, "03-refreshed-files")
+        report["native_row_refresh_observed_new_archive"] = True
+
+        report["stage"] = "cancel"
         name, _ = open_rename()
         report["rename_picker"] = name
-        capture_picker("01-rename-picker")
+        capture_picker("04-rename-picker")
         key("Escape")
         wait("the original archive regains keyboard focus", lambda: workspace(original_title))
         assert source.read_bytes() == original_bytes and not destination.exists()
-        capture(OUTPUT, "02-canceled-rename")
+        capture(OUTPUT, "05-canceled-rename")
         report["cancel_preserved_path_and_focus"] = True
 
+        report["stage"] = "rename"
         name, dialog = open_rename()
         key("ctrl+a")
         subprocess.run(["xdotool", "type", "--clearmodifiers", RENAMED], check=True, timeout=5)
         wait("the exact new name in the native chooser", lambda: focused_filename(dialog, RENAMED))
-        capture_picker("03-new-archive-name")
+        capture_picker("06-new-archive-name")
         key("Return")
         wait("the renamed archive reopens in the same window", lambda:
              destination.is_file() and not source.exists() and workspace(moved_title))
-        assert destination.read_bytes() == original_bytes
+        assert destination.read_bytes() == sibling.read_bytes() == original_bytes
         wait("the original archive entry is still shown", lambda: showing(root, ENTRY, "table row"))
-        capture(OUTPUT, "04-renamed-archive")
+        capture(OUTPUT, "07-renamed-archive")
         report.update(status="verified", renamed_on_same_surface=True, archive_bytes_unchanged=True)
     except Exception as error:
         report["reason"] = str(error)

@@ -1,8 +1,8 @@
-name: Verify native archive Rename on Wayland
+name: Verify Files row actions on Wayland
 
 on:
   push:
-    branches: [probe/wayland-archive-rename-473]
+    branches: [probe/wayland-files-row-473]
 
 permissions:
   actions: read
@@ -15,11 +15,15 @@ env:
   ARCFORGE_WAYLAND_REPLAY: probe_wayland_archive_rename.py
 
 jobs:
-  archive-rename:
+  files-rows:
     strategy:
       fail-fast: false
       matrix:
         include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+            appearance: both
           - runner: ubuntu-26.04
             target: x86_64-unknown-linux-gnu
             desktop: plasma
@@ -53,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           dist="$RUNNER_TEMP/package"
-          output="$RUNNER_TEMP/archive-rename"
+          output="$RUNNER_TEMP/files-row-replay"
           bundle="arcforge-0.1.0-dev-$TARGET"
           mkdir -p "$dist" "$output"
           cd "$dist"
@@ -68,37 +72,37 @@ jobs:
           test "$(jq -er --arg target "$TARGET" 'select(.target == $target and .source_dirty == false).source_commit' "$bundle/BUILD-INFO.json")" = "$SOURCE"
           cp "$bundle/BUILD-INFO.json" "$output/build-info.json"
           printf 'WORKSPACE_APP=%s/%s/arcforge\n' "$dist" "$bundle" >> "$GITHUB_ENV"
-      - name: Replay native archive Rename on GNOME at 200 percent
+      - name: Replay Files row refresh and rename on GNOME at 200 percent
         if: matrix.desktop == 'gnome'
-        run: bash scripts/run_gnome_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/archive-rename" "$SOURCE"
-      - name: Replay native archive Rename on Plasma
+        run: bash scripts/run_gnome_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/files-row-replay" "$SOURCE"
+      - name: Replay Files row refresh and rename on Plasma
         if: matrix.desktop == 'plasma'
         run: |
           result=0
           for appearance in light dark; do
-            bash scripts/run_plasma_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/archive-rename/$appearance" "$SOURCE" "$appearance" || result=1
+            bash scripts/run_plasma_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/files-row-replay/$appearance" "$SOURCE" "$appearance" || result=1
           done
           exit "$result"
-      - name: Require the renamed archive and focus return in both appearances
+      - name: Require refreshed rows, confirmed rename, and focus return in both appearances
         run: |
           set -euo pipefail
           for appearance in light dark; do
-            report="$RUNNER_TEMP/archive-rename/$appearance/replay.json"
+            report="$RUNNER_TEMP/files-row-replay/$appearance/replay.json"
             if [ "${{ matrix.desktop }}" = plasma ]; then
-              report="$RUNNER_TEMP/archive-rename/$appearance/replay/replay.json"
+              report="$RUNNER_TEMP/files-row-replay/$appearance/replay/replay.json"
             fi
-            jq -e --arg source "$SOURCE" '.status == "verified" and .source_commit == $source and .cancel_preserved_path_and_focus and .renamed_on_same_surface and .archive_bytes_unchanged' "$report"
+            jq -e --arg source "$SOURCE" '.status == "verified" and .source_commit == $source and .native_row_refresh_observed_new_archive and .cancel_preserved_path_and_focus and .renamed_on_same_surface and .archive_bytes_unchanged' "$report"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: archive-rename-${{ matrix.desktop }}-${{ matrix.appearance }}
+          name: files-row-${{ matrix.desktop }}-${{ matrix.appearance }}
           path: |
-            ${{ runner.temp }}/archive-rename/**/*.png
-            ${{ runner.temp }}/archive-rename/**/*.log
-            ${{ runner.temp }}/archive-rename/**/replay.json
-            ${{ runner.temp }}/archive-rename/**/versions.txt
-            ${{ runner.temp }}/archive-rename/**/wayland-info.txt
-            ${{ runner.temp }}/archive-rename/**/display-config.txt
-            ${{ runner.temp }}/archive-rename/build-info.json
+            ${{ runner.temp }}/files-row-replay/**/*.png
+            ${{ runner.temp }}/files-row-replay/**/*.log
+            ${{ runner.temp }}/files-row-replay/**/replay.json
+            ${{ runner.temp }}/files-row-replay/**/versions.txt
+            ${{ runner.temp }}/files-row-replay/**/wayland-info.txt
+            ${{ runner.temp }}/files-row-replay/**/display-config.txt
+            ${{ runner.temp }}/files-row-replay/build-info.json
           retention-days: 7
