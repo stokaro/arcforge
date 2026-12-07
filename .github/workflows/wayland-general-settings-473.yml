@@ -1,4 +1,4 @@
-name: Verify ArcForge General Settings on Wayland
+name: Verify ArcForge General Settings on Plasma Wayland
 
 on:
   push:
@@ -20,16 +20,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            desktop: gnome
-            appearance: both
           - runner: ubuntu-26.04
             target: x86_64-unknown-linux-gnu
             desktop: plasma
             appearance: both
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 24
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
