@@ -1,9 +1,9 @@
-# Observe Test Archive on an isolated Win32 desktop.
+# Observe explicit UTF-8 filename conversion on an isolated Win32 desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$Archive,
-    [switch]$Stop,
+    [Parameter(Mandatory)][string]$Destination,
     [Parameter(Mandatory)][ValidatePattern('^ArcForgeCapture-[a-f0-9]{32}$')][string]$ExpectedDesktop
 )
 
@@ -396,71 +396,131 @@ $report = [ordered]@{
 }
 $process = $null
 $workspace = [IntPtr]::Zero
-# Build the curly quotes explicitly. PowerShell treats smart quotes as delimiters.
-$quotedName = [string][char]0x201c + $name + [char]0x201d
-$ellipsis = [char]0x2026
+
+$entry = 'Café.txt'
+$other = 'Outside-élan.txt'
+$heading = 'Convert filenames to UTF-8'
+$menuLabel = $heading + [char]0x2026
+$stageLabel = 'Stage UTF-8 conversion'
+$title = "$name - ArcForge"
+$destinationName = [IO.Path]::GetFileName($Destination)
+
+function Check-Original {
+    if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash) {
+        throw 'The original ZIP changed.'
+    }
+}
+
+function Workspace-Ready([string]$ExpectedTitle) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($workspace)
+    [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
+        $root.Current.Name -eq $ExpectedTitle -and
+        (Find-Control $workspace '1 selected') -and (Find-Control $workspace $entry)
+}
+
+function Open-Conversion([string]$Scene) {
+    Open-FileMenu
+    $command = Navigate-Menu $menuLabel -Maximum 45
+    [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $command, (Join-Path $Output "$Scene-menu.png"))
+    [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
+    $null = Wait-For 'the conversion review' { Find-Control $workspace $heading }
+    Click-Control (Wait-For 'the selected-entry scope' { Find-Control $workspace 'Selected entries / folders' })
+    $null = Wait-For 'one selected entry and one representation change' {
+        Find-Control $workspace 'Reviewed entries: 1 · Representation changes: 1'
+    }
+    $null = Wait-For 'the proposed filename and UTF-8 flag change' {
+        (Find-Control $workspace "Proposed: $entry") -and
+            (Read-Controls $workspace | Where-Object { $_ -like 'Flags local 0000, central 0000 to 0800*' })
+    }
+    Wait-For 'the enabled conversion action' {
+        $control = Find-Control $workspace $stageLabel
+        if ($control -and $control.Current.IsEnabled) { $control }
+    }
+}
+
+function Save-Copy {
+    [ArchiveMenuDesktop]::Key($workspace, 0x53, 0x11, $true)
+    $dialog = Wait-For 'the foreground Save As dialog owned by the archive' {
+        $active = [ArchiveMenuDesktop]::GetForegroundWindow()
+        if ($active -ne $workspace -and [ArchiveMenuDesktop]::IsOwnedFileDialog($active, $workspace) -and
+            (Find-Control $active 'Save')) { $active }
+    }
+    [ArchiveMenuDesktop]::Capture($dialog, (Join-Path $Output '05-owned-save-as.png'))
+    $types = [System.Windows.Automation.ControlType]
+    $automation = [System.Windows.Automation.AutomationElement]
+    $root = $automation::FromHandle($dialog)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        $automation::ControlTypeProperty, $types::Edit)
+    $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $matching = @($edits | Where-Object {
+        $info = $_.Current
+        $parent = $walker.GetParent($_)
+        $info.ProcessId -eq $process.Id -and $info.IsEnabled -and -not $info.IsOffscreen -and
+            ($info.AutomationId -eq '1148' -or $info.Name.TrimEnd(':') -eq 'File name' -or
+                ($parent -and $parent.Current.AutomationId -eq '1148'))
+    })
+    if ($matching.Count -ne 1) { throw 'Expected one writable File name field in Save As.' }
+    $value = $matching[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $value.SetValue($Destination)
+    if ($value.Current.Value -ne $Destination) { throw 'The Save As dialog did not retain the chosen path.' }
+    $button = Find-Control $dialog 'Save'
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-For 'the saved copy reopened in the original window' {
+        $app = $automation::FromHandle($workspace)
+        (Test-Path -LiteralPath $Destination -PathType Leaf) -and
+            [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
+            $app.Current.Name -eq "$destinationName - ArcForge" -and (Find-Control $workspace $entry)
+    }
+}
 
 try {
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
-    $workspace = Wait-For 'the foreground archive and its original rows' {
+    $workspace = Wait-For 'the foreground archive and both original rows' {
         $handle = [ArchiveMenuDesktop]::Find($process.Id, $name)
         if ($handle -eq [IntPtr]::Zero) { return }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) {
             $null = [ArchiveMenuDesktop]::SetForegroundWindow($handle)
         }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
-            (Find-Control $handle 'notes.txt')) { $handle }
+            (Find-Control $handle $entry) -and (Find-Control $handle $other)) { $handle }
     }
     [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
     $null = Wait-For 'a composed workspace image' { [ArchiveMenuDesktop]::FrameReady($workspace, $false) }
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
-    Click-Control (Find-Control $workspace 'notes.txt')
-    $null = Wait-For 'the selected entry and idle preview' {
-        (Find-Control $workspace '1 selected') -and -not (Find-Control $workspace 'Stop')
+    Click-Control (Find-Control $workspace $entry)
+    $null = Wait-For 'the original selection and an idle preview' {
+        (Workspace-Ready $title) -and -not (Find-Control $workspace 'Stop')
     }
 
-    $report.stage = 'native-file-menu'
-    Open-FileMenu
-    $command = Navigate-Menu 'Test archive' -Maximum 45
-    [ArchiveMenuDesktop]::CaptureSettledPopup($workspace, $process.Id, $command, (Join-Path $Output '01-file-test-archive.png'))
-    $operationTime = [Diagnostics.Stopwatch]::StartNew()
-    [ArchiveMenuDesktop]::Key($workspace, 0x0d, 0)
+    $report.stage = 'conversion-review'
+    $null = Open-Conversion '01-conversion'
+    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '02-conversion-review.png'))
+    Click-Control (Wait-For 'the review Cancel button' { Find-Control $workspace 'Cancel' })
+    $null = Wait-For 'the unedited archive with its selected filename' { Workspace-Ready $title }
+    if (Find-Control $workspace $heading) { throw 'Cancel left the conversion review open.' }
+    Check-Original
+    $report.steps.cancel_preserved_archive = $true
 
-    if ($Stop) {
-        $report.stage = 'running-test'
-        $button = Wait-For 'the enabled Stop button during Test Archive' {
-            $controls = @(Read-Controls $workspace)
-            $testing = @($controls | Where-Object { $_ -like "Testing $quotedName$ellipsis*" })
-            if ($testing.Count -gt 0) {
-                $control = Find-Control $workspace 'Stop'
-                if ($control -and $control.Current.IsEnabled) {
-                    $report.observed_progress = $testing[0]
-                    $control
-                }
-            }
-        }
-        Click-Control $button
-        $report.elapsed_from_menu_to_stop_ms = $operationTime.Elapsed.TotalMilliseconds
-        $expected = "The test of $quotedName was cancelled."
-        $report.stage = 'canceled-test'
-    } else {
-        $expected = "Tested ${quotedName}: all 2 entries are intact."
-        $report.stage = 'clean-test'
-    }
+    $report.stage = 'stage-and-history'
+    Click-Control (Open-Conversion '03-conversion')
+    $null = Wait-For 'the staged archive with the original selected row' { Workspace-Ready "*$title" }
+    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '04-conversion-staged.png'))
+    [ArchiveMenuDesktop]::Key($workspace, 0x5a, 0x11)
+    $null = Wait-For 'Undo to restore the original clean archive' { Workspace-Ready $title }
+    Check-Original
+    [ArchiveMenuDesktop]::Key($workspace, 0x59, 0x11)
+    $null = Wait-For 'Redo to restore the staged conversion' { Workspace-Ready "*$title" }
+    $report.steps.single_conversion_undo_redo = $true
 
-    $null = Wait-For $expected {
-        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Control $workspace $expected) -and
-            -not (Find-Control $workspace 'Stop') -and (Find-Control $workspace '1 selected')
-    }
+    $report.stage = 'save-copy'
+    Save-Copy
+    Check-Original
     [ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
-    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '03-result.png'))
-    if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash) { throw 'The source archive changed.' }
-    $report.result = $expected
-    $report.steps.native_file_menu = $true
-    $report.steps.selection_retained = $true
+    [ArchiveMenuDesktop]::Capture($workspace, (Join-Path $Output '06-saved-copy.png'))
+    $report.steps.saved_copy_through_native_picker = $true
     $report.steps.source_unchanged = $true
-    if ($Stop) { $report.steps.stop_clicked_during_in_flight_test = $true }
     $report.stage = 'completed'
     $report.status = 'passed'
 } catch {

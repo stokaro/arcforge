@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$Archive,
-    [switch]$Stop,
+    [Parameter(Mandatory)][string]$Destination,
     [string]$ChildDesktop
 )
 
@@ -16,6 +16,7 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
 if (-not [IO.Path]::IsPathFullyQualified($Application) -or
     -not (Test-Path -LiteralPath $Application -PathType Leaf) -or
     -not [IO.Path]::IsPathFullyQualified($Output) -or
+    -not [IO.Path]::IsPathFullyQualified($Destination) -or
     -not [IO.Path]::IsPathFullyQualified($Archive) -or
     -not (Test-Path -LiteralPath $Archive -PathType Leaf)) {
     throw 'Pass an existing application, an archive, and an absolute capture output directory.'
@@ -199,7 +200,7 @@ if ($ChildDesktop) {
         if ($ChildDesktop -cnotmatch '^ArcForgeCapture-[a-f0-9]{32}$') { throw 'Expected a private capture desktop name.' }
         [ArcForgeCaptureDesktop]::Verify($ChildDesktop)
         Add-Content -LiteralPath $diagnostic -Value "Capture process is on the active test desktop $ChildDesktop."
-        & (Join-Path $PSScriptRoot 'check_windows_test_archive.ps1') -Application $Application -Archive $Archive -Stop:$Stop -Output (Join-Path $Output 'capture') -ExpectedDesktop $ChildDesktop *> (Join-Path $Output 'isolated-capture-command.log')
+        & (Join-Path $PSScriptRoot 'check_windows_utf8_review.ps1') -Application $Application -Archive $Archive -Destination $Destination -Output (Join-Path $Output 'capture') -ExpectedDesktop $ChildDesktop *> (Join-Path $Output 'isolated-capture-command.log')
         exit 0
     } catch {
         Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
@@ -212,8 +213,7 @@ Set-Content -LiteralPath $diagnostic -Value "Initial desktop: $previous. Foregro
 $desktop = "ArcForgeCapture-$([guid]::NewGuid().ToString('N'))"
 $app = [Environment]::ProcessPath
 $arguments = @($app, '-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-Application', $Application,
-    '-Archive', $Archive, '-Output', $Output, '-ChildDesktop', $desktop)
-if ($Stop) { $arguments += '-Stop' }
+    '-Archive', $Archive, '-Destination', $Destination, '-Output', $Output, '-ChildDesktop', $desktop)
 if ($arguments | Where-Object { $_ -match '["\r\n]' -or $_.EndsWith('\') }) {
     throw 'The capture script arguments are not safe to pass to CreateProcess.'
 }
