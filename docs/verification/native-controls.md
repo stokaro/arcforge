@@ -122,3 +122,11 @@ to the foreground application. AppKit accessibility reported the sheet
 after the keyboard probes, and the application lost foreground focus
 before the read command. The run did not capture a spoken caption for
 Cancel. [macOS replay and evidence](https://github.com/stokaro/arcforge/actions/runs/47818601061)
+
+The isolated macOS 15 and 26 runners also tested VoiceOver's
+[copy last spoken phrase command](https://support.apple.com/en-euro/guide/voiceover/vo2725/mac)
+with a standard AppKit button. After accepting Quick Start, the fixture
+button had keyboard focus, but the pasteboard did not change and the
+observer could not verify continuous foreground and reader ownership. This
+checkpoint leaves spoken announcements unverified on both runners.
+[Checkpoint reports](https://github.com/stokaro/arcforge/actions/runs/47843306066)
