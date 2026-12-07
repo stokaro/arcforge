@@ -66,6 +66,37 @@ pub async fn export_window_async(
         .and_then(WindowExport::from_identifier)
 }
 
+/// Deliver an X event to this application window to wake its pending XIM
+/// requests, without generating pointer or keyboard input.
+#[cfg(target_os = "linux")]
+pub fn wake_x11_ime(window: u32) {
+    use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask};
+
+    fn notify(window: u32) -> Result<(), Box<dyn std::error::Error>> {
+        let (connection, _) = x11rb::connect(None)?;
+        let atom = connection
+            .intern_atom(false, b"_ARCFORGE_XIM_WAKE")?
+            .reply()?
+            .atom;
+        let event = ClientMessageEvent::new(32, window, atom, [0_u32; 5]);
+        connection
+            .send_event(false, window, EventMask::NO_EVENT, event)?
+            .check()?;
+        Ok(())
+    }
+
+    if let Err(error) = std::thread::Builder::new()
+        .name("arcforge-x11-ime".into())
+        .spawn(move || {
+            if let Err(error) = notify(window) {
+                eprintln!("arcforge: could not wake the X11 input method: {error}");
+            }
+        })
+    {
+        eprintln!("arcforge: could not start the X11 input method wake: {error}");
+    }
+}
+
 #[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
 mod tests {
     use std::num::NonZeroU32;

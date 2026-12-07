@@ -5,7 +5,24 @@ use arcforge_ui_egui::ArchiveWorkspace;
 pub(crate) fn discard_marked_text(frame: &eframe::Frame) {
     #[cfg(target_os = "macos")]
     arcforge_platform_macos::discard_marked_text(frame);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if let (Ok(handle), Some(window)) = (frame.window_handle(), frame.winit_window()) {
+            let id = match handle.as_raw() {
+                RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
+                RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+                _ => None,
+            };
+            if let Some(id) = id {
+                // Queue the disable before waking the X11 event processor.
+                window.set_ime_allowed(false);
+                arcforge_platform_linux::wake_x11_ime(id);
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = frame;
 }
 

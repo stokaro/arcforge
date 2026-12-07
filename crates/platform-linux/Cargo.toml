@@ -23,5 +23,8 @@ futures-channel = "=0.3.34"
 percent-encoding = "=2.3.2"
 zbus.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "=0.13.2"
+
 [lints]
 workspace = true
