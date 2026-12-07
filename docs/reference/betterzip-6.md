@@ -466,12 +466,12 @@ part of the list are the platform's own menus where the platform has them:
 an `NSMenu` on macOS and a Win32 pop-up menu on Windows. Linux keeps a menu
 drawn in the window, since a winit window has no toolkit menu.
 
-The per-item extraction conflict control opens the same system menu on macOS
-and Windows. The available options come from the reviewed destination and
-the current choice is marked. The launcher shows that choice after the menu
-closes. The popup keeps the row compact while retaining a separate Extract
-action that authorizes writing. A late choice cannot apply to a later
-destination review. Linux keeps the workspace's conflict popup.
+The extraction options and per-item conflict controls open the same system
+menu on macOS and Windows. The available choices depend on the placement and,
+in the conflict list, the reviewed destination. The launcher shows the
+current choice, and the menu marks it. The popup keeps the form compact while
+retaining a separate Extract action that authorizes writing. A late choice
+cannot apply to a later destination review. Linux keeps workspace popups.
 [Apple pop-up button guidance](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) ·
 [Windows menu guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus-and-context-menus)
 

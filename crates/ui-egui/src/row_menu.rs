@@ -11,7 +11,7 @@ use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
 use super::desktop_menu::DesktopMenuTarget;
 use super::new_archive::platform_case;
 use super::{
-    ArchiveWorkspace, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
+    ArchiveWorkspace, ExtractionPolicy, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
     jobs::PreparedDocument,
 };
 
@@ -60,6 +60,11 @@ pub enum MenuCommand {
     ToggleColumn(super::Column),
     ToggleAutoSizeColumns,
     ShowChecksum(ChecksumAlgorithm),
+    SetExtractionPolicy {
+        request: u64,
+        policy: ExtractionPolicy,
+        choice: arcforge_core::archive::ConflictChoice,
+    },
     ChooseExtractionConflict {
         request: u64,
         row: usize,
@@ -430,6 +435,56 @@ impl ArchiveWorkspace {
         self.open_menu(entries, anchor, false);
     }
 
+    fn can_change_extraction_policy(&self, policy: ExtractionPolicy) -> bool {
+        self.extraction.open
+            && matches!(self.extraction.state, super::ExtractionState::Editing)
+            && self.extraction.metadata_review.is_none()
+            && !self.native_picker_pending()
+            && policy.is_visible(self.extraction.placement, self.extraction_defaults.flatten)
+    }
+
+    pub(super) fn open_extraction_policy_menu(
+        &mut self,
+        policy: ExtractionPolicy,
+        button: &egui::Response,
+    ) {
+        if self.context_menu.is_some() || !self.can_change_extraction_policy(policy) {
+            return;
+        }
+        let current = policy.current(&self.extraction_defaults);
+        let entries = policy
+            .choices()
+            .iter()
+            .map(|&choice| MenuEntry::Item {
+                title: policy.label(choice).into(),
+                enabled: true,
+                checked: Some(choice == current),
+                radio: true,
+                shortcut: None,
+                command: MenuCommand::SetExtractionPolicy {
+                    request: self.request,
+                    policy,
+                    choice,
+                },
+            })
+            .collect();
+        self.open_keyboard_menu(entries, button.rect.left_bottom(), Some(button.id));
+    }
+
+    pub(super) fn dismiss_extraction_options_menu(&mut self) {
+        if self.context_menu.as_ref().is_some_and(|pending| {
+            matches!(
+                pending.menu.entries.first(),
+                Some(MenuEntry::Item {
+                    command: MenuCommand::SetExtractionPolicy { .. },
+                    ..
+                })
+            )
+        }) {
+            self.context_menu = None;
+        }
+    }
+
     #[cfg(any(windows, test))]
     pub(super) fn open_desktop_menu(&mut self, target: DesktopMenuTarget, anchor: egui::Pos2) {
         if self.native_context_menus {
@@ -597,6 +652,19 @@ impl ArchiveWorkspace {
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
+            MenuCommand::SetExtractionPolicy {
+                request,
+                policy,
+                choice,
+            } => {
+                if self.request == request
+                    && self.can_change_extraction_policy(policy)
+                    && policy.choices().contains(&choice)
+                    && policy.current(&self.extraction_defaults) != choice
+                {
+                    policy.set(&mut self.extraction_defaults, choice);
+                }
+            }
             MenuCommand::ChooseExtractionConflict {
                 request,
                 row,
