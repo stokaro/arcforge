@@ -1,0 +1,27 @@
+{
+  "workflow_run": 47834221738,
+  "application_source": "a10abb15",
+  "observer_commit": "515559c4962f77bceba5b42fa3b419db2fe1bc61",
+  "platform": "Windows Server 2025 x64",
+  "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+  "window_class": "ComboLBox",
+  "pixel_dimensions": [
+    298,
+    62
+  ],
+  "dpi": 96,
+  "appearance": "light",
+  "relative_paths": [
+    "Documents/README.txt",
+    "Documents/Release-notes.md"
+  ],
+  "choices": [
+    "Replace",
+    "Replace if newer",
+    "Keep both",
+    "Skip"
+  ],
+  "selected": "Keep both",
+  "list_belongs_to_owned_conflict_dialog": true,
+  "destination_unchanged": true
+}

@@ -86,6 +86,14 @@ whose application code matches `f31907ee`. The [capture
 record](win32-conflict-review/capture-provenance.json) identifies the original
 dialog pixels at 96 DPI, the app and owner windows, and the workspace result.
 
+The [open native choice list](win32-conflict-review/02-win32-conflict-choice.png)
+shows all four file actions with Keep both selected. The observer verified the
+list belonged to the same foreground dialog. Closing the list left the partial
+decision intact, kept Extract disabled, and left both existing files untouched.
+The 298 × 62 pixel frame is the native list at 96 DPI in light appearance. The
+[choice replay](https://github.com/stokaro/arcforge/actions/runs/47834221738/job/146680712308)
+used product source `a10abb15`. [Choice provenance](win32-conflict-review/choice-provenance.json)
+
 ## Extraction progress and cancellation
 
 | macOS 26 ARM64 | Windows x64 | Linux x64 |
