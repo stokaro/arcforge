@@ -295,6 +295,14 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
+### Inspector filename encoding
+
+The filename override in the Inspector opens the system popup menu on macOS
+and Windows. The current codec is marked. A different choice opens the
+entry-scoped review before it affects the document. Escape returns focus to
+the trigger. Linux uses the workspace dropdown because its winit window has
+no shared toolkit menu host.
+
 ### Command availability
 
 The Windows Help menu and Settings both open a Win32 dialog owned by the

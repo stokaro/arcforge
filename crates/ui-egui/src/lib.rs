@@ -9275,7 +9275,8 @@ impl ArchiveWorkspace {
                 let mut choice = policy.entries.get(&entry.id).copied().unwrap_or(policy.archive);
                 let mut changed = false;
                 let mut selected_candidate = None;
-                ui.add_enabled_ui(!self.source_changed && !self.blocks_selection && self.workspace_idle(), |ui| {
+                let mut encoding_button = None;
+                ui.add_enabled_ui(self.can_edit_inspector_filename(), |ui| {
                     if !entry.name.candidates.is_empty() {
                         ui.label(appearance::strong(ui, "Names recorded in the archive"));
                         for candidate in &entry.name.candidates {
@@ -9297,7 +9298,19 @@ impl ArchiveWorkspace {
                     }
                     changed |= ui.checkbox(&mut overridden, appearance::window_text(ui, "Override this entry's filename interpretation")).changed();
                     if overridden {
-                        changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
+                        if self.native_context_menus {
+                            let button = row_menu::native_choice_button(
+                                ui, "Filename encoding", filename_encoding_label(choice), 160.0,
+                            );
+                            if button.clicked() {
+                                encoding_button = Some(button);
+                            }
+                            let before = choice;
+                            filename_recovery_checkbox(ui, &mut choice);
+                            changed |= before != choice;
+                        } else {
+                            changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
+                        }
                     }
                 });
                 if let Some(candidate) = selected_candidate {
@@ -9305,6 +9318,8 @@ impl ArchiveWorkspace {
                 } else if changed {
                     self.preview_filename_choice(filename_review::ReviewScope::Entry(entry.id),
                         if overridden { choice } else { FilenameChoice::default() }, ui.ctx());
+                } else if let Some(button) = encoding_button {
+                    self.open_inspector_filename_menu(entry.id, &button);
                 }
                 ui.small("Choices open a full-path review before Apply. Interpretation preserves original archive bytes.");
                 ui.label(format!("Entry ID: {}", entry.id));
@@ -12977,6 +12992,38 @@ fn default_extraction_destination(source: &Path) -> PathBuf {
     parent.join(leaf)
 }
 
+const AUTOMATIC_ENCODING: &str = "Automatic (use filename evidence)";
+
+fn filename_encoding_label(choice: FilenameChoice) -> &'static str {
+    if choice.representation.is_some() {
+        "Selected archive name"
+    } else {
+        choice
+            .encoding
+            .map(FilenameEncoding::label)
+            .unwrap_or("Automatic")
+    }
+}
+
+fn filename_encoding_choice(
+    previous: FilenameChoice,
+    encoding: Option<FilenameEncoding>,
+) -> FilenameChoice {
+    FilenameChoice {
+        encoding,
+        representation: None,
+        recovery: encoding.is_some() && previous.recovery,
+    }
+}
+
+fn filename_recovery_checkbox(ui: &mut egui::Ui, choice: &mut FilenameChoice) {
+    if choice.encoding.is_none() {
+        choice.recovery = false;
+    }
+    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, appearance::window_text(ui, "Recovery: ignore filename metadata")))
+        .on_hover_text("Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.");
+}
+
 fn encoding_picker(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -12990,25 +13037,18 @@ fn encoding_picker(
         data.remove::<egui::Pos2>(capture_id.with("picker"));
         data.remove::<egui::Pos2>(capture_id.with("cp850"));
     });
-    let label = if choice.representation.is_some() {
-        "Selected archive name"
-    } else {
-        choice
-            .encoding
-            .map(FilenameEncoding::label)
-            .unwrap_or("Automatic")
-    };
+    let label = filename_encoding_label(*choice);
     let _picker = egui::ComboBox::from_id_salt(id)
         .selected_text(label)
         .show_ui(ui, |ui| {
             if ui
                 .selectable_label(
                     choice.encoding.is_none() && choice.representation.is_none(),
-                    "Automatic (use filename evidence)",
+                    AUTOMATIC_ENCODING,
                 )
                 .clicked()
             {
-                *choice = FilenameChoice::default();
+                *choice = filename_encoding_choice(*choice, None);
             }
             for encoding in FilenameEncoding::ALL {
                 let option = ui.selectable_label(
@@ -13025,8 +13065,7 @@ fn encoding_picker(
                     });
                 }
                 if option.clicked() {
-                    choice.encoding = Some(*encoding);
-                    choice.representation = None;
+                    *choice = filename_encoding_choice(*choice, Some(*encoding));
                 }
             }
         });
@@ -13039,11 +13078,7 @@ fn encoding_picker(
             )
         });
     }
-    if choice.encoding.is_none() {
-        choice.recovery = false;
-    }
-    ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, appearance::window_text(ui, "Recovery: ignore filename metadata")))
-        .on_hover_text("Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.");
+    filename_recovery_checkbox(ui, choice);
     *choice != previous
 }
 

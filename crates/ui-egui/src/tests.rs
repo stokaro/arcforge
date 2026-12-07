@@ -4181,6 +4181,118 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
 }
 
 #[test]
+fn inspector_entry_encoding_menu_reviews_one_entry_and_rejects_stale_answers() {
+    use super::filename_review::{PreparedChange, ReviewScope};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"S\x9bren.txt", b"first"), (b"other.txt", b"second")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_context_menus(true);
+    let initial = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp437),
+        ..FilenameChoice::default()
+    };
+    workspace.preview_filename_choice(ReviewScope::Entry(0), initial, &context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.selected = Some(0);
+    workspace.selected_entries = BTreeSet::from([0]);
+
+    let size = egui::vec2(1400.0, 1300.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    if painted_text_rect(&output, "Override this entry's filename interpretation").is_none() {
+        let (header, clip) = painted_text_rect(&output, "Filename and archive metadata")
+            .expect("filename metadata disclosure");
+        assert!(clip.contains_rect(header));
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            header.center(),
+            egui::PointerButton::Primary,
+            3,
+        );
+    }
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let (trigger, clip) = painted_text_rect(&output, FilenameEncoding::Cp437.label())
+        .expect("the active filename encoding");
+    assert!(clip.contains_rect(trigger));
+    let click = trigger.center();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        click,
+        egui::PointerButton::Primary,
+        7,
+    );
+    let menu = workspace
+        .take_context_menu()
+        .expect("the system owns the encoding popup");
+    let checked = menu.entries.iter().find(|item| {
+        matches!(
+            item,
+            MenuEntry::Item {
+                checked: Some(true),
+                radio: true,
+                ..
+            }
+        )
+    });
+    assert!(
+        matches!(checked, Some(MenuEntry::Item { title, .. }) if title == FilenameEncoding::Cp437.label())
+    );
+    let cp850 = menu
+        .entries
+        .iter()
+        .position(|item| {
+            matches!(item,
+                MenuEntry::Item { title, .. } if title == FilenameEncoding::Cp850.label()
+            )
+        })
+        .unwrap();
+
+    // The target changed while the system menu tracked the pointer.
+    workspace.selected = Some(1);
+    workspace.answer_context_menu(Some(cp850), &context);
+    assert!(!workspace.filename_review.open);
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+
+    workspace.selected = Some(0);
+    native_workspace_frame(&context, &mut workspace, size, 10, vec![]);
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        click,
+        egui::PointerButton::Primary,
+        11,
+    );
+    assert!(workspace.take_context_menu().is_some());
+    workspace.answer_context_menu(Some(cp850), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
+    assert_eq!(workspace.filename_review.scope, ReviewScope::Entry(0));
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+    let PreparedChange::Interpretation(preview) =
+        &workspace.filename_review.prepared.as_ref().unwrap().change
+    else {
+        panic!("entry interpretation preview");
+    };
+    assert_eq!(preview.rows.len(), 1);
+    assert_eq!(preview.rows[0].proposed_path, "Søren.txt");
+    workspace.cancel_filename_review();
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
 fn encoding_change_keeps_entry_identity_raw_names_and_source_bytes() {
     let fixture = Fixture::new("Привет.txt".as_bytes());
     let document = fixture.document();

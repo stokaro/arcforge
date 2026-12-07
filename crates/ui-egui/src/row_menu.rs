@@ -5,7 +5,9 @@
 
 use std::path::PathBuf;
 
-use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
+use arcforge_core::archive::{
+    EntryAccess, EntryId, EntryKind, FilenameChoice, FilenameEncoding, UpdateMode,
+};
 
 #[cfg(any(windows, test))]
 use super::desktop_menu::DesktopMenuTarget;
@@ -30,6 +32,36 @@ impl ChecksumAlgorithm {
             Self::Sha256 => "SHA-256",
         }
     }
+}
+
+/// Show the trigger for a system popup and describe its current value to assistive technology.
+pub(super) fn native_choice_button(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &str,
+    width: f32,
+) -> egui::Response {
+    let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
+        super::paint_disclosure(
+            ui.painter(),
+            atom.rect,
+            true,
+            atom.fallback_text_color,
+            None,
+        );
+    });
+    let button = ui.add_sized(
+        egui::vec2(width, ui.spacing().interact_size.y),
+        egui::Button::new(value).right_text(disclosure),
+    );
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::ComboBox,
+            button.enabled(),
+            format!("{name}, {value}"),
+        )
+    });
+    button
 }
 
 /// What a context menu item does.
@@ -60,6 +92,11 @@ pub enum MenuCommand {
     ToggleColumn(super::Column),
     ToggleAutoSizeColumns,
     ShowChecksum(ChecksumAlgorithm),
+    SetInspectorFilenameEncoding {
+        entry: EntryId,
+        previous: FilenameChoice,
+        encoding: Option<FilenameEncoding>,
+    },
     SetExtractionPolicy {
         request: u64,
         policy: ExtractionPolicy,
@@ -435,6 +472,45 @@ impl ArchiveWorkspace {
         self.open_menu(entries, anchor, false);
     }
 
+    pub(super) fn can_edit_inspector_filename(&self) -> bool {
+        !self.source_changed && !self.blocks_selection && self.workspace_idle()
+    }
+
+    fn inspector_menu_filename_choice(&self, entry: EntryId) -> Option<FilenameChoice> {
+        if self.selected != Some(entry) || !self.can_edit_inspector_filename() {
+            return None;
+        }
+        self.policy.entries.get(&entry).copied()
+    }
+
+    pub(super) fn open_inspector_filename_menu(&mut self, entry: EntryId, button: &egui::Response) {
+        if self.context_menu.is_some() {
+            return;
+        }
+        let Some(previous) = self.inspector_menu_filename_choice(entry) else {
+            return;
+        };
+        let entries = std::iter::once(None)
+            .chain(FilenameEncoding::ALL.iter().copied().map(Some))
+            .map(|encoding| MenuEntry::Item {
+                title: encoding
+                    .map(FilenameEncoding::label)
+                    .unwrap_or(super::AUTOMATIC_ENCODING)
+                    .into(),
+                enabled: true,
+                checked: Some(previous.representation.is_none() && previous.encoding == encoding),
+                radio: true,
+                shortcut: None,
+                command: MenuCommand::SetInspectorFilenameEncoding {
+                    entry,
+                    previous,
+                    encoding,
+                },
+            })
+            .collect();
+        self.open_keyboard_menu(entries, button.rect.left_bottom(), Some(button.id));
+    }
+
     fn can_change_extraction_policy(&self, policy: ExtractionPolicy) -> bool {
         self.extraction.open
             && matches!(self.extraction.state, super::ExtractionState::Editing)
@@ -652,6 +728,22 @@ impl ArchiveWorkspace {
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
+            MenuCommand::SetInspectorFilenameEncoding {
+                entry,
+                previous,
+                encoding,
+            } => {
+                if self.inspector_menu_filename_choice(entry) == Some(previous) {
+                    let choice = super::filename_encoding_choice(previous, encoding);
+                    if choice != previous {
+                        self.preview_filename_choice(
+                            super::filename_review::ReviewScope::Entry(entry),
+                            choice,
+                            context,
+                        );
+                    }
+                }
+            }
             MenuCommand::SetExtractionPolicy {
                 request,
                 policy,

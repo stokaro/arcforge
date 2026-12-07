@@ -20,6 +20,7 @@ use arcforge_core::archive::{
 };
 
 use super::jobs::PreparedDocument;
+use super::row_menu::native_choice_button;
 
 /// The options the sheet remembers while the application runs. Placement is
 /// proposed again for every extraction from what it contains, and Replace
@@ -649,31 +650,6 @@ fn labeled_picker(
             }
         });
     *current != previous
-}
-
-/// Show the trigger for a system popup and describe its current value to assistive technology.
-fn native_choice_button(ui: &mut egui::Ui, name: &str, value: &str, width: f32) -> egui::Response {
-    let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
-        super::paint_disclosure(
-            ui.painter(),
-            atom.rect,
-            true,
-            atom.fallback_text_color,
-            None,
-        );
-    });
-    let button = ui.add_sized(
-        egui::vec2(width, ui.spacing().interact_size.y),
-        egui::Button::new(value).right_text(disclosure),
-    );
-    button.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::ComboBox,
-            button.enabled(),
-            format!("{name}, {value}"),
-        )
-    });
-    button
 }
 
 pub(super) fn option_picker(
