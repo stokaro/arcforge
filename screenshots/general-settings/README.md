@@ -77,3 +77,40 @@ the catalog defect.
 
 In the later Reset replays, the catalog could be closed using the
 accessibility action. Its dimensions and placement retained the defect.
+
+## Scrollable command catalog on native desktops
+
+The follow-up replays used the checked [CI package at `2c57d9c6`](https://github.com/stokaro/arcforge/commit/2c57d9c6ebb686ae73f7a8b612accb85abf8bd34)
+with the same synthetic archive as the General Settings tests. **Command
+Availability** opened in a separately focused window. Windows used a native
+wheel event. The Wayland replays dragged the vertical scrollbar with the
+system pointer. Each checked the final **hash** command and its SHA-256
+description, then verified that Escape closed the window and restored focus
+to the original archive. Both Windows replays repeated the focus check with
+Alt+F4. The source ZIP stayed byte-identical.
+
+| Desktop | First commands | Final commands | Report |
+| --- | --- | --- | --- |
+| Windows Server 2025 x64 at 96 DPI, Light | [Start](command-availability/windows-x64/06-catalog-top.png) | [Bottom](command-availability/windows-x64/07-catalog-bottom.png) | [JSON](command-availability/windows-x64/replay.json) |
+| Windows 11 ARM64 at 96 DPI, Light | [Start](command-availability/windows-arm64/06-catalog-top.png) | [Bottom](command-availability/windows-arm64/07-catalog-bottom.png) | [JSON](command-availability/windows-arm64/replay.json) |
+| Plasma 6.6.7 Wayland at 100%, Light | [Start](command-availability/plasma-light/03-command-availability.png) | [Bottom](command-availability/plasma-light/03b-command-availability-bottom.png) | [JSON](command-availability/plasma-light/replay.json) |
+| Plasma 6.6.7 Wayland at 100%, Dark | [Start](command-availability/plasma-dark/03-command-availability.png) | [Bottom](command-availability/plasma-dark/03b-command-availability-bottom.png) | [JSON](command-availability/plasma-dark/replay.json) |
+| GNOME Shell 46 Wayland at 200%, Light | [Start](command-availability/gnome-light/03-command-availability.png) | [Bottom](command-availability/gnome-light/03b-command-availability-bottom.png) | [JSON](command-availability/gnome-light/replay.json) |
+| GNOME Shell 46 Wayland at 200%, Dark | [Start](command-availability/gnome-dark/03-command-availability.png) | [Bottom](command-availability/gnome-dark/03b-command-availability-bottom.png) | [JSON](command-availability/gnome-dark/replay.json) |
+
+Windows captures measure 642 × 488 pixels and include the native caption.
+Plasma captures are 1600 × 1000 pixels and GNOME captures are 3000 × 1940
+pixels, both with the desktop and composed window chrome.
+[Windows jobs](https://github.com/stokaro/arcforge/actions/runs/47938045422/attempts/2) ·
+[Plasma replay](https://github.com/stokaro/arcforge/actions/runs/47941542539/job/147056061452) ·
+[GNOME replay](https://github.com/stokaro/arcforge/actions/runs/47943232831)
+
+To replay manually, open General Settings on the synthetic archive, choose
+**Command Availability**, scroll from **version** to **hash**, and press
+Escape. The [Windows driver](https://github.com/stokaro/arcforge/blob/4c88dc50/scripts/check_windows_general_settings.ps1)
+sends a wheel event to the separate window. The [Plasma driver](https://github.com/stokaro/arcforge/blob/d249a50f/scripts/probe_wayland_general_settings.py)
+and [GNOME driver](https://github.com/stokaro/arcforge/blob/2bbf282f/scripts/probe_wayland_general_settings.py)
+locate the narrow grip in composed pixels and drag it using the test
+session's system pointer. On GNOME at 2×, sample the grip away from the
+composed cursor and approach an idle grip from its content side. The thumb
+widens toward the content as the pointer approaches it.

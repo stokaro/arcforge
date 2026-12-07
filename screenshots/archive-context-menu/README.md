@@ -220,7 +220,10 @@ observations verify the selected rows, focused windows, and staged path.
 The [replay report](macos-pointer/replay.json) also records the clicked-row
 outline against the unhighlighted pixels. [#180](https://github.com/stokaro/arcforge/issues/180)
 tracks this replay in the native capture jobs. External file-manager drops
-are a separate scenario.
+are a separate scenario. The integrated macOS 26 replay also passed on the
+CI merge revision `afc555ee`, using the native-capture debug binary recorded
+in the artifact. [Integrated replay](https://github.com/stokaro/arcforge/actions/runs/47940664602/job/147053265028) ·
+[Build record, original frames, and report](https://github.com/stokaro/arcforge/actions/runs/47940664602/artifacts/16113429111)
 
 ## Windows right-click and drag replay
 
