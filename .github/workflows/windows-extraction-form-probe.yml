@@ -1,0 +1,50 @@
+name: Verify the native Windows extraction options
+
+on:
+  push:
+    branches: [probe/windows-extraction-form-166]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted Windows x64 native desktop session
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: windows-extraction-options
+      - name: Prepare the capture renderer
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay the native archive workflow
+        shell: pwsh
+        run: cargo xtask gui-capture --target $env:TARGET --directory "$env:RUNNER_TEMP/arcforge-windows-extraction"
+      - name: Retain the extraction form, confirmation, and run evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-extraction-form
+          path: |
+            ${{ runner.temp }}/arcforge-windows-extraction/35-extract-*-native-window.*
+            ${{ runner.temp }}/arcforge-windows-extraction/36-extract-conflicts-native-window.*
+            ${{ runner.temp }}/arcforge-windows-extraction/client/35-extract-options.*
+            ${{ runner.temp }}/arcforge-windows-extraction/client/36-extract-conflicts.*
+            ${{ runner.temp }}/arcforge-windows-extraction/capture-run.json
+            ${{ runner.temp }}/arcforge-windows-extraction/app.stderr.log
+          retention-days: 7
+      - name: Remove the CI capture renderer before caching
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
