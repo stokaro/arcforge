@@ -5250,6 +5250,31 @@ impl ArchiveWorkspace {
         }
         match step {
             extract_into::ConflictStep::Stay => {}
+            extract_into::ConflictStep::ShowChoices { row, anchor } => {
+                if self.extraction.open
+                    && self.context_menu.is_none()
+                    && let ExtractionState::Conflicts(conflicts) = &self.extraction.state
+                    && row < conflicts.rows.len()
+                {
+                    let current = conflicts.choice(row);
+                    let entries = extract_into::allowed(conflicts.item(row))
+                        .iter()
+                        .map(|&choice| MenuEntry::Item {
+                            title: extract_into::choice_label(choice).into(),
+                            enabled: true,
+                            checked: Some(current == Some(choice)),
+                            radio: true,
+                            shortcut: None,
+                            command: MenuCommand::ChooseExtractionConflict {
+                                request: self.request,
+                                row,
+                                choice,
+                            },
+                        })
+                        .collect();
+                    self.open_context_menu(entries, anchor);
+                }
+            }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
             extract_into::ConflictStep::Back => {
                 self.release_held_extraction();
@@ -10048,7 +10073,9 @@ impl ArchiveWorkspace {
                 ui.disable();
             }
             if let ExtractionState::Conflicts(conflicts) = &mut self.extraction.state {
-                conflict_step = extract_into::conflicts_ui(ui, conflicts, &target, can_extract);
+                conflict_step = extract_into::conflicts_ui(
+                    ui, conflicts, &target, can_extract, self.native_context_menus,
+                );
                 return;
             }
             match &self.extraction.state {

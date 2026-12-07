@@ -34,6 +34,9 @@ At rars `74f75a1e`, which adds level 5's side-by-side search (#403) and
 writes the same bytes, it reproduced them again the same day.
 At rars `56a1b6c3`, which decodes RAR5-compat files as RAR 5 (#590) and
 changes no writer, it reproduced them again the same day.
+At rars `927def83`, whose level 5 prices each block once and packs smaller
+(#403) and whose levels 3 and 4 write the same bytes, it reproduced them
+again on 7 December 2026.
 
 ## How to reproduce
 
@@ -797,6 +800,60 @@ run.
 Smallest packs 4.5 and 4.3 percent smaller than RAR and 3.4 and 3.2
 percent smaller than Best, at 5.9 and 8.6 times RAR's wall time and 6.9
 and 4.9 times its CPU time. UnRAR 6.24 tests all six archives.
+
+### Final comparison with RAR 7.23
+
+This is the comparison the project keeps. From 6 December 2026 the speed
+target is RAR 7.23 on this data set, not later RAR versions: RAR is closed
+source and may change its settings in any release. Levels 1, 2, 4, 5 and
+solid level 3 are recorded here as they are. Non-solid level 3 had a
+target of 1.2 times RAR 7.23's wall and CPU time at a size within 1 percent
+(#603), and meets it on both machines below.
+
+The harness was built against rars `927def83` in ArcForge's release profile
+(`lto = "thin"`, `codegen-units = 1`, see the
+[reference](../reference/rars.md#faster-rar-like-levels-3-to-5)), with RAR
+and UnRAR 7.23 for Linux x64 (`rarlinux-x64-723.tar.gz`, the SHA-256 CI
+pins), in Docker `rust:1.100-bookworm` with Rust 1.100.1; three runs a
+row, medians, as above.
+
+On the Xeon E-2276G above (6 logical CPUs), on 6 December 2026. The host
+was not quiet: the 1-minute load rose from 0.56 to 10.8, another container
+used about a third of a core, and RAR's own times were 15 to 25 percent
+above its quiet run of 3 December. Report:
+`research/rars-eval/results/bench-linux-x86_64-927def83.json`.
+
+| Create | rars wall / CPU | RAR wall / CPU | Wall vs RAR | CPU vs RAR | Size vs RAR | Peak memory, rars / RAR |
+| --- | --- | --- | --- | --- | --- | --- |
+| m1 | 0.68 s / 2.0 s | 1.04 s / 2.4 s | 0.65 | 0.84 | +0.87 % | 68 / 268 MiB |
+| m2 | 1.98 s / 8.3 s | 2.25 s / 7.1 s | 0.88 | 1.17 | +0.27 % | 60 / 295 MiB |
+| m3 | 2.29 s / 8.2 s | 3.10 s / 10.2 s | 0.74 | 0.81 | −1.35 % | 262 / 295 MiB |
+| m4 | 4.58 s / 21.0 s | 6.43 s / 23.3 s | 0.71 | 0.90 | +0.39 % | 395 / 569 MiB |
+| m5 | 4.84 s / 20.7 s | 7.59 s / 28.7 s | 0.64 | 0.72 | −0.57 % | 271 / 569 MiB |
+| m3 solid | 2.23 s / 7.6 s | 3.42 s / 12.2 s | 0.65 | 0.62 | −1.41 % | 297 / 291 MiB |
+
+On an AMD Ryzen 7 PRO 8840HS (8 cores, 16 threads, 62.9 GB, Ubuntu
+24.04.5, Linux 7.0), on 7 December 2026. The 1-minute load was 0.47 when
+the run started; other containers on the host used 14 to 38 percent of one
+core throughout. Report:
+`research/rars-eval/results/bench-linux-x86_64-ryzen-927def83.json`.
+
+| Create | rars wall / CPU | RAR wall / CPU | Wall vs RAR | CPU vs RAR | Size vs RAR | Peak memory, rars / RAR |
+| --- | --- | --- | --- | --- | --- | --- |
+| m1 | 0.34 s / 2.2 s | 0.48 s / 2.8 s | 0.72 | 0.80 | +0.87 % | 129 / 284 MiB |
+| m2 | 0.98 s / 11.3 s | 0.92 s / 6.4 s | 1.06 | 1.77 | +0.27 % | 132 / 314 MiB |
+| m3 | 1.01 s / 7.2 s | 1.25 s / 8.8 s | 0.81 | 0.82 | −1.35 % | 343 / 313 MiB |
+| m4 | 2.44 s / 27.9 s | 2.69 s / 21.0 s | 0.91 | 1.33 | +0.39 % | 553 / 590 MiB |
+| m5 | 1.94 s / 22.1 s | 3.16 s / 26.8 s | 0.61 | 0.82 | −0.57 % | 282 / 589 MiB |
+| m3 solid | 1.26 s / 7.6 s | 1.36 s / 10.7 s | 0.92 | 0.70 | −1.41 % | 469 / 311 MiB |
+
+Non-solid level 3 takes 0.74 and 0.81 times RAR's wall time and 0.81 and
+0.82 times its CPU time on the two machines, and packs 1.35 percent
+smaller. Every level but level 2 on 16 threads finishes faster than RAR.
+With 16 threads rars spends more CPU time than RAR at levels 2 (1.77
+times) and 4 (1.33 times), against 1.17 and 0.90 times on 6 threads, and
+more memory at level 3 (1.10 times) and solid level 3 (1.51 times). Sizes
+are the same on both machines.
 
 ## CI evidence
 

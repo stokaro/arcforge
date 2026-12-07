@@ -1,0 +1,92 @@
+{
+  "package_run": 47756850362,
+  "run": 47760327177,
+  "artifact": 16034395098,
+  "driver_commit": "9a38bd716ae6bfaec6d38da008106b481c2f0893",
+  "desktop": "Windows 11",
+  "os_build": "10.0.26200.0",
+  "package": {
+    "archive": "arcforge-0.1.0-dev-aarch64-pc-windows-msvc.zip",
+    "archive_sha256": "e37da9a1ef5705be611bc917a50937a5afbc89a2fab1b460de535d2c6d4e5721",
+    "host_target": "aarch64-pc-windows-msvc",
+    "build": {
+      "schema_version": 1,
+      "source_commit": "944030f1374f277630620e88c243fadaed8df435",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc",
+      "target_manifest_sha256": "17d10fee0b0049249b82b0a8d26e3705c55b4b42adbf31fc507591585c8fac5e",
+      "version": "0.1.0-dev"
+    }
+  },
+  "display_mode_replay": {
+    "width": 1280,
+    "height": 1024,
+    "bits_per_pixel": 32,
+    "refresh_hz": 64
+  },
+  "display_mode_before_and_restored": {
+    "width": 1024,
+    "height": 768,
+    "bits_per_pixel": 32,
+    "refresh_hz": 64
+  },
+  "dpi_before_and_restored": 96,
+  "appearances": {
+    "light": {
+      "workspace_client_pixels": [
+        1125,
+        775
+      ],
+      "workspace_client_dips": [
+        900.0,
+        620.0
+      ],
+      "workspace_dpi": 120,
+      "archive_unchanged": true,
+      "column_navigation": {
+        "row": "Column.txt",
+        "clipboard_utf8_bytes": 43,
+        "focus_restored": true,
+        "parent_before_x": 259.0,
+        "parent_after_x": 259.0,
+        "returned_to_parent": true
+      },
+      "frame": {
+        "name": "01-light-columns.png",
+        "pixels": [
+          1127,
+          776
+        ],
+        "sha256": "37cc50a89d311115db1a870a96f8b3baebb7a4b13991a6690f2789951c035c1f"
+      }
+    },
+    "dark": {
+      "workspace_client_pixels": [
+        1125,
+        775
+      ],
+      "workspace_client_dips": [
+        900.0,
+        620.0
+      ],
+      "workspace_dpi": 120,
+      "archive_unchanged": true,
+      "column_navigation": {
+        "row": "Column.txt",
+        "clipboard_utf8_bytes": 43,
+        "focus_restored": true,
+        "parent_before_x": 259.0,
+        "parent_after_x": 259.0,
+        "returned_to_parent": true
+      },
+      "frame": {
+        "name": "02-dark-columns.png",
+        "pixels": [
+          1127,
+          776
+        ],
+        "sha256": "d436a9ce1bcf236e667073731fb6ae2474fab1f5670c995058a6705fe5065106"
+      }
+    }
+  }
+}
