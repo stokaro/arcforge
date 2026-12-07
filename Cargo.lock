@@ -359,6 +359,7 @@ dependencies = [
  "futures-lite",
  "percent-encoding",
  "raw-window-handle",
+ "x11rb",
  "zbus",
 ]
 
