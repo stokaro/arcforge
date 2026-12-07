@@ -2841,6 +2841,15 @@ impl NativeShell {
         self.target.ivars().extraction_form.get()?.window_numbers()
     }
 
+    #[cfg(feature = "native-capture")]
+    pub fn capture_continue_extraction_form(&self, window_number: isize) -> bool {
+        self.target
+            .ivars()
+            .extraction_form
+            .get()
+            .is_some_and(|sheet| sheet.capture_continue(window_number))
+    }
+
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {
         let sheet = &self.target.ivars().filename_review;
         if let Some(form) = form {

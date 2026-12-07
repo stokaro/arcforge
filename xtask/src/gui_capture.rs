@@ -1100,6 +1100,10 @@ fn capture(
                         )?;
                     }
                 }
+                if cfg!(target_os = "macos") && *scene == "36-extract-conflicts" {
+                    let options = read_json(&clients.join("35-extract-options.json"))?;
+                    validate_macos_extraction_replay(&options, &observed)?;
+                }
                 let appkit_sheet = match *scene {
                     "19-filename-group-preview"
                     | "24-filename-conversion-preview"
@@ -2005,6 +2009,27 @@ fn validate_extraction_state(value: &Value, conflicts: bool) -> Result<()> {
         Err("extract-conflicts capture lacks the two listed files with one choice".into())
     } else {
         Err("extract-options capture lacks the sheet for extracting directly into Projects".into())
+    }
+}
+
+fn validate_macos_extraction_replay(options: &Value, conflicts: &Value) -> Result<()> {
+    let replay = &conflicts["native_extraction_replay"];
+    let draft = options["native_extraction_form"]["window_id"].as_u64();
+    let owner = options["native_window_id"].as_u64();
+    let confirmation = replay["confirmation_window_id"].as_u64();
+    if draft.is_some_and(|id| id > 0)
+        && owner.is_some_and(|id| id > 0)
+        && draft == replay["options_window_id"].as_u64()
+        && owner == conflicts["native_window_id"].as_u64()
+        && options["snapshot_id"] == conflicts["snapshot_id"]
+        && confirmation.is_some_and(|id| id > 0 && Some(id) != draft && Some(id) != owner)
+    {
+        Ok(())
+    } else {
+        Err(
+            "extraction conflicts did not follow the captured AppKit options and confirmation"
+                .into(),
+        )
     }
 }
 
@@ -5584,7 +5609,8 @@ fn new_archive_sheet_scene(scene: &str) -> bool {
 fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
     if matches!(
         scene,
-        "48-add-review"
+        "35-extract-options"
+            | "48-add-review"
             | "50-save-review"
             | "64-write-limits"
             | "76-rar-save-review"
@@ -9429,6 +9455,28 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn macos_extraction_conflicts_require_the_same_form_and_a_native_confirmation() {
+        assert_eq!(mac_sheet_flag("35-extract-options"), Some("--sheet-region"));
+        assert_eq!(mac_sheet_flag("36-extract-conflicts"), None);
+        let options = json!({
+            "native_window_id": 9,
+            "snapshot_id": "demo",
+            "native_extraction_form": { "window_id": 10, "parent_window_id": 9 },
+        });
+        let mut conflicts = json!({ "native_window_id": 9, "snapshot_id": "demo" });
+        assert!(validate_macos_extraction_replay(&options, &conflicts).is_err());
+        conflicts["native_extraction_replay"] = json!({
+            "options_window_id": 10, "confirmation_window_id": 11,
+        });
+        assert!(validate_macos_extraction_replay(&options, &conflicts).is_ok());
+        let mut stale = conflicts.clone();
+        stale["native_extraction_replay"]["options_window_id"] = json!(12);
+        assert!(validate_macos_extraction_replay(&options, &stale).is_err());
+        conflicts["native_extraction_replay"]["confirmation_window_id"] = json!(9);
+        assert!(validate_macos_extraction_replay(&options, &conflicts).is_err());
     }
 
     #[test]

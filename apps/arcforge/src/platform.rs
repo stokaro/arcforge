@@ -1402,6 +1402,15 @@ impl NativeShell {
         (ids.0 != 0 && ids.1 != 0).then_some(ids)
     }
 
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_continue_extraction_form(&self, window_id: u32) -> bool {
+        isize::try_from(window_id).is_ok_and(|number| {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_continue_extraction_form(number))
+        })
+    }
+
     #[cfg(feature = "native-capture")]
     pub(crate) fn filename_review_window_id(&self) -> Option<u32> {
         #[cfg(target_os = "macos")]
