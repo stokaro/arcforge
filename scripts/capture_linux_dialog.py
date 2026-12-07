@@ -481,8 +481,8 @@ def capture(arguments):
         raise CaptureError("native capture output parent must already exist")
     if sys.platform != "linux" or not os.environ.get("DISPLAY"):
         raise CaptureError("native capture requires Linux X11")
-    if ((arguments.open_agenda or arguments.stage_changes or arguments.creation_action
-         or arguments.extract_with_metadata or arguments.extraction_report)
+    if ((arguments.open_agenda or arguments.stage_changes or arguments.update_archive
+         or arguments.creation_action or arguments.extract_with_metadata or arguments.extraction_report)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
         raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
     if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
@@ -515,7 +515,7 @@ def capture(arguments):
         elif arguments.update_archive:
             cancellation = session.activate_alert_action(
                 window, observed, "Update the archive with changes to “Guide.txt”?",
-                "action-0:suggested:_Update Archive", "u", "GTK Update Archive")
+                "action-0:suggested:_Update Archive", "u", "GTK Update Archive", default="action-0")
         elif arguments.extract_with_metadata:
             cancellation = session.activate_alert_action(
                 window, observed, "Review Extraction Metadata",
