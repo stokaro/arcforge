@@ -199,7 +199,7 @@ impl Producer {
                     .with_solid_skip_budget(u64::MAX)
                     // The stream checked the window each wanted member
                     // needs, and in a solid archive the members before it.
-                    .with_rar50_dictionary_size_limit(DICTIONARY_MAX)
+                    .with_max_rar50_dictionary_bytes(DICTIONARY_MAX)
                     .with_member_error_handler(&on_error);
                 options.password = password.as_ref().map(ArchivePassword::expose);
                 if let Some(volume_set) = volume_set {

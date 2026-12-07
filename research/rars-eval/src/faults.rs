@@ -236,7 +236,7 @@ pub fn run(out: &Path) -> Result<Vec<Row>> {
         "dictionary-over-limit",
         "ResourceLimit before decoding (128 KiB dictionary, 64 KiB allowed)",
         read_all(&plain, || {
-            ArchiveReadOptions::new().with_rar50_dictionary_size_limit(64 * 1024)
+            ArchiveReadOptions::new().with_max_rar50_dictionary_bytes(64 * 1024)
         }),
         &[ErrorKind::ResourceLimit],
     ));
