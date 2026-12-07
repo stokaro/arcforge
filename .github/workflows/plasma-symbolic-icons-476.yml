@@ -39,6 +39,8 @@ jobs:
           output="$RUNNER_TEMP/plasma-icons"
           source_tree="$RUNNER_TEMP/arcforge-source"
           mkdir -p "$output" "$RUNNER_TEMP/arcforge-package"
+          git cat-file -e "$SOURCE^{commit}" 2>/dev/null || \
+            git fetch --no-tags --depth=1 origin "$SOURCE"
           git worktree add --detach "$source_tree" "$SOURCE"
           (
             cd "$source_tree"
