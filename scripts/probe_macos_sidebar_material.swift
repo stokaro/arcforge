@@ -77,6 +77,8 @@ if arguments[1] == "--native-material-control" {
     window.titlebarAppearsTransparent = true
     window.isOpaque = false
     window.backgroundColor = .clear
+    let appearance: NSAppearance.Name = environment["ARCFORGE_PROBE_APPEARANCE"] == "dark" ? .darkAqua : .aqua
+    window.appearance = NSAppearance(named: appearance)
     let effect = NSVisualEffectView()
     effect.material = .sidebar
     effect.blendingMode = .behindWindow
@@ -185,7 +187,7 @@ do {
         }
     }
 
-    func focusBackdrop() throws {
+    func focusBackdrop(outside subjectFrame: CGRect) throws {
         let owner = AXUIElementCreateApplication(backdrop.processIdentifier)
         AXUIElementSetMessagingTimeout(owner, 0.7)
         let controlWindow = try wait("The backdrop did not expose its activation window") {
@@ -199,7 +201,7 @@ do {
         let control = try wait("The activation window must stay outside the ArcForge capture") {
             guard let actual = bounds(controlWindow) else { return nil as CGRect? }
             report["activation_window_points"] = [actual.minX, actual.minY, actual.width, actual.height]
-            return display.contains(actual) && !frame.intersects(actual) ? actual : nil
+            return display.contains(actual) && !subjectFrame.intersects(actual) ? actual : nil
         }
         let point = CGPoint(x: control.midX, y: control.midY)
         CGWarpMouseCursorPosition(point)
@@ -235,7 +237,7 @@ do {
         }
         try activate(application)
         try collect(color + "-active", front: application)
-        try focusBackdrop()
+        try focusBackdrop(outside: frame)
         try collect(color + "-inactive", front: backdrop)
     }
     try activate(application)
@@ -268,44 +270,64 @@ do {
     let nativeFrame = try wait("The plain AppKit effect window did not fit on the Retina display") {
         bounds(nativeWindow).flatMap { display.contains($0) ? $0 : nil }
     }
-    let titlebar = CGPoint(x: nativeFrame.midX, y: nativeFrame.minY + 10)
-    CGWarpMouseCursorPosition(titlebar)
-    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
-                                  mouseCursorPosition: titlebar, mouseButton: .left) else {
-            throw ProbeFailure(description: "Could not construct a pointer event for the plain AppKit window")
+    func focusNativeControl() throws {
+        let titlebar = CGPoint(x: nativeFrame.midX, y: nativeFrame.minY + 10)
+        CGWarpMouseCursorPosition(titlebar)
+        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                      mouseCursorPosition: titlebar, mouseButton: .left) else {
+                throw ProbeFailure(description: "Could not construct a pointer event for the plain AppKit window")
+            }
+            event.post(tap: .cghidEventTap)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
         }
-        event.post(tap: .cghidEventTap)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        _ = try wait("The plain AppKit effect did not receive focus") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == nativeControl.processIdentifier ? true : nil
+        }
     }
-    _ = try wait("The plain AppKit effect did not receive focus") {
-        NSWorkspace.shared.frontmostApplication?.processIdentifier == nativeControl.processIdentifier ? true : nil
+    func collectNative(_ name: String, front: Process) throws {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+        let control = try capture(name, rect: nativeFrame)
+        let background = try capture(name + "-backdrop", rect: backdropRect)
+        try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier,
+                    "The foreground process changed during the native control capture")
+        frames[name] = try ["sidebar": luma(control, atX: 0.5, y: 0.65),
+                            "backdrop": luma(background, atX: 0.5, y: 0.5)]
     }
     for color in ["light", "dark"] {
         try color.write(to: request, atomically: true, encoding: .utf8)
         _ = try wait("The backdrop did not update for the AppKit control") {
             (try? String(contentsOf: ready, encoding: .utf8)) == color ? true : nil
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
-        let control = try capture(color + "-native-control", rect: nativeFrame)
-        let background = try capture(color + "-native-control-backdrop", rect: backdropRect)
-        frames[color + "-native-control"] = try ["sidebar": luma(control, atX: 0.5, y: 0.65),
-                                                  "backdrop": luma(background, atX: 0.5, y: 0.5)]
+        try focusNativeControl()
+        try collectNative(color + "-native-control", front: nativeControl)
+        try focusBackdrop(outside: nativeFrame)
+        try collectNative(color + "-native-control-inactive", front: backdrop)
     }
+    try focusNativeControl()
+    try collectNative("dark-native-control-reactivated", front: nativeControl)
     let controlBright = frames["light-native-control"]!
     let controlDim = frames["dark-native-control"]!
     try require(controlBright["backdrop"]! > 210 && controlDim["backdrop"]! < 55,
                 "The visual control did not change the backdrop of the plain AppKit effect")
     try require(abs(controlBright["sidebar"]! - controlDim["sidebar"]!) > 3,
                 "The unmodified AppKit material did not respond to the backing colors on this host")
+    let nativeFocusDeltas = ["light", "dark"].map { color in
+        abs(frames[color + "-native-control"]!["sidebar"]! - frames[color + "-native-control-inactive"]!["sidebar"]!)
+    }
+    try require(nativeFocusDeltas.max()! > 2, "The native material did not respond to deactivation on either backdrop")
+    try require(abs(controlDim["sidebar"]! - frames["dark-native-control-reactivated"]!["sidebar"]!) < 3,
+                "The native material did not recover its active tint")
     let bright = frames["light-active"]!
     let dim = frames["dark-active"]!
     try require(abs(bright["archive"]! - dim["archive"]!) < 4, "The table background changed with the backdrop")
     for pane in ["files", "inspector"] {
         try require(abs(bright[pane]! - dim[pane]!) > 3, "The \(pane) pane did not follow the backing colors")
-        let inactive = frames["dark-inactive"]![pane]!
+        let focusDeltas = ["light", "dark"].map { color in
+            abs(frames[color + "-active"]![pane]! - frames[color + "-inactive"]![pane]!)
+        }
         let reactivated = frames["dark-reactivated"]![pane]!
-        try require(abs(dim[pane]! - inactive) > 2, "The \(pane) pane did not respond to deactivation")
+        try require(focusDeltas.max()! > 2, "The \(pane) pane did not respond to deactivation on either backdrop")
         try require(abs(dim[pane]! - reactivated) < 3, "The \(pane) pane did not return to its active tint")
     }
     report["status"] = "passed"

@@ -2076,6 +2076,13 @@ impl NativeShell {
                 .expect("NSSplitViewItem is available on macOS 11+");
             let pane_controller = |side_pane| {
                 let controller: Retained<AnyObject> = msg_send![controller_class, new];
+                if side_pane && objc2::available!(macos = 26.0) && !objc2::available!(macos = 27.0)
+                {
+                    // On macOS 26 the semantic split item supplies its own glass.
+                    let view = NSView::initWithFrame(NSView::alloc(mtm), render_view.bounds());
+                    let _: () = msg_send![&*controller, setView: &*view];
+                    return controller;
+                }
                 // The semantic split item owns geometry. The AppKit sidebar
                 // effect supplies the workspace's live background.
                 let effect_class = objc2::runtime::AnyClass::get(c"NSVisualEffectView")
@@ -2156,7 +2163,7 @@ impl NativeShell {
         let previous_background =
             if objc2::available!(macos = 26.0) && !objc2::available!(macos = 27.0) {
                 let previous = window.backgroundColor();
-                window.setBackgroundColor(Some(&NSColor::clearColor()));
+                window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
                 Some(previous)
             } else {
                 None
