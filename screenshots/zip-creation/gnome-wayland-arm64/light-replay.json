@@ -1,0 +1,13 @@
+{
+  "status": "verified",
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "desktop": "GNOME",
+  "appearance": "light",
+  "display_scale": 2,
+  "architecture": "aarch64",
+  "input_portal": "xdg-desktop-portal-gtk",
+  "destination_portal": "xdg-desktop-portal-gtk",
+  "cancel_preserved_review_and_source": true,
+  "typed_format_preserved": true,
+  "source_unchanged": true
+}
