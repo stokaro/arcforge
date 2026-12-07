@@ -60,6 +60,11 @@ pub enum MenuCommand {
     ToggleColumn(super::Column),
     ToggleAutoSizeColumns,
     ShowChecksum(ChecksumAlgorithm),
+    ChooseExtractionConflict {
+        request: u64,
+        row: usize,
+        choice: arcforge_core::archive::ConflictChoice,
+    },
     Files(FilesAction),
     /// Copy Name, Copy Value or Export Value… on the inspector's macOS
     /// metadata (#554).
@@ -592,6 +597,19 @@ impl ArchiveWorkspace {
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
+            MenuCommand::ChooseExtractionConflict {
+                request,
+                row,
+                choice,
+            } => {
+                if self.extraction.open
+                    && self.request == request
+                    && let super::ExtractionState::Conflicts(conflicts) = &mut self.extraction.state
+                    && row < conflicts.rows.len()
+                {
+                    conflicts.set(row, choice);
+                }
+            }
             MenuCommand::Files(action) => self.run_files_action(action, context),
             MenuCommand::AppleDouble(command) => self.run_apple_double_command(command, context),
             MenuCommand::ToggleColumn(column) if column != super::Column::Name => {

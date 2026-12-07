@@ -142,6 +142,97 @@ fn an_editor_replacing_the_file_with_identical_bytes_has_no_edit_to_import() {
 }
 
 #[test]
+fn editor_poll_observes_new_bytes_when_a_quick_rewrite_reuses_the_stamp() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+
+    use std::time::Duration;
+
+    for (size, digest_age) in [(8, Duration::ZERO), (65_537, Duration::from_secs(5))] {
+        fs::write(copy.path(), vec![b'a'; size]).unwrap();
+        let earlier = editor.observe(&cancel).unwrap().unwrap();
+        fs::write(copy.path(), vec![b'b'; size]).unwrap();
+        let actual = editor.observe(&cancel).unwrap().unwrap();
+
+        // File identity, size and timestamps can all match across quick rewrites.
+        let cached = earlier.with_stamp_of(&actual, digest_age);
+        let observed = editor
+            .observe_after(Some(&cached), &cancel)
+            .unwrap()
+            .unwrap();
+        assert!(actual.same_contents(&observed), "file size {size}");
+        assert!(!cached.same_contents(&observed));
+    }
+}
+
+#[test]
+fn an_unchanged_stale_editor_receipt_does_not_repeat_the_hash() {
+    use sha2::{Digest as _, Sha256};
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+
+    let saved = vec![b'b'; 65_537];
+    fs::write(copy.path(), &saved).unwrap();
+    assert!(
+        session
+            .record_editor_save(copy.path(), Sha256::digest(&saved).into(), &cancel)
+            .unwrap()
+    );
+    let receipt = copy
+        .path()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("editor-saved.json");
+    // Simulate a same-size rewrite that kept the exact file stamp in a
+    // real receipt. Only the earlier version's digest differs.
+    let mut stale: serde_json::Value =
+        serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+    stale["digest"] = serde_json::json!(&Sha256::digest(vec![b'a'; saved.len()])[..]);
+    fs::write(&receipt, serde_json::to_vec(&stale).unwrap()).unwrap();
+
+    let checked = editor.observe(&cancel).unwrap().unwrap();
+    assert!(!checked.completed());
+    let checked = checked
+        .clone()
+        .with_stamp_of(&checked, std::time::Duration::from_secs(1));
+    let next = editor
+        .observe_after(Some(&checked), &cancel)
+        .unwrap()
+        .unwrap();
+    assert!(next.same_version(&checked));
+    assert!(!next.completed());
+    assert_eq!(
+        next.digest_checked_at(),
+        checked.digest_checked_at(),
+        "the same stale receipt should leave the checked fingerprint cached"
+    );
+
+    assert!(
+        session
+            .record_editor_save(copy.path(), Sha256::digest(&saved).into(), &cancel)
+            .unwrap()
+    );
+    let completed = editor.observe_after(Some(&next), &cancel).unwrap().unwrap();
+    assert!(completed.completed());
+    assert!(completed.digest_checked_at() > next.digest_checked_at());
+}
+
+#[test]
 fn an_editor_repeating_an_atomic_save_keeps_the_same_content_version() {
     let scratch = Scratch::new();
     let archive = scratch.0.join("notes.zip");

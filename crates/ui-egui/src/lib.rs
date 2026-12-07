@@ -529,6 +529,7 @@ pub struct ArchiveWorkspace {
     selected_staged: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    inline_rename_ime_discard: bool,
     /// The name an edit job is staging from the inline editor; the editor
     /// opens again with it if the archive refuses it.
     rename_in_flight: Option<rename::InlineRename>,
@@ -947,6 +948,7 @@ impl ArchiveWorkspace {
             selected_staged: BTreeSet::new(),
             selection_anchor: None,
             inline_rename: None,
+            inline_rename_ime_discard: false,
             rename_in_flight: None,
             select_after_rename: None,
             reveal_after_filter: None,
@@ -2940,8 +2942,8 @@ impl ArchiveWorkspace {
         {
             if self.marquee.is_some() {
                 self.cancel_marquee();
-            } else if self.inline_rename.take().is_some() {
-                rename::release_editor_focus(ui.ctx());
+            } else if self.inline_rename.is_some() {
+                self.finish_inline_rename(ui.ctx(), false);
             } else if let Some(menu) = self.drawn_menu.take() {
                 menu.restore_keyboard_focus(ui.ctx());
             } else if egui::Popup::is_any_open(ui.ctx()) {
@@ -3698,7 +3700,7 @@ impl ArchiveWorkspace {
             return false;
         }
         self.cancel_worker();
-        self.inline_rename = None;
+        let _ = self.take_inline_rename();
         let Some(next) = self.generation.checked_add(1) else {
             self.error = Some("Document generation limit reached; restart the application.".into());
             return false;
@@ -3718,7 +3720,7 @@ impl ArchiveWorkspace {
         if self.reject_during_file_job() {
             return;
         }
-        self.inline_rename = None;
+        let _ = self.take_inline_rename();
         let Some(request) = self.request.checked_add(1) else {
             self.cancel_worker();
             self.error = Some("Request limit reached; close and reopen the archive.".into());
@@ -5248,6 +5250,31 @@ impl ArchiveWorkspace {
         }
         match step {
             extract_into::ConflictStep::Stay => {}
+            extract_into::ConflictStep::ShowChoices { row, anchor } => {
+                if self.extraction.open
+                    && self.context_menu.is_none()
+                    && let ExtractionState::Conflicts(conflicts) = &self.extraction.state
+                    && row < conflicts.rows.len()
+                {
+                    let current = conflicts.choice(row);
+                    let entries = extract_into::allowed(conflicts.item(row))
+                        .iter()
+                        .map(|&choice| MenuEntry::Item {
+                            title: extract_into::choice_label(choice).into(),
+                            enabled: true,
+                            checked: Some(current == Some(choice)),
+                            radio: true,
+                            shortcut: None,
+                            command: MenuCommand::ChooseExtractionConflict {
+                                request: self.request,
+                                row,
+                                choice,
+                            },
+                        })
+                        .collect();
+                    self.open_context_menu(entries, anchor);
+                }
+            }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
             extract_into::ConflictStep::Back => {
                 self.release_held_extraction();
@@ -5516,7 +5543,7 @@ impl ArchiveWorkspace {
         let Some(row) = self.rows.get(index).copied() else {
             return;
         };
-        self.inline_rename = None;
+        let _ = self.take_inline_rename();
         let key = row_key(&document, row);
         let additive = modifiers.command || modifiers.ctrl;
         let anchor = self.selection_anchor.as_ref().and_then(|anchor| {
@@ -10046,7 +10073,9 @@ impl ArchiveWorkspace {
                 ui.disable();
             }
             if let ExtractionState::Conflicts(conflicts) = &mut self.extraction.state {
-                conflict_step = extract_into::conflicts_ui(ui, conflicts, &target, can_extract);
+                conflict_step = extract_into::conflicts_ui(
+                    ui, conflicts, &target, can_extract, self.native_context_menus,
+                );
                 return;
             }
             match &self.extraction.state {

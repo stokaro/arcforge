@@ -50,6 +50,7 @@ pub(super) fn caption(mode: ViewMode) -> &'static str {
 }
 
 const COLUMN_WIDTH: f32 = 210.0;
+const COMPACT_COLUMN_MIN_WIDTH: f32 = 180.0;
 const ICON_CELL_WIDTH: f32 = 108.0;
 const ICON_CELL_HEIGHT: f32 = 88.0;
 
@@ -80,8 +81,12 @@ impl ArchiveWorkspace {
             }
             changed
         });
-        let lane_width = COLUMN_WIDTH.min(ui.available_width().max(110.0));
         let viewport_width = ui.available_width();
+        let lane_width = if lanes.len() == 2 && viewport_width >= 2.0 * COMPACT_COLUMN_MIN_WIDTH {
+            COLUMN_WIDTH.min(viewport_width / 2.0)
+        } else {
+            COLUMN_WIDTH.min(viewport_width.max(110.0))
+        };
         let scroll =
             self.contents_scroll_area(ui, egui::ScrollArea::horizontal(), "archive_column_lanes");
         let scroll = if let Some(lane) = lane.or(changed_folder.then_some(lanes.len() - 1)) {
