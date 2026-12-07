@@ -126,19 +126,22 @@ def run():
             text = clipboard()
             return text if text and sorted(text.splitlines()) == sorted(SOURCES) else None
 
-        def search_edit():
+        def search_edit(focused=True):
             return next((node for node in walk(root)
                          if node.getRoleName() in ("entry", "text")
                          and "placeholder-text:Search archive" in node.getAttributes()
-                         and all(node.getState().contains(flag) for flag in (
-                             pyatspi.STATE_FOCUSED, pyatspi.STATE_SHOWING, pyatspi.STATE_EDITABLE))), None)
+                         and node.getState().contains(pyatspi.STATE_SHOWING)
+                         and (not focused or (node.getState().contains(pyatspi.STATE_FOCUSED)
+                                              and node.getState().contains(pyatspi.STATE_EDITABLE)))), None)
 
         def edit_text():
-            edit = search_edit()
+            edit = search_edit(focused=False)
             if edit is None:
                 return None
             value = edit.queryText()
-            return value.getText(0, value.characterCount)
+            text = value.getText(0, value.characterCount)
+            report["observed_search_text"] = text
+            return text
 
         def select_destination():
             click_control(wait("destination folder row", lambda: row(TARGET)))
@@ -150,8 +153,10 @@ def run():
         wait("editable archive search focus", search_edit)
         key("ctrl+v")
         expected_search = cut_text.replace("\n", " ")
-        wait("both paths in the focused archive search", lambda: edit_text() == expected_search)
+        wait("both paths in the archive search", lambda: edit_text() == expected_search)
         assert workbench() and not showing(root, MOVE_COUNT)
+        key("ctrl+f")
+        wait("archive search focus before clearing", search_edit)
         key("ctrl+a")
         key("BackSpace")
         wait("cleared archive search", lambda: edit_text() == "")
