@@ -1,16 +1,16 @@
-name: Verify ArcForge General Settings on Plasma Wayland
+name: Verify the separate ArcForge command catalog on Wayland
 
 on:
   push:
-    branches: [probe/wayland-general-settings-473]
+    branches: [probe/wayland-command-catalog-632]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  SOURCE: 77c4f90f68252c473c5475193300f390337344fa
-  PACKAGE_RUN: 47843362081
+  SOURCE: 2c57d9c6ebb686ae73f7a8b612accb85abf8bd34
+  PACKAGE_RUN: 47935550273
 
   ARCFORGE_WAYLAND_REPLAY: probe_wayland_general_settings.py
 
@@ -20,6 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+            appearance: both
           - runner: ubuntu-26.04
             target: x86_64-unknown-linux-gnu
             desktop: plasma
@@ -79,6 +83,13 @@ jobs:
             bash scripts/run_plasma_portable_cleanup.sh "$WORKSPACE_APP" "$RUNNER_TEMP/general-settings/$appearance" "$SOURCE" "$appearance" || result=1
           done
           exit "$result"
+      - name: Require scrolled content and focus return in both appearances
+        run: |
+          set -euo pipefail
+          for appearance in light dark; do
+            report="$RUNNER_TEMP/general-settings/$appearance/replay.json"
+            jq -e --arg source "$SOURCE" '.status == "verified" and .source_commit == $source and .catalog_scroll_and_focus_return and .source_unchanged' "$report"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

@@ -9,14 +9,16 @@ import pyatspi
 from gi.repository import GLib
 
 from check_wayland_archive_close import active_helper, click
-from check_wayland_archive_go import walk
+from check_wayland_archive_go import tokens, walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from generate_filename_workflow_fixture import archive as zip_bytes
-from probe_wayland_column_settings import APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, rect
+from probe_wayland_column_settings import (APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE,
+                                           mouse, pointer_position, rect)
 
 
 ARCHIVE = "General Settings Review.zip"
 SETTINGS = "ArcForge Settings"
+CATALOG = "ArcForge Command Availability"
 STABLE_ENTRY = "Guide.txt"
 FOLDER = "ZFolder"
 ENCODING = "CP850 (DOS Latin-1)"
@@ -191,12 +193,33 @@ def run():
         report["filename_review_cancel_kept_choice"] = True
 
         activate(control("Command availability", BUTTON_ROLES))
+        catalog = wait("the separate focused Command Availability window", lambda: (
+            (value := window_state(trace).get(CATALOG)) and value["keyboard_focus"] and value
+        ))
+        assert catalog["surface"] != initial["surface"]
         control("GUI and CLI share this command catalogue.", enabled=False)
         scene("03-command-availability")
-        activate(control("Close window", BUTTON_ROLES))
-        wait("the command catalog to close", lambda: matching(
-            desktop, "GUI and CLI share this command catalogue.") is None)
-        wait("the archive after the command catalog closes", workspace)
+
+        # Wayland does not provide global geometry for the application.
+        # Locate a visible row in the composed frame and verify that the
+        # pointer reaches the catalog's own surface before scrolling.
+        versions = [(x, y) for word, x, y in tokens(OUTPUT) if word == "version"]
+        for x, y in versions:
+            mouse("mousemove", x, y, "sleep", 0.15)
+            if pointer_position(trace, catalog["surface"]):
+                break
+        else:
+            raise AssertionError("Could not place the pointer over a catalog row")
+        mouse("click", "--repeat", 34, "--delay", 25, 5)
+        wait("the last command exposed by catalog scrolling",
+             lambda: matching(desktop, "Compute or check SHA-256 of ZIP entry bytes in the CLI",
+                              pid=app.pid))
+        scene("03b-command-availability-bottom")
+        assert any(word == "hash" for word, _, _ in tokens(OUTPUT))
+        key("Escape")
+        wait("the catalog to close and restore archive focus",
+             lambda: CATALOG not in window_state(trace) and workspace())
+        report["catalog_scroll_and_focus_return"] = True
 
         open_reset()
         scene("04-reset-confirmation")
