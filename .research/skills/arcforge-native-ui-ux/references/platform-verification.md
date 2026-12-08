@@ -171,9 +171,9 @@ selected both files through the registered Explorer view. The
 passed the same first-open and restored-file cases. #473 retains the native
 ARM64 replay on the ordinary Explorer desktop.
 The [guarded Close Save replay](../../../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland)
-on Plasma Wayland in both appearances and GNOME Wayland in light appearance
-confirms that Escape preserves the draft and source, and that approval
-publishes the edit and returns focus to the empty workspace.
+on Plasma and GNOME Wayland in both appearances confirms that Escape
+preserves the draft and source, and that approval publishes the edit and
+returns focus to the empty workspace.
 Physical Retina pane motion remains assigned to #478. The desktop input checks
 verify row gestures on macOS and Windows. [Native pointer replays](../../../../screenshots/archive-context-menu/README.md#macos-right-click-and-drag-replay)
 

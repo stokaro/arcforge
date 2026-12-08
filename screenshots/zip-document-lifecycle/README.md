@@ -60,6 +60,7 @@ comment, and removal of the Unicode Path field from both headers.
 | Desktop | Close prompt | Save review | After Escape | Saved and closed | Replay |
 | --- | --- | --- | --- | --- | --- |
 | GNOME Shell 46, light | [PNG](gnome-shell-46/light/02-native-close-prompt.png) | [PNG](gnome-shell-46/light/03-guarded-save.png) | [PNG](gnome-shell-46/light/04-canceled-save-kept-draft.png) | [PNG](gnome-shell-46/light/07-saved-and-closed.png) | [JSON](gnome-shell-46/light/replay.json) |
+| GNOME Shell 46, dark | [PNG](gnome-shell-46/dark/02-native-close-prompt.png) | [PNG](gnome-shell-46/dark/03-guarded-save.png) | [PNG](gnome-shell-46/dark/04-canceled-save-kept-draft.png) | [PNG](gnome-shell-46/dark/07-saved-and-closed.png) | [JSON](gnome-shell-46/dark/replay.json) |
 | Plasma 6.6.7, light | [PNG](plasma-6.6.7/light/02-native-close-prompt.png) | [PNG](plasma-6.6.7/light/03-guarded-save.png) | [PNG](plasma-6.6.7/light/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/light/07-saved-and-closed.png) | [JSON](plasma-6.6.7/light/replay.json) |
 | Plasma 6.6.7, dark | [PNG](plasma-6.6.7/dark/02-native-close-prompt.png) | [PNG](plasma-6.6.7/dark/03-guarded-save.png) | [PNG](plasma-6.6.7/dark/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/dark/07-saved-and-closed.png) | [JSON](plasma-6.6.7/dark/replay.json) |
 
@@ -77,8 +78,9 @@ repeated the light scenario and captured the original dark frames.
 GNOME Shell 46 used the packaged Ubuntu 24.04 ARM64 app from the same merge
 checkout. Its libadwaita helper drew both alerts on nested Mutter, at the same
 output size and scale as Plasma. [Run 48023560111](https://github.com/stokaro/arcforge/actions/runs/48023560111)
-verified the complete flow in light appearance. In dark appearance, GNOME
-Activities retained keyboard focus at the start of the replay.
+captured the light frames. [Run 48025193552](https://github.com/stokaro/arcforge/actions/runs/48025193552)
+captured the dark frames and verified the complete flow on both desktops
+in both appearances. See the [final replay workflow and probe source](https://github.com/stokaro/arcforge/tree/04e4f0de).
 
 ## Capture details
 
