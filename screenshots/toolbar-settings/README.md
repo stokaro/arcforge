@@ -147,3 +147,34 @@ native customization and relaunch at 1× for [#149](https://github.com/stokaro/a
 and [#474](https://github.com/stokaro/arcforge/issues/474). The separate
 [toolbar visibility replay](../toolbar-visibility/README.md) covers hiding
 and restoring the entire toolbar from View.
+
+## Relaunch and workspace Settings on the desktop parity package
+
+The clean packaged ARM64 checkout `34d194ba02156b473b0352a270383fc1ab89eacd`
+ran on hosted macOS 26.7.2 (25G332). The 1× run used a 1600 × 1200 display
+and Light. The Dark run used a separate virtual Retina display at a measured
+2×. The workspace was 1280 × 800 points. Its original composed screenshots
+measure 1280 × 800 or 2560 × 1600 pixels. The Settings captures include the
+native panel and its attached sheet.
+
+1. Open the generated `workspace-demo.zip` with images. Turn on **Folders First**
+   from View. In the native customization palette, remove Search and select
+   **Text Only**. Quit and reopen the same archive with the same profile.
+2. Check that View still marks **Folders First** and **Text Only**, and Search is
+   absent. Drag the default set back and select **Icons Only**. Quit and reopen.
+   Search and **Icons Only** return, and **Folders First** stays selected.
+3. Press Command-comma and choose **Reset Workspace Settings**. Escape dismisses
+   the sheet and retains the saved choice. Confirm a second time. Escape leaves
+   Settings and returns keyboard focus to the unchanged archive. View clears the
+   **Folders First** mark, and the portable profile retains its unrecognized key.
+
+| Appearance | Customized after relaunch | Defaults after relaunch | Native Reset | Restored workspace | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| Light, 1× | [PNG](macos-delivery/1x-light/04-restarted.png) | [PNG](macos-delivery/1x-light/07-reset-relaunched.png) | [PNG](macos-delivery/1x-light/09-reset-sheet.png) | [PNG](macos-delivery/1x-light/10-reset-restored-workspace.png) | [Replay](macos-delivery/1x-light/replay.json) · [Build](macos-delivery/1x-light/BUILD-INFO.json) · [Display](macos-delivery/1x-light/display.json) |
+| Dark, 2× | [PNG](macos-delivery/2x-dark/04-restarted.png) | [PNG](macos-delivery/2x-dark/07-reset-relaunched.png) | [PNG](macos-delivery/2x-dark/09-reset-sheet.png) | [PNG](macos-delivery/2x-dark/10-reset-restored-workspace.png) | [Replay](macos-delivery/2x-dark/replay.json) · [Build](macos-delivery/2x-dark/BUILD-INFO.json) · [Display](macos-delivery/2x-dark/display.json) |
+
+The 2× functional replay also exposed a visual defect on this checkout. Setting
+Dark in ArcForge darkened the archive window while the separate Settings panel
+and its Reset sheet stayed light. Reset restored the system appearance. The
+Light and Dark rows record the original results before the appearance change.
+[Replay and workflow](https://github.com/stokaro/arcforge/actions/runs/48027933905)

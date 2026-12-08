@@ -1,0 +1,54 @@
+{
+  "active" : true,
+  "requested_points" : [
+    1480,
+    960
+  ],
+  "requested_pixels" : [
+    2960,
+    1920
+  ],
+  "display_id" : 2,
+  "bounds" : [
+    -1480,
+    0,
+    1480,
+    960
+  ],
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "owner_appkit" : [
+    {
+      "backing_scale" : 1,
+      "frame" : "{{0, 0}, {1024, 768}}",
+      "display_id" : 1
+    }
+  ],
+  "core_graphics" : [
+    {
+      "mirror_set" : 0,
+      "display_id" : 1,
+      "active" : 1,
+      "mode_pixels" : [
+        1920,
+        1080
+      ],
+      "bounds" : "{{0, 0}, {1920, 1080}}",
+      "mode_points" : [
+        1920,
+        1080
+      ]
+    },
+    {
+      "mirror_set" : 0,
+      "display_id" : 2,
+      "active" : 1,
+      "mode_pixels" : [
+
+      ],
+      "bounds" : "{{-1480, 0}, {1480, 960}}",
+      "mode_points" : [
+
+      ]
+    }
+  ]
+}

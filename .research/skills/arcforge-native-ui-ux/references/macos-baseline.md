@@ -25,12 +25,18 @@ The [#329 native matrix](https://github.com/stokaro/arcforge/actions/runs/467697
 
 
 
-## Packaged material regression on macOS 26
+## Packaged pane material on macOS 26
 
-Both side panes use an opaque, stable tint on the packaged `77c4f90f`
-workspace, even when the background and foreground app change. In the same
-Retina session, a plain AppKit sidebar effect responds to the background.
-This leaves the material criterion of #474 open. [Original frames and measured control](../../../../screenshots/macos-sidebar-material/README.md)
+On the packaged `77c4f90f` workspace, the original side panes kept a stable tint
+while the background and foreground app changed. In that session the plain
+AppKit sidebar effect responded to the background.
+[Original frames and measured control](../../../../screenshots/macos-sidebar-material/README.md)
+
+The later `7c0beade` package used the native split-view background. On hosted
+Retina at 2×, active, inactive, and reactivated samples in both panes matched
+the AppKit control in both appearances. Both panes also restored their tint
+after native toggles. Physical Retina compositor cadence remains open in #478.
+[Split-view backing replay and frames](../../../../screenshots/macos-sidebar-material/README.md#system-background-in-the-native-split-view)
 
 ## Packaged document replacement
 
@@ -41,6 +47,16 @@ archive in the same window, the first row returned to its original position,
 Archive Info replaced the old preview, and keyboard navigation opened a
 Preview with the new bytes. Escape returned focus to the archive after both
 Preview sessions. [Native frames and results](../../../../screenshots/archive-open-scroll/README.md#macos-retina-with-a-selected-file)
+
+## Packaged toolbar and workspace Settings persistence
+
+On the `34d194ba` ARM64 package, native AppKit customization and workspace
+Settings persisted after relaunch on hosted macOS 26.7.2. The Light 1× and
+Dark 2× replays verified Search removal and Text Only after Quit, the restored
+default set and Icons Only after another relaunch, and Folders First until
+Reset. Cancel retained the saved preference. Confirming Reset kept settings
+owned by newer versions, returned focus, and preserved the ZIP bytes.
+[Composed frames and replay reports](../../../../screenshots/toolbar-settings/README.md#relaunch-and-workspace-settings-on-the-desktop-parity-package)
 
 ## Limits of this evidence
 
