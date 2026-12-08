@@ -86,7 +86,8 @@ speechd.SSIPClient.speak = observe_speak
     orca_trace = out / "orca-process.log"
     wayland = os.environ["XDG_SESSION_TYPE"] == "wayland"
     if wayland:
-        reader_env.pop("DISPLAY", None)
+        # Orca 46 reads the host XKB map through xkbcomp even with GDK on
+        # Wayland. Only ArcForge must run without access to the X11 display.
         reader_env["WAYLAND_DEBUG"] = "client"
     reader_command = ["orca", "--debug", f"--debug-file={orca_debug}", "-e", "speech", "-d", "braille"]
     if wayland:
