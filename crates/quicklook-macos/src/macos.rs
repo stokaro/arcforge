@@ -29,7 +29,7 @@ use objc2_app_kit::{
     NSFontWeightSemibold, NSImage, NSImageScaling, NSImageSymbolConfiguration, NSImageSymbolScale,
     NSImageView, NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSMenu, NSMenuItem,
     NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSProgressIndicator,
-    NSProgressIndicatorStyle, NSRunningApplication, NSScrollView, NSStackView,
+    NSProgressIndicatorStyle, NSResponder, NSRunningApplication, NSScrollView, NSStackView,
     NSStackViewDistribution, NSStackViewGravity, NSTableCellView, NSTableColumn,
     NSTableColumnResizingOptions, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource,
     NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
@@ -157,8 +157,10 @@ pub fn run() -> ! {
     std::process::exit(status)
 }
 
-/// One outline item per model node. NSOutlineView keeps item pointers
-/// without retaining them, so the controller owns every item it hands out.
+/// One outline item per model node. NSOutlineView retains the items it
+/// shows (`stronglyReferencesItems` is YES since macOS 10.12), but it finds
+/// an item again by identity: expansion, selection and `rowForItem` after a
+/// reload need the same object, so the controller keeps one per node.
 struct NodeIvars {
     index: usize,
 }
@@ -303,9 +305,7 @@ define_class!(
         fn view_did_appear(&self) {
             // SAFETY: Forwarding the override to NSViewController.
             let _: () = unsafe { msg_send![super(self), viewDidAppear] };
-            if let (Some(views), Some(window)) = (self.ivars().views.get(), self.view().window()) {
-                window.makeFirstResponder(Some(&views.outline));
-            }
+            let _ = self.focus_outline();
         }
 
         // SAFETY: Target-action of the Show Hidden Items checkbox.
@@ -457,7 +457,11 @@ impl PreviewController {
     }
 
     fn start(&self, path: PathBuf, ticket: PreviewTicket) {
-        log(&format!("preparing request {}", ticket.generation()));
+        log(&format!(
+            "preparing request {}, version {}",
+            ticket.generation(),
+            bundle_version()
+        ));
         let started = Instant::now();
         *self.ivars().model.borrow_mut() = Rc::new(ArchivePreviewModel::loading());
         *self.ivars().diagnostic.borrow_mut() = None;
@@ -501,14 +505,42 @@ impl PreviewController {
         };
         // One result per request: a second delivery would be stale.
         self.ivars().requests.close();
-        log(&format!(
-            "showing request {}: state {:?}, {} rows, {} ms",
-            ticket.generation(),
-            outcome.model.state,
-            outcome.model.nodes.len(),
-            started.elapsed().as_millis()
-        ));
+        let state = outcome.model.state;
+        let rows = outcome.model.nodes.len();
         self.finish(outcome.model, outcome.diagnostic);
+        log(&format!(
+            "showing request {}: state {state:?}, {rows} rows, {} ms, focus {}",
+            ticket.generation(),
+            started.elapsed().as_millis(),
+            self.focus_outline()
+        ));
+    }
+
+    /// Give the outline the keyboard, as Finder's list does, when it is
+    /// shown and the view is in a window; say where the focus went.
+    fn focus_outline(&self) -> &'static str {
+        let Some(views) = self.ivars().views.get() else {
+            return "none (no view)";
+        };
+        if views.scroll.isHidden() {
+            return "none (message shown)";
+        }
+        let Some(window) = self.view().window() else {
+            return "none (no window yet)";
+        };
+        if !window.makeFirstResponder(Some(&views.outline)) {
+            return "refused";
+        }
+        let first = window.firstResponder();
+        let outline: &NSResponder = &views.outline;
+        if first
+            .as_deref()
+            .is_some_and(|first| ptr::eq(first, outline))
+        {
+            "outline"
+        } else {
+            "elsewhere"
+        }
     }
 
     fn finish(&self, model: ArchivePreviewModel, diagnostic: Option<String>) {
@@ -796,6 +828,7 @@ impl PreviewController {
             return;
         };
         let Some(app) = containing_app() else {
+            log("Open in ArcForge failed: no containing app");
             self.report_open_failure("ArcForge.app was not found around this extension.");
             return;
         };
@@ -808,6 +841,13 @@ impl PreviewController {
                     log("handed the archive to ArcForge");
                     return;
                 };
+                // The description may name the file; the log gets the
+                // domain and code only, the label the description.
+                log(&format!(
+                    "Open in ArcForge failed: {} {}",
+                    error.domain(),
+                    error.code()
+                ));
                 let message = error.localizedDescription().to_string();
                 let Some(controller) = controller.lock().ok().and_then(|mut slot| slot.take())
                 else {
@@ -833,7 +873,6 @@ impl PreviewController {
     }
 
     fn report_open_failure(&self, reason: &str) {
-        log(&format!("Open in ArcForge failed: {reason}"));
         if let Some(views) = self.ivars().views.get() {
             views.summary.setStringValue(&NSString::from_str(&format!(
                 "ArcForge couldn’t open the archive: {reason}"
@@ -1255,6 +1294,22 @@ fn content_type(kind: ItemKind<'_>) -> Retained<UTType> {
 }
 
 /// ArcForge.app around Contents/PlugIns/ArcForgeQuickLook.appex.
+/// The extension's version and build, for the log.
+fn bundle_version() -> String {
+    let bundle = NSBundle::mainBundle();
+    let value = |key: &str| {
+        bundle
+            .objectForInfoDictionaryKey(&NSString::from_str(key))
+            .and_then(|value| value.downcast::<NSString>().ok())
+            .map_or_else(|| "?".to_owned(), |value| value.to_string())
+    };
+    format!(
+        "{} ({})",
+        value("CFBundleShortVersionString"),
+        value("CFBundleVersion")
+    )
+}
+
 fn containing_app() -> Option<Retained<NSURL>> {
     let path = NSBundle::mainBundle().bundleURL().to_file_path()?;
     let app = path.parent()?.parent()?.parent()?;

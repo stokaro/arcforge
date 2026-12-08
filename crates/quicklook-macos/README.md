@@ -187,8 +187,10 @@ These are client-area frames: no Quick Look panel, no window chrome, and an
 inactive window, so selections are gray. They show the outline, columns,
 states and appearance, not that Quick Look hosts the extension.
 
-The extension logs each request's number, resulting state, row count and
-time, and Open in ArcForge results, never file names, with `syslog(3)`:
+The extension logs its version with each request, then the request's
+resulting state, row count, time and where the keyboard focus went, and
+Open in ArcForge results as an error domain and code, never file names or
+error descriptions, with `syslog(3)`:
 the unified log shows `NSLog` text from a sandboxed extension as
 `<private>`. Read it with
 `log show --predicate 'eventMessage CONTAINS "ArcForge Quick Look:"'`.
@@ -218,8 +220,10 @@ denies it.
   other method runs. Method signatures match the AppKit headers of pinned
   objc2-app-kit 0.3.2.
 - Outline items are `ArcForgeQuickLookNode` objects that the controller
-  keeps for the model's lifetime, because `NSOutlineView` does not retain
-  items. Items are recognized by downcast.
+  keeps for the model's lifetime. `NSOutlineView` retains the items it shows
+  (`stronglyReferencesItems` is YES since macOS 10.12) and finds them again
+  by identity, so expansion and selection after a reload need the same
+  objects. Items are recognized by downcast.
 - Data source, delegate, button and menu targets are weak in AppKit. The
   controller's `Views` clears them when the controller goes away.
 - `NSTableCellView`'s `textField` and `imageView` outlets are unretained;
