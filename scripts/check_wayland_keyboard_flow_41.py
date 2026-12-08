@@ -239,11 +239,17 @@ def run(application, output, source):
             press("ctrl+f")
             wait("archive search entry has focus", lambda: "" in tuple(editor_values(workspace(), focused_only=True)))
             type_text("notes", "archive search")
-            wait("focused archive search and the filtered Notes.txt row", lambda: (
-                "notes" in tuple(editor_values(workspace(), focused_only=True))
-                and row(NOTES) and not row(GUIDE)
-            ))
-            mark("03-search")
+            def search_is_filtered():
+                return ("notes" in tuple(editor_values(workspace(), focused_only=True))
+                        and row(NOTES) and not row(GUIDE))
+
+            wait("focused archive search and the filtered Notes.txt row", search_is_filtered)
+            # The focused input caret blinks. Verify the observable search
+            # state on both sides of one original compositor frame.
+            search_frame = output / "03-search.png"
+            subprocess.run(["import", "-window", "root", str(search_frame)], check=True, timeout=8)
+            assert search_is_filtered(), "Search text, focus, or results changed during capture"
+            report["frames"].append("03-search")
             press("ctrl+a", "BackSpace")
             wait("both rows restored after clearing search", lambda: row(GUIDE) and row(NOTES))
             press("Escape")
