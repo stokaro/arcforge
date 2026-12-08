@@ -126,9 +126,12 @@ with the independent ZIP reader. The resulting `bundle-evidence.json` is a
 workflow artifact with its own package provenance. Add `--large-zip64` to
 exercise the materialized offsets and exact entry counts. See the [ZIP64 verification procedure](zip64-verification.md#packaged-conformance).
 
-CI passes `--tar-write-evidence NEW_DIR` to check TAR, gzip, bzip2, and xz
-operations from the unpacked CLI. CPython's `tarfile` creates the ustar
-inputs and reads back the archives that ArcForge creates and renames.
+CI passes `--tar-write-evidence NEW_DIR` to check uncompressed TAR and
+the gzip, bzip2, xz, Zstandard, and zlib wrappers from the unpacked CLI.
+This optional verifier requires CPython 3.14 or newer. Its `tarfile`
+module creates the ustar inputs and reads the archives that ArcForge
+creates and renames. The standard library encodes and decodes each
+compressed wrapper independently of ArcForge.
 The verifier compares exact member bytes, directory inventories, and
 source hashes. It expects plain TAR to report unverified payloads and
 the compressed inputs to report verified payloads. The CLI runs with an

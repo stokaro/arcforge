@@ -280,11 +280,24 @@ jobs:
           path: ${{ runner.temp }}/arcforge-notarization/
           if-no-files-found: warn
           retention-days: 30
+      - name: Set up the Python reference archive readers
+        id: archive-reference-python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14.10"
+          update-environment: false
       - name: Verify the unpacked development bundle and archive conformance
         env:
+          ARCFORGE_REFERENCE_PYTHON: ${{ steps.archive-reference-python.outputs.python-path }}
           ARCFORGE_LARGE_ZIP64: ${{ inputs.large_zip64 || false }}
           ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
         run: |
+          reference_python="$ARCFORGE_REFERENCE_PYTHON"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            reference_python=$(cygpath -u "$reference_python")
+          fi
+          reference_bin=$(dirname "$reference_python")
+          export PATH="$reference_bin:$PATH"
           options=(
             --target "$TARGET"
             --zip-write-evidence "$RUNNER_TEMP/arcforge-zip-creation"
