@@ -172,22 +172,27 @@ def run(application, output, source):
             return tuple(editor_values(dialog, focused_only=True)) if dialog else ()
 
         if title is folder_title:
-            for _ in range(12):
-                if str(fixture_parent) in focused_values():
+            # KDE's folder-only portal presents an expandable directory tree,
+            # while the file-open dialog exposes a separate Name entry.
+            dialog = lambda: chooser(title)
+            wait("the archive's parent focused in the KDE directory tree",
+                 lambda: fixture_parent.name in focused_names(dialog()))
+            press("Right")
+            wait("the destination appears under the expanded directory",
+                 lambda: dialog() and find(dialog(), path.name))
+            for _ in range(8):
+                if path.name in focused_names(dialog()):
                     break
-                press("Tab")
+                press("Down")
                 time.sleep(0.10)
-            assert str(fixture_parent) in focused_values(), "KDE directory picker path field did not gain focus"
-            press("ctrl+a")
-        else:
-            press("alt+n")
+            assert path.name in focused_names(dialog()), f"KDE did not focus {label}"
+            activate(dialog, {"ok"})
+            return
 
+        press("alt+n")
         type_text(path, label)
         wait(f"the native chooser path field contains {label}", lambda: str(path) in focused_values())
-        if title is folder_title:
-            activate(lambda: chooser(title), {"ok"})
-        else:
-            press("Return")
+        press("Return")
 
     open_title = lambda title: title == "open archive"
     save_title = lambda title: title.startswith("save ") and title.endswith(" as")
@@ -242,7 +247,8 @@ def run(application, output, source):
 
             press("ctrl+shift+s")
             wait("the native Save As chooser", lambda: chooser(save_title))
-            press("Escape")
+            mark("05-save-as-before-cancel")
+            activate(lambda: chooser(save_title), {"cancel"}, navigation="shift+Tab")
             cancelled = wait("archive focus and staged edit after cancelling Save As", lambda: (
                 state(ARCHIVE, staged=True) if not row(NOTES) and not chooser(save_title) else None
             ))
@@ -250,7 +256,7 @@ def run(application, output, source):
             assert fixture.read_bytes() == original and not target.exists()
             press("ctrl+shift+s")
             wait("the native Save As chooser on retry", lambda: chooser(save_title))
-            mark("05-system-save-as")
+            mark("05-system-save-as-retry")
             activate(lambda: chooser(save_title), {"save"})
             saved = wait("the saved copy open and focused", lambda: target.is_file() and state(target.name))
             assert saved["surface"] == opened["surface"]
