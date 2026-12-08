@@ -460,26 +460,48 @@ public static class ArchiveMenuDesktop
         bitmap.Save(file, ImageFormat.Png);
     }
 
-    static string DarkTextMask(Bitmap capture, Rectangle area)
+    static string PrivacyTextMask(Bitmap capture, Rectangle area, bool light = false)
     {
-        // Match dark text strokes across the runner's changing background gradient.
+        // Match glyphs across the runner's changing background gradient.
         var mask = new byte[area.Width * area.Height];
         for (int y = 0; y < area.Height; y++)
             for (int x = 0; x < area.Width; x++)
-                mask[y * area.Width + x] = capture.GetPixel(area.X + x, area.Y + y).G <= 76
-                    ? (byte)0 : (byte)255;
+            {
+                var green = capture.GetPixel(area.X + x, area.Y + y).G;
+                var text = light ? green > 150 : green <= 76;
+                mask[y * area.Width + x] = text ? (byte)0 : (byte)255;
+            }
         return Convert.ToHexString(SHA256.HashData(mask)).ToLowerInvariant();
     }
 
-    public static bool IsRunnerPrivacyStart(string screenshot)
+    public static int[] ReadHostedPrivacySwitches(string screenshot, bool finalPage)
     {
         using var bitmap = new Bitmap(screenshot);
-        return bitmap.Width == 1024 && bitmap.Height == 768
-            && DarkTextMask(bitmap, new Rectangle(545, 107, 370, 55))
-                == "379e0c40b5a5cad3223b9db322ed537ca7e070f11476697889b76e297e6c13fb"
-            && DarkTextMask(bitmap, new Rectangle(545, 506, 110, 21))
-                == "065844659aafe3d71be19fa12a99883d1167dbc0e03f53f2b858fdf2d8877093"
-            && bitmap.GetPixel(814, 645).ToArgb() == Color.FromArgb(0, 103, 192).ToArgb();
+        var button = finalPage
+            ? "bd4d6af05e48000cd90d2a602d44e548b0f6f9149d64a504b68b04f31c82ce22"
+            : "443a258e4297db9ad5bd1e460769a0560bb32a605bfa5d5d0e8996ff31545782";
+        if (bitmap.Width != 1024 || bitmap.Height != 768
+            || PrivacyTextMask(bitmap, new Rectangle(545, 107, 370, 55))
+                != "379e0c40b5a5cad3223b9db322ed537ca7e070f11476697889b76e297e6c13fb"
+            || PrivacyTextMask(bitmap, new Rectangle(832, 646, 73, 22), light: true) != button)
+            throw new InvalidOperationException("The hosted Windows privacy page or its action changed.");
+
+        var switches = new System.Collections.Generic.List<int>();
+        // The text around a switch can reflow after a setting changes. Match
+        // both the track and its Yes/No label before trusting its current row.
+        for (int y = 250; y < 625; y++)
+        {
+            bool on = bitmap.GetPixel(555, y).ToArgb() == Color.FromArgb(0, 120, 215).ToArgb()
+                && bitmap.GetPixel(582, y).ToArgb() == Color.White.ToArgb();
+            bool off = bitmap.GetPixel(560, y).G <= 76 && bitmap.GetPixel(574, y).G >= 180;
+            if (!on && !off) continue;
+            var label = PrivacyTextMask(bitmap, new Rectangle(599, y - 8, 30, 17));
+            if (on && label == "529f8f6ad65958b53f60dce54b30ab056f012d95452c6f4f243cbc1e039cb4f1")
+                switches.Add(y);
+            else if (off && label == "cb6f76ab83fdf4c60603e7fcb63f613f40c014fb69930858f6427eb6b9e5b673")
+                switches.Add(-y);
+        }
+        return switches.ToArray();
     }
 
     public static void CaptureSettledPopup(IntPtr hwnd, int pid, Rectangle item, string file)
@@ -624,36 +646,71 @@ function Dismiss-HostedRunnerSetup {
     return $observation
 }
 
-function Inspect-HostedPrivacyNext {
+function Get-HostedPrivacyFrame([IntPtr]$Window, [string]$Setup) {
+    if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $Window -or [ArcForgeCaptureDesktop]::Foreground() -ine $Setup) {
+        throw 'The verified Windows setup window lost the foreground.'
+    }
+    $frame = [ArchiveMenuDesktop]::Frame($Window)
+    if ($frame.Width -ne 1024 -or $frame.Height -ne 768) {
+        throw 'The verified Windows setup window changed size.'
+    }
+    return $frame
+}
+
+function Disable-HostedPrivacyOptions([IntPtr]$Window, [string]$Setup, [int]$Count, [bool]$FinalPage, $PageReport) {
+    $previousEnabled = $null
+    for ($index = 0; $index -le $Count; $index++) {
+        $frame = Get-HostedPrivacyFrame $Window $Setup
+        # The final button mask includes the focused blue background. Reproduce
+        # the same hover as after Next. Keep the pointer off Next on page one.
+        if ($FinalPage) {
+            [ArchiveMenuDesktop]::Move($Window, ($frame.Left + 867), ($frame.Top + 657))
+        } else {
+            [ArchiveMenuDesktop]::Move($Window, ($frame.Left + 513), ($frame.Top + 80))
+        }
+        $scene = "runner-privacy-$($PageReport.name)-$index"
+        Capture-Window $Window $scene
+        $positions = @([ArchiveMenuDesktop]::ReadHostedPrivacySwitches((Join-Path $Output "$scene.png"), $FinalPage))
+        $enabled = @($positions | Where-Object { $_ -gt 0 })
+        $PageReport.observed += ,$positions
+        if ($positions.Count -ne $Count -or ($null -ne $previousEnabled -and $enabled.Count -ne ($previousEnabled - 1))) {
+            throw 'The known privacy switches did not change from Yes to No one at a time.'
+        }
+        if ($enabled.Count -eq 0) { return }
+        $previousEnabled = $enabled.Count
+        $frame = Get-HostedPrivacyFrame $Window $Setup
+        [ArchiveMenuDesktop]::ClickWorkspace($Window, ($frame.Left + 572), ($frame.Top + $enabled[-1]), $false)
+        Start-Sleep -Milliseconds 350
+    }
+    throw 'Some optional privacy settings were still on.'
+}
+
+function Complete-HostedPrivacySetup($Observation) {
     $setup = 'Windows.UI.Core.CoreWindow / WWAHost / Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
     $window = [ArchiveMenuDesktop]::GetForegroundWindow()
-    $observation = [ordered]@{ before = [ArcForgeCaptureDesktop]::Foreground(); outcome = 'setup-not-foreground' }
-    if ($window -eq [IntPtr]::Zero -or $observation.before -ine $setup -or
-        [ArchiveMenuDesktop]::GetForegroundWindow() -ne $window) {
-        return $observation
-    }
-    $start = Join-Path $Output 'runner-setup-before-next.png'
-    Capture-Window $window 'runner-setup-before-next'
-    if (-not [ArchiveMenuDesktop]::IsRunnerPrivacyStart($start)) {
-        $observation.outcome = 'different-privacy-page'
-        return $observation
-    }
+    $Observation.before = [ArcForgeCaptureDesktop]::Foreground()
+    if ($Observation.before -ine $setup) { return }
 
-    # Inspect the following setup page. Next is navigation and does not
-    # accept the offered privacy settings.
-    $frame = [ArchiveMenuDesktop]::Frame($window)
-    if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $window -or [ArcForgeCaptureDesktop]::Foreground() -ine $setup) {
-        $observation.outcome = 'setup-lost-foreground-before-next'
-        return $observation
-    }
+    # This branch runs only on a disposable GitHub-hosted Windows desktop.
+    # Require exactly the observed groups of three and two known switches and
+    # a visible No for every optional setting before choosing Accept.
+    $Observation.outcome = 'checking-first-page'
+    $Observation.first = [ordered]@{ name = 'first'; observed = @() }
+    Disable-HostedPrivacyOptions $window $setup 3 $false $Observation.first
+    $frame = Get-HostedPrivacyFrame $window $setup
     [ArchiveMenuDesktop]::ClickWorkspace($window, ($frame.Left + 867), ($frame.Top + 657), $false)
     Start-Sleep -Seconds 2
-    $observation.after = [ArcForgeCaptureDesktop]::Foreground()
-    if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $window -and $observation.after -ieq $setup) {
-        Capture-Window $window 'runner-setup-after-next'
+
+    $Observation.outcome = 'checking-final-page'
+    $Observation.final = [ordered]@{ name = 'final'; observed = @() }
+    Disable-HostedPrivacyOptions $window $setup 2 $true $Observation.final
+    $frame = Get-HostedPrivacyFrame $window $setup
+    [ArchiveMenuDesktop]::ClickWorkspace($window, ($frame.Left + 867), ($frame.Top + 657), $false)
+    $Observation.outcome = 'all-optional-settings-off-accepted'
+    $Observation.after = Wait-For 'Windows to leave the verified privacy setup' {
+        $active = [ArcForgeCaptureDesktop]::Foreground()
+        if ($active -and $active -ine $setup) { return $active }
     }
-    $observation.outcome = 'next-invoked'
-    return $observation
 }
 
 function Click-Visible([IntPtr]$Window, $Control, [switch]$Secondary) {
@@ -759,7 +816,8 @@ try {
     if ($ExpectedDesktop -ceq 'Default') {
         $report.stage = 'check runner setup'
         $report.runner_setup = Dismiss-HostedRunnerSetup
-        $report.runner_setup_next = Inspect-HostedPrivacyNext
+        $report.runner_privacy = [ordered]@{ outcome = 'setup-not-foreground' }
+        Complete-HostedPrivacySetup $report.runner_privacy
         $report.stage = 'launch'
     }
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
