@@ -961,6 +961,76 @@ fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
     assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
 }
 
+/// Move the change time of the file at `path` without touching its bytes,
+/// as Launch Services does when it records that it opened the file.
+#[cfg(unix)]
+fn touch_status(path: &Path) {
+    // The change time has the clock's resolution: leave it time to move.
+    std::thread::sleep(Duration::from_millis(20));
+    let permissions = fs::metadata(path).unwrap().permissions();
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+/// macOS stamps a file it hands to an application with the date it was
+/// last opened, an extended attribute, which moves the change time while
+/// ArcForge may already be reading the file. The open starts again from
+/// the file as it is then.
+#[cfg(unix)]
+#[test]
+fn a_file_whose_status_changes_while_it_opens_is_read_again() {
+    let folder = Folder::new();
+    let path = folder.write("opened.zip", &zip(&[("a.txt", b"first")]));
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&attempts);
+    super::nested::after_selected_open_for_tests(Some(Box::new(move |opened: &Path| {
+        if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+            touch_status(opened);
+        }
+    })));
+    let opened = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    );
+    super::nested::after_selected_open_for_tests(None);
+    let snapshot = opened.unwrap();
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(snapshot.entries.len(), 1);
+    // The snapshot is the file as it is now.
+    let current = crate::archive::revalidate_archive(
+        &snapshot,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(current.metadata_revision, snapshot.metadata_revision);
+}
+
+/// A file that changes on every reading is not opened: the last attempt
+/// fails as a single one would.
+#[cfg(unix)]
+#[test]
+fn a_file_that_keeps_changing_while_it_opens_fails_with_source_changed() {
+    let folder = Folder::new();
+    let path = folder.write("changing.zip", &zip(&[("a.txt", b"first")]));
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&attempts);
+    super::nested::after_selected_open_for_tests(Some(Box::new(move |opened: &Path| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        touch_status(opened);
+    })));
+    let opened = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    );
+    super::nested::after_selected_open_for_tests(None);
+    assert_eq!(opened.unwrap_err(), ArchiveError::SourceChanged);
+    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+}
+
 // Spools.
 
 /// A failure while finishing a copy removes it, and a process that exits on

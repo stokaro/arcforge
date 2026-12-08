@@ -525,7 +525,9 @@ fn swapped_repeated_and_cut_files_are_named() {
 
 /// A file of the set replaced while the set is open fails the next read
 /// with `SourceChanged`: a copy with the same bytes and time renamed over
-/// it, during the open and after it, before Test and Extract.
+/// it after the open, before Test and Extract. Replaced during the open,
+/// the set is read again as it is then; replaced during every reading, the
+/// open fails.
 #[test]
 fn a_file_replaced_during_the_open_or_a_read_fails_with_source_changed() {
     let folder = sets();
@@ -564,34 +566,44 @@ fn a_file_replaced_during_the_open_or_a_read_fails_with_source_changed() {
         Err(ArchiveError::SourceChanged)
     );
 
-    // Replaced once the provider starts reading the set.
-    let replaced = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let sink = {
-        let replaced = std::sync::Arc::clone(&replaced);
-        let folder = folder.directory.clone();
-        OpenProgressSink::new(move |_| {
-            if !replaced.swap(true, Ordering::SeqCst) {
-                let path = folder.join("Field.zip");
-                let copy = folder.join("copy during the open");
-                fs::copy(&path, &copy).unwrap();
-                fs::rename(&copy, &path).unwrap();
-            }
-        })
-    };
-    let opened = open_archive_with_progress(
-        &folder.directory.join("Field.z01"),
-        &FilenamePolicy::default(),
-        &ArchiveLimits::default(),
-        &CancellationToken::new(),
-        None,
-        &sink,
-    );
-    assert!(replaced.load(Ordering::SeqCst));
-    assert!(
-        matches!(opened, Err(ArchiveError::SourceChanged)),
-        "{:?}",
-        opened.map(|snapshot| snapshot.entries.len())
-    );
+    // Replaced once the provider starts reading the set, and then on every
+    // progress report of the open.
+    for every_reading in [false, true] {
+        let replaced = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sink = {
+            let replaced = std::sync::Arc::clone(&replaced);
+            let folder = folder.directory.clone();
+            // Every report, so each reading sees the change.
+            OpenProgressSink::every_report(move |_| {
+                if replaced.fetch_add(1, Ordering::SeqCst) == 0 || every_reading {
+                    let path = folder.join("Field.zip");
+                    let copy = folder.join("copy during the open");
+                    fs::copy(&path, &copy).unwrap();
+                    fs::rename(&copy, &path).unwrap();
+                }
+            })
+        };
+        let opened = open_archive_with_progress(
+            &folder.directory.join("Field.z01"),
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+            None,
+            &sink,
+        );
+        assert!(replaced.load(Ordering::SeqCst) > 0);
+        if every_reading {
+            assert!(
+                matches!(opened, Err(ArchiveError::SourceChanged)),
+                "{:?}",
+                opened.map(|snapshot| snapshot.entries.len())
+            );
+        } else {
+            // Read again from the copy now in place, which has the same
+            // entries.
+            assert_eq!(opened.unwrap().entries.len(), snapshot.entries.len());
+        }
+    }
 }
 
 /// Reopening a set, as the desktop's Reopen does, reads it again from the

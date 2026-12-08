@@ -172,8 +172,18 @@ impl SourceLocation {
     }
 }
 
+/// How many times opening a selected file starts over when the file
+/// changes while it is read. A stamp includes the change time, which moves
+/// with the file's extended attributes too, and macOS records in one the
+/// date Launch Services opened a file for an application (Finder, the Dock
+/// or `open`), sometimes just as ArcForge reads it. The change happens
+/// once, so the next reading sees a still file. A file that keeps
+/// changing, such as one still being written, fails as before.
+const OPEN_ATTEMPTS: u32 = 3;
+
 /// Open the file the user selected, through detection, under the
-/// request's budget.
+/// request's budget. A file that changes while it is read is read again
+/// from the start, at most [`OPEN_ATTEMPTS`] times in all.
 pub(in crate::archive) fn open_host(
     registry: &ProviderRegistry,
     path: &Path,
@@ -193,14 +203,44 @@ pub(in crate::archive) fn open_host(
     // The snapshot counts everything the open read: detection, each
     // attempt, a private copy and, for a split, the readings tried.
     let before = request.budget.usage().read_bytes;
-    // A file named as a numbered part of a byte split may be one, or a
-    // file of its own that happens to have such a name.
-    let snapshot = match super::SplitName::parse(path) {
-        Some(split) => open_named_part(registry, path, &split, request)?,
-        None => open_file(registry, path, request)?,
+    let mut attempt = 1;
+    let snapshot = loop {
+        // A file named as a numbered part of a byte split may be one, or a
+        // file of its own that happens to have such a name.
+        let opened = match super::SplitName::parse(path) {
+            Some(split) => open_named_part(registry, path, &split, request),
+            None => open_file(registry, path, request),
+        };
+        match opened {
+            // Nothing of a failed attempt is kept, so the file is read
+            // again as it is now, under the same budget.
+            Err(ArchiveError::SourceChanged) if attempt < OPEN_ATTEMPTS => {
+                request.budget.check()?;
+                attempt += 1;
+            }
+            opened => break opened?,
+        }
     };
     let read = request.budget.usage().read_bytes.saturating_sub(before);
     Ok(snapshot.with_opened_read(read))
+}
+
+#[cfg(test)]
+type SelectedOpenHook = Box<dyn FnMut(&Path)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs on this thread once the selected file is open and stamped, in
+    /// tests: what it changes changes while the open reads the file.
+    static TEST_AFTER_SELECTED_OPEN: std::cell::RefCell<Option<SelectedOpenHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `hook` each time an open on this thread has opened and stamped the
+/// selected file, until it is replaced.
+#[cfg(test)]
+pub(in crate::archive) fn after_selected_open_for_tests(hook: Option<SelectedOpenHook>) {
+    TEST_AFTER_SELECTED_OPEN.with(|cell| *cell.borrow_mut() = hook);
 }
 
 /// Open the selected file itself, through detection. A file of a split
@@ -212,6 +252,12 @@ fn open_file(
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let host = HostFile::open_selected(path)?;
     let path = host.path().to_owned();
+    #[cfg(test)]
+    TEST_AFTER_SELECTED_OPEN.with(|cell| {
+        if let Some(hook) = cell.borrow_mut().as_mut() {
+            hook(&path);
+        }
+    });
     let name = file_name(&path);
     let source: Arc<dyn ReadSource> = Arc::new(host);
     // A split ZIP's `name.z02` may start with any bytes, even another
