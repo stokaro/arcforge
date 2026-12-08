@@ -141,6 +141,33 @@ fn a_system_request_waits_while_open_is_unavailable_and_the_newest_wins() {
 }
 
 #[test]
+fn a_file_the_user_opens_replaces_a_waiting_system_request() {
+    let fixture = Fixture::new(b"unused.txt");
+    let from_finder = archive_named(&fixture, "from finder.zip");
+    let chosen = archive_named(&fixture, "chosen in the panel.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    // The Open panel is up, so the request waits.
+    let (picker, answer) = controlled_picker(workspace.generation, &context);
+    workspace.native_picker = Some(picker);
+    workspace.open_files_from_system(vec![from_finder], &context);
+    frame(&mut workspace, &context);
+    assert_eq!(open_path(&workspace), None);
+
+    // The user's choice comes later than the request and wins.
+    answer.send(Some(chosen.clone())).unwrap();
+    workspace.poll_native_picker(&context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(chosen.clone()));
+    for _ in 0..3 {
+        frame(&mut workspace, &context);
+        finish_job(&mut workspace);
+    }
+    assert_eq!(open_path(&workspace), Some(chosen));
+    assert!(workspace.system_open.is_none());
+}
+
+#[test]
 fn of_several_files_the_first_opens_and_the_others_are_named_once_it_has() {
     let fixture = Fixture::new(b"unused.txt");
     let first = archive_named(&fixture, "first.zip");

@@ -3815,6 +3815,10 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        // A file the user opens (the Open panel, a drop, Open by Path, Open
+        // Recent) is a later choice than a request still waiting. A system
+        // request reaches this point after it has been taken.
+        self.system_open = None;
         self.request_transition(Transition::Open(path), context);
     }
 

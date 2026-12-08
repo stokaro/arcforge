@@ -5,9 +5,9 @@
 //! chosen in the Open panel: staged edits are asked about first, and a
 //! failure is reported as Open reports it. While Open is unavailable (a job,
 //! an alert or a sheet, an Open panel, a password prompt), the request
-//! waits, and the newest request replaces one that is still waiting. Of
-//! several files, the first opens, and the others are named in the window's
-//! message line once it has.
+//! waits, and the newest request replaces one that is still waiting, as
+//! does a file the user opens meanwhile. Of several files, the first opens,
+//! and the others are named in the window's message line once it has.
 
 use std::path::{Path, PathBuf};
 
