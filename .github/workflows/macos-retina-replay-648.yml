@@ -1,0 +1,121 @@
+name: Replay the corrected Retina pane input for PR 648
+
+on:
+  push:
+    branches: [probe/macos-retina-replay-648]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 16
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      PRODUCT_SOURCE: 67cb3452b1c3d403114e1237bd6083eb9934a45a
+      ARCFORGE_PROBE_SOURCE: 67cb3452b1c3d403114e1237bd6083eb9934a45a
+      ARCFORGE_PROBE_OBSERVER: deferred
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos-appearance-candidate
+          path: ${{ runner.temp }}/package
+          github-token: ${{ github.token }}
+          run-id: 48032399631
+      - name: Verify the exact physical-replay package and fixture
+        run: |
+          out="$RUNNER_TEMP/retina-replay"
+          archive="arcforge-0.1.0-dev-$TARGET"
+          mkdir "$out"
+          (
+            cd "$RUNNER_TEMP/package"
+            shasum -c "$archive.zip.sha256"
+            ditto -x -k "$archive.zip" .
+          )
+          bundle="$RUNNER_TEMP/package/$archive"
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$bundle/BUILD-INFO.json"
+          cp "$bundle/BUILD-INFO.json" "$out/"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$bundle/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+          python3 scripts/generate_pane_motion_fixture_648.py "$out/Pane Motion.zip"
+          printf 'ce206d76c295d274f92f509b61ce68f9ea0987650a9b51f35f7f61603aded586  %s\n' "$out/Pane Motion.zip" > "$out/fixture.sha256"
+          shasum -a 256 -c "$out/fixture.sha256"
+      - name: Compile the Retina observers and isolated display tools
+        run: |
+          clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
+          swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"
+          swiftc -O -parse-as-library scripts/probe_macos_retina_toggle_648.swift -o "$RUNNER_TEMP/observe-toggle"
+          swiftc -O -parse-as-library scripts/probe_macos_retina_drag_648.swift -o "$RUNNER_TEMP/observe-drag"
+      - name: Replay both dividers and both motion preferences on a virtual Retina display
+        run: |
+          out="$RUNNER_TEMP/retina-replay"
+          control="$RUNNER_TEMP/reduce-motion"
+          original=$("$control" read)
+          printf 'initial=%s\n' "$original" > "$out/preferences.txt"
+          "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
+          screen_pid=$!
+          # shellcheck disable=SC2329
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if ! "$control" "$original" || [[ "$("$control" read)" != "$original" ]]; then
+              echo 'Could not restore the initial Reduce Motion preference.' >&2
+              status=1
+            else
+              printf 'restored=%s\n' "$original" >> "$out/preferences.txt"
+            fi
+            kill "$screen_pid" 2>/dev/null || true
+            wait "$screen_pid" 2>/dev/null || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          for _ in {1..120}; do
+            if [[ -s "$out/display.json" ]]; then break; fi
+            kill -0 "$screen_pid" 2>/dev/null || { cat "$out/display.log"; exit 1; }
+            sleep 0.1
+          done
+          jq -e '.active == true' "$out/display.json"
+          ARCFORGE_PROBE_DISPLAY_ID=$(jq -er '.display_id' "$out/display.json")
+          export ARCFORGE_PROBE_DISPLAY_ID
+          status=0
+          for reduced in true false; do
+            if ! "$control" "$reduced" || [[ "$("$control" read)" != "$reduced" ]]; then
+              status=1
+              continue
+            fi
+            printf 'effective=%s\n' "$reduced" >> "$out/preferences.txt"
+            case_dir="$out/reduce-motion-$reduced"
+            mkdir -p "$case_dir/drag/settings"
+            cat > "$case_dir/drag/settings/settings.json" <<'JSON'
+          {"appearance":"light","window":{"width":994,"height":676},"favorites_visible":true,"inspector_visible":true,"pane_sizes":{"favorites":220,"inspector":360}}
+          JSON
+            "$RUNNER_TEMP/observe-toggle" "$ARCFORGE_PROBE_APP" "$case_dir/toggle" "$reduced" 2>&1 | tee "$case_dir/toggle.log" || status=1
+            "$RUNNER_TEMP/observe-drag" "$ARCFORGE_PROBE_APP" "$case_dir/drag" "$out/Pane Motion.zip" 2>&1 | tee "$case_dir/drag.log" || status=1
+            jq -e --arg source "$PRODUCT_SOURCE" --argjson reduced "$reduced" \
+              '.sourceCommit == $source and .scale == 2 and .reduceMotion == $reduced and (.issues | length == 0) and
+              (.transitions | length == 4 and [.[].opened] == [false, true, false, true])' "$case_dir/toggle/motion.json" || status=1
+            jq -e --arg source "$PRODUCT_SOURCE" --argjson reduced "$reduced" \
+              '.appSource == $source and .backingScale == 2 and .reduceMotion == $reduced and .observerDroppedSamples == 0 and
+              ([.input[].pane] | unique == ["files", "inspector"])' "$case_dir/drag/motion.json" || status=1
+          done
+          shasum -a 256 -c "$out/fixture.sha256" || status=1
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: hosted-retina-replay-648
+          path: |
+            ${{ runner.temp }}/retina-replay/**/*.json
+            ${{ runner.temp }}/retina-replay/**/*.png
+            ${{ runner.temp }}/retina-replay/**/*.log
+            ${{ runner.temp }}/retina-replay/*.txt
+          if-no-files-found: warn
+          retention-days: 14
