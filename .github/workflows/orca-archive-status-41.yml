@@ -5,6 +5,7 @@ on:
     branches: [probe/orca-archive-status-41]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
