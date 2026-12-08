@@ -1,0 +1,68 @@
+{
+  "source_commit": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "desktop": "KDE",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "status": "passed",
+  "steps": {
+    "file_menu": {
+      "command": "Open archive",
+      "input": "Alt+F and Escape to inspect the menu, Ctrl+O to open"
+    },
+    "open_picker": {
+      "provider": "xdg-desktop-portal-kde",
+      "caption": "Open archive",
+      "role": "dialog"
+    },
+    "chooser_confirmations": [
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "Save",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      }
+    ],
+    "open_picker_button": "Open",
+    "preview_clipboard_bytes": 36,
+    "preview_focus_and_selection_restored": true,
+    "save_picker": {
+      "provider": "xdg-desktop-portal-kde",
+      "caption": "Save ZIP As",
+      "role": "dialog"
+    },
+    "cancel_preserved_edit_and_source": true,
+    "save_picker_button": "Save",
+    "saved_verified_entry_bytes": 36,
+    "query": "notes",
+    "filtered_rows": [
+      "Notes.txt"
+    ],
+    "restored_rows": [
+      "Guide.txt",
+      "Notes.txt"
+    ],
+    "source_unchanged": true
+  },
+  "frames": [
+    "01-file-menu"
+  ],
+  "last_stage": "01-file-menu",
+  "last_text": "\u2014\u2014 \u00ab\u00a9 @ - f arcforge vax ' fil edit view go help new archive. ctrl+n extract\u00bb fa] it} bb view~ q rit gb inspector open archive. open by path. ee aan n anne prev id file deta' s appea' vere. drop an archive rere to open open archive. new archive.. zip write limits. macos metadata in archives.. pace, arcforge 0.1.0-dev 15:20 ~ spec 2026 oo"
+}

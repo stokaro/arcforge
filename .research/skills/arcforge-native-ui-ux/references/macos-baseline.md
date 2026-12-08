@@ -48,6 +48,11 @@ Archive Info replaced the old preview, and keyboard navigation opened a
 Preview with the new bytes. Escape returned focus to the archive after both
 Preview sessions. [Native frames and results](../../../../screenshots/archive-open-scroll/README.md#macos-retina-with-a-selected-file)
 
+The same path passed in Light and Dark with the packaged AppKit Settings
+appearance correction. The Cancel and successful replacement checks measured
+the same row positions as the earlier replay.
+[Retina follow-up](../../../../screenshots/archive-open-scroll/README.md#retina-replay-after-the-appkit-appearance-fix)
+
 ## Packaged toolbar and workspace Settings persistence
 
 On the `34d194ba` ARM64 package, native AppKit customization and workspace
@@ -57,6 +62,10 @@ default set and Icons Only after another relaunch, and Folders First until
 Reset. Cancel retained the saved preference. Confirming Reset kept settings
 owned by newer versions, returned focus, and preserved the ZIP bytes.
 [Composed frames and replay reports](../../../../screenshots/toolbar-settings/README.md#relaunch-and-workspace-settings-on-the-desktop-parity-package)
+
+The follow-up 2× replay confirmed that the Settings panel and its Reset sheet
+use Dark when the archive does. After Reset, both follow the system again.
+[Settings appearance replay](../../../../screenshots/toolbar-settings/README.md#settings-and-reset-follow-the-archive-window)
 
 ## Limits of this evidence
 

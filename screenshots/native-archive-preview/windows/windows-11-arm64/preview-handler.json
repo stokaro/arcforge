@@ -1,0 +1,2391 @@
+{
+  "status": "captured",
+  "started": "2026-12-08T17:16:23.7578319Z",
+  "errors": [],
+  "notes": [],
+  "os": {
+    "productName": "Windows 10 Enterprise",
+    "displayVersion": "25H2",
+    "build": "26200.9974",
+    "installationType": "Client",
+    "architecture": "Arm64",
+    "processArchitecture": "Arm64",
+    "runnerImage": "win11-vs2026-arm64 20261127.230.1"
+  },
+  "dll": {
+    "path": "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\release\\arcforge_preview.dll",
+    "machine": "ARM64",
+    "bytes": 10938368,
+    "sha256": "c7c93e5dfd8249d4de7a1daefac47b7c9a2888a511be3200bf40aeb4573b1284"
+  },
+  "target": "aarch64-pc-windows-msvc",
+  "workArea": {
+    "Left": 0,
+    "Top": 0,
+    "Right": 1024,
+    "Bottom": 720
+  },
+  "visibleWindowsAtStart": [
+    "Shell_TrayWnd |  | explorer | 0,720,1024x48",
+    "ConsoleWindowClass | C:\\Windows\\system32\\wsl.exe | wsl | 31,78,993x519",
+    "ConsoleWindowClass | C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent | hosted-compute-agent | 31,156,993x519",
+    "Shell_OOBEProxy | Microsoft account | explorer | 0,0,1024x768",
+    "#32770 | System Properties | SystemPropertiesPerformance | 311,319,420x192",
+    "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+    "EdgeUiInputTopWndClass |  | explorer | 15,0,1009x4",
+    "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+    "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+    "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+    "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+    "Progman | Program Manager | explorer | 0,0,1024x768"
+  ],
+  "fixtures": [
+    {
+      "name": "Damaged.zip",
+      "bytes": 963
+    },
+    {
+      "name": "Empty.zip",
+      "bytes": 22
+    },
+    {
+      "name": "Encrypted.zip",
+      "bytes": 243
+    },
+    {
+      "name": "Field Notes.rar",
+      "bytes": 2272
+    },
+    {
+      "name": "Locked Headers.rar",
+      "bytes": 1806
+    },
+    {
+      "name": "Many Entries.zip",
+      "bytes": 6300022
+    },
+    {
+      "name": "Not an Archive.7z",
+      "bytes": 42
+    },
+    {
+      "name": "Over the Copy Limit.tar",
+      "bytes": 268435457
+    },
+    {
+      "name": "Solid.7z",
+      "bytes": 256
+    },
+    {
+      "name": "Too Many Entries.zip",
+      "bytes": 12601358
+    },
+    {
+      "name": "Vacation Photos.tar",
+      "bytes": 10240
+    },
+    {
+      "name": "Vacation Photos.tar.gz",
+      "bytes": 285
+    },
+    {
+      "name": "Vacation Photos.zip",
+      "bytes": 963
+    }
+  ],
+  "registry": {
+    "before": {
+      "class": null,
+      "previewHandlersValue": null,
+      "associations": {},
+      "foreignAssociations": {}
+    },
+    "registered": {
+      "class": {
+        "default": "ArcForge archive preview",
+        "DisplayName": "ArcForge archive preview",
+        "AppID": "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}",
+        "InprocServer32": "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\release\\arcforge_preview.dll",
+        "ThreadingModel": "Apartment"
+      },
+      "previewHandlersValue": "ArcForge archive preview",
+      "associations": {
+        ".7z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".br": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".bz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".bz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".gz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".lz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".lzma": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".rar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".taz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tb2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tbz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tbz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tgz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".txz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tzst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".xz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zip": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zstd": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+      },
+      "foreignAssociations": {}
+    },
+    "registeredAgain": {
+      "class": {
+        "default": "ArcForge archive preview",
+        "DisplayName": "ArcForge archive preview",
+        "AppID": "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}",
+        "InprocServer32": "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\release\\arcforge_preview.dll",
+        "ThreadingModel": "Apartment"
+      },
+      "previewHandlersValue": "ArcForge archive preview",
+      "associations": {
+        ".7z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".br": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".bz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".bz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".gz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".lz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".lzma": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".rar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".taz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tb2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tbz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tbz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tgz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".txz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".tzst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".xz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zip": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zstd": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+        ".zz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+      },
+      "foreignAssociations": {}
+    },
+    "unregistered": {
+      "class": null,
+      "previewHandlersValue": null,
+      "associations": {},
+      "foreignAssociations": {}
+    },
+    "unregisteredAgain": {
+      "class": null,
+      "previewHandlersValue": null,
+      "associations": {},
+      "foreignAssociations": {}
+    }
+  },
+  "regsvr32": {
+    "register": 0,
+    "registerAgain": 0,
+    "unregister": 0,
+    "unregisterAgain": 0
+  },
+  "inProcess": {
+    "Vacation Photos.zip": {
+      "doPreview": "S_OK",
+      "listVisible": true,
+      "rows": 3,
+      "names": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "glyphs": [
+        0,
+        1,
+        0
+      ],
+      "statusVisible": false,
+      "status": "",
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "readError": "",
+      "descendants": [
+        "60280 parent=501EE ArcForgeArchivePreview id=0 visible=True pid=11024 48,71,600x360",
+        "701EC parent=60280 SysListView32 id=100 visible=True pid=11024 48,71,600x331",
+        "501CC parent=701EC SysHeader32 id=0 visible=True pid=11024 48,71,600x24",
+        "400A0 parent=60280 Button id=101 visible=True pid=11024 521,408,119x17",
+        "50268 parent=60280 Static id=102 visible=True pid=11024 56,409,453x15",
+        "30212 parent=60280 Static id=104 visible=False pid=11024 48,71,0x0",
+        "200A8 parent=60280 Static id=103 visible=False pid=11024 48,71,0x0"
+      ],
+      "unload": "S_OK"
+    },
+    "Solid.7z": {
+      "doPreview": "S_OK",
+      "listVisible": true,
+      "rows": 4,
+      "names": [
+        "Docs",
+        "Empty",
+        "Blank.txt",
+        "README.txt"
+      ],
+      "glyphs": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "statusVisible": false,
+      "status": "",
+      "summary": "5 items, at least 60 bytes",
+      "readError": "",
+      "descendants": [
+        "70280 parent=601EE ArcForgeArchivePreview id=0 visible=True pid=11024 48,71,600x360",
+        "300A8 parent=70280 SysListView32 id=100 visible=True pid=11024 48,71,600x331",
+        "40212 parent=300A8 SysHeader32 id=0 visible=True pid=11024 48,71,600x24",
+        "500A0 parent=70280 Button id=101 visible=True pid=11024 521,408,119x17",
+        "801EC parent=70280 Static id=102 visible=True pid=11024 56,409,453x15",
+        "601CC parent=70280 Static id=104 visible=False pid=11024 48,71,0x0",
+        "801E4 parent=70280 Static id=103 visible=False pid=11024 48,71,0x0"
+      ],
+      "unload": "S_OK"
+    }
+  },
+  "userSessionsBefore": null,
+  "lookup": {
+    ".zip": {
+      "progId": "CompressedFolder",
+      "userChoice": "CompressedFolder",
+      "extensionKey": null,
+      "progIdKey": null,
+      "userChoiceKey": null,
+      "systemFileAssociationsUser": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+      "systemFileAssociationsMachine": null
+    },
+    ".7z": {
+      "progId": "ArchiveFolder",
+      "userChoice": null,
+      "extensionKey": null,
+      "progIdKey": null,
+      "userChoiceKey": null,
+      "systemFileAssociationsUser": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+      "systemFileAssociationsMachine": null
+    },
+    ".rar": {
+      "progId": "ArchiveFolder",
+      "userChoice": null,
+      "extensionKey": null,
+      "progIdKey": null,
+      "userChoiceKey": null,
+      "systemFileAssociationsUser": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+      "systemFileAssociationsMachine": null
+    },
+    ".tar": {
+      "progId": "ArchiveFolder",
+      "userChoice": null,
+      "extensionKey": null,
+      "progIdKey": null,
+      "userChoiceKey": null,
+      "systemFileAssociationsUser": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+      "systemFileAssociationsMachine": null
+    },
+    ".gz": {
+      "progId": "ArchiveFolder",
+      "userChoice": null,
+      "extensionKey": null,
+      "progIdKey": null,
+      "userChoiceKey": null,
+      "systemFileAssociationsUser": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+      "systemFileAssociationsMachine": null
+    }
+  },
+  "detailsContainerBefore": null,
+  "hideFileExtBefore": 1,
+  "extensionsShownBefore": false,
+  "hideFileExt": 0,
+  "explorer": {
+    "frame": "0x700A0",
+    "class": "CabinetWClass",
+    "title": "ArcForge Preview Check - File Explorer",
+    "process": {
+      "id": 5856,
+      "path": "C:\\Windows\\explorer.exe",
+      "machine": "ARM64",
+      "integrity": "high",
+      "moduleCount": 195,
+      "matchingModules": []
+    },
+    "foreground": true
+  },
+  "frameDescendantsAfterFirstSelection": [
+    "102DE parent=700A0 TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=5856 311,16,689x35",
+    "102EE parent=700A0 InputNonClientPointerSource id=0 visible=True pid=5856 24,16,0x0",
+    "30162 parent=700A0 ShellTabWindowClass id=0 visible=True pid=5856 24,152,976x544",
+    "201C8 parent=30162 DUIViewWndClassName id=0 visible=True pid=5856 24,152,976x544",
+    "5003E parent=201C8 DirectUIHWND id=0 visible=True pid=5856 24,152,976x544",
+    "30166 parent=5003E CtrlNotifySink id=0 visible=True pid=5856 26,152,154x520",
+    "2014A parent=30166 NamespaceTreeControl id=0 visible=True pid=5856 26,152,154x520",
+    "3003A parent=2014A Static id=0 visible=False pid=5856 26,152,0x0",
+    "40040 parent=2014A SysTreeView32 id=100 visible=True pid=5856 26,152,154x520",
+    "30012 parent=5003E CtrlNotifySink id=0 visible=False pid=5856 196,164,0x0",
+    "3001E parent=30012 Button id=0 visible=False pid=5856 196,164,0x0",
+    "702A0 parent=5003E CtrlNotifySink id=0 visible=False pid=5856 196,164,0x0",
+    "202A4 parent=702A0 Button id=0 visible=False pid=5856 196,164,0x0",
+    "202A8 parent=5003E CtrlNotifySink id=0 visible=True pid=5856 726,152,274x520",
+    "302B2 parent=202A8 Shell Preview Extension Host id=0 visible=True pid=5856 726,152,274x520",
+    "10308 parent=302B2 Shell Preview Extension Host Previewer id=0 visible=True pid=2128 726,152,274x520",
+    "30310 parent=10308 ArcForgeArchivePreview id=0 visible=True pid=2128 726,152,274x520",
+    "10322 parent=30310 SysListView32 id=100 visible=True pid=2128 726,152,274x472",
+    "10324 parent=10322 SysHeader32 id=0 visible=True pid=2128 726,152,274x24",
+    "10330 parent=30310 Button id=101 visible=True pid=2128 734,649,119x17",
+    "10332 parent=30310 Static id=102 visible=True pid=2128 734,630,258x15",
+    "10334 parent=30310 Static id=104 visible=False pid=2128 726,152,0x0",
+    "10336 parent=30310 Static id=103 visible=False pid=2128 726,152,0x0",
+    "200EE parent=5003E CtrlNotifySink id=0 visible=True pid=5856 184,152,539x520",
+    "C0260 parent=200EE SHELLDLL_DefView id=0 visible=True pid=5856 184,152,539x520",
+    "20264 parent=C0260 DirectUIHWND id=0 visible=True pid=5856 184,152,539x520",
+    "20254 parent=20264 CtrlNotifySink id=0 visible=True pid=5856 184,655,539x17",
+    "20210 parent=20254 ScrollBar id=0 visible=True pid=5856 184,655,539x17",
+    "201DC parent=20264 CtrlNotifySink id=0 visible=False pid=5856 184,152,0x0",
+    "4005E parent=201DC ScrollBar id=0 visible=False pid=5856 184,152,0x0",
+    "201BE parent=30162 msctls_statusbar32 id=40961 visible=False pid=5856 24,129,0x23",
+    "102EA parent=700A0 Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=5856 24,18,976x134",
+    "102E8 parent=102EA InputSiteWindowClass id=0 visible=False pid=5856 24,18,0x0"
+  ],
+  "firstPreview": {
+    "settled": true,
+    "state": {
+      "window": "0x30310",
+      "visible": true,
+      "bounds": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "dpi": 96,
+      "dpiAwareness": "per-monitor v2",
+      "listVisible": true,
+      "rows": 3,
+      "focused": 0,
+      "columns": 3,
+      "names": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "glyphs": [
+        0,
+        1,
+        0
+      ],
+      "statusVisible": false,
+      "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        130,
+        106,
+        38
+      ],
+      "listClientWidth": 274,
+      "summaryVisible": true,
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "summaryRect": [
+        734,
+        630,
+        992,
+        645
+      ],
+      "hiddenRect": [
+        734,
+        649,
+        853,
+        666
+      ],
+      "hiddenVisible": true,
+      "hiddenChecked": false,
+      "readError": ""
+    }
+  },
+  "firstCapture": {
+    "file": "01-first-selection.png",
+    "pane": "01-first-selection-pane.png",
+    "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+  },
+  "prevhost": {
+    "id": 2128,
+    "path": "C:\\Windows\\System32\\prevhost.exe",
+    "machine": "ARM64",
+    "integrity": "low",
+    "moduleCount": 48,
+    "matchingModules": [
+      "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\release\\arcforge_preview.dll"
+    ]
+  },
+  "view": {
+    "class": "ArcForgeArchivePreview",
+    "dpi": 96,
+    "dpiAwareness": "per-monitor v2"
+  },
+  "lowFolderDuringCopies": "\\preview-sessions\\",
+  "scenes": {
+    "zip-read-in-place": {
+      "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x30310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 3,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          130,
+          106,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 4,
+      "widestCells": [
+        92,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "02-zip-read-in-place.png",
+        "pane": "02-zip-read-in-place-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "tar-copy": {
+      "file": "Vacation Photos.tar",
+      "selection": [
+        "Vacation Photos.tar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x40310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 3,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          131,
+          105,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "6 items, 16 bytes, 2 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 4,
+      "widestCells": [
+        91,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "03-tar-copy.png",
+        "pane": "03-tar-copy-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "tar-gz-copy": {
+      "file": "Vacation Photos.tar.gz",
+      "selection": [
+        "Vacation Photos.tar.gz"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x50310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 3,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          131,
+          105,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "6 items, at least 16 bytes, 2 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 4,
+      "widestCells": [
+        91,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "04-tar-gz-copy.png",
+        "pane": "04-tar-gz-copy-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "7z-copy": {
+      "file": "Solid.7z",
+      "selection": [
+        "Solid.7z"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x60310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 4,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Docs",
+          "Empty",
+          "Blank.txt",
+          "README.txt"
+        ],
+        "glyphs": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          143,
+          93,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "5 items, at least 60 bytes",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 2,
+      "widestCells": [
+        0,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "05-7z-copy.png",
+        "pane": "05-7z-copy-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Docs",
+        "Empty",
+        "Blank.txt",
+        "README.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "rar-copy": {
+      "file": "Field Notes.rar",
+      "selection": [
+        "Field Notes.rar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x70310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 1,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Field Notes"
+        ],
+        "glyphs": [
+          1
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          118,
+          118,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "7 items, 2.24 KB",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 1,
+      "widestCells": [
+        104,
+        0
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "06-rar-copy.png",
+        "pane": "06-rar-copy-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Field Notes"
+      ],
+      "rowPitch": -1.0
+    },
+    "tar-over-copy-limit": {
+      "file": "Over the Copy Limit.tar",
+      "selection": [
+        "Over the Copy Limit.tar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x80310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": false,
+        "rows": 0,
+        "focused": -1,
+        "columns": 3,
+        "names": [],
+        "glyphs": [],
+        "statusVisible": true,
+        "status": "This archive is too large to preview\n\nExplorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes). Open it in ArcForge to browse it.",
+        "title": "This archive is too large to preview",
+        "body": "Explorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes). Open it in ArcForge to browse it.",
+        "columnWidths": [
+          126,
+          93,
+          38
+        ],
+        "listClientWidth": 257,
+        "summaryVisible": false,
+        "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenVisible": false,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "capture": {
+        "file": "07-tar-over-copy-limit.png",
+        "pane": "07-tar-over-copy-limit-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    },
+    "rar-password": {
+      "file": "Locked Headers.rar",
+      "selection": [
+        "Locked Headers.rar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x90310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": false,
+        "rows": 0,
+        "focused": -1,
+        "columns": 3,
+        "names": [],
+        "glyphs": [],
+        "statusVisible": true,
+        "status": "This archive is protected by a password\n\nThe preview doesn't ask for passwords. Open the file in ArcForge to enter one.",
+        "title": "This archive is protected by a password",
+        "body": "The preview doesn't ask for passwords. Open the file in ArcForge to enter one.",
+        "columnWidths": [
+          126,
+          93,
+          38
+        ],
+        "listClientWidth": 257,
+        "summaryVisible": false,
+        "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenVisible": false,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "capture": {
+        "file": "08-rar-password.png",
+        "pane": "08-rar-password-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    },
+    "zip-encrypted-entry": {
+      "file": "Encrypted.zip",
+      "selection": [
+        "Encrypted.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xA0310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 2,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Contract.pdf",
+          "Notes.txt"
+        ],
+        "glyphs": [
+          0,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          130,
+          106,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "2 items, 27 bytes, 1 encrypted",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 4,
+      "widestCells": [
+        92,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "09-zip-encrypted-entry.png",
+        "pane": "09-zip-encrypted-entry-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Contract.pdf",
+        "Notes.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "empty": {
+      "file": "Empty.zip",
+      "selection": [
+        "Empty.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xB0310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": false,
+        "rows": 0,
+        "focused": -1,
+        "columns": 3,
+        "names": [],
+        "glyphs": [],
+        "statusVisible": true,
+        "status": "This archive is empty",
+        "title": "This archive is empty",
+        "body": "",
+        "columnWidths": [
+          126,
+          93,
+          38
+        ],
+        "listClientWidth": 257,
+        "summaryVisible": true,
+        "summary": "0 items, 0 bytes",
+        "summaryRect": [
+          734,
+          651,
+          992,
+          666
+        ],
+        "hiddenRect": [
+          992,
+          658,
+          992,
+          658
+        ],
+        "hiddenVisible": false,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "capture": {
+        "file": "10-empty.png",
+        "pane": "10-empty-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    },
+    "damaged": {
+      "file": "Damaged.zip",
+      "selection": [
+        "Damaged.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xC0310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": false,
+        "rows": 0,
+        "focused": -1,
+        "columns": 3,
+        "names": [],
+        "glyphs": [],
+        "statusVisible": true,
+        "status": "This archive is damaged and can't be read\n\nInvalid archive: invalid Zip archive: No CDFH found.",
+        "title": "This archive is damaged and can't be read",
+        "body": "Invalid archive: invalid Zip archive: No CDFH found.",
+        "columnWidths": [
+          126,
+          93,
+          38
+        ],
+        "listClientWidth": 257,
+        "summaryVisible": false,
+        "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenVisible": false,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "capture": {
+        "file": "11-damaged.png",
+        "pane": "11-damaged-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    },
+    "not-an-archive": {
+      "file": "Not an Archive.7z",
+      "selection": [
+        "Not an Archive.7z"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xD0310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": false,
+        "rows": 0,
+        "focused": -1,
+        "columns": 3,
+        "names": [],
+        "glyphs": [],
+        "statusVisible": true,
+        "status": "ArcForge can't preview this file\n\nUnsupported archive operation: no registered provider recognized this archive.",
+        "title": "ArcForge can't preview this file",
+        "body": "Unsupported archive operation: no registered provider recognized this archive.",
+        "columnWidths": [
+          126,
+          93,
+          38
+        ],
+        "listClientWidth": 257,
+        "summaryVisible": false,
+        "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenVisible": false,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "capture": {
+        "file": "12-not-an-archive.png",
+        "pane": "12-not-an-archive-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    },
+    "too-many-entries": {
+      "file": "Too Many Entries.zip",
+      "selection": [
+        "Too Many Entries.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xE0310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": false,
+        "rows": 0,
+        "focused": -1,
+        "columns": 3,
+        "names": [],
+        "glyphs": [],
+        "statusVisible": true,
+        "status": "This archive is too large to preview\n\nIt has more entries or data than a preview reads. Open it in ArcForge to browse it.",
+        "title": "This archive is too large to preview",
+        "body": "It has more entries or data than a preview reads. Open it in ArcForge to browse it.",
+        "columnWidths": [
+          126,
+          93,
+          38
+        ],
+        "listClientWidth": 257,
+        "summaryVisible": false,
+        "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenVisible": false,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "capture": {
+        "file": "13-too-many-entries.png",
+        "pane": "13-too-many-entries-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    },
+    "many-entries": {
+      "file": "Many Entries.zip",
+      "selection": [
+        "Many Entries.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xF0310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 10,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Folder 00",
+          "Folder 01",
+          "Folder 02",
+          "Folder 03",
+          "Folder 04",
+          "Folder 05",
+          "Folder 06",
+          "Folder 07",
+          "Folder 08",
+          "Folder 09"
+        ],
+        "glyphs": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          143,
+          93,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "50,010 items, 0 bytes",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 0,
+      "widestCells": [
+        0,
+        0
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "14-many-entries.png",
+        "pane": "14-many-entries-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Folder 00",
+        "Folder 01",
+        "Folder 02",
+        "Folder 03",
+        "Folder 04",
+        "Folder 05",
+        "Folder 06",
+        "Folder 07",
+        "Folder 08",
+        "Folder 09"
+      ],
+      "rowPitch": 28.0
+    },
+    "keyboard-start": {
+      "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x100310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 3,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          130,
+          106,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 4,
+      "widestCells": [
+        92,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "15-keyboard-start.png",
+        "pane": "15-keyboard-start-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "dark": {
+      "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x140310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 3,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          130,
+          106,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 4,
+      "widestCells": [
+        92,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "21-dark.png",
+        "pane": "21-dark-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "high-contrast": {
+      "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x160310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 3,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          130,
+          106,
+          38
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 4,
+      "widestCells": [
+        92,
+        23
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "22-high-contrast.png",
+        "pane": "22-high-contrast-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "empty",
+        "Trip Photos",
+        "Readme.txt"
+      ],
+      "rowPitch": 28.0
+    },
+    "changed-while-copying": {
+      "file": "Changing.tar",
+      "selection": [
+        "Changing.tar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x180310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 12,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Version 2 - part 01.bin",
+          "Version 2 - part 02.bin",
+          "Version 2 - part 03.bin",
+          "Version 2 - part 04.bin",
+          "Version 2 - part 05.bin",
+          "Version 2 - part 06.bin",
+          "Version 2 - part 07.bin",
+          "Version 2 - part 08.bin",
+          "Version 2 - part 09.bin",
+          "Version 2 - part 10.bin",
+          "Version 2 - part 11.bin",
+          "Version 2 - part 12.bin"
+        ],
+        "glyphs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          105,
+          105,
+          64
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "12 items, 120 MB",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 24,
+      "widestCells": [
+        91,
+        50
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "23-changed-while-copying.png",
+        "pane": "23-changed-while-copying-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Version 2 - part 01.bin",
+        "Version 2 - part 02.bin",
+        "Version 2 - part 03.bin",
+        "Version 2 - part 04.bin",
+        "Version 2 - part 05.bin",
+        "Version 2 - part 06.bin",
+        "Version 2 - part 07.bin",
+        "Version 2 - part 08.bin",
+        "Version 2 - part 09.bin",
+        "Version 2 - part 10.bin",
+        "Version 2 - part 11.bin",
+        "Version 2 - part 12.bin"
+      ],
+      "rowPitch": 28.0
+    },
+    "changed-file-again": {
+      "file": "Changing.tar",
+      "selection": [
+        "Changing.tar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0x1A0310",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 12,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Version 2 - part 01.bin",
+          "Version 2 - part 02.bin",
+          "Version 2 - part 03.bin",
+          "Version 2 - part 04.bin",
+          "Version 2 - part 05.bin",
+          "Version 2 - part 06.bin",
+          "Version 2 - part 07.bin",
+          "Version 2 - part 08.bin",
+          "Version 2 - part 09.bin",
+          "Version 2 - part 10.bin",
+          "Version 2 - part 11.bin",
+          "Version 2 - part 12.bin"
+        ],
+        "glyphs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          105,
+          105,
+          64
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "12 items, 120 MB",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 24,
+      "widestCells": [
+        91,
+        50
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "24-changed-file-again.png",
+        "pane": "24-changed-file-again-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Version 2 - part 01.bin",
+        "Version 2 - part 02.bin",
+        "Version 2 - part 03.bin",
+        "Version 2 - part 04.bin",
+        "Version 2 - part 05.bin",
+        "Version 2 - part 06.bin",
+        "Version 2 - part 07.bin",
+        "Version 2 - part 08.bin",
+        "Version 2 - part 09.bin",
+        "Version 2 - part 10.bin",
+        "Version 2 - part 11.bin",
+        "Version 2 - part 12.bin"
+      ],
+      "rowPitch": 28.0
+    },
+    "changed-with-writer-open": {
+      "file": "Changing.tar",
+      "selection": [
+        "Changing.tar"
+      ],
+      "settled": false,
+      "preview": null,
+      "capture": {
+        "file": "25-changed-with-writer-open-no-preview.png",
+        "pane": null,
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "frameDescendants": [
+        "102DE parent=700A0 TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=5856 311,16,689x35",
+        "102EE parent=700A0 InputNonClientPointerSource id=0 visible=True pid=5856 24,16,0x0",
+        "30162 parent=700A0 ShellTabWindowClass id=0 visible=True pid=5856 24,152,976x544",
+        "201C8 parent=30162 DUIViewWndClassName id=0 visible=True pid=5856 24,152,976x544",
+        "5003E parent=201C8 DirectUIHWND id=0 visible=True pid=5856 24,152,976x544",
+        "30166 parent=5003E CtrlNotifySink id=0 visible=True pid=5856 26,152,154x520",
+        "2014A parent=30166 NamespaceTreeControl id=0 visible=True pid=5856 26,152,154x520",
+        "3003A parent=2014A Static id=0 visible=False pid=5856 26,152,0x0",
+        "40040 parent=2014A SysTreeView32 id=100 visible=True pid=5856 26,152,154x520",
+        "30012 parent=5003E CtrlNotifySink id=0 visible=False pid=5856 196,164,0x0",
+        "3001E parent=30012 Button id=0 visible=False pid=5856 196,164,0x0",
+        "702A0 parent=5003E CtrlNotifySink id=0 visible=False pid=5856 196,164,0x0",
+        "202A4 parent=702A0 Button id=0 visible=False pid=5856 196,164,0x0",
+        "202A8 parent=5003E CtrlNotifySink id=0 visible=True pid=5856 726,152,274x520",
+        "302B2 parent=202A8 Shell Preview Extension Host id=0 visible=True pid=5856 726,152,274x520",
+        "10308 parent=302B2 Shell Preview Extension Host Previewer id=0 visible=False pid=2128 726,152,274x520",
+        "200EE parent=5003E CtrlNotifySink id=0 visible=True pid=5856 184,152,539x520",
+        "C0260 parent=200EE SHELLDLL_DefView id=0 visible=True pid=5856 184,152,539x520",
+        "20264 parent=C0260 DirectUIHWND id=0 visible=True pid=5856 184,152,539x520",
+        "303CE parent=20264 CtrlNotifySink id=0 visible=True pid=5856 184,655,539x17",
+        "203B8 parent=303CE ScrollBar id=0 visible=True pid=5856 184,655,539x17",
+        "203BA parent=20264 CtrlNotifySink id=0 visible=False pid=5856 184,152,0x0",
+        "203BC parent=203BA ScrollBar id=0 visible=False pid=5856 184,152,0x0",
+        "201BE parent=30162 msctls_statusbar32 id=40961 visible=False pid=5856 24,129,0x23",
+        "102EA parent=700A0 Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=5856 24,18,976x134",
+        "102E8 parent=102EA InputSiteWindowClass id=0 visible=False pid=5856 24,18,0x0"
+      ]
+    }
+  },
+  "rowPitch": {
+    "useCompactMode": null,
+    "explorer": 28.0,
+    "preview": 28.0,
+    "messageFont": {
+      "dpi": 96,
+      "face": "Segoe UI",
+      "logfontHeight": -12,
+      "textHeight": 15,
+      "ascent": 12,
+      "descent": 3
+    }
+  },
+  "keyboard": {
+    "steps": [
+      {
+        "step": "Home",
+        "rows": 3,
+        "focused": 0,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "step": "Down moves to Trip Photos",
+        "rows": 3,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "step": "Right expands Trip Photos",
+        "rows": 5,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Right moves to the first child",
+        "rows": 5,
+        "focused": 2,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Left returns to the parent",
+        "rows": 5,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Left collapses",
+        "rows": 3,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "step": "Multiply expands everything below",
+        "rows": 7,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "readme.txt",
+          "readme.txt",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          2,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Enter collapses",
+        "rows": 3,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      }
+    ],
+    "input": "WM_KEYDOWN posted to the list (no foreground focus)",
+    "foreground": "0x10202",
+    "focus": "0x1021E",
+    "expanded": {
+      "window": "0x100310",
+      "visible": true,
+      "bounds": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "dpi": 96,
+      "dpiAwareness": "per-monitor v2",
+      "listVisible": true,
+      "rows": 7,
+      "focused": 1,
+      "columns": 3,
+      "names": [
+        "empty",
+        "Trip Photos",
+        "Beach",
+        "readme.txt",
+        "readme.txt",
+        "café.txt",
+        "Readme.txt"
+      ],
+      "glyphs": [
+        0,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "statusVisible": false,
+      "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        130,
+        106,
+        38
+      ],
+      "listClientWidth": 274,
+      "summaryVisible": true,
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "summaryRect": [
+        734,
+        630,
+        992,
+        645
+      ],
+      "hiddenRect": [
+        734,
+        649,
+        853,
+        666
+      ],
+      "hiddenVisible": true,
+      "hiddenChecked": false,
+      "readError": ""
+    },
+    "cellsMeasured": 10,
+    "widestCells": [
+      92,
+      23
+    ],
+    "cutCells": [],
+    "capture": {
+      "file": "16-keyboard-expanded.png",
+      "pane": "16-keyboard-expanded-pane.png",
+      "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+    }
+  },
+  "hiddenItems": {
+    "before": {
+      "rows": 7,
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "checked": false
+    },
+    "method": "UI Automation Toggle",
+    "toggleState": "On",
+    "after": {
+      "rows": 9,
+      "summary": "11 items, 43 bytes",
+      "checked": true,
+      "names": [
+        ".private",
+        "__MACOSX",
+        "empty",
+        "Trip Photos",
+        "Beach",
+        "readme.txt",
+        "readme.txt",
+        "café.txt",
+        "Readme.txt"
+      ]
+    },
+    "cellsMeasured": 10,
+    "widestCells": [
+      92,
+      23
+    ],
+    "cutCells": [],
+    "capture": {
+      "file": "17-hidden-items-shown.png",
+      "pane": "17-hidden-items-shown-pane.png",
+      "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+    },
+    "restored": {
+      "rows": 7,
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "checked": false
+    }
+  },
+  "resize": [
+    {
+      "frame": [
+        900,
+        560
+      ],
+      "pane": [
+        634,
+        152,
+        274,
+        392
+      ],
+      "rows": 7,
+      "capture": {
+        "file": "18-resized-900x560.png",
+        "pane": "18-resized-900x560-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    },
+    {
+      "frame": [
+        992,
+        688
+      ],
+      "pane": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "rows": 7,
+      "capture": {
+        "file": "19-resized-992x688.png",
+        "pane": "19-resized-992x688-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      }
+    }
+  ],
+  "rapidSelection": {
+    "selections": 37,
+    "milliseconds": 4243,
+    "final": {
+      "window": "0x120310",
+      "visible": true,
+      "bounds": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "dpi": 96,
+      "dpiAwareness": "per-monitor v2",
+      "listVisible": true,
+      "rows": 1,
+      "focused": 0,
+      "columns": 3,
+      "names": [
+        "Field Notes"
+      ],
+      "glyphs": [
+        1
+      ],
+      "statusVisible": false,
+      "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        118,
+        118,
+        38
+      ],
+      "listClientWidth": 274,
+      "summaryVisible": true,
+      "summary": "7 items, 2.24 KB",
+      "summaryRect": [
+        734,
+        650,
+        861,
+        665
+      ],
+      "hiddenRect": [
+        873,
+        649,
+        992,
+        666
+      ],
+      "hiddenVisible": true,
+      "hiddenChecked": false,
+      "readError": ""
+    },
+    "matchesSingleSelection": true,
+    "prevhostSameProcess": true,
+    "capture": {
+      "file": "20-after-quick-selection.png",
+      "pane": "20-after-quick-selection-pane.png",
+      "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+    }
+  },
+  "dark": {
+    "appsUseLightThemeBefore": 1
+  },
+  "highContrast": {
+    "before": false,
+    "on": true,
+    "after": false
+  },
+  "changedFile": {
+    "file": "Changing.tar",
+    "bytes": 125836288,
+    "copyFolderBefore": "\\preview-sessions\\",
+    "copyBytesBeforeWriting": 31916032,
+    "copyReachedThreshold": true,
+    "viewBeforeWriting": "0x170310",
+    "modifiedBefore": "2026-12-08T17:17:23.0582084Z",
+    "write": {
+      "firstError": "The process cannot access the file 'D:\\a\\_temp\\ArcForge Preview Check\\Changing.tar' because it is being used by another process.",
+      "writeMilliseconds": 161,
+      "openedAfterMilliseconds": 24,
+      "written": true,
+      "attempts": 2
+    },
+    "overwritten": true,
+    "modifiedAfter": "2026-12-08T17:17:25.4422035Z",
+    "copyBytesAfterWriting": -1,
+    "viewAfterWriting": null,
+    "explorerText": [],
+    "final": {
+      "window": "0x180310",
+      "visible": true,
+      "bounds": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "dpi": 96,
+      "dpiAwareness": "per-monitor v2",
+      "listVisible": true,
+      "rows": 12,
+      "focused": 0,
+      "columns": 3,
+      "names": [
+        "Version 2 - part 01.bin",
+        "Version 2 - part 02.bin",
+        "Version 2 - part 03.bin",
+        "Version 2 - part 04.bin",
+        "Version 2 - part 05.bin",
+        "Version 2 - part 06.bin",
+        "Version 2 - part 07.bin",
+        "Version 2 - part 08.bin",
+        "Version 2 - part 09.bin",
+        "Version 2 - part 10.bin",
+        "Version 2 - part 11.bin",
+        "Version 2 - part 12.bin"
+      ],
+      "glyphs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "statusVisible": false,
+      "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        105,
+        105,
+        64
+      ],
+      "listClientWidth": 274,
+      "summaryVisible": true,
+      "summary": "12 items, 120 MB",
+      "summaryRect": [
+        734,
+        650,
+        861,
+        665
+      ],
+      "hiddenRect": [
+        873,
+        649,
+        992,
+        666
+      ],
+      "hiddenVisible": true,
+      "hiddenChecked": false,
+      "readError": ""
+    },
+    "shown": "version 2",
+    "copyFolderAfter": "\\preview-sessions\\",
+    "copyFolderEmptied": true,
+    "again": "version 2",
+    "writerOpen": {
+      "copyBytesBeforeWriting": -1,
+      "copyReachedThreshold": false,
+      "explorerText": [
+        "This file can't be previewed."
+      ],
+      "final": null,
+      "shown": "Explorer: This file can't be previewed.",
+      "written": false,
+      "copyFolderEmptied": true
+    },
+    "inProcess": {
+      "captures": [
+        "26-changed-in-process.png",
+        "27-changed-in-process-again.png"
+      ],
+      "changed": {
+        "copyBytesBeforeWriting": 31653888,
+        "copyReachedThreshold": true,
+        "viewSettledAt": 1813,
+        "write": {
+          "modifiedBefore": "2026-12-08T17:18:13.2224272Z",
+          "startedAt": 359,
+          "modifiedAfterFirstMiB": "2026-12-08T17:18:14.2066001Z",
+          "endedAt": 1350,
+          "modifiedAfterWriting": "2026-12-08T17:18:14.5385427Z",
+          "closedAt": 1350,
+          "modifiedAfterClose": "2026-12-08T17:18:14.5385427Z"
+        },
+        "listVisible": false,
+        "rows": 0,
+        "names": [],
+        "statusVisible": true,
+        "title": "The file changed while it was being read",
+        "body": "Select it again to see its current contents.",
+        "readError": "",
+        "capture": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image",
+        "copyFolderEmptied": true
+      },
+      "again": {
+        "viewSettledAt": 1069,
+        "listVisible": true,
+        "rows": 12,
+        "names": [
+          "Version 2 - part 01.bin",
+          "Version 2 - part 02.bin",
+          "Version 2 - part 03.bin",
+          "Version 2 - part 04.bin",
+          "Version 2 - part 05.bin",
+          "Version 2 - part 06.bin",
+          "Version 2 - part 07.bin",
+          "Version 2 - part 08.bin",
+          "Version 2 - part 09.bin",
+          "Version 2 - part 10.bin",
+          "Version 2 - part 11.bin",
+          "Version 2 - part 12.bin"
+        ],
+        "statusVisible": false,
+        "title": "",
+        "body": "",
+        "readError": "",
+        "capture": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image",
+        "copyFolderEmptied": true
+      },
+      "shown": "message: The file changed while it was being read"
+    },
+    "removed": true
+  },
+  "prevhostAtEnd": {
+    "id": 2128,
+    "path": "C:\\Windows\\System32\\prevhost.exe",
+    "machine": "ARM64",
+    "integrity": "low",
+    "moduleCount": 50,
+    "matchingModules": [
+      "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\release\\arcforge_preview.dll"
+    ]
+  },
+  "lowFolderAtEnd": "\\preview-sessions\\",
+  "userSessionsAtEnd": null,
+  "userSessionsUnchanged": true,
+  "crashEvents": [],
+  "finished": "2026-12-08T17:18:18.8890606Z"
+}
