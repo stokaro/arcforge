@@ -2061,10 +2061,11 @@ try {
         if ($open.shown -eq 'both versions') {
             $Report.errors.Add('changed-with-writer-open: the outline mixes both versions.')
         }
-        if ($open.write -and $open.shown -eq 'version 1') {
+        $open.written = $open.Contains('write')
+        if ($open.written -and $open.shown -eq 'version 1') {
             $Report.errors.Add('changed-with-writer-open: the file was overwritten during the copy, yet the pane still lists version 1.')
         }
-        if (-not $open.write -and $open.shown -in 'version 2', 'other rows') {
+        if (-not $open.written -and $open.shown -in 'version 2', 'other rows') {
             $Report.errors.Add("changed-with-writer-open: the file was not written, yet the pane shows $($open.shown).")
         }
         $deadline = (Get-Date).AddSeconds(5)
