@@ -465,6 +465,17 @@ original session preference in `finally`. The artifact includes the width
 traces, a frame during the live Inspector transition, and a frame with Files
 closed after each disabled phase.
 
+At 96 DPI, the ARM64 run from
+`81c1fb039b30a335d2b93e9a5d581f4ad379a98f` first observed Files reaching
+its 162-pixel endpoint after 189 ms, with a 94 ms maximum interval between
+samples. The unchanged replay observed the same endpoint after 159 ms
+and 153 ms with animations disabled, both within the 175 ms limit and
+with no intermediate width. All 12 transitions passed on the replay,
+and the original animation preference was restored. The timing checks
+were unchanged.
+[First report](https://github.com/stokaro/arcforge/actions/runs/48102630267/artifacts/16189023160)
+· [Same-source replay](https://github.com/stokaro/arcforge/actions/runs/48102630267/artifacts/16196598526)
+
 ### New Archive
 
 Scenes 55–60 supply a synthetic input at the file picker callback and two
