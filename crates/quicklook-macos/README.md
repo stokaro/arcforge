@@ -187,11 +187,19 @@ provider's bundle ID.
 installs the app in `~/Applications`, registers it with LaunchServices and
 pluginkit, lists the preview providers of each declared type, writes one
 small archive of every format with the bundled CLI, records the content
-type macOS assigns it, opens it with `qlmanage -p` (and Finder's Quick
-Look with `--finder`), captures the screen, reads the state the extension
-logged, writes `report.json` and removes what it installed. A capture needs
-an unlocked console session; a refused capture is reported as unavailable,
-and the logged state is still checked.
+type macOS assigns it, opens it with `qlmanage -p`, captures the panel,
+reads the state the extension logged, writes `report.json` and removes
+what it installed. With `--automation` it also presses Space on each
+fixture in Finder and Escape to close the panel, and requires the
+expected state and the extension's "preview closed" line for each; it
+moves to the next file inside one qlmanage panel and counts the move only
+when the panel's title names that file. A qlmanage panel ends when the
+script terminates qlmanage, which often removes the extension without the
+close step, so there the close is recorded but not required. A capture
+needs an unlocked console session; a refused capture is reported as
+unavailable, and the logged state is still checked.
+`python3 -B -m unittest discover -s scripts -p
+test_check_macos_quicklook.py` tests its log and provider parsing.
 
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
 render_scenes -- <fixtures> <output>` draws the real controller into PNG

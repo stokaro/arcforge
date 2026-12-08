@@ -29,8 +29,16 @@ exit status is nonzero when the extension is not registered exactly once
 from the installed copy, a fixture was not served by ArcForge (the failure
 names any other enabled provider of its type, such as another archive
 app's extension), a fixture did not show its expected state, a log
-names another version, the outline did not take the keyboard focus, or
-the second preview of the reselect check did not show.
+names another version, the outline did not take the keyboard focus, the
+second preview of the reselect check did not show, or, with --automation,
+a Finder preview did not show its expected state or the extension did not
+log its close after Escape.
+
+The extension logs "preview closed" when Quick Look takes its view away.
+Finder does that when Escape closes the panel. The qlmanage panels here
+end when the script terminates qlmanage, and the system often removes the
+extension without that step, so a qlmanage scene records whether the
+close was logged but does not require it.
 
 `--fixtures-only DIR` writes the fixtures and stops, for
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
@@ -58,6 +66,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ID = "com.stokaro.arcforge.quicklook"
+EXTENSION_PROCESS = "arcforge-quicklook"
 APP_NAME = "ArcForge.app"
 APPEX = "Contents/PlugIns/ArcForgeQuickLook.appex"
 CLI = "Contents/MacOS/arcforge-cli"
@@ -309,7 +318,11 @@ def log_lines(since: str) -> list:
         "--predicate", f'eventMessage CONTAINS "{LOG_PREFIX}"',
         check=False, timeout=120,
     )
-    return [line for line in result.stdout.splitlines() if LOG_PREFIX in line]
+    # `log show` logs its own arguments, which contain the prefix too.
+    return [
+        line for line in result.stdout.splitlines()
+        if LOG_PREFIX in line and f" {EXTENSION_PROCESS}[" in line
+    ]
 
 
 def now_for_log() -> str:
@@ -347,6 +360,18 @@ def wait_for_shown(since: str, count: int, timeout: float) -> list:
         time.sleep(1)
 
 
+def wait_for_title(helper: Path | None, pid: int, name: str, timeout: float) -> dict:
+    """The window names of `pid` once one contains `name`, or the last
+    names seen when `timeout` seconds passed."""
+    deadline = time.monotonic() + min(timeout, 15)
+    while True:
+        names = window_names(helper, pid)
+        names["shows"] = any(name in title for title in names.get("names", []))
+        if names["shows"] or names.get("status") != "observed" or time.monotonic() >= deadline:
+            return names
+        time.sleep(0.5)
+
+
 def stop(process: subprocess.Popen) -> None:
     process.terminate()
     try:
@@ -370,8 +395,15 @@ def quick_look(paths: list, png: Path, helper: Path | None, options, keys: bool 
     try:
         lines = wait_for_shown(since, 1, options.timeout)
         if keys and shown_requests(lines):
+            # The key goes to the frontmost process, which a panel started
+            # from a script is not; bring qlmanage forward first.
             pressed = run(
-                "osascript", "-e", 'tell application "System Events" to key code 124',
+                "osascript",
+                "-e", "tell application \"System Events\"",
+                "-e", f"set frontmost of (first process whose unix id is {viewer.pid}) to true",
+                "-e", "delay 0.5",
+                "-e", "key code 124",
+                "-e", "end tell",
                 check=False, timeout=30,
             )
             result["next_key"] = (
@@ -379,7 +411,10 @@ def quick_look(paths: list, png: Path, helper: Path | None, options, keys: bool 
                 else {"status": "unavailable", "reason": pressed.stderr.strip()}
             )
             if pressed.returncode == 0:
-                wait_for_shown(since, 2, options.timeout)
+                # Quick Look prepares the next file before the panel moves
+                # to it, so a second log line does not show the move; the
+                # panel's title does.
+                result["titles"] = wait_for_title(helper, viewer.pid, paths[-1].name, options.timeout)
         # Let the outline draw before the capture.
         time.sleep(options.settle)
         result["capture"] = capture(png, helper, viewer.pid)
@@ -417,6 +452,8 @@ def finder_quick_look(path: Path, png: Path, options) -> dict:
         "capture": shot,
         "log": lines,
         "shown": shown_requests(lines),
+        # Escape closes Finder's panel the ordinary way.
+        "closed_logged": any("preview closed" in line for line in lines),
     }
 
 
@@ -515,11 +552,15 @@ def reselect(fixtures: Path, output: Path, helper: Path | None, options, version
     if options.automation:
         panel = quick_look([first, second], output / "reselect-3-next-in-panel.png", helper, options, keys=True)
         shown = shown_requests(panel["log"])
+        titles = panel.get("titles", {})
         result["in_panel"] = {
             "next_key": panel.get("next_key"),
             "shown": shown,
+            "titles": titles,
             "capture": panel["capture"],
-            "moved": [entry["state"] for entry in shown] == ["Complete", "Complete"],
+            # Moved only when the panel names the second file. Without a
+            # title to read the move stays unverified.
+            "moved": bool(titles.get("shows")) if titles.get("status") == "observed" else None,
         }
     return result
 
@@ -597,6 +638,11 @@ def check(options, source: Path, output: Path) -> dict:
                         blocked = scene["finder"]["reason"]
                 elif options.automation:
                     scene["finder"] = {"status": "unavailable", "reason": blocked}
+                finder = scene.get("finder", {})
+                if finder.get("status") in ("ran", "not-shown"):
+                    finder_shown = finder.get("shown") or []
+                    finder["matches_expected"] = bool(finder_shown) and finder_shown[-1]["state"] == expected
+                    finder["passed"] = finder["matches_expected"] and finder["closed_logged"]
                 evaluate(scene, scene["qlmanage"]["log"], expected, report["extension"]["version"])
                 # ArcForge served the file only if its own log shows it.
                 scene["competing_providers"] = competitors(report["extension"]["providers_by_type"], kind)
@@ -676,6 +722,10 @@ def main() -> int:
     versions = [scene["fixture"] for scene in report["scenes"] if not scene["version_matches"]]
     focus = [scene["fixture"] for scene in report["scenes"] if not scene["focus_ok"]]
     reselected = bool(report.get("reselect", {}).get("passed"))
+    finder_failed = [
+        scene["fixture"] for scene in report["scenes"]
+        if "passed" in scene.get("finder", {}) and not scene["finder"]["passed"]
+    ]
     print(json.dumps({
         "registered_once_from_installed_copy": registered,
         "sdk": report["extension"].get("sdk"),
@@ -685,13 +735,18 @@ def main() -> int:
         "other_version": versions,
         "focus_not_on_outline": focus,
         "reselect_passed": reselected,
+        "finder_not_shown_or_not_closed": finder_failed,
+        "finder_ran": sum(scene.get("finder", {}).get("status") == "ran" for scene in report["scenes"]),
+        "moved_in_panel": report.get("reselect", {}).get("in_panel", {}).get("moved"),
         "open_in_app": report.get("open_in_app", {}).get("status", "not-run"),
         "captures": sum(
             scene["qlmanage"]["capture"].get("status") == "captured" for scene in report["scenes"]
         ),
         "report": str(output / "report.json"),
     }))
-    passed = registered and reselected and not (not_served or unexpected or versions or focus)
+    passed = registered and reselected and not (
+        not_served or unexpected or versions or focus or finder_failed
+    )
     return 0 if passed else 1
 
 
