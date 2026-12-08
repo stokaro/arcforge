@@ -528,16 +528,9 @@ public static class ArcForgePreviewPane
         var frame = FrameBounds(window);
         int width = frame.Right - frame.Left, height = frame.Bottom - frame.Top;
         if (width <= 0 || height <= 0) throw new InvalidOperationException("The window has no frame to capture.");
-        if (GetForegroundWindow() == handle)
-        {
-            using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
-            {
-                using (var graphics = Graphics.FromImage(bitmap))
-                    graphics.CopyFromScreen(frame.Left, frame.Top, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
-                bitmap.Save(path, ImageFormat.Png);
-            }
-            return "screen: CopyFromScreen of the foreground Explorer window's DWM frame bounds";
-        }
+        // Always from DWM, never from the screen: on the Windows 11 ARM64
+        // runner a topmost setup window covers the screen even while
+        // Explorer is the foreground window.
         GetWindowRect(handle, out NativeRect outer);
         using (var bitmap = new Bitmap(outer.Right - outer.Left, outer.Bottom - outer.Top, PixelFormat.Format32bppArgb))
         {
