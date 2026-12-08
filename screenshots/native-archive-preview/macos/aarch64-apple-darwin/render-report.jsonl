@@ -31,5 +31,5 @@
 {"scene":"31-compress-stream.png","state":"Complete","rows":1,"summary":"1 item, size unknown","message":"","points":[760,480],"pixels":[1520,960],"dark":false}
 {"scene":"32-brotli-stream-dark.png","state":"Complete","rows":1,"summary":"1 item, size unknown","message":"","points":[760,480],"pixels":[1520,960],"dark":true}
 {"scene":"33-rar-first-volume-alone.png","state":"Unavailable(VolumesUnavailable)","rows":0,"summary":"","message":"Other Volumes Needed This archive continues in other volumes, which Quick Look can’t read. Open it in ArcForge to read all of its volumes.","points":[760,480],"pixels":[1520,960],"dark":false}
-{"scene":"34-date-column-wide.png","state":"Complete","rows":3,"summary":"7 items, 26 bytes, 4 hidden","message":"","points":[760,480],"pixels":[1520,960],"dark":false}
+{"scene":"34-date-column-wide.png","state":"Complete","rows":3,"summary":"7 items, 26 bytes, 4 hidden","message":"","points":[900,480],"pixels":[1800,960],"dark":false}
 {"scene":"35-date-column-narrow.png","state":"Complete","rows":3,"summary":"7 items, 26 bytes, 4 hidden","message":"","points":[760,480],"pixels":[1520,960],"dark":false}

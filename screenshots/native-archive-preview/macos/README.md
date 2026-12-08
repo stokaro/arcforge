@@ -134,6 +134,13 @@ built with the pinned Rust 1.100.1 toolchain and locked dependencies:
 The sandbox check ran `scripts/check_macos_quicklook.py` from the same
 commit.
 
+Frames 34 and 35 come from `a4018fc9`, packaged the same way (SHA-256
+`7cdb08d6d665430c0c4fb943813b50ae979de221b5702a241b7b61b8da6fd63d`, also
+accepted by `verify-package`). Its controller differs from `d2371dab` only
+in how columns resize. Rendered from it, the other frames are
+byte-identical, except for the recorded times in the fixtures the CLI
+writes for each run (frames 09 and 15 to 26).
+
 The host is a Mac with Apple silicon (arm64) and macOS 27.2.1 (26B131),
 reached over ssh. Its region formats dates as `2. 1. 2024` and groups
 digits with a space; the language is English.
@@ -235,11 +242,13 @@ each frame's state, rows, summary, message and size. These frames show no
 Quick Look panel, window chrome or shadow. Because the window is inactive,
 Show Hidden Items is drawn inactive. Where the outline scrolls (frame 13),
 the space of the legacy vertical scroller this Mac uses is left blank: the
-offscreen drawing does not draw the scroller. Frames 34 and 35 set the
-Date Modified column's width with `NSTableColumn` as a drag on its header
-divider does, so the style change goes through the outline's
-column-resize notification. Dates follow this Mac's region, so the medium
-style reads `2. 1. 2024 at 03:04`; the US English styles are in the
+offscreen drawing does not draw the scroller. Frames 34 and 35 drag the
+divider at Date Modified's right edge through the header view's own mouse
+tracking, with mouse events posted to the renderer's own event queue, so
+AppKit resizes the columns as it does for a person's drag and the date
+style follows through the column-resize notification. Dates follow this
+Mac's region, so the medium style reads `2. 1. 2024 at 03:04`; the US
+English styles are in the
 [crate README](../../../crates/quicklook-macos/README.md).
 
 | Frame | What to verify |
@@ -266,8 +275,27 @@ style reads `2. 1. 2024 at 03:04`; the US English styles are in the
 | [20 TAR](aarch64-apple-darwin/20-tar.png) to [26](aarch64-apple-darwin/26-tar-br.png) | TAR, then gzip, bzip2, XZ, Zstandard (dark), lzip and Brotli TARs, each "7 items, 6 KB, 1 hidden": a compressed TAR records every member's size, so the total is exact. Trip is expanded one level, recursively in 21 and 24 |
 | [27 gzip](aarch64-apple-darwin/27-gzip-stream.png) to [32](aarch64-apple-darwin/32-brotli-stream-dark.png) | Single streams: one Readme.txt row. gzip, Zstandard, LZMA, compress and Brotli say "size unknown"; XZ records "460 bytes". Frame 27 has all six columns at the default 760 points: Kind reads Plain Text Document in full |
 | [33 First volume alone](aarch64-apple-darwin/33-rar-first-volume-alone.png) | Other Volumes Needed, the advice to open the archive in ArcForge, and the enabled Open in ArcForge button: the state the sandbox gives a volume set |
-| [34 Date column wide](aarch64-apple-darwin/34-date-column-wide.png) | Date Modified resized to 240 points: the long style, "2 January 2024 at 03:04"; Name gives up the width |
-| [35 Date column narrow](aarch64-apple-darwin/35-date-column-narrow.png) | Date Modified resized to 125 points: the short style, "02.01.2024, 03:04", in full; the freed width stays to the right of Size |
+| [34 Date column wide](aarch64-apple-darwin/34-date-column-wide.png) | 900 × 480 points with all columns, the Date Modified divider dragged 70 points right: Date Modified is 240 points and shows the long style, "2 January 2024 at 03:04"; Kind, the last column, gives up the 70 points and truncates to "Plain Text…"; Name keeps its width and the columns end at the edge |
+| [35 Date column narrow](aarch64-apple-darwin/35-date-column-narrow.png) | The divider dragged 45 points left: Date Modified is 125 points and shows the short style, "02.01.2024, 03:04", in full; Size, the last column, takes the 45 points, so no gap opens after it |
+
+### Column widths after a drag
+
+Finder's list view gives a drag's difference to the last column. Its own
+window can only be inspected with Accessibility or Automation access, so
+the evidence is the list view that the open and save panels share with
+Finder, FinderKit's `FI_TListView`. A test program on the shared Mac above
+opened an open panel in its own process, in list view, with
+`-NSUseRemoteSavePanel NO` in its argument domain, and read the view:
+`NSOutlineView` with the first-column-only autoresizing style, Name as
+the outline column, and every column both autoresizable and resizable by
+the user. Dragging the Date Modified divider 60 points left made Kind,
+the last column, 60 points wider and left Name alone, so no gap opened.
+A panel resize went to Name. Setting the width directly left a gap until
+the next resize, which Name then took up. The extension used to make only
+Name autoresizable. With those masks, the same drag in a plain
+`NSOutlineView` left a gap that later panel resizes did not close, and
+widening a column made the outline scroll sideways. `55310710` adopts
+FinderKit's masks.
 
 Increase Contrast and larger text are not rendered. AppKit's high-contrast
 appearance names are for matching only: asked for one, it returns the
