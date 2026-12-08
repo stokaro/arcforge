@@ -1,0 +1,29 @@
+{
+  "status": "verified",
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "desktop": "GNOME",
+  "appearance": "light",
+  "display_scale": 2,
+  "architecture": "aarch64",
+  "pointer_target": {
+    "name": "Target",
+    "screen": [
+      1330,
+      544
+    ]
+  },
+  "observed_search_text": "Amber Bravo",
+  "paste_respected_text_focus": true,
+  "stale_paste_refused": true,
+  "cut_paths": [
+    "Amber",
+    "Bravo"
+  ],
+  "group_move_undo_redo": true,
+  "copy_paths": [
+    "Amber",
+    "Bravo"
+  ],
+  "group_copy_undo_redo": true,
+  "source_unchanged": true
+}

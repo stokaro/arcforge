@@ -177,3 +177,34 @@ Reproduce scenes 52–54 with `cargo xtask gui-capture --target
 x86_64-pc-windows-msvc` in an interactive Windows desktop session. The
 driver creates the ZIP and Agenda fixture, then exercises the native file
 picker, review, and staging callback. [#230](https://github.com/stokaro/arcforge/issues/230)
+
+## Reviewed replacement on GNOME and Plasma Wayland
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47913036233)
+ran clean packages from main `77c4f90f68252c473c5475193300f390337344fa`.
+**File > Add files…** opened the GTK FileChooser portal on GNOME and the KDE
+FileChooser portal on Plasma. The fixture already held a DOS-created
+`Agenda.txt`. The chosen disk copy had different content, a known UTC
+modification time, and read-only permissions. The owned Add and Replace
+review displayed one replacement, the disk timestamp, and the metadata
+policy. Escape returned to the original archive. Stage Changes, Undo, and
+Redo left the source ZIP byte-identical.
+
+Save As gave the edit a new destination. A native Save Copy confirmation
+appeared before the new ZIP existed. The copy reopened on the original
+Wayland surface with keyboard focus. A separate ZIP reader verified
+payloads, CRCs, the retained comment, the DOS read-only bit, the new UTC
+timestamp in both headers, and removal of the archived Unix ownership
+field from both headers. The two inputs remained unchanged.
+
+| Session | Review | Reopened copy | Reports and original artifact |
+| --- | --- | --- | --- |
+| GNOME Shell 46, Mutter 46.2, ARM64 at 200% | [Light](gnome-wayland-arm64/light-replacement-review.png) · [Dark](gnome-wayland-arm64/dark-replacement-review.png) | [Light](gnome-wayland-arm64/light-saved.png) | [Light](gnome-wayland-arm64/light-replay.json) · [Dark](gnome-wayland-arm64/dark-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47913036233/artifacts/16101938427) |
+| Plasma and KWin 6.6.7, x64 at 100% | [Light](plasma-wayland-x64/light-replacement-review.png) · [Dark](plasma-wayland-x64/dark-replacement-review.png) | [Light](plasma-wayland-x64/light-saved.png) | [Light](plasma-wayland-x64/light-replay.json) · [Dark](plasma-wayland-x64/dark-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47913036233/artifacts/16101227212) |
+
+The unmodified PNGs capture the native titlebar, shell, workspace, and
+dialog. GNOME used a 3000 × 1940 outer capture and Plasma used 1600 × 1000.
+The linked artifacts also include the Cancel, staged replacement, Save As,
+and Save Copy confirmation frames for both appearances. The replay covers
+the Add Files command and a file collision. Add Folder has its own picker
+and is tracked separately in the [capability matrix](../../.research/skills/arcforge-native-ui-ux/references/parity-matrix.md).

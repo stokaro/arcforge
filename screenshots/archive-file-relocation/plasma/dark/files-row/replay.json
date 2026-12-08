@@ -1,0 +1,42 @@
+{
+  "status": "verified",
+  "source_commit": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "desktop": "KDE",
+  "appearance": "dark",
+  "display_scale": 1,
+  "architecture": "x86_64",
+  "stage": "rename",
+  "initial_root_activation": {
+    "name": "Replay files",
+    "role": "list item",
+    "action": "click"
+  },
+  "last_pointer_position": {
+    "screen": [
+      334,
+      575
+    ],
+    "client": [
+      204.0,
+      447.0
+    ]
+  },
+  "last_files_target": {
+    "name": "Rename Source.zip",
+    "bounds": [
+      9,
+      338,
+      212,
+      32
+    ],
+    "pointer": [
+      245,
+      482
+    ]
+  },
+  "native_row_refresh_observed_new_archive": true,
+  "rename_picker": "xdg-desktop-portal-kde",
+  "cancel_preserved_path_and_focus": true,
+  "renamed_on_same_surface": true,
+  "archive_bytes_unchanged": true
+}

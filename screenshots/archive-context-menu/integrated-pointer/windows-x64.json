@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "source": "fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "input": "SetCursorPos, SendInput pointer buttons, and Win32 keyboard events",
+  "appearance": "light",
+  "archive": "ArchivePointer.zip",
+  "stage": "drag-and-check-original",
+  "steps": {
+    "native_menu_opened_on_release": true,
+    "target_preview_opened": true,
+    "clicked_row_replaced_selection": true,
+    "primary_click_after_escape": true,
+    "staged_path": "Docs/Alpha.txt",
+    "source_unchanged": true
+  },
+  "private_temporary_directory": true,
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    540
+  ],
+  "display_pixels": [
+    1024,
+    768
+  ]
+}

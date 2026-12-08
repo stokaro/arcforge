@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "source": "fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "appearance": "light",
+  "stages": [
+    {
+      "pixels": [
+        902,
+        621
+      ],
+      "name": "01-syntax",
+      "dpi": 96
+    },
+    {
+      "pixels": [
+        902,
+        621
+      ],
+      "name": "02-unsupported-file",
+      "dpi": 96
+    },
+    {
+      "pixels": [
+        902,
+        621
+      ],
+      "name": "03-hex",
+      "dpi": 96
+    }
+  ],
+  "controls": [
+    {
+      "uia_bounds": "211,184,451,24",
+      "control_type": "ControlType.DataItem",
+      "name": "Sample.go",
+      "is_enabled": true,
+      "is_offscreen": false
+    },
+    {
+      "uia_bounds": "211,160,451,24",
+      "control_type": "ControlType.DataItem",
+      "name": "Payload.bin",
+      "is_enabled": true,
+      "is_offscreen": false
+    },
+    {
+      "uia_bounds": "714,343,61,16",
+      "control_type": "ControlType.Hyperlink",
+      "name": "View in Hex",
+      "is_enabled": true,
+      "is_offscreen": false
+    }
+  ],
+  "reason": null,
+  "workspace_client": [
+    900,
+    620
+  ],
+  "syntax_color_pixels": [
+    137,
+    98
+  ],
+  "hex_matched_binary_fixture": true,
+  "archive_unchanged": true,
+  "stage": "source validation"
+}

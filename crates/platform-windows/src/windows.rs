@@ -852,9 +852,9 @@ use windows_sys::Win32::System::Com::{
 };
 use windows_sys::Win32::UI::Shell::{
     ASSOC_FILTER_RECOMMENDED, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_NOTRUNCATE,
-    ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, BHID_DataObject, ILCreateFromPathW, ILFree,
-    OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHAssocEnumHandlers,
-    SHCreateItemFromParsingName, SHOpenFolderAndSelectItems, SHOpenWithDialog,
+    ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, BHID_DataObject, OAIF_ALLOW_REGISTRATION,
+    OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHAssocEnumHandlers, SHCreateItemFromParsingName,
+    SHOpenWithDialog,
 };
 use windows_sys::Win32::UI::Shell::{
     FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
@@ -1241,28 +1241,8 @@ pub(super) fn open_with(
     Ok(())
 }
 
-/// Open an Explorer window on the folder of `path` with `path` selected,
-/// as Explorer's Open file location does.
-pub(super) fn reveal(path: &std::path::Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    let _apartment = ComApartment::enter()?;
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    // SAFETY: `wide` is NUL-terminated and outlives the call. The returned
-    // ID list is owned here and freed once below.
-    let item = unsafe { ILCreateFromPathW(wide.as_ptr()) };
-    if item.is_null() {
-        return Err("The file is not there".into());
-    }
-    // SAFETY: With no child items, the shell opens the parent of the full
-    // ID list `item` and selects it; `item` stays valid during the call.
-    let result = unsafe { SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0) };
-    // SAFETY: `item` came from ILCreateFromPathW and is freed once.
-    unsafe { ILFree(item) };
-    match result {
-        0 => Ok(()),
-        error => Err(format!("Explorer could not show it ({error:#010x})")),
-    }
-}
+mod reveal;
+pub(super) use reveal::reveal;
 
 /// Move `path` to the Recycle Bin, as Explorer's Delete does. Where the
 /// volume has no Recycle Bin, Windows asks before deleting for good.

@@ -121,12 +121,45 @@ ZIP, 7z, RAR, the TARs and, for one file, the single-file formats; Compression
 Method keeps Deflate… and Store. The capture now records that panel as scene
 56 (`56-new-archive-format`) and the two-button Compression Method as scene 57
 (`57-new-archive-method`). The 02 Compression images above still show the
-seven-button alert and the old scene names until the next CI capture replaces
-them; no new image in this folder comes from a local run.
+seven-button alert and the old scene names from the older capture. The [Wayland replay below](#typed-tar-destination-on-gnome-and-plasma-wayland)
+records the current native format path.
 
 The review now asks one question with three buttons besides Cancel: Choose
 Destination… (the default), Add More Inputs… and Options…. Compression…, One
 ZIP per Input… and ZIP Write Limits… are behind Options…, and scene 57 is
 reached through Options… and Compression…. The 01 Review and 03 Destination
 images still show Compression Options… and One ZIP per Input… in the review
-until the next CI capture replaces them.
+in the older capture.
+
+## Typed TAR destination on GNOME and Plasma Wayland
+
+Both desktops used clean packages from main
+`77c4f90f68252c473c5475193300f390337344fa`. With
+`Before Creation.zip` still open, Ctrl+N opened the owned New Archive
+question. Add Files used the desktop's system picker and selected
+`Meeting.txt` from disk. Review Contents listed the one entry.
+Escape in the system Create Archive picker returned to the ZIP review.
+The original workspace and ZIP stayed intact, and the proposed
+`Meeting.txt.zip` had not been created.
+
+The next Create Archive picker received `Meeting Pack.tar`. GTK
+continued to show the initial ZIP filter. KDE changed its displayed
+filter to TAR as the name was typed. Both took the same ArcForge route:
+choose PAX, review the TAR with the same input, and reopen the picker
+with the chosen name. Until the last Save, the TAR was absent and
+the original workspace title remained visible behind the dialog.
+The new archive opened in the same workspace. An independent reader
+verified the uncompressed TAR, its one input's exact bytes, and the
+PAX timestamp. The original ZIP and input file stayed unchanged.
+
+| Session | Typed TAR in native picker | TAR review | Reopened archive and replay |
+| --- | --- | --- | --- |
+| GNOME Shell 46, Mutter 46.2, ARM64 at 200% | [GTK picker](gnome-wayland-arm64/04-typed-tar.png) | [Light](gnome-wayland-arm64/light-tar-review.png) · [Dark](gnome-wayland-arm64/dark-tar-review.png) | [Output](gnome-wayland-arm64/07-created-tar.png) · [Light report](gnome-wayland-arm64/light-replay.json) · [Dark report](gnome-wayland-arm64/dark-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47918409535/artifacts/16103759354) |
+| Plasma and KWin 6.6.7, x64 at 100% | [KDE picker](plasma-wayland-x64/04-typed-tar.png) | [Light](plasma-wayland-x64/light-tar-review.png) · [Dark](plasma-wayland-x64/dark-tar-review.png) | [Output](plasma-wayland-x64/07-created-tar.png) · [Light report](plasma-wayland-x64/light-replay.json) · [Dark report](plasma-wayland-x64/dark-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47917565673/artifacts/16101754573) |
+
+These are unaltered composed desktop captures at 3000 × 1940 pixels
+on GNOME and 1600 × 1000 on Plasma. The GTK picker used a light surface
+in both application appearances. The owned TAR review followed the
+application appearance. Earlier GNOME Dark observation stopped after
+an AT-SPI node retired between the picker and review. A follow-up
+queried the live tree again and passed both themes.
