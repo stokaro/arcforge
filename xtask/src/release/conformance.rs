@@ -1,6 +1,10 @@
 //! Conformance recorded by the independently checked native package runs.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs::{self, File};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -40,6 +44,73 @@ pub(super) fn validate(reports: &Value, package: &Value, zip_fixtures: &Value) -
     validate_zip(&reports["zip"]["checks"], &zip_fixtures["split_zip"])?;
     validate_sevenz(&reports["7z"])?;
     validate_tar(&reports["tar"]["checks"])
+}
+
+pub(super) fn summary_path(path: &Path, dist: &Path) -> Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    let name = path
+        .file_name()
+        .ok_or("the conformance summary requires a file name")?;
+    let parent = fs::canonicalize(
+        path.parent()
+            .ok_or("the conformance summary requires a parent directory")?,
+    )?;
+    if parent.starts_with(fs::canonicalize(dist)?) {
+        return Err("the conformance summary must be outside the release directory".into());
+    }
+    Ok(parent.join(name))
+}
+
+/// Render the claims shared by the exact bundles that passed the release gate.
+pub(super) fn write_summary(
+    path: &Path,
+    commit: &str,
+    packages: &[(&Target, String)],
+    large_zip64: bool,
+) -> Result<()> {
+    let mut report = format!(
+        "# Packaged archive conformance\n\nSource `{commit}`\n\n| Target | Package | SHA-256 |\n| --- | --- | --- |\n"
+    );
+    for (target, digest) in packages {
+        writeln!(
+            report,
+            "| `{}` | `{}` | `{digest}` |",
+            target.target,
+            target.filename()
+        )?;
+    }
+    report.push_str(
+        "\n## Checks passed on every listed target\n\n\
+         - ZIP and ZIP64 structure from listing, with payload checks in Test and Extract. ZIP also covers byte-exact same-name exports and staged creation and rewriting. Split ZIP opens from every volume and resumes when the original missing volume is supplied.\n\
+         - Solid LZMA2 7z reference. Listing checks structure. Preview, test, and extraction check member payloads. An independent 7-Zip reader checks the package's created archive.\n\
+         - USTAR in plain TAR and seven compressed variants. Plain PAX and GNU cases exercise long Unicode names. Independent readers check written and rewritten payloads.\n",
+    );
+    if large_zip64 {
+        report.push_str("- Materialized ZIP64 offsets past 4 GiB, the exact 65,535-entry boundary, and preservation after a read-budget refusal.\n");
+    }
+    report.push_str(
+        "\n## Coverage limits\n\n\
+         - Plain TAR and Brotli-wrapped TAR report payload integrity as unverified. Preview and extraction compare payload bytes against the reference in both cases.\n\
+         - Brotli-wrapped TAR refuses Rename.\n",
+    );
+    if !large_zip64 {
+        report.push_str("- The optional materialized ZIP64 offset and count checks were not required for this report.\n");
+    }
+    let mut file = File::create_new(path)?;
+    let written = file
+        .write_all(report.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(error) = written {
+        if let Err(cleanup) = fs::remove_file(path) {
+            return Err(format!(
+                "could not write the conformance summary: {error}; cleanup failed: {cleanup}"
+            )
+            .into());
+        }
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 fn is_sha256(value: &Value) -> bool {

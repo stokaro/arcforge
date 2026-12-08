@@ -42,6 +42,7 @@ verify-package: [--target TARGET] [--directory DIR] (default: dist)
                 [--zip-write-evidence NEW_DIR [--large-zip64]]
                 [--sevenz-write-evidence NEW_DIR] [--tar-write-evidence NEW_DIR] [--sign-macos]
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] [--large-zip64] (default: dist)
+                [--conformance-summary NEW_FILE]
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 rars-pin: [--directory FORK_CLONE] (default: fetch the arcforge branch and upstream master)
 type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
@@ -60,6 +61,7 @@ struct Options {
     zip_write_evidence: Option<PathBuf>,
     sevenz_write_evidence: Option<PathBuf>,
     tar_write_evidence: Option<PathBuf>,
+    conformance_summary: Option<PathBuf>,
     large_zip64: bool,
     sign_macos: bool,
 }
@@ -180,6 +182,16 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     .ok_or("--tar-write-evidence requires a new output directory")?;
                 options.tar_write_evidence = Some(PathBuf::from(path));
             }
+            Some("--conformance-summary") => {
+                if options.conformance_summary.is_some() {
+                    return Err("--conformance-summary may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--conformance-summary requires a new output file")?;
+                options.conformance_summary = Some(PathBuf::from(path));
+            }
             Some("--large-zip64") => {
                 if options.large_zip64 {
                     return Err("--large-zip64 may be supplied only once".into());
@@ -238,7 +250,8 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     if (options.target.is_some() && !supports_target)
         || (options.release && !supports_release)
         || (options.directory.is_some() && !supports_directory)
-        || (options.commit.is_some() && command != "verify-release")
+        || ((options.commit.is_some() || options.conformance_summary.is_some())
+            && command != "verify-release")
         || (options.sign_macos
             && !matches!(command, "package" | "verify-package" | "verify-release"))
         || ((options.zip_write_evidence.is_some()
@@ -362,6 +375,13 @@ mod tests {
             vec!["--zip-write-evidence", "--large-zip64"],
             vec!["--tar-write-evidence", "--large-zip64"],
             vec!["--large-zip64", "--large-zip64"],
+            vec!["--conformance-summary", "--large-zip64"],
+            vec![
+                "--conformance-summary",
+                "one.md",
+                "--conformance-summary",
+                "two.md",
+            ],
             vec!["--release", "--release"],
             vec!["--sign-macos", "--sign-macos"],
         ] {
@@ -404,6 +424,18 @@ mod tests {
         )?;
         assert!(validate_options("verify-package", &tar_writes).is_ok());
         assert!(validate_options("verify-release", &tar_writes).is_err());
+        let release_summary = parse_options(
+            [
+                "--conformance-summary",
+                "coverage.md",
+                "--commit",
+                "a".repeat(40).as_str(),
+            ]
+            .into_iter()
+            .map(OsString::from),
+        )?;
+        assert!(validate_options("verify-release", &release_summary).is_ok());
+        assert!(validate_options("verify-package", &release_summary).is_err());
         assert!(
             validate_options(
                 "gui-capture",

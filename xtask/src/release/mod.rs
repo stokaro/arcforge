@@ -474,6 +474,12 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
         .clone()
         .unwrap_or_else(|| root.join("dist"));
     verify_inventory(&manifest, &dist)?;
+    let summary_path = options
+        .conformance_summary
+        .as_deref()
+        .map(|path| conformance::summary_path(path, &dist))
+        .transpose()?;
+    let mut verified_packages = Vec::new();
     for target in &manifest.targets {
         let expected_build = build_info(&manifest, target, Some(commit), false);
         let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
@@ -493,6 +499,10 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
             options.large_zip64,
         )
         .map_err(|error| format!("{}: {error}", target.target))?;
+        verified_packages.push((target, digest));
+    }
+    if let Some(path) = summary_path.as_deref() {
+        conformance::write_summary(path, commit, &verified_packages, options.large_zip64)?;
     }
     println!(
         "Verified complete release: {} native bundles, {} exact assets, source {commit}",
