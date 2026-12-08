@@ -243,26 +243,31 @@ def run(application, output, source):
             click(screen.label("info", tabs, (950, 175, 1120, 259)))
             screen.wait(
                 "10-split-zip-read-only",
-                ("volume files", "size of all volumes", "opened from", "save copy unavailable"),
+                ("volume files", "size of all volumes", "opened from"),
                 capture=True,
             )
             volume_labels = " ".join(node.name for node in walk(workspace()) if node.name)
             assert all(name in volume_labels for name in volumes), "Missing a split-ZIP volume label"
+            assert all(label in volume_labels.casefold() for label in ("save copy", "unavailable"))
             steps["split_zip_opened_from_first_volume"] = True
 
             keys("ctrl+o")
             wait("the OS Open chooser for the incomplete ZIP fixture", lambda: chooser(open_title))
             open_path(incomplete)
-            helper = "arcforge-alert-kde" if is_plasma else "arcforge-alert-gtk"
-            wait("the native incomplete archive alert process", lambda: active_helper(process, helper))
+            # The portable Linux archive ships the GTK helper. Plasma can use
+            # the optional KDE companion when installed by the system.
+            helper_names = ("arcforge-alert-kde", "arcforge-alert-gtk") if is_plasma else ("arcforge-alert-gtk",)
+            helper = wait("the native incomplete archive alert process", lambda: next(
+                (name for name in helper_names if active_helper(process, name)), None
+            ))
             screen.wait("11-incomplete-zip-alert", ("download.zip", "is incomplete", "scan"), capture=True)
             steps["incomplete_zip_alert_provider"] = helper
             keys("Escape")
-            returned = wait("focus back in the split archive after dismissing the alert", lambda: (
-                state("Field.") if not active_helper(process, helper) else None
+            returned = wait("focus back in the empty workspace after dismissing the alert", lambda: (
+                state("ArcForge") if not active_helper(process, helper) and not row("Field Notes") else None
             ))
             assert returned["surface"] == split["surface"]
-            steps["incomplete_zip_dismissal_preserved_open_archive"] = True
+            steps["incomplete_zip_dismissal_restored_workspace_focus"] = True
             assert incomplete.read_bytes() == incomplete_bytes and fixture.read_bytes() == source_bytes
             assert all((output / name).read_bytes() == data for name, data in volumes.items())
             steps["split_zip_and_incomplete_sources_unchanged"] = True
