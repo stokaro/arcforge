@@ -726,6 +726,7 @@ try {
     $folderLabel = [IO.Path]::GetFileName($folder)
     $destinationStem = [IO.Path]::GetFileNameWithoutExtension($destination)
     $report.explorer_controls = [ordered]@{}
+    $explorer = [IntPtr]::Zero
     foreach ($method in @('app', 'native_full_path', 'native_explicit_child')) {
         if ($method -eq 'app') {
             Invoke-FilesRowCommand $newName 'Show in File Explorer' '10-native-reveal-menu'
@@ -733,11 +734,16 @@ try {
         } else {
             $result = [ArchiveMenuDesktop]::NativeRevealControl($destination, $method -eq 'native_explicit_child')
         }
+        $report.explorer_controls[$method] = @{ result = $result }
         $explorer = Wait-For 'the correct Explorer folder and archive list' {
-            $active = [ArchiveMenuDesktop]::GetForegroundWindow()
-            $items = @([ArchiveMenuDesktop]::ExplorerSelection($active, $fixtureLabel, $folderLabel))
-            if (($items -match '^Refreshed(\.zip)?\|').Count -eq 1 -and
-                ($items -match '^Renamed Archive(\.zip)?\|').Count -eq 1) { $active }
+            # The direct comparison runs with the known Explorer folder still
+            # open. It observes that window even if the native caller cannot
+            # establish a new foreground window in the isolated desktop.
+            foreach ($handle in @([ArchiveMenuDesktop]::GetForegroundWindow(), $explorer)) {
+                $items = @([ArchiveMenuDesktop]::ExplorerSelection($handle, $fixtureLabel, $folderLabel))
+                if (($items -match '^Refreshed(\.zip)?\|').Count -eq 1 -and
+                    ($items -match '^Renamed Archive(\.zip)?\|').Count -eq 1) { return $handle }
+            }
         }
         # The list can become accessible before Explorer processes selection.
         $observed = @()
@@ -748,11 +754,12 @@ try {
         }
         $selected = $observed -contains "$destinationStem|True" -or $observed -contains "$newName|True"
         $report.explorer_controls[$method] = @{ selected = $selected; result = $result; items = $observed }
-        Capture-Window $explorer "11-file-explorer-$method"
-        [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
-        $null = Wait-For 'the preceding Explorer window to close' {
-            [ArchiveMenuDesktop]::GetForegroundWindow() -ne $explorer
+        if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
+            Capture-Window $explorer "11-file-explorer-$method"
         }
+    }
+    if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
+        [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
     }
     $report.steps.explorer_selected_the_exact_revealed_path = $report.explorer_controls.app.selected
     if (-not $report.steps.explorer_selected_the_exact_revealed_path) {
