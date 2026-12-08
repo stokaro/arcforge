@@ -11,6 +11,9 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 import zlib
 
+import pyatspi
+
+from check_wayland_archive_go import find, snapshot
 from check_wayland_archive_close import Observation, active_helper, click, keys
 from check_wayland_window_captions import wait, window_state
 
@@ -94,17 +97,36 @@ def run(options):
     with trace.open("wb") as stream:
         app = subprocess.Popen([options.application, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
         screen = Observation(app, output, report)
-        names = (NEW, KEEP)
+        desktop = pyatspi.Registry.getDesktop(0)
+        original_name = OLD.decode()
         close_prompt = ("save the changes", "don't save", "cancel")
         guard_prompt = ("save these archive changes", "cancel")
+
+        def table_row(name):
+            for application in desktop:
+                if find(application, KEEP, "table row"):
+                    return find(application, name, "table row")
+            return None
+
+        def workspace_focus():
+            return any(fixture.name in title and state["keyboard_focus"]
+                       for title, state in window_state(trace).items())
+
+        def capture(name):
+            snapshot(output / f"{name}.png")
+            report["frames"].append(name)
+
         try:
-            rows = screen.wait("initial archive", (OLD.decode(), KEEP))
-            click(screen.label(OLD.decode(), rows, (195, 115, 1000, 510)))
-            screen.wait("selected original guide", ("1 selected",))
+            report["last_stage"] = "initial archive"
+            wait("both initial archive rows", lambda: table_row(original_name) and table_row(KEEP))
+            wait("the focused archive", workspace_focus)
+            keys("Down")
+            wait("the selected Guide.txt row", lambda: table_row(original_name).getState().contains(pyatspi.STATE_SELECTED))
             keys("F2", "ctrl+a")
             subprocess.run(["xdotool", "type", "--clearmodifiers", NEW], check=True, timeout=5)
             keys("Return")
-            screen.wait("01-staged-rename", names, ("rename entry",), capture=True)
+            wait("the staged renamed row", lambda: table_row(NEW) and not table_row(original_name))
+            capture("01-staged-rename")
             assert fixture.read_bytes() == original
 
             def open_review(first_name, second_name):
@@ -119,17 +141,17 @@ def run(options):
 
             open_review("02-native-close-prompt", "03-guarded-save")
             keys("Escape")
-            screen.wait("04-canceled-save-kept-draft", (*names, "changes were not saved"), guard_prompt[:1], capture=True)
+            screen.wait("Save cancellation status", ("changes were not saved",), guard_prompt[:1])
+            wait("focus back in the original archive", workspace_focus)
+            wait("the staged rename survived", lambda: table_row(NEW) and not table_row(original_name))
+            capture("04-canceled-save-kept-draft")
             assert not active_helper(app, options.helper) and fixture.read_bytes() == original
-            wait("focus back in the original archive", lambda: any(
-                fixture.name in title and state["keyboard_focus"] for title, state in window_state(trace).items()
-            ))
             report["cancel_kept_staged_rename_and_source"] = True
             report["cancel_restored_archive_focus"] = True
 
             approval = open_review("05-retried-close-prompt", "06-retried-save-review")
             click(save_button(screen, approval))
-            screen.wait("07-saved-and-closed", ("open archive",), names + guard_prompt[:1], capture=True)
+            screen.wait("07-saved-and-closed", ("open archive",), (NEW, KEEP) + guard_prompt[:1], capture=True)
             assert fixture.read_bytes() != original
             archive_output(fixture)
             wait("focus in the empty ArcForge workspace", lambda: any(
