@@ -130,12 +130,19 @@ The entry's content decides how it opens, as for a file: ArcForge copies
 the entry to a private copy in its session folder and detects the copy.
 The copy runs on the worker with the open's progress in the status bar
 and **Stop**; the parent stays on screen and holds still until the child
-opens. Stop, a failure or a parent that changed on disk leaves the parent
-as it was, and the copy goes with the job. A child that does not open gets
-the alert a file gets, naming the entry and its parent ("“fake.zip” in
-“outer.zip” is not an archive."), with **Open in Default App**, the Open
-As choices for an archive inside other content, and **Open Anyway** when
-it needs more memory. An empty entry, a folder and an entry the archive
+opens, as for any file operation: Back, Forward, the path bar, search, the
+view, another open and a drop wait, and a command that reaches the window
+anyway says to wait or press Stop. Closing the window stops the copy. Stop,
+a failure or a parent that changed on disk leaves the parent as it was,
+and the copy goes with the job. The copy reads the entry with the parent's
+decoders, so it may take the memory the user agreed to for the parent. A
+child that does not open gets the alert a file gets, naming the entry and
+its parent ("“fake.zip” in “outer.zip” is not an archive."), with **Open
+in Default App**, the Open As choices for an archive inside other content,
+and **Open Anyway** when a decoder needs more memory than is available:
+the parent's to copy the entry, or the child's to open it. The amount
+goes with that document, so after a copy that needed it the parent's
+extraction and Forward take it too without asking. An empty entry, a folder and an entry the archive
 cannot read are not opened, with the reason in the status bar. A password
 the enclosing entry needs is asked first with the parent's prompt; a
 child whose list of files is encrypted asks for its own, naming
@@ -153,8 +160,8 @@ folders. A click on an outer component returns to that level and folder.
 
 **Back** at the child's root, **Enclosing Folder** there and the path bar
 return to the parent, in the folder that holds the entry, with the entry
-selected and scrolled into view; the parent's selection, view, search and
-inspector tab are as they were. **Forward** then opens the child again,
+selected and scrolled into view; the parent's selection, view, search,
+inspector tab and the entry's preview are as they were. **Forward** then opens the child again,
 from a new copy, in the folder it was left in, and down the chain when
 several levels were left at once. Opening another folder of the parent
 drops what was ahead. Two entries with the same name open their own
@@ -173,12 +180,19 @@ then off in the row menu and Go menu, and a double-click says why.
 Extraction proposes a folder named after the child, beside the file.
 
 Leaving a level releases its document, its private copy and its decrypted
-temporary copies. Opening another file or closing the window releases
-every level. If the file changes on disk while a child is open, reads
-inside the child fail with "changed on disk" and leaving the child shows
-the parent as changed; **Reopen** opens the file again, and Forward opens
-the chain again while the file still holds each entry under the same ID
-and name. Saving a child back into its parent is later #54 work.
+temporary copies. What an archive inside an encrypted one holds was
+decrypted to be read, whether its entry was encrypted in the parent or the
+parent's list of files was, at every level below: a file opened from it in
+another app is a decrypted copy, which keeps no name in its record and
+goes when its level is left, and Quick Look is not offered for it.
+Opening another file or closing the window releases every level. Forward
+finds the entry by its ID in the parent: after a new reading of the
+parent's filenames it opens the same entry under its new name. If the
+file changes on disk while a child is open, reads inside the child fail
+with "changed on disk" and leaving the child shows the parent as changed;
+**Reopen** opens the file again, and Forward opens the chain again while
+the file still holds each entry under the same ID and name. Saving a child
+back into its parent is later #54 work.
 
 ### Open a file with another application
 

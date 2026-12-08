@@ -442,6 +442,26 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   the file still holds each entry under the same ID and name. A change
   found in a child also marks the parent's file as changed when the child
   is left.
+- **Forward finds the entry by identity.** The window keeps the entry ID
+  with the parent's metadata revision. In the same revision the ID alone
+  names the entry, so after a new reading of the parent's filenames
+  Forward opens it under its new name; a parent read again with other
+  metadata, as after Reopen, must also show the same name under that ID.
+- **The parent holds still** while an entry copies, as for any file
+  operation: Back, Forward, the path bar, search, the view, another open
+  and a drop wait until the copy ends or Stop ends it, since a new job
+  would silently stop the copy. Closing the window stops it.
+- **Memory follows the decoder.** The copy reads the entry with the
+  parent's decoders and takes the memory the user agreed to for the
+  parent, as its extraction does. A copy that needs more than is
+  available gets the memory alert with Open Anyway, which agrees to the
+  amount for the parent; one the child's own open needs is agreed for the
+  child.
+- **An encrypted layer stays secret below.** An entry encrypted in its
+  parent, or a parent whose list of files is encrypted, marks the child
+  and every level inside it: a file opened from any of them in another app
+  is a decrypted copy, with no name in its record, released when its
+  level is left, and Quick Look gets no image of it.
 - **Test checks the file.** A test inside a child read its private copy,
   which stays intact when the file changes, and reported it intact; it
   now checks the backing source first, as streams and previews do.
