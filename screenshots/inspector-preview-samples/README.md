@@ -25,3 +25,27 @@ preservation of the ZIP.
 
 [Windows workflows and original evidence](https://github.com/stokaro/arcforge/actions/runs/47960249941)
 · [Replay source](https://github.com/stokaro/arcforge/blob/f2e089c3917eedcde8a4ebeedc9ea6fac232935b/scripts/check_windows_preview_samples.ps1)
+
+## GNOME and Plasma in both appearances
+
+GNOME Shell 46.0 and Mutter 46.2 ran on Ubuntu 24.04.5 ARM64. Plasma and
+KWin 6.6.7 ran on Ubuntu 26.04.1 x64. Both used a nested 1440 × 900 Wayland
+output at 1× and a requested 1180 × 680 client. The original 1600 × 1000 px
+captures show the desktop, native window controls, and the archive.
+
+Select `Sample.go` with the arrow keys to see its colored keywords and
+string. Move to `Payload.bin` and activate **View in Hex**. The observer
+used real keyboard events to select the rows and activated the link through
+AT-SPI. It checked the syntax colors in the composed frame, the visible Hex
+bytes, and source preservation. Plasma kept its light compositor caption
+and panel during the dark application run.
+
+| Desktop and appearance | Source | Binary fallback | Hex | Report |
+| --- | --- | --- | --- | --- |
+| GNOME Light | [Frame](gnome/light/01-syntax.png) | [Frame](gnome/light/02-unsupported-file.png) | [Frame](gnome/light/03-hex.png) | [JSON](gnome/light/replay.json) |
+| GNOME Dark | [Frame](gnome/dark/01-syntax.png) | [Frame](gnome/dark/02-unsupported-file.png) | [Frame](gnome/dark/03-hex.png) | [JSON](gnome/dark/replay.json) |
+| Plasma Light | [Frame](plasma/light/01-syntax.png) | [Frame](plasma/light/02-unsupported-file.png) | [Frame](plasma/light/03-hex.png) | [JSON](plasma/light/replay.json) |
+| Plasma Dark | [Frame](plasma/dark/01-syntax.png) | [Frame](plasma/dark/02-unsupported-file.png) | [Frame](plasma/dark/03-hex.png) | [JSON](plasma/dark/replay.json) |
+
+[Wayland workflows and original evidence](https://github.com/stokaro/arcforge/actions/runs/47960458865)
+· [Replay source](https://github.com/stokaro/arcforge/blob/94e4aa934b6b573ef158497bc624dbd45399628d/scripts/check_wayland_syntax_binary_preview.py)

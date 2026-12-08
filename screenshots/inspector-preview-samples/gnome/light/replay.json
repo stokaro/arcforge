@@ -1,0 +1,19 @@
+{
+  "source_commit": "fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9",
+  "desktop": "GNOME",
+  "architecture": "aarch64",
+  "appearance": "light",
+  "status": "passed",
+  "stage": "hex bytes",
+  "workspace": {
+    "surface": "23",
+    "keyboard_focus": true,
+    "decoration_mode": null
+  },
+  "added_syntax_color_pixels": {
+    "keyword": 79,
+    "string": 94
+  },
+  "hex_matched_binary_fixture": true,
+  "archive_unchanged": true
+}
