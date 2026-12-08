@@ -58,6 +58,10 @@ Reset. Cancel retained the saved preference. Confirming Reset kept settings
 owned by newer versions, returned focus, and preserved the ZIP bytes.
 [Composed frames and replay reports](../../../../screenshots/toolbar-settings/README.md#relaunch-and-workspace-settings-on-the-desktop-parity-package)
 
+The follow-up 2× replay confirmed that the Settings panel and its Reset sheet
+use Dark when the archive does. After Reset, both follow the system again.
+[Settings appearance replay](../../../../screenshots/toolbar-settings/README.md#settings-and-reset-follow-the-archive-window)
+
 ## Limits of this evidence
 
 - The committed galleries record fixtures, revisions, sessions, and capture coverage. Current local tests cover workspace behavior, including the portable preview-opener click. Current macOS composition, active/inactive rendering, toolbar autosave, physical mouse navigation, and every capture scenario need replay after changes affecting them.

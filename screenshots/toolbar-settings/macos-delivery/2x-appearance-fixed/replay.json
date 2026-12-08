@@ -1,0 +1,17 @@
+{
+  "appearance" : "dark",
+  "archive_unchanged" : true,
+  "backing_scale" : 2,
+  "cancel_preserved_workspace_preference" : true,
+  "reset_preserved_future_key_and_restored_archive_focus" : true,
+  "reset_sheet_luma" : 0.10135791450738907,
+  "settings_luma" : 0.15692797303199768,
+  "source_commit" : "67cb3452b1c3d403114e1237bd6083eb9934a45a",
+  "status" : "passed",
+  "system_settings_luma" : 0.99999995737075809,
+  "system_workspace_luma" : 0.97194847879409785,
+  "toolbar_defaults_persisted" : false,
+  "toolbar_layout_and_mode_persisted" : false,
+  "workspace_luma" : 0.28344518795013429,
+  "workspace_preference_persisted" : false
+}
