@@ -1,0 +1,25 @@
+{
+  "appearance" : "dark",
+  "architecture" : "arm64",
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "hex_matched_binary_fixture" : true,
+  "input" : "Quartz HID primary clicks",
+  "inspector_syntax_color_pixels" : {
+    "keyword" : 178,
+    "string" : 179
+  },
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "source_commit" : "fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9",
+  "stage" : "verified Hex bytes",
+  "status" : "passed",
+  "unsupported_file_offered_hex" : true,
+  "workspace_points" : [
+    1280,
+    800
+  ]
+}

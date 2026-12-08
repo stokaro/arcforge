@@ -1,0 +1,23 @@
+{
+  "status": "passed",
+  "source": "77c4f90f68252c473c5475193300f390337344fa",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "appearance": "light",
+  "archive": "Clipboard Review.zip",
+  "fixture_sha256": "EF849CD25372E5DA58CB437F9498B1DBF5FEA365D89CC39C792E22F85E833316",
+  "stage": "completed",
+  "steps": {
+    "paste_respected_text_focus": true,
+    "stale_paste_refused": true,
+    "group_move_undo_redo": true,
+    "group_copy_undo_redo": true,
+    "source_unchanged": true
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "observed_search_text": "Amber Bravo"
+}

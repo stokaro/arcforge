@@ -43,7 +43,44 @@ Openbox centers the dialog on the ArcForge window, which a check by hand
 showed; the capture crops to the dialog.
 
 Under KDE Plasma on X11 the same question is a kdialog box in the Plasma
-style (#206). No CI job runs Plasma, so there is no capture of it here.
+style (#206). The Wayland replay below uses the installed Breeze helper.
+
+## Guarded Save when closing on Wayland
+
+In the packaged app, rename `Guide.txt` to `Revised.txt` in the synthetic
+`Close Save.zip` and press Ctrl+W. Choose **Save** in the close prompt using
+Return on GNOME or a click on Plasma. The
+separate review describes the Unicode Path field that the rename removes.
+Press Escape to check that the workspace regains focus, the draft rename
+remains, and the archive stays byte-identical. Repeat Close and confirm
+both dialogs. The workspace closes the archive and keeps keyboard focus.
+A ZIP reader verifies the two entry payloads and their CRCs, the archive
+comment, and removal of the Unicode Path field from both headers.
+
+| Desktop | Close prompt | Save review | After Escape | Saved and closed | Replay |
+| --- | --- | --- | --- | --- | --- |
+| GNOME Shell 46, light | [PNG](gnome-shell-46/light/02-native-close-prompt.png) | [PNG](gnome-shell-46/light/03-guarded-save.png) | [PNG](gnome-shell-46/light/04-canceled-save-kept-draft.png) | [PNG](gnome-shell-46/light/07-saved-and-closed.png) | [JSON](gnome-shell-46/light/replay.json) |
+| GNOME Shell 46, dark | [PNG](gnome-shell-46/dark/02-native-close-prompt.png) | [PNG](gnome-shell-46/dark/03-guarded-save.png) | [PNG](gnome-shell-46/dark/04-canceled-save-kept-draft.png) | [PNG](gnome-shell-46/dark/07-saved-and-closed.png) | [JSON](gnome-shell-46/dark/replay.json) |
+| Plasma 6.6.7, light | [PNG](plasma-6.6.7/light/02-native-close-prompt.png) | [PNG](plasma-6.6.7/light/03-guarded-save.png) | [PNG](plasma-6.6.7/light/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/light/07-saved-and-closed.png) | [JSON](plasma-6.6.7/light/replay.json) |
+| Plasma 6.6.7, dark | [PNG](plasma-6.6.7/dark/02-native-close-prompt.png) | [PNG](plasma-6.6.7/dark/03-guarded-save.png) | [PNG](plasma-6.6.7/dark/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/dark/07-saved-and-closed.png) | [JSON](plasma-6.6.7/dark/replay.json) |
+
+The Plasma frames show the compositor desktop, window decorations, and the
+installed Breeze helper. The output was 1440 × 900 at 1× in a 1600 × 1000
+capture and the configured ArcForge window was 1140 × 740. The app came from
+the x64 Ubuntu 26.04 [release artifact](https://github.com/stokaro/arcforge/actions/runs/47953361900)
+for merge checkout `fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9`. The
+[replay source and workflow](https://github.com/stokaro/arcforge/tree/7291a47ba709b1b5306565a514c3edc8598759e7)
+created the fixture with Python, sent real clicks and keys to nested KWin, and
+captured the original light frames in [run 48020478830](https://github.com/stokaro/arcforge/actions/runs/48020478830).
+[Run 48022295780](https://github.com/stokaro/arcforge/actions/runs/48022295780)
+repeated the light scenario and captured the original dark frames.
+
+GNOME Shell 46 used the packaged Ubuntu 24.04 ARM64 app from the same merge
+checkout. Its libadwaita helper drew both alerts on nested Mutter, at the same
+output size and scale as Plasma. [Run 48023560111](https://github.com/stokaro/arcforge/actions/runs/48023560111)
+captured the light frames. [Run 48025193552](https://github.com/stokaro/arcforge/actions/runs/48025193552)
+captured the dark frames and verified the complete flow on both desktops
+in both appearances. See the [final replay workflow and probe source](https://github.com/stokaro/arcforge/tree/04e4f0de).
 
 ## Capture details
 

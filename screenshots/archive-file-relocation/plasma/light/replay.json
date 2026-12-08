@@ -1,0 +1,12 @@
+{
+  "status": "verified",
+  "source_commit": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "desktop": "KDE",
+  "appearance": "light",
+  "display_scale": 1,
+  "architecture": "x86_64",
+  "rename_picker": "xdg-desktop-portal-kde",
+  "cancel_preserved_path_and_focus": true,
+  "renamed_on_same_surface": true,
+  "archive_bytes_unchanged": true
+}

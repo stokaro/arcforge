@@ -1,0 +1,14 @@
+{
+  "status": "verified",
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "desktop": "KDE",
+  "appearance": "light",
+  "display_scale": 1,
+  "architecture": "x86_64",
+  "open_portal": "xdg-desktop-portal-kde",
+  "cancel_preserved_source": true,
+  "replacement_undo_redo": true,
+  "save_portal": "xdg-desktop-portal-kde",
+  "source_unchanged": true,
+  "saved_replacement_verified": true
+}

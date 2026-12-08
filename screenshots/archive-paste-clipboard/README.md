@@ -83,6 +83,40 @@ columns, selected-row contrast, and the inspector. This replay covers
 the stated clipboard scenarios at 1× in Plasma light appearance.
 
 The workspace checks ran on macOS ARM64, including a simulated clipboard
-response to the command sent by a native toolbar window. Both Windows MSVC
-architectures passed cross-checks. Native macOS and Windows replay of these
-archive Paste scenarios remains open.
+response to the command sent by a native toolbar window. Native macOS replay
+of the archive Paste scenarios remains open.
+
+## Grouped Cut, Copy, and Paste on Windows and Wayland
+
+These replays used the packaged main source
+[`77c4f90f`](https://github.com/stokaro/arcforge/commit/77c4f90f68252c473c5475193300f390337344fa)
+with a fresh profile and a synthetic `Clipboard Review.zip`. Its files were
+`Amber`, `Bravo`, and `Target/Keep.txt`. The workspace opened in Outline and
+used List to inspect complete paths after staging.
+
+1. Select both root files with Shift+Down, copy them, and read the two
+   names from the system clipboard. Focus Search Archive with the keyboard
+   and paste. The search editor receives both names and the title stays clean.
+2. Close search, reselect the files, and cut them. Replace the clipboard
+   from a second process (`Set-Clipboard` or `wl-copy`). Click `Target` and
+   press Ctrl+V. The workspace reports the clipboard change and stages no edit.
+3. Cut both files again, click `Target`, and choose Edit → Paste. List shows
+   both new paths under `Target` and neither original root path. One Undo
+   restores both root files and one Redo stages the move again.
+4. Undo the move. Copy the two root files, click `Target`, and use Ctrl+V.
+   List shows both originals and both copies. One Undo removes the two copies,
+   and one Redo restores them. The original ZIP retains its bytes throughout.
+
+Windows UI Automation checked the exact search value. On Wayland, the
+observer checked the focused Search Archive role and read the displayed
+text from the composed frame. An earlier Plasma dark diagnostic missed
+the search text with a narrow OCR crop. The passing Dark report uses
+the visible Close search control to locate the field and verifies the
+two pasted names.
+
+| Session | Original captures | Replay reports |
+| --- | --- | --- |
+| Windows Server 2025 x64, Light at 96 DPI, 902 × 661 composed window | [Search](windows-x64/light-01-search-received-paste.png) · [Refusal](windows-x64/light-02-stale-paste-refused.png) · [Edit menu](windows-x64/light-03-edit-paste.png) · [Move](windows-x64/light-04-group-moved.png) · [Copy](windows-x64/light-05-group-copied.png) | [Report](windows-x64/light-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47921791976/artifacts/16104862591) |
+| Windows 11 ARM64, Light at 96 DPI, 902 × 661 composed window | [Edit menu](windows-arm64/light-03-edit-paste.png) · [Move](windows-arm64/light-04-group-moved.png) · [Copy](windows-arm64/light-05-group-copied.png) | [Report](windows-arm64/light-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47921791976/artifacts/16105502219) |
+| GNOME Shell 46 Wayland, ARM64 at 200%, 3000 × 1940 composed desktop | [Search](gnome-wayland-arm64/light-00-search-received-paste.png) · [Move](gnome-wayland-arm64/light-02-group-moved.png) · [Dark refusal](gnome-wayland-arm64/dark-01-stale-clipboard-refused.png) · [Dark copy](gnome-wayland-arm64/dark-03-group-copied.png) | [Light](gnome-wayland-arm64/light-replay.json) · [Dark](gnome-wayland-arm64/dark-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47920310243/artifacts/16105351108) |
+| Plasma 6.6.7 Wayland, x64 at 100%, 1600 × 1000 composed desktop | [Search](plasma-wayland-x64/light-00-search-received-paste.png) · [Move](plasma-wayland-x64/light-02-group-moved.png) · [Dark refusal](plasma-wayland-x64/dark-01-stale-clipboard-refused.png) · [Dark copy](plasma-wayland-x64/dark-03-group-copied.png) | [Light](plasma-wayland-x64/light-replay.json) · [Dark](plasma-wayland-x64/dark-replay.json) · [Artifact](https://github.com/stokaro/arcforge/actions/runs/47922027152/artifacts/16105886632) |

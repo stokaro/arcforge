@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "source": "77c4f90f68252c473c5475193300f390337344fa",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "appearance": "light",
+  "archive": "General Settings Review.zip",
+  "fixture_sha256": "0F2B1D1EC5629478515065A80958F40E4DB6EBDB346917F2490792A3AFEA3711",
+  "stage": "completed",
+  "steps": {
+    "filename_review_cancel_kept_choice": true,
+    "reset_cancel_kept_settings": true,
+    "command_catalog_available": true,
+    "source_unchanged": true,
+    "reset_preserved_unknown_setting": true
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "confirmation": {
+    "owns_foreground_dialog": true,
+    "reset_action_exposed": true,
+    "instruction_exposed": true
+  }
+}

@@ -56,7 +56,13 @@ states while keeping metadata availability separate from provider-approved
 payload reads. It performs no payload I/O or filesystem mutation; native host
 extensions remain separate work.
 
-The command catalog reports features implemented by ArcForge. `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
+The command catalog reports features implemented by ArcForge. On Windows and
+Linux, **Command availability** opens a separate window with system chrome.
+The catalog scrolls independently of the archive and stacks command details
+when space is tight. Escape or the window close button returns focus to the
+archive. The AppKit Settings panel presents the catalog in its own sheet.
+
+`ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
 
 Format capabilities include platform-specific metadata rules for supported
 operations. Open snapshots remove the rules for disabled operations.
