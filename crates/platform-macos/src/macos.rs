@@ -157,6 +157,8 @@ fn present_input_review(
 ) {
     let mtm = window.mtm();
     let alert = alert::new_alert(mtm, review.heading, review.summary, review.warning);
+    // SAFETY: The owning NSWindow implements NSAppearanceCustomization.
+    unsafe { alert.window().setAppearanceSource(Some(&window)) };
 
     if !review.entries.is_empty() {
         let width = 460.0;
@@ -2525,7 +2527,7 @@ impl NativeShell {
             .target
             .ivars()
             .settings
-            .get_or_init(|| settings::SettingsPanel::new(&self.target, codecs));
+            .get_or_init(|| settings::SettingsPanel::new(&self.target, &self.window, codecs));
         panel.show(generation, option, recovery, enabled);
     }
 

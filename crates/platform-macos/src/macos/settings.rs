@@ -4,7 +4,8 @@ use objc2::rc::Retained;
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
     NSBackingStoreType, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSFont,
-    NSModalResponseCancel, NSPanel, NSPopUpButton, NSTextField, NSView, NSWindowStyleMask,
+    NSModalResponseCancel, NSPanel, NSPopUpButton, NSTextField, NSView, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -20,7 +21,7 @@ pub(super) struct SettingsPanel {
 }
 
 impl SettingsPanel {
-    pub(super) fn new(target: &ShellTarget, codecs: &[&str]) -> Self {
+    pub(super) fn new(target: &ShellTarget, owner: &NSWindow, codecs: &[&str]) -> Self {
         let mtm = target.mtm();
         let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
@@ -31,6 +32,8 @@ impl SettingsPanel {
         );
         // SAFETY: SettingsPanel retains this window through every close/reopen.
         unsafe { panel.setReleasedWhenClosed(false) };
+        // SAFETY: The workspace NSWindow implements NSAppearanceCustomization.
+        unsafe { panel.setAppearanceSource(Some(owner)) };
         panel.setTitle(&NSString::from_str("ArcForge Settings"));
         panel.setHidesOnDeactivate(false);
         panel.center();

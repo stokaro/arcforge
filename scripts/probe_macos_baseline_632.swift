@@ -344,6 +344,12 @@ func checkWorkspaceReset(app: AXUIElement, window: AXUIElement) throws {
     }
     try verifyFoldersFirst(false, app: app)
     try save(window, "10-reset-restored-workspace")
+    try key(43, flags: .maskCommand)
+    let restoredPanel = try wait("System Settings appearance was not observable after Reset") {
+        element(app, "AXFocusedWindow").flatMap { string($0, "AXTitle") == "ArcForge Settings" ? $0 : nil }
+    }
+    try save(restoredPanel, "11-settings-after-reset")
+    try escape()
 }
 
 func save(_ window: AXUIElement, _ name: String) throws {
@@ -459,11 +465,15 @@ func run() throws {
     let workspaceLuma = try surfaceLuma("07-reset-relaunched", x: 0.90, y: 0.42)
     let panelLuma = try surfaceLuma("08-native-settings", x: 0.90, y: 0.42)
     let sheetLuma = try surfaceLuma("09-reset-sheet", x: 0.71, y: 0.50)
+    let systemWorkspace = try surfaceLuma("10-reset-restored-workspace", x: 0.90, y: 0.42)
+    let systemPanel = try surfaceLuma("11-settings-after-reset", x: 0.90, y: 0.42)
     let dark = appearance == "dark"
-    let aligned = (workspaceLuma < 0.5) == dark && (panelLuma < 0.5) == dark && (sheetLuma < 0.5) == dark
+    let aligned = (workspaceLuma < 0.5) == dark && (panelLuma < 0.5) == dark &&
+        (sheetLuma < 0.5) == dark && (systemWorkspace < 0.5) == (systemPanel < 0.5)
     let report: [String: Any] = [
         "status": aligned ? "passed" : "appearance mismatch",
         "workspace_luma": workspaceLuma, "settings_luma": panelLuma, "reset_sheet_luma": sheetLuma,
+        "system_workspace_luma": systemWorkspace, "system_settings_luma": systemPanel,
         "source_commit": environment["PRODUCT_SOURCE"] ?? "unknown",
         "appearance": appearance, "backing_scale": backingScale,
         "toolbar_layout_and_mode_persisted": true, "toolbar_defaults_persisted": true,

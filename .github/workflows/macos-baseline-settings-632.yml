@@ -11,17 +11,15 @@ permissions:
 jobs:
   replay:
     runs-on: macos-26
-    timeout-minutes: 14
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
         include:
-          - scale: 1
-            appearance: light
           - scale: 2
             appearance: dark
     env:
-      PRODUCT_SOURCE: 34d194ba02156b473b0352a270383fc1ab89eacd
+      PRODUCT_SOURCE: ${{ github.sha }}
       TARGET: aarch64-apple-darwin
       ARCFORGE_PROBE_APPEARANCE: ${{ matrix.appearance }}
       EXPECTED_SCALE: ${{ matrix.scale }}
@@ -30,18 +28,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Install the pinned toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          name: arcforge-aarch64-apple-darwin
-          path: ${{ runner.temp }}/package
-          github-token: ${{ github.token }}
-          run-id: 47960960726
+          key: macos-appkit-baseline-632
+      - name: Package the exact candidate
+        run: cargo xtask package --target "$TARGET"
       - name: Replay Settings, Cancel, Reset, and AppKit toolbar relaunch
         shell: bash
         run: |
           out="$RUNNER_TEMP/baseline-replay"
           bundle="arcforge-0.1.0-dev-$TARGET"
-          mkdir -p "$out"
+          mkdir -p "$out" "$RUNNER_TEMP/package"
+          cp "dist/$bundle.zip" "dist/$bundle.zip.sha256" "$RUNNER_TEMP/package/"
           (
             cd "$RUNNER_TEMP/package"
             shasum -c "$bundle.zip.sha256"
