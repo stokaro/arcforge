@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "source_commit": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "source_dirty": false,
+  "target": "x86_64-unknown-linux-gnu",
+  "target_manifest_sha256": "17d10fee0b0049249b82b0a8d26e3705c55b4b42adbf31fc507591585c8fac5e",
+  "version": "0.1.0-dev"
+}
