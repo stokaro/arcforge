@@ -24,7 +24,7 @@ class SigningTests(unittest.TestCase):
         self.staging = self.root / "package"
         self.staging.mkdir()
         self.diagnostics = self.root / "diagnostics"
-        for name in macos_sign.PAYLOADS:
+        for name in (*macos_sign.PAYLOADS, *macos_sign.EXTENSION):
             path = self.staging / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"executable")
@@ -98,13 +98,19 @@ class SigningTests(unittest.TestCase):
             if args[args.index("--keychain") + 1] not in self.keychains:
                 return subprocess.CompletedProcess(args, 1, "", "error: The specified item could not be found in the keychain.")
             path = Path(args[-1])
-            if path.name == macos_sign.APP:
+            if path.name == Path(macos_sign.APPEX).name:
+                self.assertEqual(args[args.index("--entitlements") + 1], str(macos_sign.APPEX_ENTITLEMENTS))
+                (path / "Contents/MacOS/arcforge-quicklook").write_bytes(b"signed extension")
+                (path / "Contents/_CodeSignature/CodeResources").write_bytes(b"extension seal")
+            elif path.name == macos_sign.APP:
                 (path / "Contents/MacOS/arcforge").write_bytes(b"signed main")
                 resources = path / "Contents/_CodeSignature/CodeResources"
                 resources.parent.mkdir()
                 resources.write_bytes(b"resource seal")
             else:
                 path.write_bytes(b"signed helper")
+        elif args[:3] == ["codesign", "--display", "--entitlements"]:
+            output = macos_sign.APPEX_ENTITLEMENTS.read_text()
         elif args[:2] == ["codesign", "--display"]:
             output = f"TeamIdentifier={macos_sign.TEAM_ID}\nAuthority=Developer ID Application: V-Media\nTimestamp=now\nflags=0x10000(runtime)\n"
         elif args[:3] == ["xcrun", "notarytool", "submit"]:

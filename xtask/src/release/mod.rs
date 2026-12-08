@@ -148,6 +148,9 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         if signed {
             macos_signing::native_verify(root, &directory.0)?;
         }
+        // The extension loads only with a valid signature that carries the
+        // App Sandbox entitlement, ad hoc or Developer ID.
+        crate::package::quicklook::verify_signatures(&directory.0)?;
     }
     let checks = smoke(&directory.0, target)?;
     check_helpers(&directory.0, target)?;
@@ -432,6 +435,7 @@ fn inspect_package(
         if fs::read_to_string(plist)? != crate::package::macos_bundle_info_plist() {
             return Err("macOS application Info.plist differs from the package contract".into());
         }
+        crate::package::quicklook::inspect(&directory.0, &target.target)?;
     }
     Ok((directory, digest))
 }
@@ -482,6 +486,7 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         }
         expected.insert("ArcForge.app/Contents/Info.plist".to_owned());
         expected.insert("ArcForge.app/Contents/MacOS/arcforge-cli".to_owned());
+        expected.extend(crate::package::quicklook::bundle_files());
         for relative in [
             "LICENSE",
             "NOTICE",

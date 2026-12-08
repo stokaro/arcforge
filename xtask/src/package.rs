@@ -11,6 +11,7 @@ use zip::write::SimpleFileOptions;
 
 use crate::{Options, Result};
 
+pub(crate) mod quicklook;
 #[cfg(test)]
 mod tests;
 
@@ -40,6 +41,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     ]);
     for helper in delivery.helpers() {
         build.args(["-p", helper]);
+    }
+    if target.contains("apple") {
+        build.args(["-p", quicklook::PACKAGE]);
     }
     crate::run(&mut build)?;
 
@@ -89,6 +93,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             &app.join("MacOS/arcforge-cli"),
         )?;
         fs::write(app.join("Info.plist"), macos_bundle_info_plist())?;
+        quicklook::stage(&binary_dir, &staging, &target)?;
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         copy_file(&root.join(filename), &staging.join(filename))?;
@@ -108,10 +113,15 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             "target": target, "version": version, "packages": dependencies
         }))?,
     )?;
+    let installation = if target.contains("apple") {
+        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. No file associations are installed."
+    } else {
+        "Unsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed."
+    };
     fs::write(
         staging.join("DEVELOPMENT-BUNDLE.txt"),
         format!(
-            "ArcForge {version}\nTarget: {target}\n\nUnsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed.\nThe application provides read-only ZIP browsing and small-entry previews; consult README.md for supported operations and limits.\n"
+            "ArcForge {version}\nTarget: {target}\n\n{installation}\nThe application provides read-only ZIP browsing and small-entry previews; consult README.md for supported operations and limits.\n"
         ),
     )?;
     let (commit, dirty) = crate::release::source_state(root)?;
@@ -138,6 +148,8 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             copy_file(&staging.join(filename), &resources.join(filename))?;
         }
         copy_directory(&staging.join("licenses"), &resources.join("licenses"))?;
+        // Sign last: every file of the app is in place.
+        quicklook::sign_ad_hoc(root, &staging)?;
     }
 
     if options.sign_macos {
@@ -177,7 +189,8 @@ pub(crate) fn macos_bundle_info_plist() -> String {
         .split_once('-')
         .map_or(version, |(number, _)| number);
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundleIconName</key><string>ArcForge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundleIconName</key><string>ArcForge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}</dict></plist>\n",
+        quicklook::imported_types_plist()
     )
 }
 
@@ -288,6 +301,7 @@ fn mode(path: &Path) -> u32 {
                 | "arcforge.exe"
                 | "arcforge-cli.exe"
                 | "arcforge-alert-gtk"
+                | "arcforge-quicklook"
         )
     ) {
         0o755
