@@ -10,17 +10,25 @@ developer Mac. The script
 2. copies the unpacked ArcForge.app to ~/Applications and registers it with
    LaunchServices and pluginkit;
 3. records each fixture's content type, the Quick Look providers pluginkit
-   lists for the declared types, and whether ArcForge's is enabled;
-4. opens each fixture with `qlmanage -p` (and Finder's Quick Look with
-   --finder), captures the screen, and collects the extension's log lines,
-   which name the state it showed;
-5. writes report.json next to the PNG files;
-6. unregisters and deletes what it installed, also after a failure.
+   lists for the declared types, whether ArcForge's is enabled, and the SDK
+   the extension records in its Info.plist;
+4. opens each fixture with `qlmanage -p`, waits for the extension's
+   "showing request" log line, captures the Quick Look panel with its
+   window chrome, and records the state, version and keyboard focus the
+   extension logged;
+5. closes a preview and opens another, and with --automation also moves
+   to the next file inside one panel and presses Space on a file in Finder;
+6. with --open-in-app, opens a fixture with `open -a` and records whether
+   the app shows it, or why that was not observed;
+7. writes report.json next to the PNG files;
+8. unregisters and deletes what it installed, also after a failure.
 
 A capture that macOS refuses (a locked screen, no screen-recording
 permission) is recorded as unavailable with the reason, not as a pass. The
-exit status is nonzero when the extension is not registered or a fixture
-did not show its expected state.
+exit status is nonzero when the extension is not registered exactly once
+from the installed copy, a fixture did not show its expected state, a log
+names another version, the outline did not take the keyboard focus, or
+the second preview of the reselect check did not show.
 
 `--fixtures-only DIR` writes the fixtures and stops, for
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
@@ -57,16 +65,20 @@ LSREGISTER = (
 )
 LOG_PREFIX = "ArcForge Quick Look:"
 PASSWORD = "fixture-password"
+SHOWING = re.compile(r"showing request (\d+): state (\S+), (\d+) rows, (\d+) ms, focus (.+)$")
+PREPARING = re.compile(r"preparing request (\d+), version (.+)$")
 
-# Fixture, and the start of the state the extension logs for it inside the
-# Quick Look sandbox. None records what happens without expecting a state.
+# Fixture, and the exact state the extension logs for it inside the Quick
+# Look sandbox.
 SCENES = [
     ("Trip Photos.zip", "Complete"),
     ("Encrypted Entries.zip", "Complete"),
-    ("Truncated.zip", "Unavailable"),
+    # The end record is cut off: damaged, as the application's alert says.
+    ("Truncated.zip", "Unavailable(Corrupt)"),
     ("Empty.zip", "Empty"),
-    ("Partial.zip", "Partial"),
-    ("Too Many.zip", "Unavailable(Limit"),
+    # 120,000 rows exceed the model's bound: the first ones are listed.
+    ("Partial.zip", "Partial(Limit(Nodes))"),
+    ("Too Many.zip", "Unavailable(Limit(Source))"),
     ("Sample.7z", "Complete"),
     ("Sample RAR5.rar", "Complete"),
     ("Sample RAR4.rar", "Complete"),
@@ -261,6 +273,16 @@ def capture(png: Path, helper: Path | None, pid: int | None) -> dict:
     }
 
 
+def window_names(helper: Path | None, pid: int) -> dict:
+    if helper is None:
+        return {"status": "unavailable", "reason": "the capture helper did not build"}
+    result = run(helper, "--window-names", pid, check=False, timeout=30)
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return {"status": "unavailable", "reason": result.stderr.strip()}
+
+
 def log_lines(since: str) -> list:
     result = run(
         "/usr/bin/log", "show", "--style", "compact", "--start", since,
@@ -274,29 +296,81 @@ def now_for_log() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def quick_look(path: Path, png: Path, helper: Path | None, settle: float) -> dict:
+def shown_requests(lines: list) -> list:
+    """The "showing request" lines, parsed."""
+    shown = []
+    for line in lines:
+        match = SHOWING.search(line)
+        if match:
+            shown.append({
+                "request": int(match.group(1)),
+                "state": match.group(2),
+                "rows": int(match.group(3)),
+                "ms": int(match.group(4)),
+                "focus": match.group(5).strip(),
+            })
+    return shown
+
+
+def logged_versions(lines: list) -> list:
+    return sorted({match.group(2).strip() for match in map(PREPARING.search, lines) if match})
+
+
+def wait_for_shown(since: str, count: int, timeout: float) -> list:
+    """The extension's log lines since `since`, once `count` requests were
+    shown or `timeout` seconds passed."""
+    deadline = time.monotonic() + timeout
+    while True:
+        lines = log_lines(since)
+        if len(shown_requests(lines)) >= count or time.monotonic() >= deadline:
+            return lines
+        time.sleep(1)
+
+
+def stop(process: subprocess.Popen) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def quick_look(paths: list, png: Path, helper: Path | None, options, keys: bool = False) -> dict:
+    """Preview `paths` in one qlmanage panel. With `keys`, press the right
+    arrow once the first is shown, which moves the panel to the next file."""
     since = now_for_log()
     time.sleep(1)
     viewer = subprocess.Popen(
-        ["qlmanage", "-p", str(path)],
+        ["qlmanage", "-p", *map(str, paths)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    result = {"since": since}
     try:
-        time.sleep(settle)
-        shot = capture(png, helper, viewer.pid)
+        lines = wait_for_shown(since, 1, options.timeout)
+        if keys and shown_requests(lines):
+            pressed = run(
+                "osascript", "-e", 'tell application "System Events" to key code 124',
+                check=False, timeout=30,
+            )
+            result["next_key"] = (
+                {"status": "pressed"} if pressed.returncode == 0
+                else {"status": "unavailable", "reason": pressed.stderr.strip()}
+            )
+            if pressed.returncode == 0:
+                wait_for_shown(since, 2, options.timeout)
+        # Let the outline draw before the capture.
+        time.sleep(options.settle)
+        result["capture"] = capture(png, helper, viewer.pid)
     finally:
-        viewer.terminate()
-        try:
-            viewer.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            viewer.kill()
-            viewer.wait()
+        stop(viewer)
     time.sleep(1)
-    return {"since": since, "capture": shot, "log": log_lines(since)}
+    result["log"] = log_lines(since)
+    return result
 
 
-def finder_quick_look(path: Path, png: Path, settle: float) -> dict:
+def finder_quick_look(path: Path, png: Path, options) -> dict:
     since = now_for_log()
     script = f'''
         tell application "Finder"
@@ -310,12 +384,75 @@ def finder_quick_look(path: Path, png: Path, settle: float) -> dict:
     result = run("osascript", "-e", script, check=False, timeout=60)
     if result.returncode != 0:
         return {"since": since, "status": "unavailable", "reason": result.stderr.strip()}
-    time.sleep(settle)
+    wait_for_shown(since, 1, options.timeout)
+    time.sleep(options.settle)
     shot = capture(png, None, None)
     run("osascript", "-e", 'tell application "System Events" to key code 53', check=False)
     run("osascript", "-e", 'tell application "Finder" to close every window', check=False)
     time.sleep(1)
-    return {"since": since, "capture": shot, "log": log_lines(since)}
+    lines = log_lines(since)
+    return {
+        "since": since,
+        "status": "ran" if shown_requests(lines) else "not-shown",
+        "capture": shot,
+        "log": lines,
+        "shown": shown_requests(lines),
+    }
+
+
+def app_processes(executable: Path) -> set:
+    listing = run("ps", "-axo", "pid=,command=").stdout
+    found = set()
+    for line in listing.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        command = command.strip()
+        if command == str(executable) or command.startswith(f"{executable} "):
+            found.add(int(pid))
+    return found
+
+
+def open_in_app(installed: Path, fixture: Path, helper: Path | None, timeout: float) -> dict:
+    """Open `fixture` with `open -a`, which delivers an open-documents Apple
+    event, and look for an app window that names it."""
+    executable = installed / "Contents/MacOS/arcforge"
+    before = app_processes(executable)
+    opened = run("open", "-a", installed, fixture, check=False, timeout=60)
+    if opened.returncode != 0:
+        return {"status": "failed", "reason": opened.stderr.strip()}
+    deadline = time.monotonic() + timeout
+    names = {}
+    started = set()
+    while time.monotonic() < deadline:
+        started = app_processes(executable) - before
+        for pid in started:
+            names = window_names(helper, pid)
+            if any(fixture.name in name for name in names.get("names", [])):
+                break
+        else:
+            time.sleep(1)
+            continue
+        break
+    for pid in started:
+        subprocess.run(["kill", "-TERM", str(pid)], check=False)
+    for _ in range(10):
+        if not app_processes(executable) - before:
+            break
+        time.sleep(0.5)
+    for pid in app_processes(executable) - before:
+        subprocess.run(["kill", "-KILL", str(pid)], check=False)
+    result = {"fixture": fixture.name, "app_started": bool(started), "windows": names}
+    if any(fixture.name in name for name in names.get("names", [])):
+        return {**result, "status": "opened"}
+    if not started:
+        reason = "the app did not start"
+    elif names.get("windows") and not names.get("screen_recording"):
+        reason = "window titles need screen-recording permission, so the opened file could not be seen"
+    else:
+        reason = (
+            f"no app window named the archive within {timeout:.0f} s: the desktop does not "
+            "handle open-documents events yet (#56), or does not name the file in its title"
+        )
+    return {**result, "status": "skipped", "reason": reason}
 
 
 def build_helper(directory: Path) -> Path | None:
@@ -325,6 +462,46 @@ def build_helper(directory: Path) -> Path | None:
         check=False, timeout=300,
     )
     return binary if result.returncode == 0 else None
+
+
+def evaluate(scene: dict, lines: list, expected: str, version: str) -> None:
+    shown = shown_requests(lines)
+    scene["shown"] = shown
+    scene["matches_expected"] = bool(shown) and shown[-1]["state"] == expected
+    scene["versions"] = logged_versions(lines)
+    scene["version_matches"] = scene["versions"] == [version]
+    scene["closed_logged"] = any("preview closed" in line for line in lines)
+    # The outline takes the keyboard when it is shown, as Finder's list does.
+    outline = expected.startswith(("Complete", "Partial"))
+    scene["focus"] = shown[-1]["focus"] if shown else None
+    scene["focus_ok"] = (scene["focus"] == "outline") if outline else True
+
+
+def reselect(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> dict:
+    """Close a preview and open another, as selecting the next file does;
+    with --automation, also move to the next file inside one panel."""
+    first, second = fixtures / "Trip Photos.zip", fixtures / "Sample.7z"
+    closed = quick_look([first], output / "reselect-1-trip-photos-zip.png", helper, options)
+    reopened = quick_look([second], output / "reselect-2-sample-7z.png", helper, options)
+    result = {"first": {"fixture": first.name}, "second": {"fixture": second.name}}
+    evaluate(result["first"], closed["log"], "Complete", version)
+    evaluate(result["second"], reopened["log"], "Complete", version)
+    result["first"]["capture"] = closed["capture"]
+    result["second"]["capture"] = reopened["capture"]
+    result["passed"] = all(
+        result[key]["matches_expected"] and result[key]["version_matches"]
+        for key in ("first", "second")
+    )
+    if options.automation:
+        panel = quick_look([first, second], output / "reselect-3-next-in-panel.png", helper, options, keys=True)
+        shown = shown_requests(panel["log"])
+        result["in_panel"] = {
+            "next_key": panel.get("next_key"),
+            "shown": shown,
+            "capture": panel["capture"],
+            "moved": [entry["state"] for entry in shown] == ["Complete", "Complete"],
+        }
+    return result
 
 
 def check(options, source: Path, output: Path) -> dict:
@@ -361,6 +538,9 @@ def check(options, source: Path, output: Path) -> dict:
             time.sleep(2)
             executable = extension / "Contents/MacOS/arcforge-quicklook"
             types = declared_types(extension)
+            info = json.loads(run(
+                "plutil", "-convert", "json", "-o", "-", extension / "Contents/Info.plist",
+            ).stdout)
             report["extension"] = {
                 "bundle_id": BUNDLE_ID,
                 "architectures": run("lipo", "-archs", executable).stdout.split(),
@@ -368,7 +548,15 @@ def check(options, source: Path, output: Path) -> dict:
                 "declared_types": types,
                 "pluginkit": [entry for entry in providers() if entry["id"] == BUNDLE_ID],
                 "competing_providers": competing_providers(types),
+                "version": info["CFBundleShortVersionString"],
+                "sdk": {"name": info.get("DTSDKName"), "build": info.get("DTSDKBuild")},
             }
+            entries = report["extension"]["pluginkit"]
+            report["extension"]["registered_once_from_installed_copy"] = (
+                len(entries) == 1
+                and Path(entries[0].get("Path", "")).resolve() == extension.resolve()
+            )
+            blocked = None
             for name, expected in SCENES:
                 path = fixtures / name
                 stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
@@ -379,15 +567,22 @@ def check(options, source: Path, output: Path) -> dict:
                     "declared": kind in types,
                     "expected_state": expected,
                 }
-                scene["qlmanage"] = quick_look(path, output / f"qlmanage-{stem}.png", helper, options.settle)
-                if options.finder:
-                    scene["finder"] = finder_quick_look(path, output / f"finder-{stem}.png", options.settle)
-                shown = [line for line in scene["qlmanage"]["log"] if "showing request" in line]
-                scene["shown"] = shown
-                scene["matches_expected"] = (
-                    any(f"state {expected}" in line for line in shown) if expected else None
-                )
+                scene["qlmanage"] = quick_look([path], output / f"qlmanage-{stem}.png", helper, options)
+                if options.automation and blocked is None:
+                    scene["finder"] = finder_quick_look(path, output / f"finder-{stem}.png", options)
+                    if scene["finder"]["status"] == "unavailable":
+                        # A refused or unanswered automation prompt would
+                        # cost a timeout per fixture.
+                        blocked = scene["finder"]["reason"]
+                elif options.automation:
+                    scene["finder"] = {"status": "unavailable", "reason": blocked}
+                evaluate(scene, scene["qlmanage"]["log"], expected, report["extension"]["version"])
                 report["scenes"].append(scene)
+            report["reselect"] = reselect(fixtures, output, helper, options, report["extension"]["version"])
+            if options.open_in_app:
+                report["open_in_app"] = open_in_app(
+                    installed, fixtures / "Trip Photos.zip", helper, options.timeout,
+                )
         finally:
             subprocess.run(["pkill", "-x", "qlmanage"], check=False)
             if installed.exists():
@@ -408,8 +603,17 @@ def main() -> int:
     parser.add_argument("--app", type=Path, required=True, help="unpacked ArcForge.app")
     parser.add_argument("--output", type=Path, help="directory for PNG files and report.json")
     parser.add_argument("--fixtures-only", type=Path, metavar="DIR", help="write the fixtures into DIR and stop")
-    parser.add_argument("--finder", action="store_true", help="also use Finder's Quick Look (needs automation access)")
-    parser.add_argument("--settle", type=float, default=4.0, help="seconds to wait before a capture")
+    parser.add_argument(
+        "--automation", action="store_true",
+        help="also press Space in Finder and move inside one panel with osascript "
+        "(needs Automation and Accessibility access)",
+    )
+    parser.add_argument(
+        "--open-in-app", action="store_true",
+        help="also open a fixture with `open -a` and record whether the app shows it",
+    )
+    parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for a preview to show")
+    parser.add_argument("--settle", type=float, default=1.0, help="seconds to let a shown preview draw before a capture")
     options = parser.parse_args()
 
     source = options.app.resolve()
@@ -427,20 +631,27 @@ def main() -> int:
     # The report is published as CI evidence: keep the account name out.
     text = json.dumps(report, indent=2, sort_keys=True).replace(str(Path.home()), "~")
     (output / "report.json").write_text(text + "\n")
-    registered = bool(report["extension"].get("pluginkit"))
-    failed = [
-        scene["fixture"] for scene in report["scenes"] if scene["matches_expected"] is False
-    ]
+    registered = bool(report["extension"].get("registered_once_from_installed_copy"))
+    unexpected = [scene["fixture"] for scene in report["scenes"] if not scene["matches_expected"]]
+    versions = [scene["fixture"] for scene in report["scenes"] if not scene["version_matches"]]
+    focus = [scene["fixture"] for scene in report["scenes"] if not scene["focus_ok"]]
+    reselected = bool(report.get("reselect", {}).get("passed"))
     print(json.dumps({
-        "registered": registered,
+        "registered_once_from_installed_copy": registered,
+        "sdk": report["extension"].get("sdk"),
         "scenes": len(report["scenes"]),
-        "unexpected": failed,
+        "unexpected": unexpected,
+        "other_version": versions,
+        "focus_not_on_outline": focus,
+        "reselect_passed": reselected,
+        "open_in_app": report.get("open_in_app", {}).get("status", "not-run"),
         "captures": sum(
             scene["qlmanage"]["capture"].get("status") == "captured" for scene in report["scenes"]
         ),
         "report": str(output / "report.json"),
     }))
-    return 0 if registered and not failed else 1
+    passed = registered and reselected and not (unexpected or versions or focus)
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

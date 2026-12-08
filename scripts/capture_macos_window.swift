@@ -326,6 +326,27 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--describe-d
     exit(0)
 }
 
+/// The titles of a process's on-screen document windows, so a check can
+/// tell which file an app opened. WindowServer reports titles only with
+/// screen-recording permission; without it the titles are absent.
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--window-names",
+   let pid = Int32(CommandLine.arguments[2]) {
+    let windows = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+    let owned = windows.filter {
+        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+            && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+    }
+    output([
+        "status": "observed",
+        "windows": owned.count,
+        "names": owned.compactMap { $0[kCGWindowName as String] as? String },
+        "screen_recording": CGPreflightScreenCaptureAccess(),
+    ])
+    exit(0)
+}
+
 let captureSheetRegion = CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet-region"
 let captureSheet = captureSheetRegion
     || (CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet")
