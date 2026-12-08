@@ -26,6 +26,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check out the registered split ZIP fixture at the package commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SOURCE }}
+          path: workspace-source
+          sparse-checkout: tests/fixtures
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
@@ -56,6 +63,7 @@ jobs:
           bundle="arcforge-0.1.0-dev-$TARGET"
           directory="$RUNNER_TEMP/workspace-package"
           out="$RUNNER_TEMP/workspace-flow"
+          export ARCFORGE_SPLIT_ZIP_FIXTURE="$GITHUB_WORKSPACE/workspace-source/tests/fixtures/split-zip-sets.hex"
           mkdir "$out"
           (
             cd "$directory"

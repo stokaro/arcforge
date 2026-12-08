@@ -7,12 +7,13 @@ import platform
 import subprocess
 import sys
 import zipfile
+import zlib
 
 import pyatspi
 
-from check_wayland_archive_close import Observation
+from check_wayland_archive_close import Observation, active_helper
 from check_wayland_archive_go import editor_values, find, keys, wait, walk
-from check_wayland_detached_preview import clipboard
+from check_wayland_detached_preview import activate, clipboard
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
 
@@ -21,6 +22,20 @@ ARCHIVE = "Desktop smoke.zip"
 GUIDE = "Guide.txt"
 NOTES = "Notes.txt"
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Remove this staged entry.\n"}
+
+
+def field_volumes(fixture):
+    parts = {name: [] for name in ("Field.z01", "Field.z02", "Field.zip")}
+    selected = None
+    for line in fixture.read_text().splitlines():
+        if line.startswith("Field."):
+            selected = parts[line]
+        elif "." in line:
+            selected = None
+        elif selected is not None:
+            selected.append(line)
+    return {name: zlib.decompress(bytes.fromhex("".join(data)), -15)
+            for name, data in parts.items()}
 
 
 def run(application, output, source):
@@ -40,6 +55,12 @@ def run(application, output, source):
             archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
     source_bytes = fixture.read_bytes()
     target = fixture.with_name("Desktop smoke edited.zip")
+    incomplete = output / "Download.zip"
+    incomplete_bytes = source_bytes[:source_bytes.index(b"PK\x01\x02")]
+    incomplete.write_bytes(incomplete_bytes)
+    volumes = field_volumes(Path(os.environ["ARCFORGE_SPLIT_ZIP_FIXTURE"]))
+    for name, contents in volumes.items():
+        (output / name).write_bytes(contents)
     trace = output / "wayland-client.log"
     env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
@@ -109,9 +130,9 @@ def run(application, output, source):
 
     open_title = lambda title: title == "open archive"
 
-    def open_path():
+    def open_path(path=fixture):
         keys("alt+n" if is_plasma else "ctrl+l")
-        xdotool("type", "--clearmodifiers", "--delay", "12", str(fixture))
+        xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
         return accept_chooser(open_title, ("Open", "Select"))
 
     with trace.open("wb") as log:
@@ -211,6 +232,37 @@ def run(application, output, source):
             steps["restored_rows"] = [GUIDE, NOTES]
             assert fixture.read_bytes() == source_bytes
             steps["source_unchanged"] = True
+
+            keys("Escape", "ctrl+o")
+            wait("the OS Open chooser for the split ZIP fixture", lambda: chooser(open_title))
+            open_path(output / "Field.z01")
+            split = wait("the same workspace focused with the split ZIP", lambda: state("Field."))
+            assert split["surface"] == loaded["surface"]
+            info = wait("the Inspector Info control", lambda: find(workspace(), "Info", "button"))
+            activate(info)
+            screen.wait(
+                "10-split-zip-read-only",
+                ("volume files", "field.z01", "field.z02", "size of all volumes", "opened from", "read only"),
+                capture=True,
+            )
+            steps["split_zip_opened_from_first_volume"] = True
+
+            keys("ctrl+o")
+            wait("the OS Open chooser for the incomplete ZIP fixture", lambda: chooser(open_title))
+            open_path(incomplete)
+            helper = "arcforge-alert-kde" if is_plasma else "arcforge-alert-gtk"
+            wait("the native incomplete archive alert process", lambda: active_helper(process, helper))
+            screen.wait("11-incomplete-zip-alert", ("download.zip", "is incomplete", "scan"), capture=True)
+            steps["incomplete_zip_alert_provider"] = helper
+            keys("Escape")
+            returned = wait("focus back in the split archive after dismissing the alert", lambda: (
+                state("Field.") if not active_helper(process, helper) else None
+            ))
+            assert returned["surface"] == split["surface"]
+            steps["incomplete_zip_dismissal_preserved_open_archive"] = True
+            assert incomplete.read_bytes() == incomplete_bytes and fixture.read_bytes() == source_bytes
+            assert all((output / name).read_bytes() == data for name, data in volumes.items())
+            steps["split_zip_and_incomplete_sources_unchanged"] = True
             report["status"] = "passed"
         except Exception as error:
             report["reason"] = str(error)
