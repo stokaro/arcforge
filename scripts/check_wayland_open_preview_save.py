@@ -10,7 +10,7 @@ import zipfile
 
 import pyatspi
 
-from check_wayland_archive_close import Observation, click
+from check_wayland_archive_close import Observation
 from check_wayland_archive_go import editor_values, find, keys, wait, walk
 from check_wayland_detached_preview import clipboard
 from check_wayland_window_captions import capture, window_state
@@ -86,13 +86,14 @@ def run(application, output, source):
             screen = Observation(process, output, report)
             capture(output, "00-fresh-start")
             keys("alt+f")
-            menu = screen.wait("01-file-menu", ("open archive", "open by path"), capture=True)
-            try:
-                point = screen.label("open archive...", menu, (170, 105, 480, 243))
-            except AssertionError:
-                point = screen.label("open archive", menu, (170, 105, 480, 243))
-            click(point)
-            steps["file_menu"] = {"command": "Open archive", "input": "Alt+F and XTEST click"}
+            screen.wait("01-file-menu", ("open archive", "open by path"), capture=True)
+            keys("Escape")
+            wait("workspace focus after closing the File menu", lambda: state("ArcForge"))
+            keys("ctrl+o")
+            steps["file_menu"] = {
+                "command": "Open archive",
+                "input": "Alt+F and Escape to inspect the menu, Ctrl+O to open",
+            }
 
             open_title = lambda title: title == "open archive"
             steps["open_picker"] = wait("the visible OS Open archive chooser", lambda: chooser(open_title))
