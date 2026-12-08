@@ -69,6 +69,15 @@ impl ArchiveWorkspace {
         self.open(first, context);
     }
 
+    /// The status bar's line while a request waits.
+    pub(super) fn system_open_waiting(&self) -> Option<String> {
+        let first = self.system_open.as_ref()?.paths.first()?;
+        Some(format!(
+            "“{}” opens when the current task ends.",
+            archive_label(first)
+        ))
+    }
+
     /// The document at `path` has opened; name the files its request left
     /// out.
     pub(super) fn report_not_opened(&mut self, path: &Path) {

@@ -121,12 +121,20 @@ fn a_system_request_waits_while_open_is_unavailable_and_the_newest_wins() {
 
     workspace.open_files_from_system(vec![older], &context);
     frame(&mut workspace, &context);
+    assert_eq!(
+        workspace.system_open_waiting().as_deref(),
+        Some("“older.zip” opens when the current task ends.")
+    );
     workspace.open_files_from_system(vec![newer.clone()], &context);
     frame(&mut workspace, &context);
     assert_eq!(
         asked(&workspace),
         Some((Transition::CloseArchive, Prompt::SaveChanges)),
         "the waiting request must not replace the alert on screen"
+    );
+    assert_eq!(
+        workspace.system_open_waiting().as_deref(),
+        Some("“newer.zip” opens when the current task ends.")
     );
 
     workspace.answer_transition(Decision::Cancel, &context);
@@ -135,6 +143,7 @@ fn a_system_request_waits_while_open_is_unavailable_and_the_newest_wins() {
         asked(&workspace),
         Some((Transition::Open(newer.clone()), Prompt::SaveChanges))
     );
+    assert_eq!(workspace.system_open_waiting(), None, "served");
     workspace.answer_transition(Decision::Proceed, &context);
     finish_job(&mut workspace);
     assert_eq!(open_path(&workspace), Some(newer));
@@ -153,6 +162,10 @@ fn a_file_the_user_opens_replaces_a_waiting_system_request() {
     workspace.open_files_from_system(vec![from_finder], &context);
     frame(&mut workspace, &context);
     assert_eq!(open_path(&workspace), None);
+    assert_eq!(
+        workspace.system_open_waiting().as_deref(),
+        Some("“from finder.zip” opens when the current task ends.")
+    );
 
     // The user's choice comes later than the request and wins.
     answer.send(Some(chosen.clone())).unwrap();
@@ -164,7 +177,7 @@ fn a_file_the_user_opens_replaces_a_waiting_system_request() {
         finish_job(&mut workspace);
     }
     assert_eq!(open_path(&workspace), Some(chosen));
-    assert!(workspace.system_open.is_none());
+    assert_eq!(workspace.system_open_waiting(), None);
 }
 
 #[test]

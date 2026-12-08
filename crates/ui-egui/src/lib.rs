@@ -6534,6 +6534,9 @@ impl ArchiveWorkspace {
                 if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
+                if let Some(waiting) = self.system_open_waiting() {
+                    ui.label(waiting);
+                }
                 if self.source_changed {
                     ui.horizontal(|ui| {
                         ui.label(
@@ -6699,6 +6702,7 @@ impl ArchiveWorkspace {
     fn status_bar_visible(&self) -> bool {
         !cfg!(target_os = "macos")
             || self.error.is_some()
+            || self.system_open.is_some()
             || self.source_changed
             || self.testing.running.is_some()
             // A preview request is deliberately non-blocking and must not
