@@ -135,6 +135,9 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
                     ("picker-unavailable", "picker-retry"))
     if first != retry or "arcforge-alert-gtk executable is missing" not in first:
         raise RuntimeError("The two native chooser attempts did not announce the same backend failure")
+    messages = [item["dispatcher_message_id"] for item in report["observations"].values()]
+    if len(set(messages)) != len(cases):
+        raise RuntimeError("Speech Dispatcher reused a message across distinct native commands")
 
 
 def observe_command(window, shortcut, phrase, priority, orca_debug, speech_record, observation, log_path):
@@ -164,24 +167,22 @@ def observe_command(window, shortcut, phrase, priority, orca_debug, speech_recor
 
     def poll():
         events = [event for event in observation["events"] if confirm(event)]
-        lines = orca_debug.read_text(errors="replace")[orca_offset:].splitlines()
-        for event in events:
-            speech = [line.strip() for line in lines
-                      if "SPEECH OUTPUT:" in line and event["message"] in line]
-            if speech:
-                observation["announcement"] = event["message"]
-                observation["speech"] = speech
-                backend = speech_record.read_text(errors="replace")[speech_offset:]
-                accepted = [json.loads(line) for line in backend.splitlines(keepends=True)
-                            if line.endswith("\n")]
-                observation["accepted_by_speech_dispatcher"] = accepted
-                # Orca may insert SSML between words before sending the utterance.
-                for item in accepted:
-                    text = html.unescape(re.sub(r"<[^>]*>", "", item["text"]))
-                    if text.startswith(phrase):
-                        observation["matched_backend_message"] = text
-                        loop.quit()
-                        break
+        if not events:
+            return GLib.SOURCE_CONTINUE
+        backend = speech_record.read_text(errors="replace")[speech_offset:]
+        accepted = [json.loads(line) for line in backend.splitlines(keepends=True)
+                    if line.endswith("\n")]
+        observation["accepted_by_speech_dispatcher"] = accepted
+        messages = {event["message"] for event in events}
+        for item in accepted:
+            # Remove Orca's SSML word marks before comparing with the event.
+            text = html.unescape(re.sub(r"<[^>]*>", "", item["text"]))
+            code, _, ids = item["message_id"]
+            if text in messages and code == 225 and len(ids) == 1:
+                observation["announcement"] = text
+                observation["dispatcher_message_id"] = ids[0]
+                loop.quit()
+                break
         return GLib.SOURCE_CONTINUE
 
     def stop_observer():
@@ -201,7 +202,7 @@ def observe_command(window, shortcut, phrase, priority, orca_debug, speech_recor
         GLib.source_remove(deadline)
         pyatspi.Registry.deregisterEventListener(announcement, "object:announcement")
         log_path.write_text(orca_debug.read_text(errors="replace")[orca_offset:])
-    if "matched_backend_message" not in observation:
+    if "dispatcher_message_id" not in observation:
         raise RuntimeError(f"Missing ArcForge announcement or matching Orca speech for {shortcut}: {phrase}")
     print(f"ArcForge AT-SPI and Orca both observed: {observation['announcement']}")
 
