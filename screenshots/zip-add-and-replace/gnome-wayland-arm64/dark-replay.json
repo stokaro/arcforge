@@ -1,0 +1,14 @@
+{
+  "status": "verified",
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "desktop": "GNOME",
+  "appearance": "dark",
+  "display_scale": 2,
+  "architecture": "aarch64",
+  "open_portal": "xdg-desktop-portal-gtk",
+  "cancel_preserved_source": true,
+  "replacement_undo_redo": true,
+  "save_portal": "xdg-desktop-portal-gtk",
+  "source_unchanged": true,
+  "saved_replacement_verified": true
+}

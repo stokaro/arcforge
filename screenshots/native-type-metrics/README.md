@@ -193,3 +193,8 @@ with smoothing even though the reference layout width stayed at 75 px.
 
 The pixel widths use the original half-peak luminance threshold. The
 ClearType light capture still exceeds the current word-width tolerance.
+
+### AppKit file-list ink and pane scrollers
+
+The [macOS 27 Retina comparison and macOS 26 composed window](comparison/macos-list-ink-and-panes/README.md)
+record the file-list ink and shared narrow scroller appearance.

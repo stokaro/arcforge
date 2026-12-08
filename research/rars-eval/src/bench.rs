@@ -171,8 +171,8 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
         rows.push(row);
     };
 
-    // Creation: every level tuned like rar, and rars's own ladder at the
-    // levels where it differs.
+    // Creation: every level of ArcForge's, and rars's ladder at the levels
+    // where it differs.
     let no_setup = || Ok(());
     let levels = [
         ("m1", "1", false, true),
@@ -185,11 +185,11 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
     for (name, level, solid, own_ladder) in levels {
         let tunings: &[(&str, &str)] = if own_ladder && level != "1" {
             &[
-                ("rar-like", "rars (rar-like)"),
-                ("rars", "rars (own ladder)"),
+                ("arcforge", "rars (ArcForge levels)"),
+                ("rars", "rars (ladder)"),
             ]
         } else {
-            &[("rar-like", "rars (rar-like)")]
+            &[("arcforge", "rars (ArcForge levels)")]
         };
         for (tuning, label) in tunings {
             let archive = archives.join(format!("rars-{tuning}-{name}.rar"));
@@ -240,7 +240,7 @@ pub fn run(tools: &Tools, out: &Path) -> Result<()> {
     let maker = if tools.rar.is_some() {
         "rar"
     } else {
-        "rars-rar-like"
+        "rars-arcforge"
     };
     for name in ["m3", "m3-solid"] {
         let archive = archives.join(format!("{maker}-{name}.rar"));
@@ -348,14 +348,12 @@ pub fn op(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("rars-create") => {
             let (level, solid, tree, archive) = (&args[1], &args[2], &args[3], &args[4]);
-            let tuning = match args.get(5).map(String::as_str) {
-                Some("rars") => rars::CompressionTuning::Rars,
-                _ => rars::CompressionTuning::RarLike,
+            let level: u8 = level.parse()?;
+            let builder = Builder::new(ArchiveVersion::Rar50).solid(solid == "1");
+            let mut builder = match args.get(5).map(String::as_str) {
+                Some("rars") => builder.compression_level(Some(level)),
+                _ => crate::util::arcforge_level(builder, level)?,
             };
-            let mut builder = Builder::new(ArchiveVersion::Rar50)
-                .compression_level(Some(level.parse()?))
-                .compression_tuning(tuning)
-                .solid(solid == "1");
             let mut top: Vec<_> = fs::read_dir(tree)?.collect::<io::Result<_>>()?;
             top.sort_by_key(|entry| entry.file_name());
             for entry in top {

@@ -1,0 +1,12 @@
+{
+  "appearance" : "dark",
+  "archive_unchanged" : true,
+  "backing_scale" : 2,
+  "cancel_preserved_workspace_preference" : true,
+  "reset_preserved_future_key_and_restored_archive_focus" : true,
+  "source_commit" : "34d194ba02156b473b0352a270383fc1ab89eacd",
+  "status" : "passed",
+  "toolbar_defaults_persisted" : true,
+  "toolbar_layout_and_mode_persisted" : true,
+  "workspace_preference_persisted" : true
+}

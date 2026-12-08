@@ -20,6 +20,12 @@ mod source;
 mod util;
 mod write;
 
+/// ArcForge's RAR 5 levels, the table `crates/core` hands rars (#629), so
+/// the harness measures what ArcForge writes.
+#[allow(dead_code)]
+#[path = "../../../crates/core/src/archive/rar/levels.rs"]
+mod levels;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -393,7 +399,7 @@ fn run(args: &[String]) -> Result<()> {
     let environment = serde_json::json!({
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
-        "rars": "0.13.2+arcforge, the arcforge branch of stokaro/rars at the pinned commit",
+        "rars": "0.13.3+arcforge, the arcforge branch of stokaro/rars at the pinned commit",
         "tools": [&tools.rar, &tools.unrar, &tools.bsdtar, &tools.sevenzip],
     });
     corpus::write_json(&out.join("environment.json"), &environment)?;

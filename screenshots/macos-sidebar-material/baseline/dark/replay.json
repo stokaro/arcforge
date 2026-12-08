@@ -1,0 +1,60 @@
+{
+  "activation_window_points": [
+    -185,
+    120,
+    130,
+    102
+  ],
+  "appearance": "dark",
+  "backing_scale": 2,
+  "capture_kind": "Original composed display regions",
+  "control_appearance": "Aqua in both replays",
+  "os": "Version 26.7.2 (Build 25G332)",
+  "reason": "The files pane did not follow the backing colors",
+  "sampled_luma": {
+    "dark-active": {
+      "archive": 40.01663312315941,
+      "backdrop": 33.10990333557129,
+      "files": 35.91061145067214,
+      "inspector": 35.91061145067214
+    },
+    "dark-inactive": {
+      "archive": 40.01663312315941,
+      "backdrop": 33.10990333557129,
+      "files": 35.91061145067214,
+      "inspector": 35.91061145067214
+    },
+    "dark-native-control": {
+      "backdrop": 33.10990333557129,
+      "sidebar": 210.18759101629257
+    },
+    "dark-reactivated": {
+      "archive": 40.01663312315941,
+      "backdrop": 33.10990333557129,
+      "files": 35.91061145067214,
+      "inspector": 35.91061145067214
+    },
+    "light-active": {
+      "archive": 40.01663312315941,
+      "backdrop": 243.04178327322003,
+      "files": 35.91061145067214,
+      "inspector": 35.91061145067214
+    },
+    "light-inactive": {
+      "archive": 40.01663312315941,
+      "backdrop": 243.04178327322003,
+      "files": 35.91061145067214,
+      "inspector": 35.91061145067214
+    },
+    "light-native-control": {
+      "backdrop": 243.04178327322003,
+      "sidebar": 227.6221835144162
+    }
+  },
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "status": "failed",
+  "window_points": [
+    900,
+    660
+  ]
+}

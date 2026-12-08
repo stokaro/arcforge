@@ -70,6 +70,13 @@ impl PreviewFailure {
                 Self::Limit(PreviewLimit::Source)
             }
             ArchiveError::InvalidArchive(_) => Self::Corrupt,
+            // A preview never supplies a password, so a wrong one means the
+            // provider tried an empty or remembered one: either way the
+            // archive needs a password the preview does not ask for.
+            ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. } => {
+                Self::PasswordRequired
+            }
+            ArchiveError::ProviderUnavailable { .. } => Self::Unsupported,
             _ => Self::Unreadable,
         }
     }
@@ -747,18 +754,22 @@ fn payload_availability(
     }
     match snapshot.check_entry(EntryAccess::Preview, entry.id) {
         Ok(()) => (PreviewPayload::RequiresValidation, None),
-        Err(error) => {
-            let mut diagnostic = BoundedDiagnostic::default();
-            let _ = write!(diagnostic, "{error}");
-            if diagnostic.truncated {
-                diagnostic.text.push('…');
-            }
-            (
-                PreviewPayload::Unavailable(PreviewFailure::from_archive_error(&error)),
-                Some(diagnostic.text),
-            )
-        }
+        Err(error) => (
+            PreviewPayload::Unavailable(PreviewFailure::from_archive_error(&error)),
+            Some(bounded_diagnostic(&error)),
+        ),
     }
+}
+
+/// `message`, cut to at most 1024 UTF-8 bytes with an ellipsis, without
+/// formatting more of it than fits.
+pub(super) fn bounded_diagnostic(message: &dyn std::fmt::Display) -> String {
+    let mut diagnostic = BoundedDiagnostic::default();
+    let _ = write!(diagnostic, "{message}");
+    if diagnostic.truncated {
+        diagnostic.text.push('…');
+    }
+    diagnostic.text
 }
 
 #[derive(Default)]

@@ -79,12 +79,12 @@ as UnRAR reads such a file as an unknown version.
 
 ArcForge creates RAR 5 archives with rars and keeps its output as close to
 official RAR as it can, without pretending to be RAR: the producer record
-rars adds names ArcForge's build (`rars/0.13.2+arcforge`), and official RAR
+rars adds names ArcForge's build (`rars/0.13.3+arcforge`), and official RAR
 drops it when it updates the archive.
 
-- **Levels follow RAR.** The default `CompressionTuning::RarLike`, which
-  ArcForge added and upstream merged (bitplane/rars#1001), with ArcForge's
-  level 3 to 5 settings on top (#403), makes levels 1, 2, 4 and 5 pack
+- **Levels follow RAR.** The rar-like ladder, which ArcForge added and
+  upstream merged (bitplane/rars#1001) and made its only one, with
+  ArcForge's level 3 to 5 settings on top (#403), makes levels 1, 2, 4 and 5 pack
   within 0.9 percent of RAR 7.23 at the same level on the evaluation's
   benchmark set. Level 3, which parses lazily since rars `fda3ff61` where
   that packs smaller or codes faster, packs that set 1.3 percent smaller
@@ -92,15 +92,25 @@ drops it when it updates the archive.
   did before (#403). UnRAR 7.23 reads every archive rars
   wrote in the evaluation: all levels, solid, volumes, passwords, encrypted
   headers, comments, BLAKE2, lock, quick open and recovery records.
-- **A smaller path is offered separately.** rars's own ladder
-  (`CompressionTuning::Rars`) packs 3 to 5 percent smaller than RAR at the
-  same level, at 3.4 to 5.9 times RAR's CPU time. Upstream dropped it
-  (bc9c9009) and ArcForge's build keeps it. ArcForge offers its level 5 for
-  RAR 5 as "Smallest (slower than RAR)" after RAR's five levels, which stay
+- **A smaller path is offered separately.** rars 0.13.2's own ladder
+  packs 3 to 5 percent smaller than RAR at the same level, at 3.4 to 5.9
+  times RAR's CPU time. Upstream dropped it (bc9c9009); ArcForge keeps its
+  level 5 as a row of its own levels and offers it for RAR 5 as "Smallest
+  (slower than RAR)" after RAR's five levels, which stay
   the default: in New Archive and as `create --level smallest` in the CLI.
   Against RAR 6.24 at `-m5` it packs 4.3 to 4.5 percent smaller at 6 to 9
   times RAR's wall time, and its archives open in official RAR and UnRAR
   like any other.
+- **ArcForge decides its RAR 5 levels.** Each level, and Smallest, is a
+  row of settings in ArcForge's own code (`crates/core/src/archive/rar/levels.rs`)
+  that it hands to rars knob by knob through `Rar50Settings`, an API its
+  build of rars adds and that upstream can take (#629). Before, the levels
+  were values in commits of the fork, so every sync had to carry them and
+  a knob upstream turned on for its own ladder reached ArcForge's. The fork
+  now keeps only the mechanisms, as knobs no level of rars's ladder turns
+  on. The move changed no byte ArcForge writes, and a test pins what each
+  level packs.
+  RAR 4 still packs at rars's levels.
 - **Older formats are a compatibility option.** RAR 7 no longer creates RAR
   1.5 to 4 archives. rars can, and UnRAR reads all of them. ArcForge offers
   them only as an explicit choice for old readers, never by default, and

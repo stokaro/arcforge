@@ -2,6 +2,22 @@
 
 ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds are unsigned. Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence; installers, installation/upgrade behavior and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
+## macOS distribution channels
+
+The [owner's distribution decision](decisions/macos-distribution.md) keeps the
+full direct edition for a separate website channel. Public GitHub Releases
+contain Windows/Linux assets only. All six targets, including both macOS
+architectures, still build and pass the complete verification gate; macOS
+outputs remain Actions artifacts for testing and direct-delivery preparation.
+Website publication is not implemented by this routing change (#641).
+
+Mac App Store adaptation is a separate, explicitly selected flavor under
+[#571](https://github.com/stokaro/arcforge/issues/571). App Sandbox, store-only
+file-access changes and feature restrictions must not affect ordinary builds or
+the direct edition. The current packager does not yet produce a MAS candidate.
+See [credential setup](mac-app-store-setup.md) and
+[submission materials](../appstore/README.md) for the prepared inputs.
+
 ## One target manifest
 
 [`release/targets.json`](../release/targets.json) is the source of target triples, GitHub native runner labels, archive types, and executable locations. The packager and release verifier read the same file. `cargo xtask ci-matrix` emits its validated CI matrix as a single JSON object; the CI workflow consumes that output instead of maintaining another target list.
@@ -18,6 +34,15 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations, development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
 For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on the existing macOS 15 runners for ARM64 and Intel. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target remains independent of the linked SDK. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
+
+### Application identity
+
+The macOS application's `CFBundleIdentifier` is `com.stokaro.arcforge`, matching
+its Apple Developer App ID under V-Media's team `G663WAP3L2`. The signing smoke
+probe uses the separate `com.stokaro.arcforge.signing-probe` identifier.
+Linux desktop integration retains `org.stokaro.arcforge`; stored-password
+service names and internal native-control identifiers are independent of the
+macOS bundle ID.
 
 ### Application icon
 
@@ -169,7 +194,7 @@ This verifies the actual shipped ZIP, including preservation of its ticket.
 targets. Its portable metadata checks bind the report to the delivered bytes
 and source revision; Apple's cryptographic validation runs on the native Mac
 before the evidence is uploaded. The report is trusted CI evidence, not an
-independent signature. The release asset count remains 18 because the signing
+independent signature. The complete build asset count remains 18 because the signing
 report is inside each macOS ZIP. Apple submission responses and logs are
 separate workflow artifacts named `notarization-{target}`.
 
@@ -227,16 +252,33 @@ CI selects a Rust host toolchain matching each native target, runs the per-targe
 
 ## Draft release workflow
 
-The tag workflow requires `v{workspace-version}`, waits for native CI and complete-set validation (including signed and notarized macOS bundles), downloads the artifacts, and verifies them against the checked-out tag commit again with `verify-release --sign-macos`. It creates a **draft** release with the exact asset set. It then downloads every uploaded asset into a new directory, repeats that required-signing verification, and compares every downloaded file byte-for-byte with its prepared counterpart. A failed comparison leaves the workflow failed and the release a draft for investigation; it does not publish a partial release or replace existing assets silently.
+The tag workflow requires `v{workspace-version}`, waits for native CI and
+complete-set validation (including signed and notarized macOS bundles), downloads
+the artifacts, and verifies all 18 against the checked-out tag commit again with
+`verify-release --sign-macos`.
+
+Only after that gate, [release_assets.py](../scripts/release_assets.py) partitions
+the exact manifest inventory into 12 Windows/Linux files for GitHub and six
+macOS files for the direct channel. It rejects missing, additional or symlinked
+assets and requires fresh output directories. GitHub release creation receives
+an explicit NUL-delimited public file list rather than the complete `dist/*`.
+The macOS handoff is an Actions artifact named
+`macos-direct-delivery-{tag}`, retained for 14 days; it is not a website upload.
+
+The workflow creates a **draft** GitHub release containing only the public
+subset. It downloads those files into a fresh directory, requires exactly that
+subset, and compares SHA-256 digests with the already verified prepared files.
+Unexpected macOS assets, missing files or different bytes fail the workflow and
+leave the release a draft. The complete six-target verification remains before
+publication; it is not replaced with a reduced target matrix.
 
 ```mermaid
 flowchart TD
-    M["Target manifest"] --> B["Six native builds"]
-    B --> S["Sign and notarize macOS"]
-    S --> V["Unpack and run commands"]
-    V --> C["Verify all 18 assets"]
-    C --> D["Upload draft release"]
-    D --> R["Download and compare bytes"]
+    C["Verify all 18 build assets"] --> P{"Distribution destination"}
+    P --> G["12 Windows/Linux assets"]
+    P --> M["6 signed macOS assets"]
+    G --> R["GitHub draft: download and compare"]
+    M --> A["Actions handoff for website work"]
 ```
 
 The GitHub release service itself is exercised when a version tag is intentionally released. A passing PR validates the packager, native command evidence, and complete asset set; it does not claim that a draft was uploaded. The workflow never creates a release merely to test a PR.

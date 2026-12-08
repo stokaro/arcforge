@@ -11,13 +11,13 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlertFirstButtonReturn, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
-    NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSControl, NSControlSize,
-    NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
-    NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSScrollView, NSSearchField,
-    NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTextView,
-    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSCompositingOperation,
+    NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
+    NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
+    NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSRectFillUsingOperation,
+    NSScrollView, NSSearchField, NSSearchToolbarItem, NSSplitView, NSSplitViewController,
+    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate,
+    NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
     NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
@@ -160,6 +160,8 @@ fn present_input_review(
 ) {
     let mtm = window.mtm();
     let alert = alert::new_alert(mtm, review.heading, review.summary, review.warning);
+    // SAFETY: The owning NSWindow implements NSAppearanceCustomization.
+    unsafe { alert.window().setAppearanceSource(Some(&window)) };
 
     if !review.entries.is_empty() {
         let width = 460.0;
@@ -1971,6 +1973,16 @@ define_class!(
     struct WorkspaceMaterialSplitView;
 
     impl WorkspaceMaterialSplitView {
+        #[unsafe(method(drawRect:))]
+        fn draw_backing(&self, dirty: NSRect) {
+            if objc2::available!(macos = 26.0) && !objc2::available!(macos = 27.0) {
+                NSColor::windowBackgroundColor().setFill();
+                NSRectFillUsingOperation(dirty, NSCompositingOperation::SourceOver);
+            }
+            // SAFETY: NSSplitView implements NSView's drawing callback.
+            unsafe { msg_send![super(self), drawRect: dirty] }
+        }
+
         #[unsafe(method(drawDividerInRect:))]
         fn draw_divider(&self, _rect: NSRect) {}
     }
@@ -2235,14 +2247,13 @@ impl NativeShell {
         );
         let _ = target.ivars().split_view.set(divider_view);
 
-        // AppKit 26 insets the floating sidebar. The clear winit window exposes
-        // the desktop through the space outside this split item, which can read
-        // as a black stripe. Give that space the system window background under
-        // both renderer and material. AppKit 27 extends the sidebar to the edge.
+        // AppKit 26 insets the floating sidebar. Keep the WindowServer backing
+        // clear for live material. The split view covers its own background so
+        // the inset does not directly expose the desktop.
         let previous_background =
             if objc2::available!(macos = 26.0) && !objc2::available!(macos = 27.0) {
                 let previous = window.backgroundColor();
-                window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
+                window.setBackgroundColor(Some(&NSColor::clearColor()));
                 Some(previous)
             } else {
                 None
@@ -2600,7 +2611,7 @@ impl NativeShell {
             .target
             .ivars()
             .settings
-            .get_or_init(|| settings::SettingsPanel::new(&self.target, codecs));
+            .get_or_init(|| settings::SettingsPanel::new(&self.target, &self.window, codecs));
         panel.show(generation, option, recovery, enabled);
     }
 
@@ -2849,17 +2860,20 @@ impl NativeShell {
                 NSColor::tertiaryLabelColor()
             };
             if let (
+                Some(list_text),
                 Some(selected_background),
                 Some(selected_text),
                 Some(disclosure),
                 Some(separator),
             ) = (
+                srgb(&NSColor::textColor(), &space),
                 srgb(&background, &space),
                 srgb(&text, &space),
                 srgb(&disclosure, &space),
                 srgb(&NSColor::separatorColor(), &space),
             ) {
                 result.set(Some(crate::WorkspaceColors {
+                    list_text,
                     selected_background,
                     selected_text,
                     disclosure,

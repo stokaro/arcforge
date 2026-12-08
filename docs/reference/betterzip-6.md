@@ -879,6 +879,12 @@ motion. Hosted replays measure the archive and native pane edges in the
 same composed frames and verify focus in Settings and detached Preview.
 [Persistent Metal replay](../../screenshots/macos-transactional-workspace/persistent-metal/README.md)
 
+On macOS 26 the native split view paints the system window background under
+the pane effects. The window surface stays clear for behind-window blending.
+The inset around Files keeps the ordinary window backing, and Files and
+Inspector retain their active and inactive material. [Retina material and edge
+replay](../../screenshots/macos-sidebar-material/README.md#system-background-in-the-native-split-view)
+
 The Windows and Linux dividers collapse when pulled below their minimum.
 Pulling the same held divider back past that threshold reopens the pane and
 resumes resizing. Files and Inspector use 160 and 280 logical-point minimums,
@@ -891,7 +897,11 @@ the wider saved width.
 [Native restoration replay](../../screenshots/sidebar-resize/README.md#restoring-the-width-from-the-start-of-the-drag)
 
 The macOS Files list uses the workspace renderer to virtualize large trees and
-scroll them horizontally and vertically. Its scrollbar follows the AppKit
+scroll them horizontally and vertically. At the top edge of a scrolled list,
+Files lets rows continue under the native titlebar and fades their text, icons,
+and selection into its material. The existing list boundary still limits row
+input, so the painting under the titlebar cannot capture a click. Files, Inspector, and the previews inside
+Inspector share the same scrollbar appearance, which follows the AppKit
 [preferred scroller style](https://developer.apple.com/documentation/appkit/nsscroller/preferredscrollerstyle).
 The visible knob stays 6 pt wide while idle, hovered, or dragged. The track
 stays transparent, and hover and drag increase the knob's contrast. In the
@@ -1133,7 +1143,12 @@ as GNOME applications say. The drawn **Theme** pop-up in the drawn Settings
 window is gone (#166); the native Settings window (#142) can add the same
 choice later. The choice is saved in the settings file and applied to the
 native window, so the macOS title bar, toolbar, menus and sheets and the
-Windows title bar and Win32 context menus match the content. On Linux the
+Windows title bar and Win32 context menus match the content. On macOS,
+Settings uses the workspace as its AppKit appearance source. Its review
+sheets use the owning window as their source. AppKit observes the source's
+effective appearance, including when Reset restores System.
+[AppKit appearance source](https://developer.apple.com/documentation/appkit/nswindow/appearancesource)
+On Linux the
 portal's `color-scheme` is the system appearance; the GTK alert helper gets
 an explicit light or dark choice as an argument, and zenity's alert gets the
 appearance through its environment. Windows task dialogs have no dark style
@@ -1373,7 +1388,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
 | New 7z Archive | Existing ArcForge New Archive action and ZIP input review | 7z archive is a file type in the New Archive save panel (#502); LZMA2 or Store follows in a native alert, and the 7z review uses the same system destination panel. The result opens as a new document after verification. [7z contract](../sevenz.md) | Solid creation, encryption and editing are tracked by [#78](https://github.com/stokaro/arcforge/issues/78) |
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
-| Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) | Delete with Filter, save settings and external-editor round trips |
+| Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) · [Guarded Save on Wayland](../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland) | Delete with Filter, save settings and external-editor round trips |
 | Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |
 | Save / extract presets | Owner's Settings → Presets and Extract menu | Reference inventory and disabled planned actions only | Preset model, editor, defaults and supported options are planned; visible names/options do not imply implementation |
 | Finder compression menu | Owner's Finder `Docs` scene | External integration reference; not part of the archive workspace implementation | Finder extension, selected-file dispatch, compression presets and creation/collection workflows are planned |

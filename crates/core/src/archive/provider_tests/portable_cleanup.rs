@@ -81,3 +81,95 @@ fn cleanup_proof_rejects_payload_modified_under_unchanged_zip_headers() {
     expected[offset..offset + 4].copy_from_slice(b"user");
     assert_eq!(fs::read(&file.path).unwrap(), expected);
 }
+
+#[test]
+fn approved_cleanup_preserves_retained_bytes_and_requires_the_reviewed_source() {
+    let metadata = apple_double();
+    let bytes = zip_fixture(
+        &[
+            EntryFixture::deflated(b"notes.txt", b"Keep the document"),
+            EntryFixture::stored(b"._notes.txt", &metadata),
+            EntryFixture::stored(b".DS_Store", b"An ordinary file with this name"),
+        ],
+        b"comment",
+    )
+    .bytes;
+    let file = TempArchive::new(&bytes);
+    let source = file.open();
+    let limits = StreamLimits::default();
+    let cancel = CancellationToken::new();
+    let mut removed = BTreeSet::new();
+    let renamed = Renames::new();
+    let utf8 = Utf8Conversions::new();
+    let mut files = StagedFiles::new();
+    let plan = plan_portable_cleanup(
+        &source,
+        ArchiveEdits {
+            removed: &removed,
+            renamed: &renamed,
+            utf8: &utf8,
+            archive_comment: None,
+            new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &files,
+        },
+        &limits,
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(plan.removals.len(), 1);
+    assert_eq!(plan.removals[0].entry_id, source.entries[1].id);
+    plan.stage(&mut removed, &mut files);
+    let edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &renamed,
+        utf8: &utf8,
+        archive_comment: None,
+        new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+        files: &files,
+    };
+
+    let destination = file.directory.join("clean.zip");
+    let saved = save_archive_copy(&source, edits, &destination, &limits, &cancel).unwrap();
+    assert_eq!(saved.snapshot.entries.len(), 2);
+    for (name, payload) in [
+        ("notes.txt", b"Keep the document".as_slice()),
+        (".DS_Store", b"An ordinary file with this name".as_slice()),
+    ] {
+        let entry = saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        let preview = preview_entry(
+            &saved.snapshot,
+            entry.id,
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(preview.bytes, payload);
+        assert!(preview.crc32_verified);
+    }
+    assert_eq!(fs::read(&file.path).unwrap(), bytes);
+
+    // Updating only the filesystem timestamp changes the source version while
+    // leaving the archive and all ZIP headers byte-for-byte identical.
+    let later = std::time::SystemTime::now() + Duration::from_secs(120);
+    OpenOptions::new()
+        .write(true)
+        .open(&file.path)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+
+    let refused = file.directory.join("refused.zip");
+    for target in [SaveTarget::NewFile(&refused), SaveTarget::ReplaceSource] {
+        assert_eq!(
+            save_archive(&source, edits, target, &limits, &cancel).unwrap_err(),
+            ArchiveError::SourceChanged
+        );
+    }
+    assert!(!refused.exists());
+    assert_eq!(fs::read(&file.path).unwrap(), bytes);
+}

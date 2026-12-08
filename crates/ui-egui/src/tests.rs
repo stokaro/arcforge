@@ -3821,6 +3821,92 @@ fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() 
 }
 
 #[test]
+fn command_catalog_scrolls_to_the_last_command_and_escape_returns_to_the_archive() {
+    for width in [375.0, 180.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace::default();
+        let fixture = Fixture::new(b"guide.txt");
+        workspace.document = Some(fixture.document());
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 275.0));
+        let render = |workspace: &mut ArchiveWorkspace, events| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show(ui),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let visible_text = |output, text| {
+            painted_text_rect(output, text)
+                .filter(|(rect, clip)| {
+                    // Clip rectangles and glyph bounds can snap to neighboring pixels.
+                    screen
+                        .intersect(clip.expand(1.0 / context.pixels_per_point()))
+                        .contains_rect(*rect)
+                })
+                .map(|(rect, _)| rect.center())
+        };
+
+        workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+        let first = COMMANDS.first().unwrap().name;
+        let last = COMMANDS.last().unwrap();
+        let mut initial = render(&mut workspace, vec![]);
+        for _ in 0..3 {
+            initial = render(&mut workspace, vec![]);
+        }
+        let pointer = visible_text(&initial, first).unwrap_or_else(|| {
+            panic!(
+                "the first command fits at width {width}: {:?}",
+                painted_text_rect(&initial, first)
+            );
+        });
+        assert!(visible_text(&initial, last.name).is_none());
+        render(&mut workspace, vec![egui::Event::PointerMoved(pointer)]);
+        render(
+            &mut workspace,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -4000.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            }],
+        );
+        let mut last_frame = render(&mut workspace, vec![]);
+        for _ in 0..12 {
+            last_frame = render(&mut workspace, vec![]);
+        }
+        assert!(
+            visible_text(&last_frame, last.description).is_some(),
+            "the final command description fits at width {width}, name {:?}, description {:?}",
+            painted_text_rect(&last_frame, last.name),
+            painted_text_rect(&last_frame, last.description),
+        );
+
+        render(
+            &mut workspace,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!workspace.show_commands, "Escape closed the catalog");
+        assert_eq!(
+            workspace.document.as_ref().unwrap().snapshot.path(),
+            fixture.path,
+        );
+    }
+}
+
+#[test]
 fn settings_actions_gate_filename_review_and_request_native_reset_confirmation() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
@@ -10499,6 +10585,37 @@ fn command_catalog_drawn_window_scrolls_to_the_last_command_and_closes_with_esca
 }
 
 #[test]
+fn detached_command_catalog_does_not_close_on_escape_in_the_archive_window() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(workspace.show_commands && workspace.show_open_path);
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1100.0, 620.0),
+        0,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+
+    assert!(
+        !workspace.show_open_path,
+        "Escape cancels the archive path prompt"
+    );
+    assert!(workspace.show_commands, "the detached catalog remains open");
+}
+
+#[test]
 fn command_catalog_uses_one_owned_window_and_never_draws_the_fallback() {
     use std::cell::Cell;
     use std::rc::Rc;
@@ -11469,12 +11586,38 @@ fn inspector_reserves_half_for_preview_and_scrolls_expanded_metadata() {
     fs::write(&fixture.path, stored_zip(b"preview.txt", text.as_bytes())).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    workspace.appearance = Appearance::Light;
+    crate::appearance::apply(&context, Appearance::Light);
+    context.all_styles_mut(|style| style.animation_time = 0.0);
     workspace.set_native_toolbar_attached(true);
     workspace.set_native_inspector_in_titlebar(false);
+    workspace.set_native_pane_scrollbars_always_visible(true);
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
     let size = egui::vec2(1280.0, 620.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let inspector_left = size.x - workspace.native_side_pane_widths()[1];
+    let knob_count = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .filter(|shape| {
+                matches!(
+                    &shape.shape,
+                    egui::Shape::Rect(rect)
+                        if rect.rect.left() >= inspector_left
+                            && (rect.rect.width() - 6.0).abs() <= 0.01
+                            && rect.rect.height() >= 26.0
+                            && rect.fill == egui::Color32::BLACK.gamma_multiply(0.42)
+                )
+            })
+            .count()
+    };
+    assert!(
+        knob_count(&output) >= 1,
+        "the preview uses the same idle knob as Files"
+    );
     let (preview, preview_clip) =
         painted_text_rect(&output, "Preview row 000").expect("visible file text");
     let (properties, _) = painted_text_rect(&output, "Path").expect("properties below the preview");
@@ -11502,6 +11645,11 @@ fn inspector_reserves_half_for_preview_and_scrolls_expanded_metadata() {
         metadata.center(),
         egui::PointerButton::Primary,
         2,
+    );
+    let expanded = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    assert!(
+        knob_count(&expanded) >= 2,
+        "the preview and Inspector each scroll"
     );
     native_workspace_frame(
         &context,

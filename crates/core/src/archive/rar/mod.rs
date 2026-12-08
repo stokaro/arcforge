@@ -28,6 +28,9 @@ mod encrypted_edit_tests;
 mod header_encrypted_tests;
 #[cfg(test)]
 pub(in crate::archive) mod key_derivation_tests;
+mod levels;
+#[cfg(test)]
+mod levels_tests;
 #[cfg(test)]
 mod password_tests;
 mod recovery;
@@ -102,7 +105,7 @@ use super::{
 pub const RAR_PROVIDER: &str = "rars";
 /// The version of the rars build ArcForge pins, from the `arcforge` branch
 /// of stokaro/rars, as its `crates/rars/Cargo.toml` declares it.
-pub const RARS_VERSION: &str = "0.13.2+arcforge";
+pub const RARS_VERSION: &str = "0.13.3+arcforge";
 /// The format ID in descriptors and support records.
 pub const RAR_FORMAT: &str = "rar";
 
@@ -815,7 +818,7 @@ pub(super) fn read_comment(
     let mut options = ArchiveReadOptions::new()
         .with_cancellation(token)
         .with_max_member_output_bytes(max_bytes)
-        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
+        .with_max_rar50_dictionary_bytes(DICTIONARY_MAX);
     options.password = password;
     Ok(archive.comment_with_options(options)?.map(|mut comment| {
         while comment.last() == Some(&0) {
@@ -1708,6 +1711,12 @@ fn dictionary_past_max(dictionary: u64) -> ArchiveError {
         size_text(dictionary),
         size_text(DICTIONARY_MAX)
     ))
+}
+
+/// What a RAR 5 archive compresses with at `level`; see
+/// [`levels::rar5_settings`].
+fn rar5_settings(level: u8) -> Result<Option<rars::Rar50Settings>, ArchiveError> {
+    levels::rar5_settings(level).map_err(|error| map_error(&error, None))
 }
 
 /// The ArcForge error for a rars error, for `entry` when it belongs to one.
@@ -2689,7 +2698,7 @@ impl ArchiveSession for RarSession {
         let mut options = ArchiveReadOptions::new()
             .with_cancellation(&token)
             .with_max_member_output_bytes(limits.max_preview_bytes)
-            .with_rar50_dictionary_size_limit(DICTIONARY_MAX)
+            .with_max_rar50_dictionary_bytes(DICTIONARY_MAX)
             .with_solid_skip_budget(
                 limits
                     .max_preview_compressed_bytes

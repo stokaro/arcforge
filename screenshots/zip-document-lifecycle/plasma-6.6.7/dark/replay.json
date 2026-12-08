@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "source_commit": "fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "desktop": "KDE",
+  "appearance": "dark",
+  "alert_helper": "arcforge-alert-kde",
+  "input": "XTEST to the nested compositor",
+  "frames": [
+    "01-staged-rename",
+    "02-native-close-prompt",
+    "03-guarded-save",
+    "04-canceled-save-kept-draft",
+    "05-retried-close-prompt",
+    "06-retried-save-review",
+    "07-saved-and-closed"
+  ],
+  "last_stage": "07-saved-and-closed",
+  "cancel_kept_staged_rename_and_source": true,
+  "cancel_restored_archive_focus": true,
+  "save_published_and_closed_archive": true,
+  "retained_payloads_crc_and_comment_verified": true,
+  "renamed_entry_unicode_path_removed_from_both_headers": true
+}

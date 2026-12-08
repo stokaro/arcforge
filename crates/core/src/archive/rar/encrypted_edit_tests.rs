@@ -481,9 +481,9 @@ const COMMENT: &str = "The comment is only for those with the password.";
 /// The archive comment `path` shows with the password, and whether its data
 /// is encrypted.
 fn saved_comment(path: &Path) -> (Option<String>, bool) {
-    let archive = rars::rar50::Archive::parse_with_password(
+    let archive = rars::rar50::Archive::parse_with_options(
         &fs::read(path).unwrap(),
-        Some(PASSWORD.as_bytes()),
+        rars::ArchiveReadOptions::with_password(PASSWORD.as_bytes()),
     )
     .unwrap();
     let encrypted = archive.blocks.iter().any(|block| {

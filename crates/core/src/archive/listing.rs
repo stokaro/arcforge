@@ -5,10 +5,13 @@
 use std::collections::BTreeSet;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+#[cfg(unix)]
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::{Dir, File, OpenOptions};
 use same_file::Handle;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -720,27 +723,16 @@ pub(super) fn export_listing_inner(
 ) -> Result<ListingReport, ArchiveError> {
     let started = Instant::now();
     verify_metadata(snapshot, limits, cancel, progress, started)?;
-    let target = DestinationParent::open_file(
+    let target = Arc::new(DestinationParent::open_file(
         destination,
         "choose a new listing filename under an existing parent",
-    )?;
+    )?);
     match target.parent.symlink_metadata(&target.leaf) {
         Ok(_) => return Err(target.exists_error()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    let stage = ListingStage::new(&target)?;
-    let mut options = OpenOptions::new();
-    options
-        .write(true)
-        .create_new(true)
-        .follow(FollowSymlinks::No);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = stage.directory.open_with("listing", &options)?;
+    let (stage, file) = ListingStage::new(&target, cancel)?;
     let identity = Handle::from_file(file.try_clone()?.into_std())?;
     let remaining = limits
         .operation_timeout
@@ -791,40 +783,76 @@ pub(super) fn export_listing_inner(
     Ok(report)
 }
 
-struct ListingStage<'a> {
-    directory: Dir,
-    identity: Handle,
-    cleanup: ListingLocation<'a>,
+struct ListingStage {
+    directory: Arc<Dir>,
+    identity: Arc<Handle>,
+    cleanup: ListingLocation,
 }
 
-struct ListingLocation<'a> {
-    target: &'a DestinationParent,
+struct ListingLocation {
+    target: Arc<DestinationParent>,
     leaf: PathBuf,
     verified: bool,
+    #[cfg(unix)]
+    active_identity: Arc<Handle>,
 }
 
-impl<'a> ListingStage<'a> {
-    fn new(target: &'a DestinationParent) -> Result<Self, ArchiveError> {
+impl ListingStage {
+    fn new(
+        target: &Arc<DestinationParent>,
+        cancel: &CancellationToken,
+    ) -> Result<(Self, File), ArchiveError> {
         let mut random = [0; 16];
         getrandom::fill(&mut random)
             .map_err(|error| ArchiveError::Io(format!("temporary listing name: {error}")))?;
         let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let leaf = PathBuf::from(format!(".arcforge-listing-{name}"));
+        // Forced termination must not miss a stage between creating its
+        // directory and opening the only file allowed inside it.
+        #[cfg(unix)]
+        let mut active = active_listing_stages();
+        cancel.check()?;
         target.verify_parent()?;
         target
             .parent
             .create_dir_with(&leaf, &private_directory_builder())?;
-        let directory = target.parent.open_dir_nofollow(&leaf)?;
-        let identity = directory_identity(&directory)?;
-        Ok(Self {
+        let directory = Arc::new(target.parent.open_dir_nofollow(&leaf)?);
+        let identity = Arc::new(directory_identity(&directory)?);
+        #[cfg(unix)]
+        active.push(ActiveListingStage {
+            target: Arc::clone(target),
+            directory: Arc::clone(&directory),
+            identity: Arc::clone(&identity),
+            leaf: leaf.clone(),
+        });
+        let stage = Self {
             directory,
+            #[cfg(unix)]
+            identity: Arc::clone(&identity),
+            #[cfg(not(unix))]
             identity,
             cleanup: ListingLocation {
-                target,
+                target: Arc::clone(target),
                 leaf,
                 verified: false,
+                #[cfg(unix)]
+                active_identity: identity,
             },
-        })
+        };
+        let mut options = OpenOptions::new();
+        options
+            .write(true)
+            .create_new(true)
+            .follow(FollowSymlinks::No);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = stage.directory.open_with("listing", &options);
+        #[cfg(unix)]
+        drop(active);
+        Ok((stage, file?))
     }
     fn verify(&self) -> Result<(), ArchiveError> {
         self.cleanup
@@ -833,19 +861,67 @@ impl<'a> ListingStage<'a> {
     }
 }
 
-impl Drop for ListingStage<'_> {
+impl Drop for ListingStage {
     fn drop(&mut self) {
         let _ = self.directory.remove_file("listing");
         self.cleanup.verified = self.verify().is_ok();
     }
 }
 
-impl Drop for ListingLocation<'_> {
+impl Drop for ListingLocation {
     fn drop(&mut self) {
+        #[cfg(unix)]
+        let mut active = active_listing_stages();
         if self.verified {
             let _ = self.target.parent.remove_dir(&self.leaf);
         }
+        #[cfg(unix)]
+        active.retain(|stage| !Arc::ptr_eq(&stage.identity, &self.active_identity));
     }
+}
+
+#[cfg(unix)]
+struct ActiveListingStage {
+    target: Arc<DestinationParent>,
+    directory: Arc<Dir>,
+    identity: Arc<Handle>,
+    leaf: PathBuf,
+}
+
+#[cfg(unix)]
+static LISTING_STAGES: Mutex<Vec<ActiveListingStage>> = Mutex::new(Vec::new());
+
+#[cfg(unix)]
+fn active_listing_stages() -> MutexGuard<'static, Vec<ActiveListingStage>> {
+    LISTING_STAGES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Delete interrupted listing stages by their original destination and directory
+/// capabilities. Unix can unlink the staged file even if its writer is blocked.
+/// Keep the returned guard until the process exits to prevent new listing stages.
+#[cfg(unix)]
+pub fn remove_active_listing_stages() -> ListingStagesRemoved {
+    let mut active = active_listing_stages();
+    for stage in active.drain(..) {
+        let _ = stage.directory.remove_file("listing");
+        if stage
+            .target
+            .verify_directory(&stage.leaf, &stage.identity)
+            .is_ok()
+        {
+            let _ = stage.target.parent.remove_dir(&stage.leaf);
+        }
+    }
+    ListingStagesRemoved { _active: active }
+}
+
+/// Holds back new listing stages after forced command cleanup.
+#[cfg(unix)]
+#[must_use = "hold the guard until the process exits"]
+pub struct ListingStagesRemoved {
+    _active: MutexGuard<'static, Vec<ActiveListingStage>>,
 }
 
 /// Read the listing again to check that the source has not changed. This is

@@ -39,9 +39,9 @@ use crc32fast::Hasher;
 use rars::rar50::{ReadableVolumeOutput, VolumeOutput, VolumeSink};
 use rars::volume_name::{self, VolumeNaming};
 use rars::{
-    ArchiveReadOptions, ArchiveReader, ArchiveVersion, Builder, CompressionTuning, EntrySource,
-    ExtractionDecision, ExtractionErrorAction, ReadCancellation, Timestamp, WriteProgress,
-    WriteProgressEvent, WriterResources,
+    ArchiveReadOptions, ArchiveReader, ArchiveVersion, Builder, EntrySource, ExtractionDecision,
+    ExtractionErrorAction, ReadCancellation, Timestamp, WriteProgress, WriteProgressEvent,
+    WriterResources,
 };
 use same_file::Handle;
 use serde::Serialize;
@@ -64,6 +64,7 @@ use super::super::{
     InputAction, NewArchiveEncryption, NewArchiveInputs, OpenProgressSink, StagedInput,
     StreamLimits,
 };
+use super::rar5_settings;
 use super::{DICTIONARY_MAX, RarProvider, map_error};
 
 /// The RAR format a new archive is written in.
@@ -111,7 +112,7 @@ pub const RAR_DEFAULT_LEVEL: u8 = 3;
 /// ArcForge's choice past RAR's Best, for RAR 5 only: rars's own search at
 /// level 5, which packs a little smaller than RAR's Best at several times
 /// its time. The archive records level 5, as RAR has no higher one.
-pub const RAR_SMALLEST_LEVEL: u8 = 6;
+pub const RAR_SMALLEST_LEVEL: u8 = super::levels::SMALLEST_LEVEL;
 /// The choice that offers [`RAR_SMALLEST_LEVEL`], saying what it costs.
 pub const RAR_SMALLEST_CHOICE: &str = "Smallest (slower than RAR)";
 const LEVEL_NAMES: [&str; 7] = [
@@ -227,14 +228,13 @@ impl RarWriteOptions {
         }
     }
 
-    /// The level rars packs at and the trade of size for time it makes
-    /// there: RAR's own at RAR's levels (#399, #403), rars's own ladder for
-    /// Smallest.
-    const fn packing(&self) -> (u8, CompressionTuning) {
+    /// The level the archive records. RAR has none past 5, so Smallest
+    /// records 5; what it does is in [`super::levels`].
+    const fn recorded_level(&self) -> u8 {
         if self.level == RAR_SMALLEST_LEVEL {
-            (5, CompressionTuning::Rars)
+            5
         } else {
-            (self.level, CompressionTuning::RarLike)
+            self.level
         }
     }
 
@@ -746,13 +746,17 @@ fn builder(
     encryption: Option<&NewArchiveEncryption>,
     shared: &Arc<Shared>,
 ) -> Result<Builder, ArchiveError> {
-    let (level, tuning) = options.packing();
+    let level = options.recorded_level();
     let mut builder = Builder::new(options.version.archive_version())
         .compression_level(Some(level))
         .store(level == 0)
         .solid(options.solid_stream())
-        .compression_tuning(tuning)
         .recovery_percent(options.recovery_record.map(u64::from));
+    if options.version == RarVersion::Rar5
+        && let Some(settings) = rar5_settings(options.level)?
+    {
+        builder = builder.rar50_settings(settings);
+    }
     if let Some(encryption) = encryption {
         // rars keeps its own copy of the bytes while it writes; it drops
         // the builder, and that copy, when the write ends. RAR 5 encrypts
@@ -1525,7 +1529,7 @@ fn verify_set(
         .with_solid_skip_budget(u64::MAX)
         // The writer fitted each dictionary to the data, at most 16 MiB,
         // and packing took more memory than reading back takes.
-        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
+        .with_max_rar50_dictionary_bytes(DICTIONARY_MAX);
     extract.password = password.map(ArchivePassword::expose);
     let mut done = 0_u64;
     let mut bytes = 0_u64;
@@ -1767,7 +1771,7 @@ fn verify(
         .with_solid_skip_budget(u64::MAX)
         // The writer fitted each dictionary to the data, at most 16 MiB,
         // and packing took more memory than reading back takes.
-        .with_rar50_dictionary_size_limit(DICTIONARY_MAX);
+        .with_max_rar50_dictionary_bytes(DICTIONARY_MAX);
     extract.password = password.map(ArchivePassword::expose);
     let result = archive.extract_with_control_and_errors(
         extract,

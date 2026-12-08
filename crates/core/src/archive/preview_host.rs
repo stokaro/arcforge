@@ -1,0 +1,206 @@
+//! Requests of a native preview host (#94).
+//!
+//! Quick Look and Explorer ask for a preview, replace it with another
+//! file's, and close it, at any time. [`PreviewRequests`] gives each request
+//! a generation and a cancellation token: starting a request or closing the
+//! preview cancels the one before, and a result whose generation is no
+//! longer current is dropped by [`PreviewTicket::accept`]. [`load_preview`]
+//! runs on a worker thread, never on the host's UI thread; it opens the
+//! source under the short background [`ArchiveLimits`], builds the bounded
+//! model, and drops the source before it returns, so a lent stream is
+//! released as soon as its request ends.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use super::preview_model::bounded_diagnostic;
+use super::{
+    ArchiveLimits, ArchivePreviewModel, CancellationToken, FilenamePolicy, HostStream,
+    PreviewFailure, PreviewModelLimits, build_archive_preview, open_archive_for_preview,
+    open_lent_archive,
+};
+
+/// Where a preview's bytes come from.
+#[derive(Debug)]
+pub enum PreviewSource {
+    /// A file the host names by path, such as the URL Quick Look hands an
+    /// extension, which the host's sandbox lets it read.
+    Path(PathBuf),
+    /// A stream the host lends for this request, such as Explorer's
+    /// `IStream`. It has no path and is read in place.
+    Lent(HostStream),
+}
+
+/// The limits of one preview: the short background budget of an open the
+/// user is not waiting on, the model's own bounds, and the largest private
+/// copy of a lent stream.
+#[derive(Clone, Debug)]
+pub struct PreviewLimits {
+    pub archive: ArchiveLimits,
+    pub model: PreviewModelLimits,
+    /// The most a private copy of a lent stream may hold, for a format
+    /// whose provider reads only files, such as 7z, RAR or TAR from
+    /// Explorer's `IStream`. 0 refuses those formats; a larger stream is
+    /// refused at this limit. ZIP is read in place and needs no copy.
+    pub lent_copy_bytes: u64,
+}
+
+/// The default copy limit of a lent stream: 256 MiB, the background
+/// budget's read limit.
+pub const LENT_COPY_BYTES: u64 = 256 * 1024 * 1024;
+
+impl Default for PreviewLimits {
+    fn default() -> Self {
+        Self {
+            archive: ArchiveLimits::default(),
+            model: PreviewModelLimits::default(),
+            lent_copy_bytes: LENT_COPY_BYTES,
+        }
+    }
+}
+
+/// What a request produced.
+#[derive(Debug)]
+pub struct PreviewOutcome {
+    pub generation: u64,
+    pub model: ArchivePreviewModel,
+    /// Why the archive could not be opened, at most 1024 UTF-8 bytes, for
+    /// a host to show beside the model's typed state.
+    pub diagnostic: Option<String>,
+}
+
+#[derive(Debug)]
+struct RequestState {
+    generation: u64,
+    cancel: CancellationToken,
+}
+
+/// The requests of one preview surface: a Quick Look view controller, an
+/// Explorer preview handler.
+#[derive(Debug)]
+pub struct PreviewRequests {
+    state: Mutex<RequestState>,
+}
+
+impl PreviewRequests {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(RequestState {
+                generation: 0,
+                cancel: CancellationToken::new(),
+            }),
+        })
+    }
+
+    /// Start a request, canceling the one before it.
+    pub fn begin(self: &Arc<Self>) -> PreviewTicket {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.cancel.cancel();
+        state.generation = state.generation.wrapping_add(1);
+        state.cancel = CancellationToken::new();
+        PreviewTicket {
+            generation: state.generation,
+            cancel: state.cancel.clone(),
+            requests: Arc::downgrade(self),
+        }
+    }
+
+    /// Close or unload the preview: cancel the current request, whose
+    /// result is then stale.
+    pub fn close(&self) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.cancel.cancel();
+        state.generation = state.generation.wrapping_add(1);
+    }
+
+    /// The current generation.
+    pub fn generation(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .generation
+    }
+}
+
+impl Drop for PreviewRequests {
+    fn drop(&mut self) {
+        self.state
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .cancel
+            .cancel();
+    }
+}
+
+/// One request: its generation and cancellation. A ticket outliving its
+/// surface keeps nothing of it alive.
+#[derive(Clone, Debug)]
+pub struct PreviewTicket {
+    generation: u64,
+    cancel: CancellationToken,
+    requests: Weak<PreviewRequests>,
+}
+
+impl PreviewTicket {
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn cancellation(&self) -> &CancellationToken {
+        &self.cancel
+    }
+
+    /// Whether this is still the surface's current request: not replaced,
+    /// closed, or left by a surface that was dropped.
+    pub fn is_current(&self) -> bool {
+        !self.cancel.is_cancelled()
+            && self
+                .requests
+                .upgrade()
+                .is_some_and(|requests| requests.generation() == self.generation)
+    }
+
+    /// `result` while this request is current, and `None`, dropping it,
+    /// once it is stale. Check again on the host's UI thread right before
+    /// applying it: a request can be replaced while the result travels.
+    pub fn accept<T>(&self, result: T) -> Option<T> {
+        self.is_current().then_some(result)
+    }
+}
+
+/// Open `source` and build its model, for `ticket`. Run it on a worker
+/// thread. The source, and any private copy of it, is dropped before this
+/// returns. A path is never copied: a split's parts are not joined. A lent
+/// stream is read in place (ZIP) or copied within `lent_copy_bytes`.
+pub fn load_preview(
+    source: PreviewSource,
+    ticket: &PreviewTicket,
+    limits: &PreviewLimits,
+) -> PreviewOutcome {
+    let policy = FilenamePolicy::default();
+    let cancel = ticket.cancellation();
+    let opened = match source {
+        PreviewSource::Path(path) => {
+            open_archive_for_preview(&path, &policy, &limits.archive, cancel)
+        }
+        PreviewSource::Lent(stream) => open_lent_archive(
+            stream,
+            &policy,
+            &limits.archive,
+            limits.lent_copy_bytes,
+            cancel,
+        ),
+    };
+    match opened {
+        Ok(snapshot) => PreviewOutcome {
+            generation: ticket.generation(),
+            model: build_archive_preview(&snapshot, ticket.generation(), &limits.model, cancel),
+            diagnostic: None,
+        },
+        Err(error) => PreviewOutcome {
+            generation: ticket.generation(),
+            model: ArchivePreviewModel::unavailable(PreviewFailure::from_archive_error(&error)),
+            diagnostic: Some(bounded_diagnostic(&error)),
+        },
+    }
+}

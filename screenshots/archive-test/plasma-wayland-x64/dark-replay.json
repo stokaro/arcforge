@@ -1,0 +1,52 @@
+{
+  "status": "verified",
+  "source_commit": "77c4f90f68252c473c5475193300f390337344fa",
+  "desktop": "KDE",
+  "appearance": "dark",
+  "display_scale": 1,
+  "architecture": "x86_64",
+  "input": "XTEST and AT-SPI",
+  "frames": [
+    "03-test-archive-command",
+    "04-canceled-test"
+  ],
+  "actions": [
+    {
+      "name": "notes.txt",
+      "role": "table row",
+      "action": "pointer",
+      "point": [
+        665,
+        367
+      ]
+    },
+    {
+      "name": "Test archive",
+      "role": "menu item",
+      "action": "pointer",
+      "point": [
+        270,
+        478
+      ]
+    },
+    {
+      "name": "Stop",
+      "role": "button",
+      "action": "pointer",
+      "point": [
+        190,
+        793
+      ]
+    }
+  ],
+  "client_origin": [
+    130,
+    128
+  ],
+  "observed_progress": "Testing \u201cStop Replay.zip\u201d\u2026 1 of 4 entries \u00b7 119.2 MiB of 3.00 GiB",
+  "selection_preserved": true,
+  "source_unchanged": true,
+  "fixture_sha256": "ff8cba0c94044e42a0c9dca19810705774596b298d96dcc1d16681996c3aba99",
+  "stop_clicked_during_in_flight_test": true,
+  "result": "The test of \u201cStop Replay.zip\u201d was cancelled."
+}

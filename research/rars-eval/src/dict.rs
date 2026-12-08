@@ -617,7 +617,7 @@ pub fn op(name: &str, args: &[String]) -> std::result::Result<(), String> {
             let mut options = ArchiveReadOptions::new();
             if args[1] != "none" {
                 let limit = args[1].parse().map_err(|_| "bad limit".to_string())?;
-                options = options.with_rar50_dictionary_size_limit(limit);
+                options = options.with_max_rar50_dictionary_bytes(limit);
             }
             archive.test_with_options(options).map_err(describe)?;
         }
@@ -642,10 +642,10 @@ pub fn op(name: &str, args: &[String]) -> std::result::Result<(), String> {
             let archive = PathBuf::from(&args[0]);
             let dictionary: u64 = args[1].parse().map_err(|_| "bad dictionary".to_string())?;
             let level: u8 = args[2].parse().map_err(|_| "bad level".to_string())?;
-            let mut builder = Builder::new(ArchiveVersion::Rar70)
-                .compression_level(Some(level))
-                .compression_tuning(rars::CompressionTuning::RarLike)
-                .dictionary_size(Some(dictionary));
+            let mut builder =
+                crate::util::arcforge_level(Builder::new(ArchiveVersion::Rar70), level)
+                    .map_err(|error| error.to_string())?
+                    .dictionary_size(Some(dictionary));
             for path in &args[3..] {
                 let path = Path::new(path);
                 let name: OsString = path.file_name().ok_or("no file name")?.to_owned();

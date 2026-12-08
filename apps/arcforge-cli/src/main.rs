@@ -4049,6 +4049,26 @@ fn render_formats(report: &arcforge_core::archive::support::SupportReport) -> St
             );
         }
     }
+    let _ = writeln!(text, "\nNative preview hosts");
+    for host in report.preview_hosts {
+        let detail = if host.formats.is_empty() {
+            host.pending
+                .iter()
+                .map(|issue| format!("#{issue}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            host.formats.join(", ")
+        };
+        let _ = writeln!(
+            text,
+            "{:<18} {:<12} {:<9} {}",
+            host.id,
+            host.status.name(),
+            host.source.name(),
+            detail
+        );
+    }
     text.trim_end().to_owned()
 }
 

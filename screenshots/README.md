@@ -25,10 +25,12 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive history shortcuts](desktop-history/README.md) | Go, folder shortcuts and Search focus on macOS, Windows, Linux X11, GNOME Wayland and Plasma Wayland. Side-button press and release on Windows and Plasma Wayland |
 | [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
 | [Compact archive Columns](compact-archive-columns/README.md) | Parent icons and names remain visible beside the child column with both side panes open |
+| [Archive list icon size](archive-list-icon-size/README.md) | View menu, measured row pitch, and selection continuity on the four desktops |
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
+| [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Windows startup access keys, archive shortcuts on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
 | [Window captions on Linux Wayland](wayland-window-captions/README.md) | Archive, Settings, and empty-window captions, plus pointer drag, maximize, and restore in GNOME Shell, standalone Mutter, and Plasma |
@@ -45,8 +47,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Command availability](command-availability/README.md) | Owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
+| [General Settings](general-settings/README.md) | CP850 review and Cancel, native Reset, focus restoration, and a separate scrollable command catalog |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
-| [Archive Paste and the system clipboard](archive-paste-clipboard/README.md) | Openbox X11 and Plasma Wayland Edit → Paste and Ctrl+V before and after replacing the clipboard |
+| [Archive Paste and the system clipboard](archive-paste-clipboard/README.md) | Grouped Cut and Copy, Search focus, stale clipboard refusal, and Undo/Redo on Windows, GNOME, and Plasma |
 | [Open by Path on Linux](linux-open-by-path/README.md) | Owned GTK and Qt/Breeze path prompts on X11, GNOME Shell Wayland, and Plasma Wayland. Cancel and reopen the retained path |
 | [Linux Wayland archive chooser](linux-file-chooser/README.md) | GTK and KDE portal choosers, Zenity fallback, parent stacking, focus, archive selection, and KDE folder and Save flows |
 | [Linux Open With application chooser](linux-open-with/README.md) | Owned application dialogs on GNOME and Plasma Wayland, confirmed handoff, cancellation, and Stop |
@@ -89,6 +92,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP Save review expiration](zip-save-review/README.md) | Native Save review expiry on macOS, Windows, and Linux, plus a successful in-place Save retry on Linux |
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
+| [Portable Cleanup](portable-cleanup-replay/README.md) | File menu, owned review, Escape, staged removals, and Undo on Windows and both Wayland desktops |
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Native file icons during app zoom](native-file-icon-zoom/README.md) | Native artwork at standard and compact app zoom, with Windows and GNOME controls |

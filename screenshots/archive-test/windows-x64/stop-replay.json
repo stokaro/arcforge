@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "source": "77c4f90f68252c473c5475193300f390337344fa",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "appearance": "light",
+  "archive": "Stop Replay.zip",
+  "fixture_sha256": "4EAF0D63AB5E0ED78982EC00441828F06534C3EB83C2E8E1D10EF7BF572ABECF",
+  "stage": "completed",
+  "steps": {
+    "native_file_menu": true,
+    "selection_retained": true,
+    "source_unchanged": true,
+    "stop_clicked_during_in_flight_test": true
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "observed_progress": "Testing “Stop Replay.zip”… 1 of 4 entries · 654.1 MiB of 3.00 GiB",
+  "elapsed_from_menu_to_stop_ms": 301.7587,
+  "result": "The test of “Stop Replay.zip” was cancelled."
+}

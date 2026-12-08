@@ -54,25 +54,32 @@ jobs:
           merge-multiple: true
       - name: Verify complete release inputs
         run: cargo xtask verify-release --sign-macos --directory dist --commit "$(git rev-parse HEAD)"
+      - name: Separate GitHub assets from macOS direct-delivery assets
+        run: python3 -B scripts/release_assets.py prepare --directory dist --output "$RUNNER_TEMP/arcforge-delivery"
+      - name: Retain verified macOS assets for direct delivery
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-direct-delivery-${{ github.ref_name }}
+          path: ${{ runner.temp }}/arcforge-delivery/macos-direct/
+          if-no-files-found: error
+          retention-days: 14
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/arcforge-release-notes.txt" <<'EOF'
-          ArcForge development bundles for macOS, Windows and Linux, on x86-64 and ARM64. macOS applications and CLI tools are signed by V-Media s.r.o. and notarized by Apple.
+          ArcForge development bundles for Windows and Linux, on x86-64 and ARM64.
 
-          These are portable bootstrap builds, not production installers. They do not configure file associations. The macOS application has a stapled notarization ticket; the standalone CLI uses Apple’s online ticket lookup. Windows and Linux bundles are unsigned. Consult the bundled README for currently implemented functionality.
+          These are portable bootstrap builds, not production installers. They do not configure file associations. Windows and Linux bundles are unsigned. Consult the bundled README for currently implemented functionality.
 
-          Every target includes a SHA-256 sidecar and native-command-smoke evidence tied to the exact source commit and archive hash. Commands are run from an unpacked bundle. Native command smoke tests do not establish full GUI or archive-feature parity.
+          Every attached target includes a SHA-256 sidecar and native-command-smoke evidence tied to the exact source commit and archive hash. Commands are run from an unpacked bundle. Native command smoke tests do not establish full GUI or archive-feature parity.
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft --title "ArcForge $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/arcforge-release-notes.txt"
+          mapfile -d '' -t assets < "$RUNNER_TEMP/arcforge-delivery/github-assets.nul"
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --draft --title "ArcForge $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/arcforge-release-notes.txt"
       - name: Download and compare uploaded draft assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           download_dir="$(mktemp -d "$RUNNER_TEMP/arcforge-release-assets.XXXXXX")"
           gh release download "$GITHUB_REF_NAME" --dir "$download_dir"
-          cargo xtask verify-release --sign-macos --directory "$download_dir" --commit "$(git rev-parse HEAD)"
-          for file in dist/*; do
-            cmp -- "$file" "$download_dir/$(basename "$file")"
-          done
+          python3 -B scripts/release_assets.py compare --prepared "$RUNNER_TEMP/arcforge-delivery/github" --downloaded "$download_dir"

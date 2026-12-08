@@ -95,3 +95,36 @@ retained their bytes.
 The narrow Outline shows Name and Modified. The Files pane, command strip,
 and Inspector remain visible in both scenes. GNOME Wayland, Plasma
 Wayland, Windows ARM64, and other scale settings remain open.
+
+## macOS Retina with a selected file
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/47855907800)
+used the clean ARM64 package from the
+[build at `77c4f90f`](https://github.com/stokaro/arcforge/actions/runs/47843362081).
+The hosted macOS 26.7.2 session (25G332) used a 1480 × 960 point display
+with a measured 2× backing scale. The original composed captures measure
+1800 × 1320 pixels for the 900 × 660 point archive window and 1560 × 1144
+pixels for the separate Preview window.
+
+| State | Light | Dark |
+| --- | --- | --- |
+| `Original.zip` scrolled, `entry-119.txt` selected | [Window](macos-retina/light/01-original.png) | [Window](macos-retina/dark/01-original.png) |
+| Open canceled with Escape, same file and preview | [Window](macos-retina/light/02-after-cancel.png) | [Window](macos-retina/dark/02-after-cancel.png) |
+| `Second.zip` opened, row zero visible and selection cleared | [Window](macos-retina/light/03-replacement.png) | [Window](macos-retina/dark/03-replacement.png) |
+| Detached Preview shows the new archive's `entry-000.txt` | [Preview](macos-retina/light/04-replacement-preview.png) | [Preview](macos-retina/dark/04-replacement-preview.png) |
+
+The [pinned workflow](https://github.com/stokaro/arcforge/blob/2660508a1cc42f418ffcfaa5e1b8ce73a6aa8444/.github/workflows/macos-document-switch-474.yml)
+creates two stored ZIPs with 120 and 160 text entries. The
+[Quartz and AppKit driver](https://github.com/stokaro/arcforge/blob/2660508a1cc42f418ffcfaa5e1b8ce73a6aa8444/scripts/check_macos_document_switch.swift)
+starts with an empty selection and presses Up to select the last entry.
+Before and after canceling the owned Open panel, the first visible archive
+row measured by Accessibility stayed at index 94 with the same vertical
+position. Space reopened the selected file. Command+A and Command+C copied
+its exact payload, and Escape returned focus to the same archive window.
+
+The second Open replaced the archive in the same window and returned row zero
+to its original position. Archive Info appeared before selecting with Down.
+The detached Preview then copied the replacement archive's exact file text.
+Both ZIP files stayed byte-identical. The replay records describe the checked
+positions and original frames. [Light](macos-retina/light/replay.json) ·
+[Dark](macos-retina/dark/replay.json)

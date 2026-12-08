@@ -224,6 +224,22 @@ impl ArchiveCapabilities {
         self
     }
 
+    /// Keep only listing and Info: the bytes stay readable no longer than
+    /// the request that lent them (#94), so no payload operation is offered.
+    pub(super) fn metadata_only(mut self) -> Self {
+        self.format.operations.retain(|capability| {
+            matches!(
+                capability,
+                ArchiveCapability::List | ArchiveCapability::Info
+            )
+        });
+        let operations = self.format.operations.clone();
+        self.format
+            .metadata_policies
+            .retain(|policy| operations.contains(&policy.operation.capability()));
+        self
+    }
+
     /// Turn off saving over the archive's own file, for `reason`; Save As
     /// and the edits it writes stay.
     pub(super) fn save_as_only(mut self, reason: String) -> Self {

@@ -62,7 +62,9 @@ pub(in crate::archive) fn encrypted_files() -> Vec<u8> {
 /// encrypted with, so the archive opens and checks the password but does
 /// not read.
 pub(in crate::archive) fn with_kdf_count(bytes: &[u8], count: u8) -> Vec<u8> {
-    let archive = rars::rar50::Archive::parse(bytes).unwrap();
+    let archive =
+        rars::rar50::Archive::parse_with_options(bytes, rars::ArchiveReadOptions::default())
+            .unwrap();
     let mut out = bytes.to_vec();
     for file in archive.files() {
         let encryption = file.encryption.as_ref().expect("an encrypted file");
@@ -338,7 +340,9 @@ fn a_password_checked_at_open_is_not_derived_again_to_read() {
 #[test]
 fn operations_watching_one_cache_at_once_keep_their_own_watch() {
     let bytes = encrypted_files();
-    let archive = rars::rar50::Archive::parse(&bytes).unwrap();
+    let archive =
+        rars::rar50::Archive::parse_with_options(&bytes, rars::ArchiveReadOptions::default())
+            .unwrap();
     let header = archive.files().next().unwrap().clone();
     let watch = super::KeyWatch::default();
     // Each check derives through a new cache that the same watch sees.

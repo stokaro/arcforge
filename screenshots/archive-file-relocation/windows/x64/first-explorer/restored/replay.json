@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "source": "2f4a141b10a2a534bb8e32e4a6c88ce9a65689d5",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "desktop": "Default",
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "reveal_case": "restored",
+  "steps": {
+    "native_row_refresh_observed_new_archive": true,
+    "cancel_preserved_path_and_focus": true,
+    "renamed_on_same_surface": true,
+    "archive_bytes_unchanged": true,
+    "recycle_bin_restored_bytes_after_workspace_closed": true,
+    "explorer_selected_the_exact_revealed_path": true
+  },
+  "first_arcforge_reveal": {
+    "items": [
+      "Refreshed|False",
+      "Renamed Archive|True"
+    ],
+    "result": null,
+    "selected": true
+  },
+  "build": {
+    "sha256": "74123b8ebf41cceee19e3ec0a340ab7ad9406a5fefa0fc2c9dee6b6be8fd0a46",
+    "profile": "debug",
+    "features": [
+      "native-capture"
+    ],
+    "source": "2f4a141b10a2a534bb8e32e4a6c88ce9a65689d5",
+    "target": "x86_64-pc-windows-msvc"
+  }
+}

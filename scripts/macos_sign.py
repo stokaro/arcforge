@@ -266,7 +266,7 @@ def smoke(directory, diagnostics):
     shutil.copy2(app / "MacOS/arcforge", staging / "arcforge-cli")
     import plistlib
     (app / "Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleIdentifier": "org.stokaro.arcforge.signing-probe",
+        "CFBundleIdentifier": "com.stokaro.arcforge.signing-probe",
         "CFBundleName": "ArcForge Signing Probe",
         "CFBundleExecutable": "arcforge",
         "CFBundlePackageType": "APPL",

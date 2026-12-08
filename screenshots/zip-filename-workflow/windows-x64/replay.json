@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "source": "77c4f90f68252c473c5475193300f390337344fa",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "appearance": "light",
+  "archive": "Filename Review.zip",
+  "fixture_sha256": "8FA96F288D39EA93D82668414BA464F0E7B0550D6ED25DD5B374F5F6BA90AEE4",
+  "stage": "completed",
+  "steps": {
+    "cancel_preserved_archive": true,
+    "single_conversion_undo_redo": true,
+    "saved_copy_through_native_picker": true,
+    "source_unchanged": true
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ]
+}

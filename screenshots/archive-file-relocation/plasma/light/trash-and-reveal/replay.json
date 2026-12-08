@@ -1,0 +1,48 @@
+{
+  "status": "verified",
+  "source_commit": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "desktop": "KDE",
+  "appearance": "light",
+  "display_scale": 1,
+  "architecture": "x86_64",
+  "stage": "reveal",
+  "initial_root_activation": {
+    "name": "Replay files",
+    "role": "list item",
+    "action": "click"
+  },
+  "last_pointer_position": {
+    "screen": [
+      370,
+      473
+    ],
+    "client": [
+      240.0,
+      345.0
+    ]
+  },
+  "last_files_target": {
+    "name": "Refreshed.zip",
+    "bounds": [
+      9,
+      306,
+      281,
+      32
+    ],
+    "pointer": [
+      280,
+      450
+    ]
+  },
+  "native_row_refresh_observed_new_archive": true,
+  "rename_picker": "xdg-desktop-portal-kde",
+  "cancel_preserved_path_and_focus": true,
+  "renamed_on_same_surface": true,
+  "archive_bytes_unchanged": true,
+  "trash_preserved_archive_bytes_after_workspace_closed": true,
+  "file_manager_selection": [
+    "dolphin",
+    "Refreshed.zip"
+  ],
+  "file_manager_selected_archive": true
+}

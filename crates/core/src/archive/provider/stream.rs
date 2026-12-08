@@ -115,7 +115,12 @@ impl ZipStream<'_> {
             }
             pin_data_start(record, local.data_start)?;
         }
-        check_source_identity(&self.reader, &source.path, &source.identity, &source.stamp)?;
+        check_source_identity(
+            &self.reader,
+            &source.path,
+            source.identity.as_ref(),
+            &source.stamp,
+        )?;
         self.check()
     }
 
@@ -233,7 +238,12 @@ impl ZipStream<'_> {
                 "cumulative streamed output bytes".into(),
             ));
         }
-        check_source_identity(&self.reader, &source.path, &source.identity, &source.stamp)?;
+        check_source_identity(
+            &self.reader,
+            &source.path,
+            source.identity.as_ref(),
+            &source.stamp,
+        )?;
         let choice = self.policy.choice_for(entry_id);
         let local = validate_local(
             &mut self.reader,
@@ -368,7 +378,12 @@ impl ZipStream<'_> {
         if after != local {
             return Err(ArchiveError::SourceChanged);
         }
-        check_source_identity(&self.reader, &source.path, &source.identity, &source.stamp)?;
+        check_source_identity(
+            &self.reader,
+            &source.path,
+            source.identity.as_ref(),
+            &source.stamp,
+        )?;
         self.check()?;
         self.entries += 1; // max_entries was checked before work; this cannot overflow.
         Ok(StreamedEntry {
@@ -414,11 +429,13 @@ impl EntryStream for ZipStream<'_> {
     }
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
-        // A split ZIP's mark is its selected file's.
-        let file = self
-            .reader
-            .file()
-            .unwrap_or_else(|| self.source.identity.as_file());
+        // A split ZIP's mark is its selected file's. Bytes a preview host
+        // lent have no file, and no mark ArcForge could read.
+        let file = match (self.reader.file(), &self.source.identity) {
+            (Some(file), _) => file,
+            (None, Some(identity)) => identity.as_file(),
+            (None, None) => return Ok(None),
+        };
         Ok(DownloadMark::read(file, &self.source.path)?)
     }
 

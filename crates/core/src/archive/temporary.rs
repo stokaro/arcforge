@@ -56,7 +56,7 @@ pub use copy::{
     CopyOrigin, CopyState, EditorCopy, EditorVersion, Released, RemoveFailure, Sensitivity,
     TemporaryCopy, Unkept, Unremoved, record_editor_save,
 };
-pub use folder::{PrivateFolder, end_process_session, process_session};
+pub use folder::{PrivateFolder, end_process_session, process_session, use_process_root};
 pub(in crate::archive) use save::journal_session;
 pub use save::{FoundSave, SaveJournal};
 #[cfg(test)]

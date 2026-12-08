@@ -6618,7 +6618,7 @@ Upstream: <https://github.com/r-efi/r-efi>.
 
 Published manifest and pinned README offer MIT OR Apache-2.0 OR LGPL-2.1-or-later without separate license files. MIT is selected; standard terms and manifest authors are retained. Source: <https://github.com/r-efi/r-efi/blob/7e1b0322d31d625f81a5656096330934f9cd835d/README.md>. The full selected terms are in dependencies.md.
 
-## rars@0.13.2+arcforge
+## rars@0.13.3+arcforge
 
 Declared license: `Apache-2.0`.
 

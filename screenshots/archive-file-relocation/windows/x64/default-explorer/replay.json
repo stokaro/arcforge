@@ -1,0 +1,56 @@
+{
+  "status": "passed",
+  "source": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "X64",
+  "stage": "reveal",
+  "desktop": "Default",
+  "steps": {
+    "native_row_refresh_observed_new_archive": true,
+    "cancel_preserved_path_and_focus": true,
+    "renamed_on_same_surface": true,
+    "archive_bytes_unchanged": true,
+    "recycle_bin_restored_bytes_after_workspace_closed": true,
+    "explorer_selected_the_exact_revealed_path": true
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "initial_file_name": "Rename Source",
+  "explorer_controls": {
+    "native_full_path_cold": {
+      "result": 0,
+      "selected": false,
+      "items": [
+        "Refreshed|False",
+        "Renamed Archive|False"
+      ]
+    },
+    "app": {
+      "result": null,
+      "selected": true,
+      "items": [
+        "Refreshed|True",
+        "Renamed Archive|False"
+      ]
+    },
+    "native_full_path": {
+      "result": 0,
+      "selected": true,
+      "items": [
+        "Refreshed|True",
+        "Renamed Archive|False"
+      ]
+    },
+    "native_explicit_child": {
+      "result": 0,
+      "selected": true,
+      "items": [
+        "Refreshed|True",
+        "Renamed Archive|False"
+      ]
+    }
+  }
+}

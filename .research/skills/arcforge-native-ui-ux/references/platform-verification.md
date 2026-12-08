@@ -11,7 +11,195 @@ Official guidance reviewed on 2026-12-02. Treat design guidance and observed Arc
 
 Use the [FileChooser portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html) and [Settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html) where available. Discover the active backend and supported interface version. Verify a missing portal or unsupported setting takes a working fallback. A GTK-backed portal in Openbox establishes that backend’s behavior in Openbox.
 
-At the frozen baseline, Windows uses the native Win32 command bar, menu bar, context menus and Shell associations. Linux uses an egui menu and toolbar because the current eframe X11/Wayland content surface cannot embed the equivalent toolkit widgets. The native GTK alert helper and desktop portal remain separate. Any proposal to change the window boundary needs a specific failing scenario and a way to replay the working panels and archive operations. [Windows adapter](../../../../crates/platform-windows/README.md) · [Linux adapter](../../../../crates/platform-linux/README.md)
+Windows uses native Win32 popups and Shell associations, with an attached Win32 menu on the standard-frame path. In the extended DWM caption, client menu headings open the same native popups. The Windows and Linux command strips use egui. Linux also uses egui for its in-window menus. The desktop file picker, native alert helpers, and compositor decorations remain separate. [Windows adapter](../../../../crates/platform-windows/README.md) · [Linux adapter](../../../../crates/platform-linux/README.md)
+
+
+## Desktop presentation review for #476
+
+Reviewed the original composed captures on 2026-12-07 against the workspace
+implementation and [design reference](../../../../docs/reference/betterzip-6.md#workspace-contract)
+at `77c4f90f68252c473c5475193300f390337344fa`. Each gallery identifies its own
+build and fixture. The review covers installed window controls, the command
+and menu placement, file and folder icons, and the difference between archive
+selection and keyboard focus.
+
+### macOS
+
+The hosted AppKit replay at 2× shows the integrated caption, window buttons,
+grouped commands, Search, and native overflow at 900 and 960 points. The
+light and dark captures keep the selected PNG below its filename, followed by
+the property card and closed metadata disclosure. The table scrolls to Ratio
+while keeping the selected file. The focused Files field has a single focus
+ring. A full-row highlight identifies the active archive entry in the
+selection captures. AppKit supplies the toolbar and global menu. `NSWorkspace`
+supplies archive icons from content types and Files icons from disk paths.
+[Composed Retina workspace](../../../../screenshots/desktop-workspace/macos-retina-main/README.md) ·
+[Focus and View menu](../../../../screenshots/workspace-pane-focus/README.md) ·
+[Icon bridge](../../../../crates/platform-macos/src/macos/file_icons.rs) ·
+[Apple toolbar guidance](https://developer.apple.com/design/human-interface-guidelines/toolbars) ·
+[Apple focus and selection](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection)
+
+### Windows 11
+
+At 120 DPI the DWM buttons and archive title remain visible with the menu
+headings on the caption row. The next row groups Files, Open, Add files, and
+Extract before View, Search, and Inspector. The selected file and Shell icons
+remain visible in both appearances. A shortened table name keeps its full
+spelling in the path and Inspector, and horizontal scrolling reaches Ratio.
+In the compact overflow, a separate focus outline identifies Inspector and
+its check mark identifies pane visibility. Enter closes the pane with the
+archive selection retained. The pane focus replay on Server 2025 corroborates
+the F6 route with UI Automation. The Windows 11 overflow capture supplies the
+consumer-desktop focus evidence.
+[Windows 11 at 125%](../../../../screenshots/desktop-workspace/windows-11-layout-125/README.md) ·
+[Owned Win32 overflow](../../../../screenshots/compact-toolbar-overflow/README.md#windows-11-arm64) ·
+[Microsoft title bar guidance](https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design) ·
+[Command bars](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
+[Keyboard focus](https://learn.microsoft.com/en-us/windows/apps/develop/input/keyboard-interactions) ·
+[Shell icons](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow)
+
+### GNOME Wayland
+
+At 200% Mutter supplies the title and window controls above the client menu
+and command rows. Open and Add files sit with the leading actions. Search and
+Inspector sit at the trailing edge. The file icons and selected PNG read
+clearly in either appearance. The preview and property card remain visible
+when scrolling to Ratio. At high app zoom the overflow preserves the primary
+commands and the disabled state of Save changes. The focus replay verifies
+F6, Files search, and return to the archive through AT-SPI. The client keeps
+a visible menu row and compositor chrome, with the primary and utility
+controls grouped as in GNOME's guidance for header bars.
+[GNOME at 200%](../../../../screenshots/gnome-hidpi-workspace/README.md) ·
+[Compact overflow](../../../../screenshots/compact-toolbar-overflow/README.md#gnome-and-plasma-wayland) ·
+[Focus and View menu](../../../../screenshots/workspace-pane-focus/README.md) ·
+[GNOME header bars](https://developer.gnome.org/hig/patterns/containers/header-bars.html) ·
+[GNOME keyboard guidance](https://developer.gnome.org/hig/guidelines/keyboard.html)
+
+### KDE Plasma Wayland
+
+At 200% the Breeze caption and window buttons surround the visible menu,
+command row, leading Files pane, and trailing contextual preview. The
+compact replay reaches Ratio without losing the selected PNG. The focus
+replay shows View above the command row and verifies focus in Files, archive,
+and Inspector through AT-SPI. The live appearance replay shows KWin and the
+workspace following Breeze Light and Dark together. An explicit ArcForge
+appearance can differ from the compositor's caption color.
+
+The earlier compact dark replay showed low-contrast symbolic folder icons.
+[#610](https://github.com/stokaro/arcforge/pull/610) applies the row foreground
+to the GTK helper's symbolic artwork. In the passing Plasma replay, the
+unselected dark row used `#DFDFE1` on `#1E1E1E`. Selecting it used `#FFFFFF` on
+`#1870E8`. A regular Breeze icon retained its own pixels across selection.
+Both Linux desktops obtain file and folder artwork through GTK icon-theme
+lookup. The workspace renderer applies selection-dependent color to symbolic
+icons because it draws the rows and their focus state.
+[Plasma at 200%](../../../../screenshots/plasma-hidpi-workspace/README.md) ·
+[Live Breeze appearance](../../../../screenshots/plasma-live-appearance/README.md) ·
+[Original icon contrast captures](../../../../screenshots/linux-symbolic-file-icons/README.md) ·
+[KDE layout and navigation](https://develop.kde.org/hig/layout_and_nav/) ·
+[Freedesktop icon theme specification](https://specifications.freedesktop.org/icon-theme/latest/)
+
+### Workspace controls drawn by ArcForge
+
+- The archive table, its selection and focus visuals, and the Inspector's
+  preview and properties use the shared renderer. These views combine virtual
+  archive entries, staged edit identity, metadata columns, and bounded image,
+  text, and Hex previews. The visual presentation follows the selection and
+  layout guidance above. Accessibility exposes the logical table and focus
+  state separately from the rendered pixels.
+- The Windows command strip is a client control. `ToolbarWindow32` clipped
+  disabled labels even at explicit DPI-adjusted widths. The client strip
+  lays out with the workspace, uses the same command model, and sends overflow
+  to a native Win32 popup. The extended-caption menu headings are also client
+  controls so they fit alongside the title in the integrated frame while DWM
+  keeps the window buttons and caption hit testing.
+- GNOME and Plasma use client menus and command rows within a shared eframe
+  surface that does not host embedded GTK or Qt widgets. Their popups keep the
+  enabled state, submenus, keyboard focus, and shortcuts of the workspace
+  commands. The native portal and alert helpers supply the separate system
+  windows. The Windows and Linux Toolbar Settings page uses the shared
+  renderer to edit the same saved layout that drives the command strip.
+  [Command strip and Settings](../../../../docs/reference/betterzip-6.md#workspace-contract)
+
+The sampled scale, selection, focus, and command paths satisfy the scoped
+presentation review in [#476](https://github.com/stokaro/arcforge/issues/476).
+The shared compact workspace review was completed in
+[#475](https://github.com/stokaro/arcforge/issues/475). The remaining capability
+variants are tracked in [#473](https://github.com/stokaro/arcforge/issues/473).
+Physical Retina cadence,
+strict typography comparisons, and spoken output remain scoped to
+[#478](https://github.com/stokaro/arcforge/issues/478),
+[#186](https://github.com/stokaro/arcforge/issues/186), and
+[#41](https://github.com/stokaro/arcforge/issues/41).
+
+
+## Delivery gap review for #479
+
+The gap audit in [#479](https://github.com/stokaro/arcforge/issues/479) started
+at `12bd67bd`. The table rechecks its six areas against main
+`77c4f90f68252c473c5475193300f390337344fa`. Captures retain the builds on which
+each outcome was observed. The last column identifies the affected parent
+criterion and the next check for each open item.
+
+| Reported gap | Result and original evidence | Impact on #334 and next check |
+| --- | --- | --- |
+| Empty and compact workspace, table columns, and Inspector | The shared workspace check #475 covered real empty and open windows at normal and compact widths in both appearances. #498 restored the compact Preview action. #514 and #515 kept Inspector text legible. #619 kept the parent icon and child column in view. [Compact workspace](../../../../screenshots/compact-startup-workspace/README.md) · [Inspector labels](../../../../screenshots/compact-inspector-property-labels/README.md) · [Columns on four desktops](../../../../screenshots/compact-archive-columns/README.md) | Covered in #475, #498, #514, #515, and #619. #40 owns the wider visual-state gallery. |
+| Keyboard focus and command discovery | #513 exposes the column menu from its focused header. Native Wayland menu replays exercise nested commands and focus recovery at 2.4× app zoom. #597 exposes Files context actions from the keyboard. [Column headers](../../../../screenshots/column-keyboard-menu/README.md) · [Compact File menus](../../../../screenshots/linux-compact-file-menu/README.md) · [Files keyboard menus](../../../../screenshots/files-keyboard-menu/README.md) | Frozen capability access still blocks closure. #473 owns verifying the remaining outcomes through their menu and keyboard paths. #146 and #41 retain the full command inventory and spoken-output work. |
+| AppKit pane alignment and motion | #500 synchronized the native panes with the archive render pass. #523 stabilized root Metal transaction presentation and the known alignment checks improved. #586 paired layout widths with composed frame identity and observed an Inspector opening held after Metal present. [Paired first composed frames](../../../../screenshots/desktop-pane-motion/macos-retina-frame-identity/README.md) · [Reversible drags and measured motion](../../../../screenshots/desktop-pane-motion/README.md#pane-and-selection-replay-coverage) | The macOS 26 split backing was verified against the native control in active and inactive states. Both panes also restored their tint after a native toggle at hosted Retina 2×. [Split backing and original frames](../../../../screenshots/macos-sidebar-material/README.md#system-background-in-the-native-split-view) · Physical Retina cadence still blocks closure. #478 owns replay with system motion enabled and disabled, including both edges through held reversals. |
+| Native scaling, font fallback, and icons | #476 records the sampled native presentation review. #537 restored visible CJK names and the Plasma replay verifies the same paths in Outline, Inspector and the breadcrumb. #610 restores contrast for symbolic icons. [Presentation review](#desktop-presentation-review-for-476) · [CJK in Plasma](../../../../screenshots/scoped-listing/README.md#cjk-filename-rendering) · [Icon contrast](../../../../screenshots/linux-symbolic-file-icons/README.md) | The sampled scaling, missing-glyph, and icon-contrast gaps are covered. #186 remains open for its stricter 192 DPI comparison. Physical Retina cadence is tracked in the motion row. |
+| Toolbar customization and compact overflow | #149 is closed. AppKit restores the customized layout and reset across relaunch. Windows and Linux restore saved order, visibility, and label mode. #624 removes obsolete command IDs when available to this version. [Customization and restart](../../../../screenshots/toolbar-settings/README.md) · [Compact commands and focus](../../../../screenshots/compact-toolbar-overflow/README.md) · [Obsolete command cleanup](https://github.com/stokaro/arcforge/pull/624) | The known customization and overflow gaps are covered by #149 and #475. #473 retains additional frozen command paths and #41 retains spoken Settings coverage. |
+| Native dialogs and focus recovery | #530 fixes Wayland parent handles ending in a colon. #533 makes the first Windows File popup after Save cancellation reflect the available commands. Debian Plasma exercised its installed Breeze report and fallback. The File-menu Portable Cleanup replay also verified Escape and an undoable staged change on Windows and both Wayland desktops. [Portable Cleanup replay](../../../../screenshots/portable-cleanup-replay/README.md) · [Wayland handle and focus replay](https://github.com/stokaro/arcforge/pull/530) · [Windows cancel and retry](../../../../screenshots/windows-file-menu-after-picker/README.md) · [Installed KDE helper](../../../../screenshots/kde-alerts/README.md#installed-debian-companion-on-plasma-wayland) | Frozen dialog recovery still blocks closure. #473 owns the remaining choices and focus recovery after dismissal. #166 and #210 own control replacement and wider native KDE alert coverage. |
+
+### Follow-up on the delivery candidate
+
+The [frozen workflow routes](parity-matrix.md#frozen-workflow-routes-for-473)
+account for the 51 original rows with the current Windows, GNOME, and Plasma
+menu paths and recovery actions. The [command catalog](../../../../screenshots/general-settings/README.md#scrollable-command-catalog-on-native-desktops)
+has its own scrollable window on those desktops. The Windows and Linux captures
+track the menu focus and verify the last command and return to the archive.
+The [archive rename replays](../../../../screenshots/archive-file-relocation/README.md)
+check the native File menu path, Escape, and a confirmed rename in the same
+workspace on Windows x64, Windows ARM64, GNOME, and Plasma. The same
+platforms also passed [refresh and rename from Files rows](../../../../screenshots/archive-file-relocation/README.md#refresh-and-rename-from-the-files-row-menu).
+Both Wayland desktops also verified [Trash and file selection](../../../../screenshots/archive-file-relocation/README.md#gnome-and-plasma-trash-and-reveal) in both appearances.
+The [first-open Windows replay](https://github.com/stokaro/arcforge/actions/runs/47954835528)
+reproduced the missing Explorer selection on x64 with a sibling archive that
+had never moved and with an archive restored from the Recycle Bin. The
+[ready-view comparison](https://github.com/stokaro/arcforge/actions/runs/47955646981)
+selected both files through the registered Explorer view. The
+[x64 application fix](../../../../screenshots/archive-file-relocation/README.md#first-open-explorer-selection-with-the-fix)
+passed the same first-open and restored-file cases. #473 retains the native
+ARM64 replay on the ordinary Explorer desktop.
+The [guarded Close Save replay](../../../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland)
+on Plasma and GNOME Wayland in both appearances confirms that Escape
+preserves the draft and source, and that approval publishes the edit and
+returns focus to the empty workspace.
+Physical Retina pane motion remains assigned to #478. The desktop input checks
+verify row gestures on macOS and Windows. [Native pointer replays](../../../../screenshots/archive-context-menu/README.md#macos-right-click-and-drag-replay)
+
+### Gaps flagged in the frozen comparison
+
+These are the Windows or Linux gaps marked `G` in the frozen table. The
+remaining column keeps unfinished variants under their existing owners.
+
+| Frozen gap | Shipped change or checked result | Remaining variant |
+| --- | --- | --- |
+| Windows clipped startup commands and the Files toggle | [#511](https://github.com/stokaro/arcforge/pull/511) kept the archive actions reachable. [#551](https://github.com/stokaro/arcforge/pull/551) exercised the Files toggle from the startup View menu. | The original clipping and menu reachability case is covered. |
+| Plasma alert ownership and focus when opening a damaged archive | [#340](https://github.com/stokaro/arcforge/pull/340) attached the supported KDE alerts. The [damaged-archive replay](../../../../screenshots/zip-open-failure/README.md) records the recovery path. | #210 covers additional alert formats and packaging combinations. |
+| Windows Go menu | [#409](https://github.com/stokaro/arcforge/pull/409) added the folder actions. [Native keyboard and menu captures](../../../../screenshots/archive-folder-go/README.md) verify the command paths. | Additional mouse and trackpad variants are listed in the navigation rows. |
+| Windows large list icons and row spacing | The [large-icon captures](../../../../screenshots/archive-list-icon-size/README.md) exercise the explicit View setting on x64 and ARM64 at 120 DPI in both appearances. | Other display settings are listed in the presentation review. |
+| Windows Files pins and startup visibility | [#552](https://github.com/stokaro/arcforge/pull/552) records pin, reorder, unpin, and restart on Windows and Wayland. [#551](https://github.com/stokaro/arcforge/pull/551) covers the startup toggle. | Separate Files actions remain in their corresponding row. |
+| Windows Files row actions | [#597](https://github.com/stokaro/arcforge/pull/597) exposes Files actions from the keyboard. The shared [Files commands](../../../../crates/ui-egui/src/row_menu.rs) include platform reveal and conditional active-archive actions. The [native Files row replays](../../../../screenshots/archive-file-relocation/README.md#refresh-and-rename-from-the-files-row-menu) verify refresh and rename on Windows x64 and ARM64. The [Recycle Bin replay](../../../../screenshots/archive-file-relocation/README.md#windows-recycle-bin-and-reveal) verified that the archive closed and the byte-identical ZIP was recoverable. | #473 retains first-open and recently restored Explorer selection. The default x64 comparison selected the stable ZIP through ArcForge after the shell's first direct call left it unselected. #50 owns independent archive windows. |
+| Windows Update from Disk route | [#518](https://github.com/stokaro/arcforge/pull/518) covers update, freshen and scoped synchronize. [#520](https://github.com/stokaro/arcforge/pull/520) adds the folder routes from File and the row menu. | Wider collision and cancellation variants remain in their workflow rows. |
+| Plasma owned dirty-document alerts | [#340](https://github.com/stokaro/arcforge/pull/340) selected the KDE helper on supported Wayland sessions. The [Breeze dialog sequence](../../../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland) records parent ownership and focus recovery. | #210 owns the broader installed-helper and dialog variants. |
+| Plasma extraction alert parity | [#582](https://github.com/stokaro/arcforge/pull/582) added system result dialogs, and [#587](https://github.com/stokaro/arcforge/pull/587) verified the native completion icon. | #210 and #334 retain the other extraction paths and recovery combinations. |
+| Portable filename evidence and collapsed disclosure | The [native filename scenes](../../../../screenshots/zip-name-evidence/README.md) record the conflicting candidates and exact local selection. The General Settings replay covers CP850 and cancellation on Windows and both Wayland desktops. | Narrower disclosure and remembered-choice variants stay scoped in the filename row. |
+| Windows Portable Cleanup discoverability | [#627](https://github.com/stokaro/arcforge/pull/627) records the native File-menu path, cancellation, staged edit, and Undo. | Wider cleanup and filename-conversion paths remain in their action row. |
+| Plasma native Test Archive alert | [Installed Breeze results and fallback](../../../../screenshots/kde-alerts/README.md#installed-debian-companion-on-plasma-wayland) cover the renderable report path. The Test Archive row links clean and damaged file replays. | #210 tracks wider system dialog coverage. |
+| Windows keyboard menu delivery | [#551](https://github.com/stokaro/arcforge/pull/551) verifies the caption access keys at startup. [#533](https://github.com/stokaro/arcforge/pull/533) restores the first File menu immediately after picker cancellation. | Other Windows configurations are marked in the keyboard row above. |
+| Windows Settings and Reset | [The candidate catalog and General Settings replays](../../../../screenshots/general-settings/README.md) cover the formerly clipped catalog, filename review, and Reset. | Hosted native reports cover the named scale and appearance samples. Spoken Settings output belongs to #41. |
+| Windows Files visibility and divider behavior | [#551](https://github.com/stokaro/arcforge/pull/551) verifies startup visibility through View. [Pane and selection replay](../../../../screenshots/desktop-pane-motion/README.md#pane-and-selection-replay-coverage) covers held reversals and width restoration. | #478 still owns physical Retina cadence on macOS. |
+| Windows workspace restoration and detached Preview focus | [#439](https://github.com/stokaro/arcforge/pull/439) restores the saved Windows workspace height. The [detached Preview replays](../../../../screenshots/windows-detached-preview/README.md) verify focus on Preview and its return to the archive. | Other display scales and preview types remain tracked in the matrix. |
 
 ## Replay a changed path
 
