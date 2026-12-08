@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::NSApplicationWillFinishLaunchingNotification;
+use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification};
 use objc2_foundation::{
     MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSData, NSNotification,
     NSNotificationCenter, NSObject, NSObjectProtocol, NSURL, NSURLBookmarkResolutionOptions,
@@ -68,6 +68,8 @@ enum Item {
 #[derive(Debug, Default, Eq, PartialEq)]
 struct Pending {
     items: Vec<Item>,
+    /// ArcForge was active when the event arrived.
+    activated: bool,
 }
 
 fn inbox() -> std::sync::MutexGuard<'static, Inbox> {
@@ -99,7 +101,12 @@ define_class!(
         // the event and its reply descriptor.
         #[unsafe(method(handleOpenDocuments:withReplyEvent:))]
         fn open_documents(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
-            let (pending, not_files) = read_event(event);
+            let (mut pending, not_files) = read_event(event);
+            // Launch Services activates the application before it sends
+            // the event, unless the sender opens in the background (`open
+            // -g`, NSWorkspace with `activates` off). The event itself does
+            // not say so in a documented way.
+            pending.activated = NSApplication::sharedApplication(self.mtm()).isActive();
             if not_files > 0 {
                 eprintln!(
                     "arcforge: ignored {not_files} item(s) of an open request that are not files"
@@ -311,6 +318,7 @@ fn resolve_requests(requests: Receiver<Pending>) {
 
 /// Resolve an event's file references, on the resolver thread.
 fn resolve(pending: Pending) -> OpenRequest {
+    let activated = pending.activated;
     let mut paths = Vec::new();
     let mut unresolved = 0;
     for item in pending.items {
@@ -323,7 +331,11 @@ fn resolve(pending: Pending) -> OpenRequest {
             Item::Unresolved => unresolved += 1,
         }
     }
-    OpenRequest { paths, unresolved }
+    OpenRequest {
+        paths,
+        unresolved,
+        activated,
+    }
 }
 
 /// The path of a file reference, or `None` for a file that cannot be found,
@@ -428,7 +440,11 @@ mod tests {
     }
 
     fn request(paths: Vec<PathBuf>, unresolved: usize) -> OpenRequest {
-        OpenRequest { paths, unresolved }
+        OpenRequest {
+            paths,
+            unresolved,
+            activated: false,
+        }
     }
 
     /// A bookmark item, as Launch Services sends for Finder and `open -a`.

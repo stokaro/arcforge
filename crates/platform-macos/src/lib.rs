@@ -36,6 +36,11 @@ pub struct OpenRequest {
     /// How many of the event's files could not be found: a bookmark to a
     /// file deleted since, or on a volume that is not mounted.
     pub unresolved: usize,
+    /// ArcForge was active when the event arrived: the sender brought it to
+    /// the front, as Finder, the Dock and a plain `open -a` do. A
+    /// background open (`open -g`, `NSWorkspace` with `activates` off)
+    /// leaves it where it was.
+    pub activated: bool,
 }
 
 /// Receives [`OpenRequest`]s for the whole life of the process.

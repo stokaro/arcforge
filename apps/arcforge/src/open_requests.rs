@@ -17,6 +17,8 @@ pub(crate) struct SystemRequest {
     pub(crate) paths: Vec<PathBuf>,
     /// How many of its files the system could not find.
     pub(crate) unresolved: usize,
+    /// The sender brought ArcForge to the front.
+    pub(crate) activated: bool,
 }
 
 /// A source of open requests, oldest first.
@@ -34,15 +36,22 @@ impl OpenRequestRouter {
         Self { source }
     }
 
-    /// Hand the newest files to the workspace and bring the window forward.
-    /// The window holds one archive, so an older request of the same frame
-    /// would only be replaced; the files none of them found are added up.
+    /// Hand the newest files to the workspace. The window holds one
+    /// archive, so an older request of the same frame would only be
+    /// replaced; the files none of them found are added up.
+    ///
+    /// The sender decides whether ArcForge comes forward: Launch Services
+    /// has already activated it for Finder, the Dock and `open -a`, and
+    /// leaves it alone for a background open. Activation does not bring a
+    /// minimized window out of the Dock, so the router does that, and only
+    /// for a request that activated ArcForge.
     pub(crate) fn route(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         let Some(source) = &mut self.source else {
             return;
         };
         let requests = source.take();
         let unresolved = requests.iter().map(|request| request.unresolved).sum();
+        let activated = requests.iter().any(|request| request.activated);
         let paths = requests
             .into_iter()
             .rev()
@@ -53,11 +62,9 @@ impl OpenRequestRouter {
             return;
         }
         workspace.open_files_from_system(paths, unresolved, context);
-        // winit focuses only a window that is not minimized.
-        if context.input(|input| input.viewport().minimized == Some(true)) {
+        if activated && context.input(|input| input.viewport().minimized == Some(true)) {
             context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         }
-        context.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 }
 
@@ -74,14 +81,16 @@ mod tests {
     struct FakeSource(Rc<RefCell<VecDeque<SystemRequest>>>);
 
     impl FakeSource {
+        /// A request from Finder or `open -a`, which activates ArcForge.
         fn send(&self, paths: &[&std::path::Path]) {
-            self.send_request(paths, 0);
+            self.send_request(paths, 0, true);
         }
 
-        fn send_request(&self, paths: &[&std::path::Path], unresolved: usize) {
+        fn send_request(&self, paths: &[&std::path::Path], unresolved: usize, activated: bool) {
             self.0.borrow_mut().push_back(SystemRequest {
                 paths: paths.iter().map(|path| path.to_path_buf()).collect(),
                 unresolved,
+                activated,
             });
         }
     }
@@ -216,16 +225,41 @@ mod tests {
         let mut desktop = Desktop::new(&source);
         assert!(desktop.frame(false).is_empty());
 
+        // Only the logic pass runs while the window is in the Dock.
         source.send(&[&archive]);
-        let commands = desktop.frame(true);
         assert_eq!(
-            commands,
-            [
-                egui::ViewportCommand::Minimized(false),
-                egui::ViewportCommand::Focus
-            ]
+            desktop.frame(true),
+            [egui::ViewportCommand::Minimized(false)]
         );
         desktop.wait_for_title("-Zwölf Ärger 日本 archive.zip");
+    }
+
+    #[test]
+    fn a_background_request_opens_its_archive_and_leaves_the_window_where_it_is() {
+        let scratch = Scratch::new();
+        let archive = scratch.archive("background.zip");
+        let source = FakeSource::default();
+        let mut desktop = Desktop::new(&source);
+        desktop.frame(false);
+
+        // `open -g`: ArcForge stays in the background, and in the Dock.
+        source.send_request(&[&archive], 0, false);
+        assert!(desktop.frame(true).is_empty());
+        desktop.wait_for_title("background.zip");
+    }
+
+    #[test]
+    fn a_visible_window_is_left_to_the_activation_launch_services_did() {
+        let scratch = Scratch::new();
+        let archive = scratch.archive("visible.zip");
+        let source = FakeSource::default();
+        let mut desktop = Desktop::new(&source);
+        desktop.frame(false);
+
+        // No Focus: it would activate ArcForge even for a background open.
+        source.send(&[&archive]);
+        assert!(desktop.frame(false).is_empty());
+        desktop.wait_for_title("visible.zip");
     }
 
     #[test]
@@ -239,7 +273,7 @@ mod tests {
         source.send(&[&older]);
         source.send(&[&newer]);
         source.send(&[]);
-        assert_eq!(desktop.frame(false), [egui::ViewportCommand::Focus]);
+        desktop.frame(false);
         desktop.wait_for_title("with space newer.zip");
 
         // A later request replaces the open archive, as Open… would.
@@ -249,12 +283,16 @@ mod tests {
     }
 
     #[test]
-    fn a_request_whose_files_were_all_not_found_still_reaches_the_window() {
+    fn a_request_whose_files_were_all_not_found_still_restores_the_window() {
         let source = FakeSource::default();
         let mut desktop = Desktop::new(&source);
         desktop.frame(false);
-        source.send_request(&[], 1);
-        assert_eq!(desktop.frame(false), [egui::ViewportCommand::Focus]);
+        // The message line says so, so the window comes out of the Dock.
+        source.send_request(&[], 1, true);
+        assert_eq!(
+            desktop.frame(true),
+            [egui::ViewportCommand::Minimized(false)]
+        );
     }
 
     #[test]

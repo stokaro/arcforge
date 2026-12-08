@@ -183,7 +183,7 @@ After a move the window opens the archive from its new path, and Open Recent poi
 
 ### Opening files from the system
 
-On macOS, Finder's Open With, a drop on ArcForge's Dock icon, `open -a ArcForge archive.zip`, and other apps through `NSWorkspace` (the Quick Look extension's Open button among them) send files as an open-documents event, both to launch ArcForge and while it runs. The window opens such a file as if it had been chosen in the Open panel, and comes forward, out of the Dock if it was minimized:
+On macOS, Finder's Open With, a drop on ArcForge's Dock icon, `open -a ArcForge archive.zip`, and other apps through `NSWorkspace` (the Quick Look extension's Open button among them) send files as an open-documents event, both to launch ArcForge and while it runs. The window opens such a file as if it had been chosen in the Open panel. The sender decides whether ArcForge comes forward: Finder, the Dock and `open -a` bring it to the front, and the window comes out of the Dock if it was minimized; a background open (`open -g`, or an app that opens without activating) leaves ArcForge and its window where they are.
 
 - Staged edits are asked about first, with the usual Save, Don't Save and Cancel. Cancel keeps the open archive.
 - A file that does not open is reported as for Open ([below](#when-a-file-does-not-open)).

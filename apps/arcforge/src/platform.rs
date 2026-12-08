@@ -2000,6 +2000,7 @@ impl crate::open_requests::OpenRequestSource for MacOpenRequests {
             .map(|request| crate::open_requests::SystemRequest {
                 paths: request.paths,
                 unresolved: request.unresolved,
+                activated: request.activated,
             })
             .collect()
     }
