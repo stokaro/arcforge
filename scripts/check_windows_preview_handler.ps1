@@ -1,0 +1,1072 @@
+# Exercise the ArcForge preview handler in File Explorer's real preview pane.
+#
+# Registers arcforge_preview.dll for the current user with regsvr32, opens a
+# folder of archives in File Explorer with the preview pane on, and selects
+# each archive through the Shell's own folder view. It reads what the
+# handler shows from Explorer's window (the list rows, glyph states and
+# texts of the handler's controls inside prevhost.exe), checks which module
+# prevhost.exe loaded, drives the outline with keyboard input, toggles Show
+# hidden items, resizes the pane, selects files in quick succession, and
+# unregisters. It writes preview-handler.json and unaltered PNG captures of
+# Explorer's window to -Output.
+#
+# It changes the user's registry and Explorer settings, so it runs only on a
+# disposable GitHub-hosted runner.
+param(
+    [Parameter(Mandatory)][string]$Dll,
+    [Parameter(Mandatory)][string]$Output
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
+    $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {
+    throw 'The preview handler check changes Explorer settings and requires a disposable interactive GitHub-hosted Windows runner.'
+}
+if (-not [IO.Path]::IsPathFullyQualified($Output) -or (Test-Path -LiteralPath $Output)) {
+    throw 'Pass a new absolute output directory.'
+}
+$Dll = (Resolve-Path -LiteralPath $Dll).Path
+$null = New-Item -ItemType Directory -Path $Output
+
+$Clsid = '{204aa67f-c8c6-40db-b501-418ea1aa8498}'
+$PreviewShellex = '{8895b1c6-b41f-4c1c-a562-0d564250836f}'
+$Folder = Join-Path $env:RUNNER_TEMP 'ArcForge Preview Check'
+$Started = Get-Date
+
+Add-Type -AssemblyName System.Drawing.Common
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName WindowsBase
+$FrameworkReferences = @(
+    [System.Windows.Automation.AutomationElement].Assembly.Location,
+    [System.Windows.Automation.ControlType].Assembly.Location,
+    [System.Windows.Rect].Assembly.Location,
+    [Drawing.Bitmap].Assembly.Location
+) + @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([Drawing.Bitmap].Assembly.Location)) `
+    -Filter 'System.Private.Windows.*.dll' | ForEach-Object { $_.FullName })
+$Names = @($FrameworkReferences | ForEach-Object { [IO.Path]::GetFileName($_) })
+$References = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
+    Where-Object { $Names -notcontains $_.Name } | ForEach-Object { $_.FullName }) + $FrameworkReferences
+Add-Type -ReferencedAssemblies @($References | Sort-Object -Unique) -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Automation;
+
+public sealed class PreviewControls
+{
+    public long Window;
+    public uint ProcessId;
+    public bool Visible;
+    public int Left, Top, Width, Height;
+    public uint Dpi;
+    public string DpiAwareness = "";
+    public long List;
+    public bool ListVisible;
+    public int Rows;
+    public int Focused = -1;
+    public int Columns;
+    public List<string> Names = new List<string>();
+    public List<int> Glyphs = new List<int>();
+    public string Status = "";
+    public bool StatusVisible;
+    public string Summary = "";
+    public bool SummaryVisible;
+    public long Hidden;
+    public bool HiddenVisible;
+    public bool HiddenChecked;
+    public string ReadError = "";
+}
+
+public static class ArcForgePreviewPane
+{
+    delegate bool EnumProc(IntPtr window, IntPtr parameter);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public NativeRect CaretRect;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyboardInput { public ushort Key, Scan; public uint Flags, Time; public IntPtr Extra; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput { public int X, Y; public uint Data, Flags, Time; public IntPtr Extra; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputUnion
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input { public uint Type; public InputUnion Data; }
+
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr parameter);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int capacity);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wparam, StringBuilder lparam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wparam, string lparam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint parameter, out NativeRect value, uint update);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect value, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr VirtualAllocEx(IntPtr process, IntPtr address, UIntPtr size, uint type, uint protect);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool VirtualFreeEx(IntPtr process, IntPtr address, UIntPtr size, uint type);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool WriteProcessMemory(IntPtr process, IntPtr address, byte[] buffer, UIntPtr size, out UIntPtr written);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool ReadProcessMemory(IntPtr process, IntPtr address, byte[] buffer, UIntPtr size, out UIntPtr read);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref uint size);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetProcessInformation(IntPtr process, int kind, out ProcessMachineInformation info, uint size);
+    [DllImport("psapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool EnumProcessModulesEx(IntPtr process, [Out] IntPtr[] modules, uint size, out uint needed, uint filter);
+    [DllImport("psapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetModuleFileNameEx(IntPtr process, IntPtr module, StringBuilder name, uint size);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr buffer, uint size, out uint needed);
+    [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+    [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessMachineInformation { public ushort Machine; public ushort Reserved; public uint Attributes; }
+
+    const uint WM_GETTEXT = 0x000D, WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, BM_GETCHECK = 0x00F0, BM_CLICK = 0x00F5;
+    const uint LVM_GETITEMCOUNT = 0x1004, LVM_GETNEXTITEM = 0x100C, LVM_GETHEADER = 0x101F, LVM_GETITEMSTATE = 0x102C;
+    const uint LVM_GETITEMTEXTW = 0x1073, HDM_GETITEMCOUNT = 0x1200;
+    const uint SMTO_ABORTIFHUNG = 0x0002;
+    static readonly IntPtr PerMonitorAwareV2 = new IntPtr(-4);
+
+    public static void UsePerMonitorCoordinates() { SetThreadDpiAwarenessContext(PerMonitorAwareV2); }
+
+    static string ClassOf(IntPtr window)
+    {
+        var name = new StringBuilder(256);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
+    public static string Title(long window)
+    {
+        var text = new StringBuilder(512);
+        GetWindowText(new IntPtr(window), text, text.Capacity);
+        return text.ToString();
+    }
+
+    public static string ClassName(long window) { return ClassOf(new IntPtr(window)); }
+
+    public static bool Exists(long window) { return IsWindow(new IntPtr(window)); }
+
+    public static uint ProcessOf(long window)
+    {
+        GetWindowThreadProcessId(new IntPtr(window), out uint process);
+        return process;
+    }
+
+    public static List<string> VisibleTopWindows()
+    {
+        var found = new List<string>();
+        EnumWindows((window, _) =>
+        {
+            if (IsWindowVisible(window))
+            {
+                GetWindowRect(window, out NativeRect rect);
+                GetWindowThreadProcessId(window, out uint process);
+                string name = "";
+                try { name = System.Diagnostics.Process.GetProcessById((int)process).ProcessName; } catch { }
+                found.Add($"{ClassOf(window)} | {Title(window.ToInt64())} | {name} | {rect.Left},{rect.Top},{rect.Right - rect.Left}x{rect.Bottom - rect.Top}");
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static List<string> Descendants(long parent)
+    {
+        var found = new List<string>();
+        EnumChildWindows(new IntPtr(parent), (window, _) =>
+        {
+            GetWindowRect(window, out NativeRect rect);
+            GetWindowThreadProcessId(window, out uint process);
+            found.Add($"{window.ToInt64():X} parent={GetParent(window).ToInt64():X} {ClassOf(window)} id={GetDlgCtrlID(window)} visible={IsWindowVisible(window)} pid={process} {rect.Left},{rect.Top},{rect.Right - rect.Left}x{rect.Bottom - rect.Top}");
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// The visible descendant of `parent` with `className`, else any.
+    static long FindPreferVisible(long parent, string className)
+    {
+        IntPtr visible = IntPtr.Zero, any = IntPtr.Zero;
+        EnumChildWindows(new IntPtr(parent), (window, _) =>
+        {
+            if (ClassOf(window) == className)
+            {
+                if (any == IntPtr.Zero) any = window;
+                if (visible == IntPtr.Zero && IsWindowVisible(window)) visible = window;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return (visible != IntPtr.Zero ? visible : any).ToInt64();
+    }
+
+    public static long FindDescendant(long parent, string className)
+    {
+        IntPtr result = IntPtr.Zero;
+        EnumChildWindows(new IntPtr(parent), (window, _) =>
+        {
+            if (ClassOf(window) == className) { result = window; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return result.ToInt64();
+    }
+
+    static string Text(IntPtr window)
+    {
+        var text = new StringBuilder(4096);
+        if (SendMessageTimeout(window, WM_GETTEXT, new IntPtr(text.Capacity), text, SMTO_ABORTIFHUNG, 2000, out IntPtr _) == IntPtr.Zero)
+            return "";
+        return text.ToString();
+    }
+
+    static long Send(IntPtr window, uint message, long wparam, long lparam)
+    {
+        if (SendMessageTimeout(window, message, new IntPtr(wparam), new IntPtr(lparam), SMTO_ABORTIFHUNG, 2000, out IntPtr result) == IntPtr.Zero)
+            throw new TimeoutException($"Message 0x{message:X} to {window.ToInt64():X} timed out.");
+        return result.ToInt64();
+    }
+
+    /// The text of a list item, read through memory in the list's process.
+    /// The LVITEMW offsets are those of 64-bit Windows, x64 and ARM64 alike.
+    static string ItemText(IntPtr process, IntPtr list, int item, int column)
+    {
+        const int structure = 128, characters = 520;
+        IntPtr remote = VirtualAllocEx(process, IntPtr.Zero, new UIntPtr((uint)(structure + characters * 2)), 0x3000, 0x04);
+        if (remote == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "VirtualAllocEx");
+        try
+        {
+            var item_ = new byte[structure];
+            BitConverter.GetBytes(column).CopyTo(item_, 8);
+            BitConverter.GetBytes(remote.ToInt64() + structure).CopyTo(item_, 24);
+            BitConverter.GetBytes(characters).CopyTo(item_, 32);
+            if (!WriteProcessMemory(process, remote, item_, new UIntPtr((uint)structure), out UIntPtr _))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "WriteProcessMemory");
+            long length = Send(list, LVM_GETITEMTEXTW, item, remote.ToInt64());
+            var text = new byte[characters * 2];
+            if (!ReadProcessMemory(process, new IntPtr(remote.ToInt64() + structure), text, new UIntPtr((uint)text.Length), out UIntPtr _))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "ReadProcessMemory");
+            return Encoding.Unicode.GetString(text, 0, (int)Math.Min(length, characters - 1) * 2);
+        }
+        finally { VirtualFreeEx(process, remote, UIntPtr.Zero, 0x8000); }
+    }
+
+    static string Awareness(IntPtr window)
+    {
+        IntPtr context = GetWindowDpiAwarenessContext(window);
+        if (context == IntPtr.Zero) return "unknown";
+        if (AreDpiAwarenessContextsEqual(context, new IntPtr(-4))) return "per-monitor v2";
+        if (AreDpiAwarenessContextsEqual(context, new IntPtr(-5))) return "unaware, GDI scaled";
+        switch (GetAwarenessFromDpiAwarenessContext(context))
+        {
+            case 0: return "unaware";
+            case 1: return "system aware";
+            case 2: return "per-monitor";
+            default: return "unknown";
+        }
+    }
+
+    /// The handler's window inside `frame` and what its controls show.
+    public static PreviewControls Read(long frame, int maxNames)
+    {
+        long view = FindPreferVisible(frame, "ArcForgeArchivePreview");
+        if (view == 0) return null;
+        var window = new IntPtr(view);
+        var state = new PreviewControls { Window = view, Visible = IsWindowVisible(window) };
+        GetWindowThreadProcessId(window, out state.ProcessId);
+        GetWindowRect(window, out NativeRect rect);
+        state.Left = rect.Left; state.Top = rect.Top; state.Width = rect.Right - rect.Left; state.Height = rect.Bottom - rect.Top;
+        state.Dpi = GetDpiForWindow(window);
+        state.DpiAwareness = Awareness(window);
+        var children = new List<IntPtr>();
+        EnumChildWindows(window, (child, _) => { if (GetParent(child) == window) children.Add(child); return true; }, IntPtr.Zero);
+        try
+        {
+            foreach (var child in children)
+            {
+                switch (GetDlgCtrlID(child))
+                {
+                    case 100:
+                        state.List = child.ToInt64();
+                        state.ListVisible = IsWindowVisible(child);
+                        state.Rows = (int)Send(child, LVM_GETITEMCOUNT, 0, 0);
+                        state.Focused = (int)Send(child, LVM_GETNEXTITEM, -1, 0x0001);
+                        long header = Send(child, LVM_GETHEADER, 0, 0);
+                        if (header != 0) state.Columns = (int)Send(new IntPtr(header), HDM_GETITEMCOUNT, 0, 0);
+                        IntPtr process = OpenProcess(0x0008 | 0x0010 | 0x0020, false, state.ProcessId);
+                        if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenProcess for the list");
+                        try
+                        {
+                            for (int row = 0; row < Math.Min(state.Rows, maxNames); row++)
+                            {
+                                state.Names.Add(ItemText(process, child, row, 0));
+                                state.Glyphs.Add((int)((Send(child, LVM_GETITEMSTATE, row, 0xF000) >> 12) & 0xF));
+                            }
+                        }
+                        finally { CloseHandle(process); }
+                        break;
+                    case 101:
+                        state.Hidden = child.ToInt64();
+                        state.HiddenVisible = IsWindowVisible(child);
+                        state.HiddenChecked = Send(child, BM_GETCHECK, 0, 0) == 1;
+                        break;
+                    case 102:
+                        state.SummaryVisible = IsWindowVisible(child);
+                        state.Summary = Text(child);
+                        break;
+                    case 103:
+                        state.StatusVisible = IsWindowVisible(child);
+                        state.Status = Text(child);
+                        break;
+                }
+            }
+        }
+        catch (Exception error) { state.ReadError = $"{error.GetType().Name}: {error.Message}"; }
+        return state;
+    }
+
+    /// Accessible names of the list's items, as UI Automation reports them.
+    public static List<string> AutomationNames(long list, int max)
+    {
+        var names = new List<string>();
+        var element = AutomationElement.FromHandle(new IntPtr(list));
+        var items = element.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+        for (int index = 0; index < Math.Min(items.Count, max); index++)
+            names.Add(items[index].Current.Name);
+        return names;
+    }
+
+    public static string AutomationToggle(long button)
+    {
+        var element = AutomationElement.FromHandle(new IntPtr(button));
+        var toggle = (TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern);
+        toggle.Toggle();
+        return toggle.Current.ToggleState.ToString();
+    }
+
+    public static void PostKey(long window, ushort key)
+    {
+        uint scan = MapVirtualKey(key, 0);
+        bool extended = key >= 0x21 && key <= 0x2E;
+        long down = 1 | ((long)scan << 16) | (extended ? 1L << 24 : 0);
+        PostMessage(new IntPtr(window), WM_KEYDOWN, new IntPtr(key), new IntPtr(down));
+        PostMessage(new IntPtr(window), WM_KEYUP, new IntPtr(key), new IntPtr(down | (3L << 30)));
+    }
+
+    public static void Click(long button) { PostMessage(new IntPtr(button), BM_CLICK, IntPtr.Zero, IntPtr.Zero); }
+
+    public static bool Foreground(long window)
+    {
+        var handle = new IntPtr(window);
+        if (GetForegroundWindow() == handle) return true;
+        ShowWindow(handle, 9);
+        SetForegroundWindow(handle);
+        Thread.Sleep(300);
+        return GetForegroundWindow() == handle;
+    }
+
+    public static long ForegroundWindow() { return GetForegroundWindow().ToInt64(); }
+
+    /// The window with keyboard focus in the foreground thread.
+    public static long FocusWindow()
+    {
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(0, ref info) ? info.Focus.ToInt64() : 0;
+    }
+
+    public static uint Keys(params ushort[] keys)
+    {
+        var inputs = new List<Input>();
+        foreach (var key in keys)
+        {
+            bool extended = key >= 0x21 && key <= 0x2E;
+            uint flags = extended ? 1u : 0u;
+            inputs.Add(new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Key = key, Flags = flags } } });
+            inputs.Add(new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Key = key, Flags = flags | 2 } } });
+        }
+        return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>());
+    }
+
+    /// Press `key` while `modifier` is held.
+    public static uint Chord(ushort modifier, ushort key)
+    {
+        var inputs = new[] {
+            new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Key = modifier } } },
+            new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Key = key } } },
+            new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Key = key, Flags = 2 } } },
+            new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Key = modifier, Flags = 2 } } },
+        };
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+    }
+
+    public static uint ClickAt(int x, int y)
+    {
+        SetCursorPos(x, y);
+        Thread.Sleep(50);
+        var inputs = new[] {
+            new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = 0x0002 } } },
+            new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = 0x0004 } } },
+        };
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+    }
+
+    public static NativeRect Rect(long window)
+    {
+        GetWindowRect(new IntPtr(window), out NativeRect rect);
+        return rect;
+    }
+
+    public static NativeRect FrameBounds(long window)
+    {
+        if (DwmGetWindowAttribute(new IntPtr(window), 9, out NativeRect rect, Marshal.SizeOf<NativeRect>()) != 0)
+            GetWindowRect(new IntPtr(window), out rect);
+        return rect;
+    }
+
+    public static NativeRect WorkArea()
+    {
+        SystemParametersInfo(0x0030, 0, out NativeRect area, 0);
+        return area;
+    }
+
+    public static bool Place(long window, int x, int y, int width, int height)
+    {
+        var handle = new IntPtr(window);
+        ShowWindow(handle, 9);
+        return SetWindowPos(handle, IntPtr.Zero, x, y, width, height, 0x0004 | 0x0010);
+    }
+
+    /// Save `window` as a PNG of its DWM frame bounds: from the screen when
+    /// it is in the foreground, else through PrintWindow. Returns the method.
+    public static string Capture(long window, string path)
+    {
+        var handle = new IntPtr(window);
+        var frame = FrameBounds(window);
+        int width = frame.Right - frame.Left, height = frame.Bottom - frame.Top;
+        if (width <= 0 || height <= 0) throw new InvalidOperationException("The window has no frame to capture.");
+        if (GetForegroundWindow() == handle)
+        {
+            using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            {
+                using (var graphics = Graphics.FromImage(bitmap))
+                    graphics.CopyFromScreen(frame.Left, frame.Top, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
+                bitmap.Save(path, ImageFormat.Png);
+            }
+            return "screen: CopyFromScreen of the foreground Explorer window's DWM frame bounds";
+        }
+        GetWindowRect(handle, out NativeRect outer);
+        using (var bitmap = new Bitmap(outer.Right - outer.Left, outer.Bottom - outer.Top, PixelFormat.Format32bppArgb))
+        {
+            using (var graphics = Graphics.FromImage(bitmap))
+            {
+                IntPtr dc = graphics.GetHdc();
+                bool printed = PrintWindow(handle, dc, 2);
+                graphics.ReleaseHdc(dc);
+                if (!printed) throw new InvalidOperationException("PrintWindow failed.");
+            }
+            var crop = new Rectangle(frame.Left - outer.Left, frame.Top - outer.Top, width, height);
+            using (var framed = bitmap.Clone(crop, bitmap.PixelFormat)) framed.Save(path, ImageFormat.Png);
+        }
+        return "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds";
+    }
+
+    static string Machine(ushort machine)
+    {
+        switch (machine)
+        {
+            case 0x8664: return "x64";
+            case 0xAA64: return "ARM64";
+            case 0x014C: return "x86";
+            default: return $"0x{machine:X4}";
+        }
+    }
+
+    public static Dictionary<string, object> ProcessInfo(uint id, string module)
+    {
+        var info = new Dictionary<string, object> { ["id"] = id };
+        IntPtr process = OpenProcess(0x0400 | 0x0010, false, id);
+        if (process == IntPtr.Zero)
+        {
+            info["error"] = new Win32Exception(Marshal.GetLastWin32Error()).Message;
+            return info;
+        }
+        try
+        {
+            var name = new StringBuilder(1024);
+            uint size = (uint)name.Capacity;
+            if (QueryFullProcessImageName(process, 0, name, ref size)) info["path"] = name.ToString();
+            if (GetProcessInformation(process, 9, out ProcessMachineInformation machine, (uint)Marshal.SizeOf<ProcessMachineInformation>()))
+                info["machine"] = Machine(machine.Machine);
+            else if (IsWow64Process2(process, out ushort processMachine, out ushort nativeMachine))
+                info["machine"] = Machine(processMachine == 0 ? nativeMachine : processMachine);
+            if (OpenProcessToken(process, 0x0008, out IntPtr token))
+            {
+                try
+                {
+                    GetTokenInformation(token, 25, IntPtr.Zero, 0, out uint needed);
+                    IntPtr buffer = Marshal.AllocHGlobal((int)needed);
+                    try
+                    {
+                        if (GetTokenInformation(token, 25, buffer, needed, out needed))
+                        {
+                            IntPtr sid = Marshal.ReadIntPtr(buffer);
+                            int count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                            int rid = Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
+                            info["integrity"] = rid == 0x1000 ? "low" : rid == 0x2000 ? "medium" : rid == 0x3000 ? "high" : $"0x{rid:X}";
+                        }
+                    }
+                    finally { Marshal.FreeHGlobal(buffer); }
+                }
+                finally { CloseHandle(token); }
+            }
+            var modules = new IntPtr[2048];
+            var matching = new List<string>();
+            if (EnumProcessModulesEx(process, modules, (uint)(modules.Length * IntPtr.Size), out uint bytes, 3))
+            {
+                int count = (int)Math.Min(bytes / (uint)IntPtr.Size, (uint)modules.Length);
+                info["moduleCount"] = count;
+                for (int index = 0; index < count; index++)
+                {
+                    var file = new StringBuilder(1024);
+                    if (GetModuleFileNameEx(process, modules[index], file, (uint)file.Capacity) > 0 &&
+                        file.ToString().IndexOf(module, StringComparison.OrdinalIgnoreCase) >= 0)
+                        matching.Add(file.ToString());
+                }
+            }
+            else info["moduleError"] = new Win32Exception(Marshal.GetLastWin32Error()).Message;
+            info["matchingModules"] = matching;
+        }
+        finally { CloseHandle(process); }
+        return info;
+    }
+
+    public static void BroadcastSetting(string area)
+    {
+        SendMessageTimeout(new IntPtr(0xFFFF), 0x001A, IntPtr.Zero, area, SMTO_ABORTIFHUNG, 3000, out IntPtr _);
+    }
+}
+'@
+
+[ArcForgePreviewPane]::UsePerMonitorCoordinates()
+
+$Report = [ordered]@{
+    status = 'failed'
+    started = $Started.ToUniversalTime().ToString('o')
+    errors = [Collections.Generic.List[string]]::new()
+    notes = [Collections.Generic.List[string]]::new()
+}
+$ReportPath = Join-Path $Output 'preview-handler.json'
+function Save-Report {
+    $Report.finished = (Get-Date).ToUniversalTime().ToString('o')
+    $Report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $ReportPath -Encoding utf8
+}
+function Note([string]$Text) {
+    $Report.notes.Add($Text)
+    Write-Host $Text
+}
+
+function Get-Machine([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+    switch ([BitConverter]::ToUInt16($bytes, $pe + 4)) {
+        0x8664 { 'x64' }
+        0xAA64 { 'ARM64' }
+        default { 'other' }
+    }
+}
+
+function Get-KeyValue([string]$Path, [string]$Name) {
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($null -eq $key) { return $null }
+    $key.GetValue($Name)
+}
+
+# Every value of ArcForge's per-user registration that exists.
+function Get-Registration {
+    $class = "HKCU:\Software\Classes\CLSID\$Clsid"
+    $result = [ordered]@{
+        class = $null
+        previewHandlersValue = Get-KeyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers' $Clsid
+        associations = [ordered]@{}
+        foreignAssociations = [ordered]@{}
+    }
+    if (Test-Path -LiteralPath $class) {
+        $result.class = [ordered]@{
+            default = Get-KeyValue $class ''
+            DisplayName = Get-KeyValue $class 'DisplayName'
+            AppID = Get-KeyValue $class 'AppID'
+            InprocServer32 = Get-KeyValue "$class\InprocServer32" ''
+            ThreadingModel = Get-KeyValue "$class\InprocServer32" 'ThreadingModel'
+        }
+    }
+    $root = 'HKCU:\Software\Classes\SystemFileAssociations'
+    if (Test-Path -LiteralPath $root) {
+        foreach ($extension in Get-ChildItem -LiteralPath $root) {
+            $value = Get-KeyValue (Join-Path $extension.PSPath "shellex\$PreviewShellex") ''
+            if ($null -eq $value) { continue }
+            if ($value -eq $Clsid) { $result.associations[$extension.PSChildName] = $value }
+            else { $result.foreignAssociations[$extension.PSChildName] = $value }
+        }
+    }
+    $result
+}
+
+# Where else Explorer could find a preview handler for an extension. A
+# handler under the extension's ProgID or the extension key itself comes
+# before SystemFileAssociations in Explorer's lookup.
+function Get-Lookup([string]$Extension) {
+    $classes = 'Registry::HKEY_CLASSES_ROOT'
+    $progId = Get-KeyValue "$classes\$Extension" ''
+    $choice = Get-KeyValue "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\$Extension\UserChoice" 'ProgId'
+    [ordered]@{
+        progId = $progId
+        userChoice = $choice
+        extensionKey = Get-KeyValue "$classes\$Extension\shellex\$PreviewShellex" ''
+        progIdKey = if ($progId) { Get-KeyValue "$classes\$progId\shellex\$PreviewShellex" '' } else { $null }
+        userChoiceKey = if ($choice) { Get-KeyValue "$classes\$choice\shellex\$PreviewShellex" '' } else { $null }
+        systemFileAssociationsUser = Get-KeyValue "HKCU:\Software\Classes\SystemFileAssociations\$Extension\shellex\$PreviewShellex" ''
+        systemFileAssociationsMachine = Get-KeyValue "HKLM:\Software\Classes\SystemFileAssociations\$Extension\shellex\$PreviewShellex" ''
+    }
+}
+
+function Invoke-Regsvr32([string[]]$Arguments) {
+    $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\regsvr32.exe') `
+        -ArgumentList ($Arguments + "`"$Dll`"") -Wait -PassThru -WindowStyle Hidden
+    $process.ExitCode
+}
+
+function Get-LowFolder {
+    $root = Join-Path $env:USERPROFILE 'AppData\LocalLow\ArcForge'
+    if (-not (Test-Path -LiteralPath $root)) { return @() }
+    @(Get-ChildItem -LiteralPath $root -Recurse -Force | ForEach-Object {
+        $_.FullName.Substring($root.Length) + $(if ($_.PSIsContainer) { '\' } else { " ($($_.Length) bytes)" })
+    })
+}
+
+$Shell = New-Object -ComObject Shell.Application
+$Explorer = $null
+$Frame = 0
+$Registered = $false
+
+function Find-FolderWindow {
+    foreach ($window in @($Shell.Windows())) {
+        try {
+            if ($window.Document -and $window.Document.Folder.Self.Path -eq $Folder) { return $window }
+        } catch { }
+    }
+    $null
+}
+
+function Select-File([string]$Name) {
+    $document = $Explorer.Document
+    $item = $document.Folder.ParseName($Name)
+    if ($null -eq $item) { throw "Explorer does not list $Name." }
+    # SVSI_SELECT | SVSI_DESELECTOTHERS | SVSI_ENSUREVISIBLE | SVSI_FOCUSED
+    $document.SelectItem($item, 29)
+}
+
+function Read-Preview([int]$Names = 60) { [ArcForgePreviewPane]::Read($Frame, $Names) }
+
+# Wait until the handler's window shows a settled state for the selection:
+# an outline or a message other than the loading one.
+function Wait-Preview([int]$Seconds = 20, [scriptblock]$Ready) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    $last = $null
+    while ((Get-Date) -lt $deadline) {
+        $state = Read-Preview
+        if ($state) {
+            $last = $state
+            $settled = $state.Visible -and -not $state.ReadError -and
+                (($state.ListVisible -and $state.Rows -gt 0) -or
+                 ($state.StatusVisible -and $state.Status -and $state.Status -notlike 'Reading the archive*'))
+            if ($settled -and (-not $Ready -or (& $Ready $state))) {
+                Start-Sleep -Milliseconds 400
+                return Read-Preview
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    $last
+}
+
+function Describe([object]$State) {
+    if ($null -eq $State) { return $null }
+    [ordered]@{
+        window = ('0x{0:X}' -f $State.Window)
+        visible = $State.Visible
+        bounds = @($State.Left, $State.Top, $State.Width, $State.Height)
+        dpi = $State.Dpi
+        dpiAwareness = $State.DpiAwareness
+        listVisible = $State.ListVisible
+        rows = $State.Rows
+        focused = $State.Focused
+        columns = $State.Columns
+        names = @($State.Names)
+        glyphs = @($State.Glyphs)
+        statusVisible = $State.StatusVisible
+        status = $State.Status
+        summaryVisible = $State.SummaryVisible
+        summary = $State.Summary
+        hiddenVisible = $State.HiddenVisible
+        hiddenChecked = $State.HiddenChecked
+        readError = $State.ReadError
+    }
+}
+
+$CaptureIndex = 0
+function Save-Capture([string]$Scene) {
+    $script:CaptureIndex++
+    $name = '{0:D2}-{1}.png' -f $script:CaptureIndex, $Scene
+    $path = Join-Path $Output $name
+    try {
+        $method = [ArcForgePreviewPane]::Capture($Frame, $path)
+        [ordered]@{ file = $name; method = $method }
+    } catch {
+        $Report.errors.Add("Capture $name failed: $($_.Exception.Message)")
+        [ordered]@{ file = $null; method = "failed: $($_.Exception.Message)" }
+    }
+}
+
+$Scenes = [ordered]@{}
+function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
+    Select-File $File
+    $state = Wait-Preview -Ready $Ready
+    $entry = [ordered]@{ file = $File; preview = Describe $state }
+    if ($state) {
+        $entry.capture = Save-Capture $Scene
+        try {
+            if ($state.ListVisible -and $state.List) {
+                $entry.automationNames = @([ArcForgePreviewPane]::AutomationNames($state.List, 12))
+            }
+        } catch { $entry.automationError = $_.Exception.Message }
+    } else {
+        $entry.capture = Save-Capture "$Scene-no-preview"
+        $entry.frameDescendants = @([ArcForgePreviewPane]::Descendants($Frame))
+    }
+    $Scenes[$Scene] = $entry
+    $state
+}
+
+try {
+    $os = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $Report.os = [ordered]@{
+        productName = $os.ProductName
+        displayVersion = $os.DisplayVersion
+        build = "$($os.CurrentBuild).$($os.UBR)"
+        installationType = $os.InstallationType
+        architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        processArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
+        runnerImage = "$env:ImageOS $env:ImageVersion"
+    }
+    $Report.dll = [ordered]@{
+        path = $Dll
+        machine = Get-Machine $Dll
+        bytes = (Get-Item -LiteralPath $Dll).Length
+        sha256 = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    $Report.target = $env:TARGET
+    $Report.workArea = [ArcForgePreviewPane]::WorkArea()
+    $Report.visibleWindowsAtStart = @([ArcForgePreviewPane]::VisibleTopWindows())
+
+    # Fixtures.
+    & python -I (Join-Path $PSScriptRoot 'generate_preview_handler_fixtures.py') $Folder
+    if ($LASTEXITCODE -ne 0) { throw 'Could not write the preview fixtures.' }
+    $Report.fixtures = @(Get-ChildItem -LiteralPath $Folder | ForEach-Object { [ordered]@{ name = $_.Name; bytes = $_.Length } })
+
+    # Registration, twice: the second run must change nothing.
+    $Report.registry = [ordered]@{ before = Get-Registration }
+    $Report.regsvr32 = [ordered]@{ register = Invoke-Regsvr32 @('/s') }
+    $Registered = $true
+    $Report.registry.registered = Get-Registration
+    $Report.regsvr32.registerAgain = Invoke-Regsvr32 @('/s')
+    $Report.registry.registeredAgain = Get-Registration
+    if ($Report.regsvr32.register -ne 0 -or $Report.regsvr32.registerAgain -ne 0) { throw 'regsvr32 failed to register the DLL.' }
+    if (-not $Report.registry.registered.class -or $Report.registry.registered.class.InprocServer32 -ne $Dll) {
+        throw 'The registration did not name the DLL.'
+    }
+    foreach ($extension in '.zip', '.7z', '.rar', '.tar', '.gz', '.tgz') {
+        if (-not $Report.registry.registered.associations.Contains($extension)) { throw "No association for $extension." }
+    }
+    if (($Report.registry.registered | ConvertTo-Json -Depth 5) -ne ($Report.registry.registeredAgain | ConvertTo-Json -Depth 5)) {
+        throw 'Registering twice changed the registration.'
+    }
+    $Report.lookup = [ordered]@{}
+    foreach ($extension in '.zip', '.7z', '.rar', '.tar', '.gz') { $Report.lookup[$extension] = Get-Lookup $extension }
+
+    # The preview pane on, for windows opened from now on.
+    $details = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\DetailsContainer'
+    $Report.detailsContainerBefore = Get-KeyValue $details 'DetailsContainer'
+    $null = New-Item -Path $details -Force
+    Set-ItemProperty -LiteralPath $details -Name 'DetailsContainer' -Type Binary -Value ([byte[]](1, 0, 0, 0, 2, 0, 0, 0))
+
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$Folder`""
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not $Explorer -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $Explorer = Find-FolderWindow
+    }
+    if (-not $Explorer) { throw 'File Explorer did not open the fixture folder.' }
+    $Frame = [long]$Explorer.HWND
+    $Report.explorer = [ordered]@{
+        frame = ('0x{0:X}' -f $Frame)
+        class = [ArcForgePreviewPane]::ClassName($Frame)
+        title = [ArcForgePreviewPane]::Title($Frame)
+        process = [ArcForgePreviewPane]::ProcessInfo([ArcForgePreviewPane]::ProcessOf($Frame), 'arcforge_preview')
+    }
+    $area = [ArcForgePreviewPane]::WorkArea()
+    $width = [Math]::Min(1180, $area.Right - $area.Left - 32)
+    $height = [Math]::Min(720, $area.Bottom - $area.Top - 32)
+    $null = [ArcForgePreviewPane]::Place($Frame, $area.Left + 16, $area.Top + 16, $width, $height)
+    # Details view, so each archive's size and type show beside the pane.
+    try { $Explorer.Document.CurrentViewMode = 4 } catch { Note "Could not switch the folder to Details view: $($_.Exception.Message)" }
+    $Report.explorer.foreground = [ArcForgePreviewPane]::Foreground($Frame)
+    Start-Sleep -Seconds 2
+
+    # The first archive. Turn on the preview pane with Alt+P if the
+    # setting above did not.
+    Select-File 'Vacation Photos.zip'
+    $first = Wait-Preview -Seconds 15
+    if (-not $first) {
+        Note 'No preview after selecting the first archive with the preview pane setting; pressing Alt+P.'
+        if ([ArcForgePreviewPane]::Foreground($Frame)) {
+            $null = [ArcForgePreviewPane]::Chord(0x12, 0x50)
+        } else {
+            Note 'Explorer did not take the foreground for Alt+P.'
+        }
+        Start-Sleep -Seconds 2
+        Select-File 'Empty.zip'
+        Start-Sleep -Milliseconds 500
+        Select-File 'Vacation Photos.zip'
+        $first = Wait-Preview -Seconds 20
+    }
+    $Report.frameDescendantsAfterFirstSelection = @([ArcForgePreviewPane]::Descendants($Frame))
+    if (-not $first) { throw 'The preview pane showed no ArcForge preview for Vacation Photos.zip.' }
+
+    $prevhost = [ArcForgePreviewPane]::ProcessInfo($first.ProcessId, 'arcforge_preview')
+    $Report.prevhost = $prevhost
+    $Report.view = [ordered]@{
+        class = [ArcForgePreviewPane]::ClassName($first.Window)
+        dpi = $first.Dpi
+        dpiAwareness = $first.DpiAwareness
+    }
+    if (-not $prevhost.Contains('path') -or $prevhost.path -notlike '*\prevhost.exe') {
+        throw "The preview window belongs to $($prevhost['path']), not prevhost.exe."
+    }
+    if (@($prevhost.matchingModules) -notcontains $Dll) {
+        throw "prevhost.exe did not load $Dll."
+    }
+
+    # Every format and state, one selection each.
+    $null = Show-Scene 'Vacation Photos.zip' 'zip' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Vacation Photos.tar' 'tar' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Vacation Photos.tar.gz' 'tar-gz' { param($s) $s.ListVisible }
+    $Report.lowFolderDuringCopies = Get-LowFolder
+    $null = Show-Scene 'Solid.7z' '7z' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Field Notes.rar' 'rar' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Over the Copy Limit.tar' 'over-copy-limit' { param($s) $s.StatusVisible }
+    $null = Show-Scene 'Locked Headers.rar' 'rar-password' { param($s) $s.StatusVisible }
+    $null = Show-Scene 'Encrypted.zip' 'zip-encrypted-entry' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Empty.zip' 'empty' { param($s) $s.StatusVisible }
+    $null = Show-Scene 'Damaged.zip' 'damaged' { param($s) $s.StatusVisible }
+    $null = Show-Scene 'Not an Archive.7z' 'not-an-archive' { param($s) $s.StatusVisible }
+    $null = Show-Scene 'Too Many Entries.zip' 'too-many-entries' { param($s) $s.StatusVisible }
+    $null = Show-Scene 'Many Entries.zip' 'many-entries' { param($s) $s.ListVisible }
+    $Report.scenes = $Scenes
+
+    # Keyboard: expand and collapse the outline of the shared scene.
+    $state = Show-Scene 'Vacation Photos.zip' 'keyboard-start' { param($s) $s.ListVisible }
+    $keyboard = [ordered]@{ steps = [Collections.Generic.List[object]]::new() }
+    $real = $false
+    if ([ArcForgePreviewPane]::Foreground($Frame)) {
+        # A click on the right of the first row focuses the list without
+        # toggling anything.
+        $list = [ArcForgePreviewPane]::Rect($state.List)
+        $header = [ArcForgePreviewPane]::FindDescendant($state.List, 'SysHeader32')
+        $headerRect = if ($header) { [ArcForgePreviewPane]::Rect($header) } else { $list }
+        $null = [ArcForgePreviewPane]::ClickAt($list.Left + [int](($list.Right - $list.Left) * 0.8), $headerRect.Bottom + 8)
+        Start-Sleep -Milliseconds 400
+        $real = [ArcForgePreviewPane]::FocusWindow() -eq $state.List
+    }
+    $keyboard.input = if ($real) { 'SendInput to the focused list after a click' } else { 'WM_KEYDOWN posted to the list (no foreground focus)' }
+    $keyboard.foreground = ('0x{0:X}' -f [ArcForgePreviewPane]::ForegroundWindow())
+    $keyboard.focus = ('0x{0:X}' -f [ArcForgePreviewPane]::FocusWindow())
+    foreach ($step in @(
+            @{ name = 'Home'; key = 0x24 },
+            @{ name = 'Right expands Trip Photos'; key = 0x27 },
+            @{ name = 'Right moves to the first child'; key = 0x27 },
+            @{ name = 'Left returns to the parent'; key = 0x25 },
+            @{ name = 'Left collapses'; key = 0x25 },
+            @{ name = 'Multiply expands everything below'; key = 0x6A },
+            @{ name = 'Enter collapses'; key = 0x0D })) {
+        if ($real) { $null = [ArcForgePreviewPane]::Keys([uint16]$step.key) }
+        else { [ArcForgePreviewPane]::PostKey($state.List, [uint16]$step.key) }
+        Start-Sleep -Milliseconds 500
+        $after = Read-Preview
+        $keyboard.steps.Add([ordered]@{ step = $step.name; rows = $after.Rows; focused = $after.Focused; names = @($after.Names); glyphs = @($after.Glyphs) })
+    }
+    if ($real) { $null = [ArcForgePreviewPane]::Keys(0x24, 0x27) } else { [ArcForgePreviewPane]::PostKey($state.List, 0x24); [ArcForgePreviewPane]::PostKey($state.List, 0x27) }
+    Start-Sleep -Milliseconds 500
+    $keyboard.expanded = Describe (Read-Preview)
+    $keyboard.capture = Save-Capture 'keyboard-expanded'
+    $Report.keyboard = $keyboard
+
+    # Show hidden items.
+    $before = Read-Preview
+    $hidden = [ordered]@{ before = [ordered]@{ rows = $before.Rows; summary = $before.Summary; checked = $before.HiddenChecked } }
+    try { $hidden.method = 'UI Automation Toggle'; $hidden.toggleState = [ArcForgePreviewPane]::AutomationToggle($before.Hidden) }
+    catch { $hidden.method = "BM_CLICK (UI Automation failed: $($_.Exception.Message))"; [ArcForgePreviewPane]::Click($before.Hidden) }
+    Start-Sleep -Milliseconds 700
+    $shown = Read-Preview
+    $hidden.after = [ordered]@{ rows = $shown.Rows; summary = $shown.Summary; checked = $shown.HiddenChecked; names = @($shown.Names) }
+    $hidden.capture = Save-Capture 'hidden-items-shown'
+    try { $null = [ArcForgePreviewPane]::AutomationToggle($before.Hidden) } catch { [ArcForgePreviewPane]::Click($before.Hidden) }
+    Start-Sleep -Milliseconds 700
+    $restored = Read-Preview
+    $hidden.restored = [ordered]@{ rows = $restored.Rows; summary = $restored.Summary; checked = $restored.HiddenChecked }
+    $Report.hiddenItems = $hidden
+
+    # Resize Explorer, and with it the pane.
+    $resize = [Collections.Generic.List[object]]::new()
+    foreach ($size in @(@(900, 560), @($width, $height))) {
+        $null = [ArcForgePreviewPane]::Place($Frame, $area.Left + 16, $area.Top + 16, $size[0], $size[1])
+        Start-Sleep -Milliseconds 900
+        $after = Read-Preview
+        $resize.Add([ordered]@{ frame = $size; pane = @($after.Left, $after.Top, $after.Width, $after.Height); rows = $after.Rows; capture = Save-Capture "resized-$($size[0])x$($size[1])" })
+    }
+    $Report.resize = $resize
+
+    # Quick selection: every file three times, 80 ms apart, then one.
+    $files = @($Report.fixtures | ForEach-Object { $_.name } | Where-Object { $_ -ne 'Field Notes.rar' })
+    $expected = $Scenes['rar'].preview
+    $count = 0
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    foreach ($round in 1..3) {
+        foreach ($file in $files) {
+            Select-File $file
+            $count++
+            Start-Sleep -Milliseconds 80
+        }
+    }
+    Select-File 'Field Notes.rar'
+    $final = Wait-Preview -Ready { param($s) $s.ListVisible -and ($s.Names -join '|') -eq ($expected.names -join '|') }
+    $Report.rapidSelection = [ordered]@{
+        selections = $count + 1
+        milliseconds = $timer.ElapsedMilliseconds
+        final = Describe $final
+        matchesSingleSelection = ($null -ne $final) -and (($final.Names -join '|') -eq ($expected.names -join '|')) -and ($final.Summary -eq $expected.summary)
+        prevhostSameProcess = ($null -ne $final) -and ($final.ProcessId -eq $first.ProcessId)
+        capture = Save-Capture 'after-quick-selection'
+    }
+
+    # Dark mode, if Explorer follows it.
+    $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $light = Get-KeyValue $personalize 'AppsUseLightTheme'
+    try {
+        $null = New-Item -Path $personalize -Force -ErrorAction SilentlyContinue
+        Set-ItemProperty -LiteralPath $personalize -Name 'AppsUseLightTheme' -Type DWord -Value 0
+        [ArcForgePreviewPane]::BroadcastSetting('ImmersiveColorSet')
+        Start-Sleep -Seconds 2
+        Select-File 'Empty.zip'
+        Start-Sleep -Milliseconds 600
+        $dark = Show-Scene 'Vacation Photos.zip' 'dark' { param($s) $s.ListVisible }
+        $Report.dark = [ordered]@{ appsUseLightThemeBefore = $light }
+    } finally {
+        if ($null -eq $light) { Remove-ItemProperty -LiteralPath $personalize -Name 'AppsUseLightTheme' -ErrorAction SilentlyContinue }
+        else { Set-ItemProperty -LiteralPath $personalize -Name 'AppsUseLightTheme' -Type DWord -Value $light }
+        [ArcForgePreviewPane]::BroadcastSetting('ImmersiveColorSet')
+    }
+
+    $Report.prevhostAtEnd = [ArcForgePreviewPane]::ProcessInfo($first.ProcessId, 'arcforge_preview')
+    $Report.lowFolderAtEnd = Get-LowFolder
+    $Report.userTemporarySessions = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'arcforge-sessions' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $Report.crashEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $Started } -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -in 'Application Error', 'Windows Error Reporting' -and $_.Message -match 'prevhost|arcforge' } |
+        ForEach-Object { "$($_.TimeCreated.ToString('o')) $($_.ProviderName) $($_.Id): $($_.Message -replace '\s+', ' ')" })
+    $Report.status = 'captured'
+} catch {
+    $Report.errors.Add("$($_.Exception.GetType().FullName): $($_.Exception.Message) at $($_.InvocationInfo.PositionMessage)")
+    if ($Frame) {
+        try { $Report.frameDescendantsAtFailure = @([ArcForgePreviewPane]::Descendants($Frame)) } catch { }
+        $null = Save-Capture 'failure'
+    }
+    $Report.visibleWindowsAtFailure = @([ArcForgePreviewPane]::VisibleTopWindows())
+} finally {
+    try { if ($Explorer) { $Explorer.Quit() } } catch { }
+    Start-Sleep -Seconds 1
+    if ($Registered) {
+        try {
+            $Report.regsvr32.unregister = Invoke-Regsvr32 @('/u', '/s')
+            $Report.registry.unregistered = Get-Registration
+            $Report.regsvr32.unregisterAgain = Invoke-Regsvr32 @('/u', '/s')
+            $Report.registry.unregisteredAgain = Get-Registration
+            $left = $Report.registry.unregisteredAgain
+            if ($Report.regsvr32.unregister -ne 0 -or $Report.regsvr32.unregisterAgain -ne 0 -or
+                $left.class -or $left.previewHandlersValue -or $left.associations.Count -gt 0) {
+                $Report.errors.Add('Unregistering left ArcForge registry values or failed.')
+                $Report.status = 'failed'
+            }
+        } catch {
+            $Report.errors.Add("Unregistering failed: $($_.Exception.Message)")
+            $Report.status = 'failed'
+        }
+    }
+    if ($Report.errors.Count -gt 0 -and $Report.status -eq 'captured') { $Report.status = 'failed' }
+    Save-Report
+}
+if ($Report.status -ne 'captured') { throw "The preview handler check $($Report.status). See $ReportPath." }
