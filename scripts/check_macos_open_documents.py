@@ -22,6 +22,14 @@ consent prompt cannot interrupt anyone, such as a CI runner.
 Restoring a minimized window is not checked: minimizing another
 application's window needs accessibility permission.
 
+When a step fails, the evidence records where ArcForge stands: its
+NSRunningApplication state, the front application, the on-screen windows
+(owner, layer and bounds, no titles), the fixtures it holds, its
+count-only log lines, a one-second `sample` of its threads and the
+Transparency, Consent and Control (TCC) log lines that name it. With
+--screenshot-on-failure it also saves a screenshot, which needs screen
+recording permission, so use that on CI only.
+
 The application runs with its own settings folder (ARCFORGE_PORTABLE_HOME)
 and temporary folder (TMPDIR) inside the evidence directory. It is asked to
 quit through NSRunningApplication, as the Dock's Quit does, and the bundle
@@ -159,6 +167,53 @@ def wait_for(description, condition, timeout):
         time.sleep(0.1)
 
 
+def request_log(log):
+    """ArcForge's own log lines: the count-only trail of each open request
+    (received, resolved, then served or waiting) and its other messages,
+    without AppKit's."""
+    if not log.is_file():
+        return []
+    return [line for line in log.read_text(errors="replace").splitlines() if line.startswith("arcforge")]
+
+
+WINDOWS_SCRIPT = """
+ObjC.import('CoreGraphics');
+ObjC.import('AppKit');
+// kCGWindowListExcludeDesktopElements, from front to back.
+var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(16, 0));
+var out = [];
+for (var i = 0; i < list.count; i++) {
+  var w = list.objectAtIndex(i);
+  var b = w.objectForKey('kCGWindowBounds');
+  var onscreen = w.objectForKey('kCGWindowIsOnscreen');
+  var item = {
+    pid: ObjC.unwrap(w.objectForKey('kCGWindowOwnerPID')),
+    owner: ObjC.unwrap(w.objectForKey('kCGWindowOwnerName')),
+    layer: ObjC.unwrap(w.objectForKey('kCGWindowLayer')),
+    onscreen: onscreen.isNil() ? false : ObjC.unwrap(onscreen),
+    alpha: ObjC.unwrap(w.objectForKey('kCGWindowAlpha')),
+    bounds: b.isNil() ? null : ['X', 'Y', 'Width', 'Height'].map(function (k) {
+      return ObjC.unwrap(b.objectForKey(k));
+    })
+  };
+  if ((item.onscreen && item.layer < 1000) || item.pid == TARGET_PID) out.push(item);
+}
+JSON.stringify(out);
+"""
+
+
+def window_list(pid):
+    """On-screen windows from front to back, and every window of `pid`.
+    Titles are left out: they can name files, and reading them needs screen
+    recording permission."""
+    script = WINDOWS_SCRIPT.replace("TARGET_PID", str(int(pid)))
+    answer = run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script])
+    try:
+        return json.loads(answer.stdout)
+    except ValueError:
+        return f"unavailable: {answer.stderr.strip()}"
+
+
 def running_application(pid, expression):
     """Evaluate a JavaScript `expression` over the NSRunningApplication
     `app` of `pid`. Zero-argument methods are read as properties. This
@@ -285,6 +340,66 @@ def process_exists(pid):
     return True
 
 
+def diagnose(pid, identifier, files, log, directory, since, screenshot):
+    """Where ArcForge stands when a step fails. Each probe is independent,
+    so one that fails leaves the others."""
+    report = {}
+
+    def probe(name, function):
+        try:
+            report[name] = function()
+        except Exception as error:  # noqa: BLE001 - the report must not hide the failure
+            report[name] = f"unavailable: {error}"
+
+    probe("process", lambda: run(["/bin/ps", "-o", "stat=,time=,%cpu=", "-p", str(pid)]).stdout.strip())
+    probe("application", lambda: json.loads(running_application(
+        pid,
+        "JSON.stringify({active: app.active, hidden: app.hidden, "
+        "finishedLaunching: app.finishedLaunching, terminated: app.terminated})",
+    )))
+    probe("front", frontmost)
+    probe("windows", lambda: window_list(pid))
+    probe("held", lambda: sorted(
+        path.name for path in files if path.exists() and identity(path) in open_files(pid)
+    ))
+    probe("log", lambda: request_log(log))
+
+    def sample():
+        output = directory / "sample.txt"
+        result = run(["/usr/bin/sample", str(pid), "1", "-mayDie", "-file", str(output)], timeout=60)
+        if result.returncode != 0 or not output.is_file():
+            return f"sample exited with {result.returncode}: {result.stderr.strip()[-500:]}"
+        return output.name
+
+    probe("sample", sample)
+
+    def consent():
+        # A request's lines share its msgID; only some name the application.
+        minutes = max(1, int((time.monotonic() - since) / 60) + 1)
+        lines = run([
+            "/usr/bin/log", "show", "--last", f"{minutes}m", "--style", "compact",
+            "--predicate", 'subsystem == "com.apple.TCC"',
+        ], timeout=120).stdout.splitlines()
+        requests = {
+            match.group(1) for line in lines if identifier in line
+            for match in [re.search(r"msgID=([0-9.]+)", line)] if match
+        }
+        return [
+            line for line in lines
+            if identifier in line or any(f"msgID={request}," in line for request in requests)
+        ][-60:]
+
+    probe("tcc", consent)
+    if screenshot:
+        def capture():
+            output = directory / "failure.png"
+            result = run(["/usr/sbin/screencapture", "-x", str(output)], timeout=30)
+            return output.name if result.returncode == 0 and output.is_file() else f"screencapture exited with {result.returncode}"
+
+        probe("screenshot", capture)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     source = parser.add_mutually_exclusive_group(required=True)
@@ -297,6 +412,11 @@ def main():
         "--protected-folders",
         action="store_true",
         help="also open a file from ~/Downloads; may show a consent prompt, so use it on CI only",
+    )
+    parser.add_argument(
+        "--screenshot-on-failure",
+        action="store_true",
+        help="save a screenshot when a step fails; needs screen recording permission, so use it on CI only",
     )
     args = parser.parse_args()
 
@@ -355,6 +475,7 @@ def main():
     pid = None
     original_front = frontmost()
     protected = None
+    started_check = time.monotonic()
     try:
         if executable_processes(executable):
             raise CheckFailed(f"{executable} is already running; quit it first")
@@ -388,6 +509,7 @@ def main():
             let go of `replaced`. `front` is the application that must stay
             frontmost for a background open."""
             nonlocal pid
+            logged = len(request_log(log))
             command, started = open_with_app(paths, cold, background)
             if cold:
                 pid = wait_for("ArcForge to start", lambda: executable_processes(executable), args.timeout)[0]
@@ -423,6 +545,7 @@ def main():
                 "active": active,
                 "frontmost": front_now[1] if front_now else None,
                 "seconds_to_open": seconds,
+                "log": request_log(log)[logged:],
             })
             if background:
                 # The sender asked to stay where it was.
@@ -495,6 +618,12 @@ def main():
     except CheckFailed as error:
         evidence["error"] = str(error)
         print(f"check_macos_open_documents: {error}", file=sys.stderr)
+        if pid is not None and process_exists(pid):
+            evidence["diagnostics"] = diagnose(
+                pid, identifier, archives + ([protected] if protected else []), log, directory,
+                started_check, args.screenshot_on_failure,
+            )
+            print(json.dumps(evidence["diagnostics"], ensure_ascii=False), file=sys.stderr)
     finally:
         if pid is not None and process_exists(pid):
             evidence["cleanup"] = quit_application(pid, 10)
