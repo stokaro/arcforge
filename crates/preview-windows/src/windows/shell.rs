@@ -227,6 +227,41 @@ fn local_time(time: ModifiedTime) -> Option<SYSTEMTIME> {
     })
 }
 
+/// `local` in the user's short date format, as Explorer's Date modified
+/// column shows it.
+fn format_date(local: &SYSTEMTIME) -> Option<String> {
+    let mut buffer = [0_u16; 80];
+    // SAFETY: `local` is a valid SYSTEMTIME and the buffer is writable for
+    // its length; null names use the user's locale.
+    let length = unsafe {
+        GetDateFormatEx(
+            PCWSTR::null(),
+            DATE_SHORTDATE,
+            Some(local),
+            PCWSTR::null(),
+            Some(&mut buffer),
+            PCWSTR::null(),
+        )
+    };
+    (length > 0).then(|| until_nul(&buffer))
+}
+
+/// `local` in the user's short time format, without seconds.
+fn format_time(local: &SYSTEMTIME) -> Option<String> {
+    let mut buffer = [0_u16; 80];
+    // SAFETY: As in `format_date`.
+    let length = unsafe {
+        GetTimeFormatEx(
+            PCWSTR::null(),
+            TIME_NOSECONDS,
+            Some(local),
+            PCWSTR::null(),
+            Some(&mut buffer),
+        )
+    };
+    (length > 0).then(|| until_nul(&buffer))
+}
+
 impl Formats for Shell {
     fn count(&self, value: u64) -> String {
         let digits = wide(&value.to_string());
@@ -284,31 +319,11 @@ impl Formats for Shell {
 
     fn date(&self, time: ModifiedTime) -> Option<String> {
         let local = local_time(time)?;
-        let mut date = [0_u16; 80];
-        let mut clock = [0_u16; 80];
-        // SAFETY: `local` is a valid SYSTEMTIME and both buffers are
-        // writable for their length; null names use the user's locale.
-        let (date_length, clock_length) = unsafe {
-            (
-                GetDateFormatEx(
-                    PCWSTR::null(),
-                    DATE_SHORTDATE,
-                    Some(&local),
-                    PCWSTR::null(),
-                    Some(&mut date),
-                    PCWSTR::null(),
-                ),
-                GetTimeFormatEx(
-                    PCWSTR::null(),
-                    TIME_NOSECONDS,
-                    Some(&local),
-                    PCWSTR::null(),
-                    Some(&mut clock),
-                ),
-            )
-        };
-        (date_length > 0 && clock_length > 0)
-            .then(|| format!("{} {}", until_nul(&date), until_nul(&clock)))
+        Some(format!("{} {}", format_date(&local)?, format_time(&local)?))
+    }
+
+    fn short_date(&self, time: ModifiedTime) -> Option<String> {
+        format_date(&local_time(time)?)
     }
 
     fn name_key(&self, name: &str) -> Vec<u8> {
