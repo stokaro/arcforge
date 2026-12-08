@@ -1658,6 +1658,33 @@ fn scene_metadata(
                 "scan_total_bytes": open.scan_total,
             });
         }
+        ReadyScene::Nested(nested) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(nested.file_name);
+            value["snapshot_id"] = json!(nested.snapshot_id);
+            value["open_running"] = json!(nested.opening);
+            value["workspace_status"] = json!(nested.status);
+            value["workspace_error"] = json!(nested.error);
+            value["selected_entry_name"] = json!(nested.selected_entry);
+            value["inspector_tab"] = json!(nested.inspector_tab);
+            value["visible_rows"] = json!(nested.visible_rows);
+            value["nested"] = json!({
+                "depth": nested.depth,
+                "title": nested.title,
+                "subtitle": nested.subtitle,
+                "window_title": nested.window_title,
+                "folder": nested.folder,
+                "path": nested.path,
+                "inside": nested.inside,
+                "read_only": nested.read_only,
+                "copied": nested.copied.map(|(copied, total)| json!({
+                    "bytes": copied,
+                    "total_bytes": total,
+                })),
+                "can_go_back": nested.can_go_back,
+                "can_go_forward": nested.can_go_forward,
+            });
+        }
         ReadyScene::ListPreparation(preparation) => {
             value["archive_open"] = json!(false);
             value["opening_archive"] = json!(preparation.archive_name);
@@ -2136,6 +2163,61 @@ mod tests {
             recorded["workspace_status"],
             "Preparing the list… 1024 of 40000 entries (2%)"
         );
+    }
+
+    #[test]
+    fn a_nested_level_records_its_chain_path_and_reason() {
+        use arcforge_ui_egui::native_capture::ReadyNested;
+
+        let ready = ReadyScene::Nested(ReadyNested {
+            file_name: "Project files.zip".into(),
+            snapshot_id: "child".into(),
+            depth: 1,
+            title: "Field Notes 1.0.zip".into(),
+            subtitle: "in Project files.zip › Releases".into(),
+            window_title: "Field Notes 1.0.zip — Project files.zip — ArcForge".into(),
+            folder: Some("Notes/".into()),
+            path: vec![
+                "Project files.zip".into(),
+                "Releases".into(),
+                "Field Notes 1.0.zip".into(),
+                "Notes".into(),
+            ],
+            selected_entry: None,
+            inside: Some("Project files.zip › Releases/Field Notes 1.0.zip".into()),
+            read_only: Some("This archive is inside another.".into()),
+            status: "Opened Field Notes 1.0.zip · Read-only".into(),
+            opening: false,
+            copied: None,
+            can_go_back: true,
+            can_go_forward: false,
+            inspector_tab: 1,
+            visible_rows: vec!["Notes/Readings.csv".into()],
+            error: None,
+        });
+        let metadata = scene_metadata(
+            Scene::NestedArchive,
+            &ready,
+            &egui::Context::default(),
+            None,
+        );
+        let encoded = serde_json::to_vec(&metadata).unwrap();
+        let recorded: Value = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(recorded["scene"], "113-nested-archive");
+        assert_eq!(recorded["archive_open"], true);
+        assert_eq!(recorded["archive_name"], "Project files.zip");
+        assert_eq!(recorded["snapshot_id"], "child");
+        assert_eq!(recorded["open_running"], false);
+        assert!(recorded["workspace_error"].is_null());
+        assert!(recorded["selected_entry_name"].is_null());
+        assert_eq!(recorded["inspector_tab"], 1);
+        let nested = &recorded["nested"];
+        assert_eq!(nested["depth"], 1);
+        assert_eq!(nested["subtitle"], "in Project files.zip › Releases");
+        assert_eq!(nested["folder"], "Notes/");
+        assert_eq!(nested["path"][2], "Field Notes 1.0.zip");
+        assert!(nested["copied"].is_null());
+        assert_eq!(nested["can_go_back"], true);
     }
 
     #[test]

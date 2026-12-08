@@ -1506,8 +1506,9 @@ fn open_progress_of(progress: &ReportProgress, path: Option<&std::path::Path>) -
 }
 
 /// Maintainer captures only: pause an open after an intermediate report
-/// from its search or list preparation. The window shows the worker's own
-/// progress while the capture runs.
+/// from its search, its list preparation or the copy of an archive inside
+/// another. The window shows the worker's own progress while the capture
+/// runs.
 #[cfg(feature = "native-capture")]
 pub(crate) mod open_hold {
     use std::path::{Path, PathBuf};
@@ -1526,7 +1527,16 @@ pub(crate) mod open_hold {
     pub(crate) struct Hold {
         state: Mutex<State>,
         changed: Condvar,
-        preparation: bool,
+        phase: Phase,
+    }
+
+    /// The phase whose intermediate report a hold waits after.
+    #[derive(Clone, Copy, Default, Eq, PartialEq)]
+    enum Phase {
+        #[default]
+        Search,
+        Preparation,
+        Copy,
     }
 
     #[derive(Default)]
@@ -1538,17 +1548,28 @@ pub(crate) mod open_hold {
     /// Hold the next open of `path` after its first report of the search
     /// with some bytes scanned.
     pub(crate) fn arm(path: &Path) -> Arc<Hold> {
-        arm_for(path, false)
+        arm_for(path, Phase::Search)
     }
 
     /// Hold a real intermediate entry count during list preparation.
     pub(crate) fn arm_preparation(path: &Path) -> Arc<Hold> {
-        arm_for(path, true)
+        arm_for(path, Phase::Preparation)
     }
 
-    fn arm_for(path: &Path, preparation: bool) -> Arc<Hold> {
+    /// Hold the next open of the entry `name` of the file at `path` as an
+    /// archive (#54) after the copy's first report with some bytes copied.
+    pub(crate) fn arm_copy(path: &Path, name: &str) -> Arc<Hold> {
+        arm_for(&entry_key(path, name), Phase::Copy)
+    }
+
+    /// The key a hold on the entry `name` of the file at `path` takes.
+    pub(super) fn entry_key(path: &Path, name: &str) -> PathBuf {
+        path.join(name)
+    }
+
+    fn arm_for(path: &Path, phase: Phase) -> Arc<Hold> {
         let hold = Arc::new(Hold {
-            preparation,
+            phase,
             ..Hold::default()
         });
         let mut armed = ARMED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1582,18 +1603,23 @@ pub(crate) mod open_hold {
         }
 
         pub(super) fn after(&self, sample: &OpenProgress) {
-            let (done, total) = match sample.phase {
-                OpenPhase::Preparing if self.preparation => (sample.entries, sample.total_entries),
-                OpenPhase::Detecting if !self.preparation => (sample.bytes, sample.total_bytes),
+            let preparation = self.phase == Phase::Preparation;
+            let (done, total) = match (sample.phase, self.phase) {
+                (OpenPhase::Preparing, Phase::Preparation) => {
+                    (sample.entries, sample.total_entries)
+                }
+                (OpenPhase::Detecting, Phase::Search) | (OpenPhase::Copying, Phase::Copy) => {
+                    (sample.bytes, sample.total_bytes)
+                }
                 _ => return,
             };
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             if state.released || state.held.is_some() {
                 return;
             }
-            if done == 0 && !self.preparation {
-                // The search's next report passes the sink's 100 ms pace,
-                // so the one held shows bytes scanned rather than none.
+            if done == 0 && !preparation {
+                // The next report passes the sink's 100 ms pace, so the one
+                // held shows bytes scanned or copied rather than none.
                 drop(state);
                 std::thread::sleep(Duration::from_millis(150));
                 return;
@@ -1836,6 +1862,11 @@ fn open_nested(
         cancel,
     );
     let policy = FilenamePolicy::default();
+    #[cfg(feature = "native-capture")]
+    let held = open_hold::entry_key(open.parent.source.path(), &open.entry.name);
+    #[cfg(feature = "native-capture")]
+    let sink = open_progress_of(progress, Some(&held));
+    #[cfg(not(feature = "native-capture"))]
     let sink = open_progress(progress);
     // The password the parent took is tried first, as the CLI does.
     let inherited = open.parent.source.password_for_reopen();

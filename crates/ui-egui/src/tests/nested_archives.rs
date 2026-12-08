@@ -822,3 +822,149 @@ fn a_zip_encrypted_entry_keeps_its_reason_until_zip_decryption() {
         workspace.error
     );
 }
+
+/// Scenes 112 to 114 reach their ready state with a real copy, held part
+/// way, so a native capture run only has to add the pixels (#54).
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
+    use crate::filesystem::FilesystemBrowser;
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let samples: Vec<u8> = (0..6 * 1024 * 1024_u32)
+        .map(|index| (index.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    let first = stored_zip_entries(&[
+        (b"About.txt", b"Field notes, release 1.0.\n"),
+        (b"Notes/Readings.csv", b"time,depth\n09:00,4.2\n"),
+        (b"Notes/Station log.txt", b"09:00 Calm sea.\n"),
+        (b"Data/samples.bin", &samples),
+    ]);
+    let second = stored_zip_entries(&[(b"About.txt", b"Field notes, release 1.1.\n")]);
+    let folder = Fixture::new(b"unused.txt");
+    let fixture = folder.directory.join("Project files.zip");
+    let bytes = stored_zip_entries(&[
+        (b"README.txt", b"Project files.\n"),
+        (b"Documents/Plan.txt", b"Survey the bay.\n"),
+        (b"Releases/Field Notes 1.0.zip", &first),
+        (b"Releases/Field Notes 1.1.zip", &second),
+    ]);
+    fs::write(&fixture, &bytes).unwrap();
+    let saved_copy = folder.directory.join("workspace-editor-saved.zip");
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        filesystem: Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap()),
+        filesystem_initialized: true,
+        ..ArchiveWorkspace::default()
+    };
+    let mut frame = 0;
+    let mut ready = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            native_workspace_frame(
+                &context,
+                workspace,
+                egui::vec2(1280.0, 800.0),
+                frame,
+                Vec::new(),
+            );
+            frame += 1;
+            let prepared = workspace
+                .prepare_native_capture(scene, &context, &saved_copy)
+                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+            if let Some(ReadyScene::Nested(ready)) = prepared {
+                return ready;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{} did not become ready",
+                scene.name()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+
+    // Scene 112: the parent on screen, Releases shown with the inner ZIP
+    // selected, while its copy is held part way.
+    let progress = ready(&mut workspace, Scene::NestedOpenProgress);
+    assert_eq!(progress.file_name, "Project files.zip");
+    assert_eq!(progress.depth, 0);
+    assert!(progress.opening && progress.error.is_none());
+    let (copied, total) = progress.copied.unwrap();
+    assert_eq!(total, first.len() as u64);
+    assert!((1..total).contains(&copied), "{copied} of {total}");
+    assert_eq!(
+        progress.status,
+        format!(
+            "Copying the archive to a private file… {}",
+            crate::bytes_progress(copied, total)
+        )
+    );
+    assert_eq!(progress.folder.as_deref(), Some("Releases/"));
+    assert_eq!(
+        progress.selected_entry.as_deref(),
+        Some("Releases/Field Notes 1.0.zip")
+    );
+    assert_eq!(
+        progress.path,
+        ["Project files.zip", "Releases", "Field Notes 1.0.zip"]
+    );
+    assert!(workspace.toolbar_state().can_cancel);
+
+    // Scene 113: the child in its Notes folder, with Info.
+    let child = ready(&mut workspace, Scene::NestedArchive);
+    assert_eq!(child.depth, 1);
+    assert_ne!(child.snapshot_id, progress.snapshot_id);
+    assert!(!child.opening && child.error.is_none());
+    assert_eq!(child.title, "Field Notes 1.0.zip");
+    assert_eq!(child.subtitle, "in Project files.zip › Releases");
+    assert_eq!(
+        child.window_title,
+        title_chain(&["Field Notes 1.0.zip", "Project files.zip", "ArcForge"])
+    );
+    assert_eq!(
+        child.path,
+        [
+            "Project files.zip",
+            "Releases",
+            "Field Notes 1.0.zip",
+            "Notes"
+        ]
+    );
+    assert_eq!(child.selected_entry, None);
+    assert_eq!(child.inspector_tab, 1);
+    assert_eq!(
+        child.inside.as_deref(),
+        Some("Project files.zip › Releases/Field Notes 1.0.zip")
+    );
+    assert_eq!(
+        child.read_only.as_deref(),
+        Some(
+            "This archive is inside “Project files.zip”. Saving changes back into the enclosing archive is not available yet."
+        )
+    );
+    assert!(child.can_go_back && !child.can_go_forward);
+    let mut rows = child.visible_rows.clone();
+    rows.sort();
+    assert_eq!(rows, ["Notes/Readings.csv", "Notes/Station log.txt"]);
+
+    // Scene 114: Back twice returns to the parent's own snapshot, in
+    // Releases with the entry selected and its File tab.
+    let back = ready(&mut workspace, Scene::NestedReturn);
+    assert_eq!(back.depth, 0);
+    assert_eq!(back.snapshot_id, progress.snapshot_id);
+    assert_eq!(back.folder.as_deref(), Some("Releases/"));
+    assert_eq!(
+        back.selected_entry.as_deref(),
+        Some("Releases/Field Notes 1.0.zip")
+    );
+    assert_eq!(back.inspector_tab, 0);
+    assert!(back.can_go_forward);
+    assert_eq!(
+        (back.title.as_str(), back.subtitle.as_str()),
+        ("Project files.zip", "")
+    );
+    assert!(copies_named("Field Notes 1.0").is_empty());
+    assert_eq!(fs::read(&fixture).unwrap(), bytes);
+}
