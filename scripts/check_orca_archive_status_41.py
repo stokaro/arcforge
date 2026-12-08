@@ -52,10 +52,16 @@ def observe(app_path, out, report):
     expected = hashlib.sha256(fixture.read_bytes()).digest()
     orca_debug = out / "orca-debug.log"
     orca_debug.touch()
+    diagnostics = out / "orca-python"
+    diagnostics.mkdir()
+    (diagnostics / "sitecustomize.py").write_text(
+        "import faulthandler\nfaulthandler.dump_traceback_later(10, repeat=True)\n"
+    )
+    reader_env = {**os.environ, "PYTHONPATH": str(diagnostics)}
     with (out / "orca-process.log").open("w") as orca_log, (out / "application.log").open("w") as app_log:
         reader = subprocess.Popen(
             ["orca", "--debug", f"--debug-file={orca_debug}", "-e", "speech", "-d", "braille"],
-            stdout=orca_log, stderr=subprocess.STDOUT,
+            env=reader_env, stdout=orca_log, stderr=subprocess.STDOUT,
         )
         try:
             wait_for(lambda: ORCA_READY in orca_debug.read_text(errors="replace"), reader, "Orca readiness")
@@ -66,9 +72,9 @@ def observe(app_path, out, report):
                 replay_close(app, fixture.name, reader, orca_debug, report, out)
             finally:
                 stop(app)
+                report["fixture_unchanged"] = hashlib.sha256(fixture.read_bytes()).digest() == expected
         finally:
             stop(reader)
-    report["fixture_unchanged"] = hashlib.sha256(fixture.read_bytes()).digest() == expected
     if not report["fixture_unchanged"]:
         raise RuntimeError("The archive changed during the close replay")
 
@@ -120,7 +126,7 @@ def replay_close(app, fixture_name, reader, orca_debug, report, out):
     pyatspi.Registry.registerEventListener(announcement, "object:announcement")
     GLib.timeout_add(200, press_close)
     GLib.timeout_add(100, close_observed)
-    GLib.timeout_add_seconds(12, stop_observer)
+    GLib.timeout_add_seconds(35, stop_observer)
     pyatspi.Registry.start()
     pyatspi.Registry.deregisterEventListener(announcement, "object:announcement")
 

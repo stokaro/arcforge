@@ -40,6 +40,14 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           cargo build --locked -p arcforge
           sha256sum target/debug/arcforge > "$RUNNER_TEMP/arcforge-orca/executable.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: orca-archive-status-app-41
+          path: |
+            target/debug/arcforge
+            ${{ runner.temp }}/arcforge-orca/executable.sha256
+          if-no-files-found: error
+          retention-days: 7
       - name: Replay the native close command with Orca listening
         run: |
           xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- \
