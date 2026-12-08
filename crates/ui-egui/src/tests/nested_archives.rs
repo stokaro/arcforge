@@ -675,6 +675,40 @@ fn forward_opens_the_same_entry_after_its_name_is_read_in_another_encoding() {
     );
 }
 
+/// Back shows the parent as it was, the selected entry's preview included,
+/// with no new read (#54).
+#[test]
+fn back_shows_the_entry_s_preview_again() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/inner.zip", &inner)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.navigate(Some("docs/".into()), &context);
+    finish_job(&mut workspace);
+    let id = entry_id(&workspace, "docs/inner.zip");
+    select(&mut workspace, id, &context);
+    let preview_of = |workspace: &ArchiveWorkspace| {
+        workspace
+            .preview
+            .as_ref()
+            .map(|preview| preview.preview.entry_id)
+    };
+    assert_eq!(preview_of(&workspace), Some(id), "{}", workspace.status);
+
+    workspace.open_file(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    assert_eq!(preview_of(&workspace), None);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(
+        shown(&workspace),
+        (Some("docs/".into()), Some(id), vec![id])
+    );
+    assert!(workspace.current.is_none(), "nothing is read again");
+    assert_eq!(preview_of(&workspace), Some(id));
+}
+
 /// An entry whose copy needs more memory for the parent's decoder than is
 /// available asks with the memory alert a file gets, naming the entry and
 /// its parent. Open Anyway agrees to the amount for the parent, whose

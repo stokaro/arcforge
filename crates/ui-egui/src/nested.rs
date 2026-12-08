@@ -15,7 +15,7 @@ use arcforge_core::archive::{
     ArchiveError, ArchivePassword, ArchiveSnapshot, EntryId, FilenamePolicy, OpenFailure,
 };
 
-use super::jobs::{PreparedDocument, Task, Ticket, ViewMode, ViewRow};
+use super::jobs::{PreparedDocument, PreparedPreview, Task, Ticket, ViewMode, ViewRow};
 use super::open_failure::{FailureAction, NestedTarget, OpenFailed};
 use super::password_prompt::{Purpose, Resume, Retry};
 use super::{
@@ -43,6 +43,11 @@ pub(super) struct KeptLevel {
     list_order: columns::Order,
     expanded_folders: BTreeSet<String>,
     inspector_tab: u8,
+    /// The selected entry's preview, shown again as it was.
+    preview: Option<PreparedPreview>,
+    preview_hex: bool,
+    preview_show_image: bool,
+    preview_pages: [usize; 2],
     policy: FilenamePolicy,
     document_token: u64,
     source_changed: bool,
@@ -397,6 +402,10 @@ impl ArchiveWorkspace {
             list_order: self.applied_list_order,
             expanded_folders: self.applied_expanded_folders.clone(),
             inspector_tab: self.inspector_tab,
+            preview: self.preview.take(),
+            preview_hex: self.preview_hex,
+            preview_show_image: self.preview_show_image,
+            preview_pages: self.preview_pages,
             policy: self.policy.clone(),
             document_token: self.document_token,
             source_changed: self.source_changed,
@@ -545,8 +554,22 @@ impl ArchiveWorkspace {
             .rows
             .iter()
             .position(|row| row_key(&document, *row) == RowKey::Entry(entry));
+        // Its preview shows again as it was; one never read is read as for
+        // a selection.
+        let preview = kept
+            .preview
+            .filter(|preview| preview.preview.entry_id == entry);
+        let restored = preview.is_some();
+        if restored {
+            self.preview = preview;
+            self.preview_hex = kept.preview_hex;
+            self.preview_show_image = kept.preview_show_image;
+            self.preview_pages = kept.preview_pages;
+        }
         if self.list_order != self.applied_list_order {
             self.filter(context);
+        } else if !restored {
+            self.preview_selected(context);
         }
         true
     }

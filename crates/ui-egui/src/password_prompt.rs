@@ -631,7 +631,7 @@ impl ArchiveWorkspace {
         if let Some(unlocking) = self.unlocking.take() {
             self.status = format!(
                 "The password for “{}” was not checked.",
-                archive_label(unlocking.document.snapshot.path())
+                super::nested::level_label(&unlocking.document.snapshot)
             );
         }
     }
@@ -1014,7 +1014,8 @@ impl ArchiveWorkspace {
             source,
             ..
         } = unlocking;
-        let name = archive_label(document.snapshot.path());
+        // Inside another archive, the child the password was for.
+        let name = super::nested::level_label(&document.snapshot);
         match result {
             Ok(()) => {
                 self.status = match source {
