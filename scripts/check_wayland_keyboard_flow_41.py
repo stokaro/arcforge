@@ -60,9 +60,13 @@ def run(application, output, source):
     def workspace():
         return next((app for app in desktop if app.name == "arcforge"), None)
 
-    def state(title):
-        return next((window for name, window in window_state(trace).items()
-                     if title == name and window["keyboard_focus"]), None)
+    def state(archive=None, *, staged=False):
+        title = "ArcForge"
+        if archive is not None:
+            prefix = "*" if staged else ""
+            title = f"{prefix}{archive} — ArcForge"
+        window = window_state(trace).get(title)
+        return window if window and window["keyboard_focus"] else None
 
     def row(name):
         app = workspace()
@@ -108,10 +112,14 @@ def run(application, output, source):
     def enter_path(path, label, title):
         press("alt+n" if is_plasma else "ctrl+l")
         type_text(path, label)
+        def entered_path():
+            dialog = chooser(title)
+            return dialog and str(path) in tuple(editor_values(dialog, focused_only=True))
+        wait(f"the native chooser path field contains {label}", entered_path)
         if is_plasma:
             press("Return")
         else:
-            activate(lambda: chooser(title), {"open", "select"}, navigation="shift+Tab", confirmation="space")
+            activate(lambda: chooser(title), {"open", "select"}, navigation="shift+Tab")
 
     open_title = lambda title: title == "open archive"
     save_title = lambda title: title.startswith("save ") and title.endswith(" as")
@@ -121,7 +129,7 @@ def run(application, output, source):
         process = subprocess.Popen([application], env=env, stdout=stream, stderr=subprocess.STDOUT)
         screen = Observation(process, output, report)
         try:
-            wait("focused empty workspace", lambda: state("ArcForge") and workspace())
+            wait("focused empty workspace", lambda: state() and workspace())
             mark("00-fresh-start")
             press("ctrl+o")
             wait("the native Open archive chooser", lambda: chooser(open_title))
@@ -158,19 +166,24 @@ def run(application, output, source):
                 wait("a changed archive row selection", lambda: (selected(GUIDE), selected(NOTES)) != previous)
             assert selected(NOTES) and not selected(GUIDE), "Expected only Notes.txt before deleting"
             press("Delete")
-            wait("deletion staged in the archive view", lambda: row(GUIDE) and not row(NOTES))
+            wait("deletion staged in the archive view", lambda: (
+                state(ARCHIVE, staged=True) and row(GUIDE) and not row(NOTES)
+            ))
             assert fixture.read_bytes() == original
             mark("04-staged-edit")
 
             press("ctrl+shift+s")
             wait("the native Save As chooser", lambda: chooser(save_title))
             press("Escape")
-            wait("archive focus and staged edit after cancelling Save As", lambda: state(ARCHIVE) and not row(NOTES))
+            cancelled = wait("archive focus and staged edit after cancelling Save As", lambda: (
+                state(ARCHIVE, staged=True) if not row(NOTES) and not chooser(save_title) else None
+            ))
+            assert cancelled["surface"] == opened["surface"]
             assert fixture.read_bytes() == original and not target.exists()
             press("ctrl+shift+s")
             wait("the native Save As chooser on retry", lambda: chooser(save_title))
             mark("05-system-save-as")
-            activate(lambda: chooser(save_title), {"save"}, confirmation="space")
+            activate(lambda: chooser(save_title), {"save"})
             saved = wait("the saved copy open and focused", lambda: target.is_file() and state(target.name))
             assert saved["surface"] == opened["surface"]
             with zipfile.ZipFile(target) as copy:
@@ -204,7 +217,7 @@ def run(application, output, source):
             wait("same archive focused after closing the extraction report", lambda: state(target.name))
             press("ctrl+w")
             closed = wait("empty workspace with the archive closed", lambda: (
-                state("ArcForge") if not row(GUIDE) else None
+                state() if not row(GUIDE) else None
             ))
             assert closed["surface"] == opened["surface"]
             assert list(destination.iterdir()) == [written]
