@@ -99,6 +99,29 @@ The Windows frames use 96 DPI. The ArcForge workspace is 902 × 661 px and
 Explorer is 786 × 593 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47950540139)
 · [Scenario](https://github.com/stokaro/arcforge/blob/00d92611d545c3b7b8c92963bda2ba26da6021b0/scripts/check_windows_general_settings.ps1)
 
+### Windows default desktop comparison
+
+On the ordinary Windows x64 hosted desktop, the direct
+`SHOpenFolderAndSelectItems` call first opened a new Explorer window and
+returned success. Explorer showed the requested folder with neither item
+selected. The probe closed that window and invoked ArcForge's **Show in File
+Explorer** on the unchanged sibling ZIP. Explorer selected that ZIP, and both
+documented forms of the direct API call preserved the selection in the open
+window. The source and restored ZIP remained byte-identical.
+
+The comparison shows that the native shell can omit selection on first
+open, even when its call succeeds. The test verifies ArcForge's result in the
+reopened x64 Explorer session. The first-open and recently restored variants
+remain open, and the isolated ARM64 evidence covers the correct folder and
+Recycle Bin. An earlier ARM64 attempt to use the default desktop could not
+establish foreground focus at startup.
+
+[First Explorer opening](windows/x64/default-explorer/11-file-explorer-native_full_path_cold.png)
+· [ArcForge Reveal in reopened Explorer](windows/x64/default-explorer/11-file-explorer-app.png)
+· [Report](windows/x64/default-explorer/replay.json)
+· [Run](https://github.com/stokaro/arcforge/actions/runs/47954001510)
+· [Default ARM64 attempt](https://github.com/stokaro/arcforge/actions/runs/47953584516/job/147097711240)
+
 ## GNOME and Plasma Trash and Reveal
 
 Both Wayland desktops used the same clean package and nested synthetic Files
