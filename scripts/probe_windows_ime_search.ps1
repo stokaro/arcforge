@@ -70,15 +70,19 @@ public static class ArcForgeImeInput
         return found;
     }
 
+    public static string ClassName(IntPtr window)
+    {
+        var name = new StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
     public static string[] VisibleWindows(uint process)
     {
         var windows = new List<string>();
         EnumWindows((window, state) => {
-            if (WindowProcess(window) == process && IsWindowVisible(window)) {
-                var name = new StringBuilder(128);
-                GetClassName(window, name, name.Capacity);
-                windows.Add(name + ": " + Title(window));
-            }
+            if (WindowProcess(window) == process && IsWindowVisible(window))
+                windows.Add(ClassName(window) + ": " + Title(window));
             return true;
         }, IntPtr.Zero);
         return windows.ToArray();
@@ -112,16 +116,23 @@ public static class ArcForgeImeInput
     public static void Key(IntPtr window, uint process, byte key, byte modifier)
     {
         if (!OwnsForeground(window, process))
-            throw new InvalidOperationException("ArcForge lost the foreground before a native key.");
+            throw new InvalidOperationException("The test window lost the foreground before a native key.");
         IntPtr layout = Layout(window);
-        if (modifier != 0) PostKey(modifier, layout, false);
+        if (modifier != 0) {
+            PostKey(modifier, layout, false);
+            Thread.Sleep(35);
+        }
         try {
             PostKey(key, layout, false);
+            Thread.Sleep(45);
             PostKey(key, layout, true);
         } finally {
-            if (modifier != 0) PostKey(modifier, layout, true);
+            if (modifier != 0) {
+                Thread.Sleep(35);
+                PostKey(modifier, layout, true);
+            }
         }
-        Thread.Sleep(110);
+        Thread.Sleep(150);
     }
 }
 '@
@@ -162,14 +173,14 @@ function Wait-For([string]$Description, [scriptblock]$Ready) {
     } while ([DateTime]::UtcNow -lt $end)
     throw "Timed out: $Description."
 }
-function Get-FocusedEdit {
+function Get-FocusedEdit([uint32]$ProcessId) {
     $element = [System.Windows.Automation.AutomationElement]::FocusedElement
-    if ($element -and $element.Current.ProcessId -eq $app.Id -and
+    if ($element -and $element.Current.ProcessId -eq $ProcessId -and
         $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) {
         return $element
     }
 }
-function Get-EditValue([System.Windows.Automation.AutomationElement]$Element = (Get-FocusedEdit)) {
+function Get-EditValue([System.Windows.Automation.AutomationElement]$Element) {
     if ($Element) {
         $pattern = $null
         if ($Element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
@@ -189,10 +200,82 @@ function Capture-Workspace([string]$Name) {
     if ($LASTEXITCODE -ne 0) { throw "The workspace capture failed for $Name." }
 }
 
-function Enter-Romaji {
-    foreach ($key in @(0x4E, 0x49, 0x48, 0x4F, 0x4E)) {
-        [ArcForgeImeInput]::Key($window, $app.Id, $key, 0)
+function Wait-ForegroundWindow($Process, [string]$Title, $Observation) {
+    Wait-For $Title {
+        if ($Process.HasExited) { throw "The window process exited with code $($Process.ExitCode)." }
+        $candidate = [ArcForgeImeInput]::FindWorkspace($Process.Id, $Title)
+        $foreground = [ArcForgeImeInput]::GetForegroundWindow()
+        $Observation.observed_foreground_title = [ArcForgeImeInput]::Title($foreground)
+        $Observation.foreground_owned_by_app = [ArcForgeImeInput]::WindowProcess($foreground) -eq $Process.Id
+        if ($candidate -ne [IntPtr]::Zero) {
+            if (-not [ArcForgeImeInput]::OwnsForeground($candidate, $Process.Id)) {
+                [void][ArcForgeImeInput]::SetForegroundWindow($candidate)
+            }
+            if ([ArcForgeImeInput]::OwnsForeground($candidate, $Process.Id)) { $candidate }
+        }
     }
+}
+
+function Enter-Composition([IntPtr]$TargetWindow, [uint32]$ProcessId, $Observation) {
+    $Observation.stage = 'Activate Japanese input'
+    $Observation.initial_input_language = [ArcForgeImeInput]::Language($TargetWindow)
+    for ($i = 0; $i -lt 3 -and [ArcForgeImeInput]::Language($TargetWindow) -ne 0x0411; $i++) {
+        [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x20, 0x5B)
+        Start-Sleep -Milliseconds 250
+    }
+    $Observation.active_input_language = [ArcForgeImeInput]::Language($TargetWindow)
+    $edit = Get-FocusedEdit $ProcessId
+    if ($Observation.active_input_language -ne 0x0411 -or -not $edit) {
+        throw 'Japanese input did not activate in the focused edit.'
+    }
+
+    $Observation.stage = 'Compose and open conversion candidates'
+    # Ctrl+Caps Lock selects Hiragana. Doubling the final n completes ん.
+    [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x14, 0x11)
+    foreach ($key in @(0x4E, 0x49, 0x48, 0x4F, 0x4E, 0x4E)) {
+        [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, $key, 0)
+    }
+    $Observation.preedit_value = Get-EditValue $edit
+    [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x20, 0)
+    [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x20, 0)
+    $Observation.candidate_value = Get-EditValue $edit
+}
+
+function Confirm-Composition([IntPtr]$TargetWindow, [uint32]$ProcessId, $Observation) {
+    [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x0D, 0)
+    Wait-For 'the exact committed Japanese text' {
+        $value = Get-EditValue (Get-FocusedEdit $ProcessId)
+        $Observation.last_observed_value = $value
+        if ($value -ceq '日本') { $value }
+    }
+}
+
+function Measure-NativeEdit {
+    $sample = [ordered]@{ status = 'failed'; stage = 'Open native edit' }
+    $reference = $null
+    try {
+        $referenceScript = Join-Path $PSScriptRoot 'probe_windows_ime_edit_control.ps1'
+        $reference = Start-Process -FilePath (Get-Command pwsh).Source `
+            -ArgumentList "-NoProfile -NonInteractive -STA -File `"$referenceScript`"" `
+            -RedirectStandardError (Join-Path $Output 'native-edit-stderr.log') -PassThru
+        $referenceWindow = Wait-ForegroundWindow $reference 'Windows IME reference edit' $sample
+        $referenceEdit = Wait-For 'the focused native edit' { Get-FocusedEdit $reference.Id }
+        $sample.edit_class = [ArcForgeImeInput]::ClassName([IntPtr]$referenceEdit.Current.NativeWindowHandle)
+        $sample.edit_name = $referenceEdit.Current.Name
+        if ($sample.edit_class -notmatch 'EDIT') { throw 'The reference must be the native EDIT control.' }
+        Enter-Composition $referenceWindow $reference.Id $sample
+        $sample.stage = 'Confirm native edit composition'
+        $sample.committed_text = Confirm-Composition $referenceWindow $reference.Id $sample
+        $sample.status = 'passed'
+    } catch {
+        $sample.error = $_.Exception.GetBaseException().Message
+    } finally {
+        if ($reference -and -not $reference.HasExited) {
+            Stop-Process -Id $reference.Id
+            [void]$reference.WaitForExit(3000)
+        }
+    }
+    return $sample
 }
 
 function Get-FixtureRows([System.Windows.Automation.AutomationElement]$Root) {
@@ -203,21 +286,10 @@ function Get-FixtureRows([System.Windows.Automation.AutomationElement]$Root) {
 }
 
 try {
+    $record.native_edit = Measure-NativeEdit
     $app = Start-Process -FilePath $Application -ArgumentList ('-- "' + $fixture + '"') -PassThru `
         -RedirectStandardError (Join-Path $Output 'application-stderr.log')
-    $window = Wait-For 'the exact archive workspace' {
-        if ($app.HasExited) { throw "ArcForge exited with code $($app.ExitCode) before opening the fixture." }
-        $candidate = [ArcForgeImeInput]::FindWorkspace($app.Id, $workspaceTitle)
-        $foreground = [ArcForgeImeInput]::GetForegroundWindow()
-        $record.observed_foreground_title = [ArcForgeImeInput]::Title($foreground)
-        $record.foreground_owned_by_app = [ArcForgeImeInput]::WindowProcess($foreground) -eq $app.Id
-        if ($candidate -ne [IntPtr]::Zero) {
-            if (-not [ArcForgeImeInput]::OwnsForeground($candidate, $app.Id)) {
-                [void][ArcForgeImeInput]::SetForegroundWindow($candidate)
-            }
-            if ([ArcForgeImeInput]::OwnsForeground($candidate, $app.Id)) { $candidate }
-        }
-    }
+    $window = Wait-ForegroundWindow $app $workspaceTitle $record
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $record.visible_before_search = @(Wait-For 'both original ZIP rows' {
         $names = @(Get-FixtureRows $root)
@@ -225,44 +297,13 @@ try {
     })
     $record.stage = 'Focus Search'
     [ArcForgeImeInput]::Key($window, $app.Id, 0x46, 0x11)
-    $searchEdit = Wait-For 'the focused Search edit' { Get-FocusedEdit }
-
-    $record.stage = 'Activate Japanese input'
-    $record.initial_input_language = [ArcForgeImeInput]::Language($window)
-    for ($i = 0; $i -lt 3 -and [ArcForgeImeInput]::Language($window) -ne 0x0411; $i++) {
-        [ArcForgeImeInput]::Key($window, $app.Id, 0x20, 0x5B)
-        Start-Sleep -Milliseconds 250
-    }
-    $record.active_input_language = [ArcForgeImeInput]::Language($window)
-    if ($record.active_input_language -ne 0x0411 -or -not (Get-FocusedEdit)) {
-        throw 'Japanese input did not activate in the focused Search edit.'
-    }
-
-    $record.stage = 'Compose and open conversion candidates'
-    # On a US keyboard, Ctrl+Caps Lock selects Japanese Hiragana input.
-    [ArcForgeImeInput]::Key($window, $app.Id, 0x14, 0x11)
-    Enter-Romaji
-    $record.after_hiragana_key = Get-EditValue
-    if ($record.after_hiragana_key -notmatch '[ぁ-ゖ一-龯]') {
-        # The Microsoft IME also supports Alt+Backquote to enable Japanese input.
-        [ArcForgeImeInput]::Key($window, $app.Id, 0x41, 0x11)
-        [ArcForgeImeInput]::Key($window, $app.Id, 0x08, 0)
-        [ArcForgeImeInput]::Key($window, $app.Id, 0xC0, 0x12)
-        Enter-Romaji
-    }
-    $record.preedit_value = Get-EditValue
-    [ArcForgeImeInput]::Key($window, $app.Id, 0x20, 0)
-    [ArcForgeImeInput]::Key($window, $app.Id, 0x20, 0)
-    $record.candidate_value = Get-EditValue
+    $searchEdit = Wait-For 'the focused Search edit' { Get-FocusedEdit $app.Id }
+    Enter-Composition $window $app.Id $record
     $record.visible_during_composition = @(Get-FixtureRows $root)
     Capture-Workspace '01-conversion-candidates'
 
     $record.stage = 'Confirm candidate and filter'
-    [ArcForgeImeInput]::Key($window, $app.Id, 0x0D, 0)
-    $record.committed_text = Wait-For 'the exact committed Japanese query' {
-        $value = Get-EditValue
-        if ($value -ceq '日本') { $value }
-    }
+    $record.committed_text = Confirm-Composition $window $app.Id $record
     $record.visible_matches = @(Wait-For 'only the matching ZIP row' {
         $names = @(Get-FixtureRows $root)
         if ($names.Count -eq 1 -and $names[0] -ceq '日本-guide.txt') { $names }
