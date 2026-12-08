@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 env:
-  SOURCE: 2c57d9c6ebb686ae73f7a8b612accb85abf8bd34
-  PACKAGE_RUN: 47935550273
+  SOURCE: f164fd39cf1682546a9b1cbf0f2c13a5640077e3
+  PACKAGE_RUN: 47946727492
 
 jobs:
   windows-pointer:
@@ -80,6 +80,7 @@ jobs:
           }
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
           if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
+              -not $report.private_temporary_directory -or
               -not $report.steps.native_menu_opened_on_release -or -not $report.steps.target_preview_opened -or
               -not $report.steps.clicked_row_replaced_selection -or -not $report.steps.primary_click_after_escape -or
               $report.steps.staged_path -ne 'Docs/Alpha.txt' -or -not $report.steps.source_unchanged) {
