@@ -9,6 +9,7 @@
 //! as one, and neither ZIP64 nor concatenation is taken for one.
 
 use std::io::Read as _;
+use std::sync::atomic::AtomicUsize;
 
 use super::*;
 
@@ -525,9 +526,7 @@ fn swapped_repeated_and_cut_files_are_named() {
 
 /// A file of the set replaced while the set is open fails the next read
 /// with `SourceChanged`: a copy with the same bytes and time renamed over
-/// it after the open, before Test and Extract. Replaced during the open,
-/// the set is read again as it is then; replaced during every reading, the
-/// open fails.
+/// it, during the open and after it, before Test and Extract.
 #[test]
 fn a_file_replaced_during_the_open_or_a_read_fails_with_source_changed() {
     let folder = sets();
@@ -566,43 +565,141 @@ fn a_file_replaced_during_the_open_or_a_read_fails_with_source_changed() {
         Err(ArchiveError::SourceChanged)
     );
 
-    // Replaced once the provider starts reading the set, and then on every
-    // progress report of the open.
-    for every_reading in [false, true] {
-        let replaced = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let sink = {
-            let replaced = std::sync::Arc::clone(&replaced);
-            let folder = folder.directory.clone();
-            // Every report, so each reading sees the change.
-            OpenProgressSink::every_report(move |_| {
-                if replaced.fetch_add(1, Ordering::SeqCst) == 0 || every_reading {
-                    let path = folder.join("Field.zip");
-                    let copy = folder.join("copy during the open");
-                    fs::copy(&path, &copy).unwrap();
-                    fs::rename(&copy, &path).unwrap();
-                }
-            })
-        };
-        let opened = open_archive_with_progress(
-            &folder.directory.join("Field.z01"),
-            &FilenamePolicy::default(),
-            &ArchiveLimits::default(),
-            &CancellationToken::new(),
-            None,
-            &sink,
-        );
-        assert!(replaced.load(Ordering::SeqCst) > 0);
-        if every_reading {
-            assert!(
-                matches!(opened, Err(ArchiveError::SourceChanged)),
-                "{:?}",
-                opened.map(|snapshot| snapshot.entries.len())
-            );
-        } else {
-            // Read again from the copy now in place, which has the same
-            // entries.
-            assert_eq!(opened.unwrap().entries.len(), snapshot.entries.len());
+    // Replaced once the provider starts reading the set.
+    let replaced = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let sink = {
+        let replaced = std::sync::Arc::clone(&replaced);
+        let folder = folder.directory.clone();
+        OpenProgressSink::new(move |_| {
+            if !replaced.swap(true, Ordering::SeqCst) {
+                let path = folder.join("Field.zip");
+                let copy = folder.join("copy during the open");
+                fs::copy(&path, &copy).unwrap();
+                fs::rename(&copy, &path).unwrap();
+            }
+        })
+    };
+    let opened = open_archive_with_progress(
+        &folder.directory.join("Field.z01"),
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+        None,
+        &sink,
+    );
+    assert!(replaced.load(Ordering::SeqCst));
+    assert!(
+        matches!(opened, Err(ArchiveError::SourceChanged)),
+        "{:?}",
+        opened.map(|snapshot| snapshot.entries.len())
+    );
+}
+
+/// Move the change time of the file at `path` without touching its bytes,
+/// length or modification time, as Launch Services does when it records
+/// that it opened the file. Setting a file's mode moves its ctime on Unix;
+/// on Windows, setting its read-only attribute and clearing it again moves
+/// its ChangeTime and not its LastWriteTime.
+fn touch_status(path: &Path) {
+    // The change time has the clock's resolution: leave it time to move.
+    std::thread::sleep(Duration::from_millis(20));
+    let permissions = fs::metadata(path).unwrap().permissions();
+    #[cfg(windows)]
+    {
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(path, read_only).unwrap();
+    }
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+/// What the opens on a thread did while an [`on_opens`] guard was held.
+#[derive(Default)]
+struct Opens {
+    /// Files opened before an attempt failed on a change, and after.
+    before: AtomicUsize,
+    after: AtomicUsize,
+    changes: AtomicUsize,
+}
+
+/// Count the files the opens on this thread open, and run `change` on the
+/// first open of a file named `name`, until the guard is dropped.
+fn on_opens(
+    name: &'static str,
+    change: impl Fn(&Path) + 'static,
+) -> (std::sync::Arc<Opens>, source::OpenStepGuard) {
+    let opens = std::sync::Arc::new(Opens::default());
+    let seen = std::sync::Arc::clone(&opens);
+    let changed_once = std::sync::atomic::AtomicBool::new(false);
+    let guard = source::on_open_step_for_tests(move |step| match step {
+        source::OpenStep::Opened(path) => {
+            if seen.changes.load(Ordering::SeqCst) == 0 {
+                seen.before.fetch_add(1, Ordering::SeqCst);
+            } else {
+                seen.after.fetch_add(1, Ordering::SeqCst);
+            }
+            if path.file_name() == Some(std::ffi::OsStr::new(name))
+                && !changed_once.swap(true, Ordering::SeqCst)
+            {
+                change(path);
+            }
         }
+        source::OpenStep::Changed => {
+            seen.changes.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    (opens, guard)
+}
+
+/// Launch Services stamps each file it hands to an application, which
+/// moves its change time. A set whose other file has only its status
+/// changed while the open reads it is read again, every file of it, and
+/// opens. A directory the first reading wrote to a private file is
+/// removed.
+#[test]
+fn a_status_change_on_another_file_of_the_set_reads_the_set_again() {
+    let folder = sets();
+    // Names of their own, so the directory's private file is this test's.
+    for part in FIELD.parts {
+        fs::rename(
+            folder.directory.join(part),
+            folder
+                .directory
+                .join(part.replacen("Field", "Restamped", 1)),
+        )
+        .unwrap();
+    }
+    let selected = folder.directory.join("Restamped.z01");
+    let spool = "Restamped.zip directory";
+    for in_file in [false, true] {
+        let _tail = in_file.then(TailInFile::set);
+        // How many files one reading opens.
+        let (plain, guard) = on_opens("Restamped.zip", |_| {});
+        drop(open_with_limits(&selected, &ArchiveLimits::default()).unwrap());
+        drop(guard);
+        let once = plain.before.load(Ordering::SeqCst);
+        assert!(once >= FIELD.parts.len(), "{once}");
+
+        let (opens, guard) = on_opens("Restamped.zip", touch_status);
+        let opened = open_with_limits(&selected, &ArchiveLimits::default());
+        drop(guard);
+        let snapshot = opened.unwrap_or_else(|error| panic!("{in_file}: {error:?}"));
+        assert_eq!(opens.changes.load(Ordering::SeqCst), 1, "{in_file}");
+        // The second reading opened every file the first one would have.
+        assert_eq!(opens.after.load(Ordering::SeqCst), once, "{in_file}");
+        assert_eq!(snapshot.entries.len(), FIELD.entries, "{in_file}");
+        assert_eq!(
+            snapshot
+                .session
+                .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+            Ok(()),
+            "{in_file}"
+        );
+        // Only the second reading's directory is left, and it goes with
+        // the set.
+        assert_eq!(session_files(spool), usize::from(in_file), "{in_file}");
+        drop(snapshot);
+        assert_eq!(session_files(spool), 0, "{in_file}");
     }
 }
 

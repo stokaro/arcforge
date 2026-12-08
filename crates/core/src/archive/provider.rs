@@ -555,6 +555,14 @@ impl SourceStamp {
     pub(in crate::archive) fn modified(&self) -> Option<SystemTime> {
         self.modified
     }
+
+    /// Whether `other` has this stamp's length and modification time. A
+    /// file whose stamp differs only in its change time had its status
+    /// changed, such as its permissions or extended attributes, and not
+    /// its bytes, unless a writer put the old modification time back.
+    pub(in crate::archive) fn same_length_and_modified(&self, other: &Self) -> bool {
+        self.len == other.len && self.modified == other.modified
+    }
 }
 
 #[cfg(unix)]

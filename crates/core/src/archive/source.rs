@@ -47,6 +47,8 @@ pub use nested::{
     LayerEntry, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo, SourceLocation,
     open_nested,
 };
+#[cfg(test)]
+pub(in crate::archive) use nested::{OpenStep, OpenStepGuard, on_open_step_for_tests};
 pub(in crate::archive) use nested::{open_detected, open_host};
 pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
@@ -358,6 +360,7 @@ impl HostFile {
         }
         let length = metadata.len();
         let stamp = SourceStamp::of(&file)?;
+        nested::opened_host_file(&path, &file, &stamp);
         let handle = Handle::from_file(file.try_clone()?)?;
         Ok(Self {
             identity: SourceIdentity::file(&path, length),

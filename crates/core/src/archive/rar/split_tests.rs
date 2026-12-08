@@ -822,89 +822,59 @@ impl Replacement {
 }
 
 /// A part replaced while the open copies the parts into its private file
-/// fails that reading, and its copy is removed: the archive never opens
-/// from a mix of two files (#84). The open reads the parts again as they
-/// are then, and fails with `SourceChanged` when they change during every
-/// reading.
+/// fails the open with `SourceChanged`, and the copy is removed: the
+/// archive never opens from a mix of two files (#84).
 #[test]
 fn a_part_replaced_while_the_open_copies_the_split_opens_nothing() {
     use super::super::{
         ArchiveLimits, FilenamePolicy, OpenPhase, OpenProgressSink, builtin_registry,
         temporary::process_session,
     };
-    use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     for replacement in [Replacement::RenamedOver, Replacement::RewrittenInPlace] {
-        for every_reading in [false, true] {
-            let scratch = Scratch::new();
-            // A name of its own, to find the open's copies among the session's.
-            let base = format!(
-                "Copied-{}-{replacement:?}-{every_reading}.rar",
-                std::process::id()
-            );
-            let parts = three_parts(&scratch, &base);
-            let session = process_session().unwrap();
-            // Every copy seen, the first reading's first.
-            let copies: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
-            let replaced = Arc::new(AtomicBool::new(false));
-            let sink = {
-                let (copies, replaced) = (Arc::clone(&copies), Arc::clone(&replaced));
-                let (second, root, base) =
-                    (parts[1].clone(), session.path().to_owned(), base.clone());
-                // Every report, so each reading sees the change.
-                OpenProgressSink::every_report(move |sample| {
-                    if sample.phase != OpenPhase::Copying {
-                        return;
-                    }
-                    let mut copies = copies.lock().unwrap();
-                    let first = copies.is_empty();
-                    let known: BTreeSet<PathBuf> = copies.iter().cloned().collect();
-                    let found: Vec<PathBuf> = fs::read_dir(&root)
+        let scratch = Scratch::new();
+        // A name of its own, to find the open's copy among the session's.
+        let base = format!("Copied-{}-{replacement:?}.rar", std::process::id());
+        let parts = three_parts(&scratch, &base);
+        let session = process_session().unwrap();
+        let copy: Arc<Mutex<Option<PathBuf>>> = Arc::default();
+        let replaced = Arc::new(AtomicBool::new(false));
+        let sink = {
+            let (copy, replaced) = (Arc::clone(&copy), Arc::clone(&replaced));
+            let (second, root, base) = (parts[1].clone(), session.path().to_owned(), base.clone());
+            OpenProgressSink::new(move |sample| {
+                if sample.phase != OpenPhase::Copying {
+                    return;
+                }
+                let mut copy = copy.lock().unwrap();
+                if copy.is_none() {
+                    *copy = fs::read_dir(&root)
                         .unwrap()
                         .filter_map(|folder| Some(folder.ok()?.path().join(&base)))
-                        .filter(|file| file.exists() && !known.contains(file))
-                        .collect();
-                    copies.extend(found);
-                    if (first || every_reading) && !copies.is_empty() {
-                        replaced.store(replacement.apply(&second), Ordering::SeqCst);
-                    }
-                })
-            };
-            let opened = builtin_registry().open_with_progress(
-                &parts[0],
-                &FilenamePolicy::default(),
-                &ArchiveLimits::user_started(),
-                &CancellationToken::new(),
-                None,
-                &sink,
-            );
-            let copies = copies.lock().unwrap().clone();
-            assert!(!copies.is_empty(), "{replacement:?}: the open made a copy");
-            if !replaced.load(Ordering::SeqCst) {
-                // Windows kept the part as it was.
-                assert!(opened.is_ok(), "{replacement:?}");
-                continue;
-            }
-            if every_reading {
-                assert_eq!(
-                    opened.map(|snapshot| snapshot.entries.len()).unwrap_err(),
-                    ArchiveError::SourceChanged,
-                    "{replacement:?}"
-                );
-                for copy in &copies {
-                    assert!(!copy.exists(), "{replacement:?}: {}", copy.display());
+                        .find(|file| file.exists());
+                    replaced.store(replacement.apply(&second), Ordering::SeqCst);
                 }
-            } else {
-                // The second reading copied the parts as they are now.
-                let snapshot = opened.unwrap();
-                assert_eq!(snapshot.entries.len(), 1, "{replacement:?}");
-                assert!(
-                    !copies[0].exists(),
-                    "{replacement:?}: {}",
-                    copies[0].display()
-                );
-            }
+            })
+        };
+        let opened = builtin_registry().open_with_progress(
+            &parts[0],
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &CancellationToken::new(),
+            None,
+            &sink,
+        );
+        let copy = copy.lock().unwrap().clone().expect("the open made a copy");
+        if replaced.load(Ordering::SeqCst) {
+            assert_eq!(
+                opened.map(|snapshot| snapshot.entries.len()).unwrap_err(),
+                ArchiveError::SourceChanged,
+                "{replacement:?}"
+            );
+            assert!(!copy.exists(), "{replacement:?}: {}", copy.display());
+        } else {
+            assert!(opened.is_ok(), "{replacement:?}");
         }
     }
 }

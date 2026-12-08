@@ -962,73 +962,181 @@ fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
 }
 
 /// Move the change time of the file at `path` without touching its bytes,
-/// as Launch Services does when it records that it opened the file.
-#[cfg(unix)]
+/// length or modification time, as Launch Services does when it records
+/// that it opened the file. Setting a file's mode moves its ctime on Unix;
+/// on Windows, setting its read-only attribute and clearing it again moves
+/// its ChangeTime and not its LastWriteTime.
 fn touch_status(path: &Path) {
     // The change time has the clock's resolution: leave it time to move.
     std::thread::sleep(Duration::from_millis(20));
     let permissions = fs::metadata(path).unwrap().permissions();
+    #[cfg(windows)]
+    {
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(path, read_only).unwrap();
+    }
     fs::set_permissions(path, permissions).unwrap();
+}
+
+/// Count each open of a file named `name` on this thread, and run
+/// `change` on the `nth` one (from 1), until the guard is dropped.
+fn on_open_of(
+    name: &'static str,
+    nth: usize,
+    change: impl Fn(&Path) + 'static,
+) -> (Arc<AtomicUsize>, super::nested::OpenStepGuard) {
+    let opens = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&opens);
+    let guard = super::nested::on_open_step_for_tests(move |step| {
+        if let super::nested::OpenStep::Opened(path) = step
+            && path.file_name() == Some(std::ffi::OsStr::new(name))
+            && seen.fetch_add(1, Ordering::SeqCst) + 1 == nth
+        {
+            change(path);
+        }
+    });
+    (opens, guard)
+}
+
+fn open_plainly(path: &Path, cancel: &CancellationToken) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_archive(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        cancel,
+    )
 }
 
 /// macOS stamps a file it hands to an application with the date it was
 /// last opened, an extended attribute, which moves the change time while
 /// ArcForge may already be reading the file. The open starts again from
-/// the file as it is then.
-#[cfg(unix)]
+/// the file as it is then, and the snapshot holds the file's stamp after
+/// the change.
 #[test]
 fn a_file_whose_status_changes_while_it_opens_is_read_again() {
     let folder = Folder::new();
     let path = folder.write("opened.zip", &zip(&[("a.txt", b"first")]));
-    let attempts = Arc::new(AtomicUsize::new(0));
-    let seen = Arc::clone(&attempts);
-    super::nested::after_selected_open_for_tests(Some(Box::new(move |opened: &Path| {
-        if seen.fetch_add(1, Ordering::SeqCst) == 0 {
-            touch_status(opened);
-        }
-    })));
-    let opened = open_archive(
-        &path,
-        &FilenamePolicy::default(),
-        &ArchiveLimits::default(),
-        &CancellationToken::new(),
-    );
-    super::nested::after_selected_open_for_tests(None);
+    let (opens, guard) = on_open_of("opened.zip", 1, touch_status);
+    let opened = open_plainly(&path, &CancellationToken::new());
+    drop(guard);
     let snapshot = opened.unwrap();
-    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
     assert_eq!(snapshot.entries.len(), 1);
-    // The snapshot is the file as it is now.
-    let current = crate::archive::revalidate_archive(
-        &snapshot,
-        &ArchiveLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    assert_eq!(current.metadata_revision, snapshot.metadata_revision);
+    assert_eq!(
+        snapshot
+            .session
+            .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+        Ok(())
+    );
 }
 
-/// A file that changes on every reading is not opened: the last attempt
-/// fails as a single one would.
-#[cfg(unix)]
+/// A file whose status changes on every reading is not opened: the last
+/// attempt fails as a single one would.
 #[test]
-fn a_file_that_keeps_changing_while_it_opens_fails_with_source_changed() {
+fn a_file_whose_status_keeps_changing_while_it_opens_fails_with_source_changed() {
     let folder = Folder::new();
     let path = folder.write("changing.zip", &zip(&[("a.txt", b"first")]));
-    let attempts = Arc::new(AtomicUsize::new(0));
-    let seen = Arc::clone(&attempts);
-    super::nested::after_selected_open_for_tests(Some(Box::new(move |opened: &Path| {
-        seen.fetch_add(1, Ordering::SeqCst);
-        touch_status(opened);
-    })));
-    let opened = open_archive(
-        &path,
-        &FilenamePolicy::default(),
-        &ArchiveLimits::default(),
-        &CancellationToken::new(),
-    );
-    super::nested::after_selected_open_for_tests(None);
+    let opens = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&opens);
+    let guard = super::nested::on_open_step_for_tests(move |step| {
+        if let super::nested::OpenStep::Opened(opened) = step {
+            seen.fetch_add(1, Ordering::SeqCst);
+            touch_status(opened);
+        }
+    });
+    let opened = open_plainly(&path, &CancellationToken::new());
+    drop(guard);
     assert_eq!(opened.unwrap_err(), ArchiveError::SourceChanged);
-    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+    assert_eq!(opens.load(Ordering::SeqCst), 3);
+}
+
+/// A file whose bytes, length, modification time or identity change while
+/// it opens fails at once with `SourceChanged`, as it did before the open
+/// read again on a change of status: the same bytes written in place, a
+/// longer file, and a copy with the old modification time renamed over it.
+/// Windows may refuse to write a file, or to rename over it, while another
+/// handle reads it, so this runs on Unix.
+#[cfg(unix)]
+#[test]
+fn a_file_rewritten_or_replaced_while_it_opens_fails_at_once() {
+    let bytes = zip(&[("a.txt", b"first")]);
+    let rewrite = {
+        let bytes = bytes.clone();
+        move |path: &Path| {
+            std::thread::sleep(Duration::from_millis(20));
+            fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .write_all(&bytes)
+                .unwrap();
+        }
+    };
+    let lengthen = |path: &Path| {
+        let modified = fs::metadata(path).unwrap().modified().unwrap();
+        let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+        file.write_all(b"more").unwrap();
+        file.set_modified(modified).unwrap();
+    };
+    let replace = |path: &Path| {
+        let copy = path.with_extension("copy");
+        fs::copy(path, &copy).unwrap();
+        let modified = fs::metadata(path).unwrap().modified().unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&copy)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        fs::rename(&copy, path).unwrap();
+    };
+    let changes: [(&str, Box<dyn Fn(&Path)>); 3] = [
+        ("rewritten", Box::new(rewrite)),
+        ("lengthened", Box::new(lengthen)),
+        ("replaced", Box::new(replace)),
+    ];
+    for (how, change) in changes {
+        let folder = Folder::new();
+        let path = folder.write("changed.zip", &bytes);
+        let (opens, guard) = on_open_of("changed.zip", 1, change);
+        let opened = open_plainly(&path, &CancellationToken::new());
+        drop(guard);
+        assert_eq!(
+            opened.map(|snapshot| snapshot.entries.len()),
+            Err(ArchiveError::SourceChanged),
+            "{how}"
+        );
+        assert_eq!(opens.load(Ordering::SeqCst), 1, "{how}");
+    }
+}
+
+/// Cancel, when it comes while an attempt fails on a change of status, is
+/// honored before the file is read again.
+#[test]
+fn a_cancel_between_attempts_stops_the_open_at_once() {
+    let folder = Folder::new();
+    let path = folder.write("cancelled.zip", &zip(&[("a.txt", b"first")]));
+    let cancel = CancellationToken::new();
+    let opens = Arc::new(AtomicUsize::new(0));
+    let guard = {
+        let (seen, cancel) = (Arc::clone(&opens), cancel.clone());
+        super::nested::on_open_step_for_tests(move |step| match step {
+            super::nested::OpenStep::Opened(opened) => {
+                if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                    touch_status(opened);
+                }
+            }
+            super::nested::OpenStep::Changed => cancel.cancel(),
+        })
+    };
+    let opened = open_plainly(&path, &cancel);
+    drop(guard);
+    assert_eq!(
+        opened.map(|snapshot| snapshot.entries.len()),
+        Err(ArchiveError::Cancelled)
+    );
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
 }
 
 // Spools.
