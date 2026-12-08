@@ -13,7 +13,7 @@ import zlib
 
 import pyatspi
 
-from check_wayland_archive_go import find, snapshot
+from check_wayland_archive_go import editor_values, find, snapshot
 from check_wayland_archive_close import Observation, active_helper, click, keys
 from check_wayland_window_captions import wait, window_state
 
@@ -102,11 +102,16 @@ def run(options):
         close_prompt = ("save the changes", "don't save", "cancel")
         guard_prompt = ("save these archive changes", "cancel")
 
+        def archive_tree():
+            return next((application for application in desktop if find(application, KEEP, "table row")), None)
+
         def table_row(name):
-            for application in desktop:
-                if find(application, KEEP, "table row"):
-                    return find(application, name, "table row")
-            return None
+            tree = archive_tree()
+            return find(tree, name, "table row") if tree else None
+
+        def focused_editor_has(value):
+            tree = archive_tree()
+            return tree and value in list(editor_values(tree, focused_only=True))
 
         def workspace_focus():
             return any(fixture.name in title and state["keyboard_focus"]
@@ -122,8 +127,13 @@ def run(options):
             wait("the focused archive", workspace_focus)
             keys("Down")
             wait("the selected Guide.txt row", lambda: table_row(original_name).getState().contains(pyatspi.STATE_SELECTED))
-            keys("F2", "ctrl+a")
-            subprocess.run(["xdotool", "type", "--clearmodifiers", NEW], check=True, timeout=5)
+            report["last_stage"] = "focus the inline rename editor"
+            keys("F2")
+            wait("the focused Guide.txt filename editor", lambda: focused_editor_has(original_name))
+            keys("ctrl+a")
+            subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "25", NEW], check=True, timeout=5)
+            report["last_stage"] = "confirm the typed name in the inline editor"
+            wait("the entered filename in the focused editor", lambda: focused_editor_has(NEW))
             keys("Return")
             wait("the staged renamed row", lambda: table_row(NEW) and not table_row(original_name))
             capture("01-staged-rename")
@@ -161,6 +171,10 @@ def run(options):
             report["retained_payloads_crc_and_comment_verified"] = True
             report["renamed_entry_unicode_path_removed_from_both_headers"] = True
             report["status"] = "passed"
+        except Exception as error:
+            report["reason"] = str(error)
+            snapshot(output / "failure.png")
+            raise
         finally:
             if report["status"] == "passed":
                 report.pop("last_text", None)
