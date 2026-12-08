@@ -961,50 +961,100 @@ fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
     assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
 }
 
-/// A change of a file's status alone is taken as part of the open that
-/// read the file only once that open has returned, and only within the
-/// grace after it: Launch Services' record of the open lands within
-/// milliseconds. While the open runs, or later, it is a change of the
-/// file, and so is any change of the length.
+/// Launch Services' record of an open is the only change of status taken
+/// as no change of the file: a last-used date written since the stamp,
+/// near the open and near the new change time, with the length and
+/// modification time unchanged. A change of permissions is a change on
+/// every system.
 #[test]
-fn a_status_change_is_part_of_the_open_only_within_its_grace() {
-    use crate::archive::provider::{SourceStamp, StatusGrace};
+fn only_launch_services_record_of_the_open_is_no_change_of_the_file() {
+    use crate::archive::provider::{SourceStamp, launch_services_opened, now_nanos};
     let folder = Folder::new();
-    let path = folder.write("status.bin", b"AAAA");
+    // Stamp a new file in an open that started now, run `change`, and say
+    // whether the new stamp is the record of that open.
+    let case = |name: &str, change: &dyn Fn(&Path)| {
+        let path = folder.write(name, b"AAAA");
+        let file = open_regular(&path).unwrap();
+        let opened = now_nanos();
+        let kept = SourceStamp::of(&file).unwrap();
+        change(&path);
+        let current = SourceStamp::of(&file).unwrap();
+        assert_ne!(current, kept, "{name}");
+        launch_services_opened(&file, opened, &kept, &current)
+    };
+    assert!(!case("permissions.bin", &touch_status));
+    assert_eq!(case("recorded.bin", &record_open), RECORDS_OPENS);
+    // A record that came before the stamp is not one of a later change.
+    let path = folder.write("earlier record.bin", b"AAAA");
+    record_open(&path);
     let file = open_regular(&path).unwrap();
     let kept = SourceStamp::of(&file).unwrap();
     touch_status(&path);
-    let moved = SourceStamp::of(&file).unwrap();
-    assert_ne!(moved, kept);
-    let running = StatusGrace::default();
-    assert!(!running.admits(&kept, &moved));
-    let returned = StatusGrace::default();
-    returned.settle();
-    assert!(returned.admits(&kept, &moved));
-    let long_ago = StatusGrace::default();
-    long_ago.settle_at(std::time::SystemTime::now() - Duration::from_secs(60));
-    assert!(!long_ago.admits(&kept, &moved));
-    fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .unwrap()
-        .write_all(b"B")
-        .unwrap();
-    assert!(!returned.admits(&kept, &SourceStamp::of(&file).unwrap()));
+    let current = SourceStamp::of(&file).unwrap();
+    assert!(!launch_services_opened(&file, now_nanos(), &kept, &current));
+    #[cfg(target_os = "macos")]
+    {
+        use std::time::SystemTime;
+        let attribute = |path: &Path| {
+            std::thread::sleep(Duration::from_millis(20));
+            rustix::fs::lsetxattr(
+                path,
+                "com.example.arcforge-test",
+                b"mark",
+                rustix::fs::XattrFlags::empty(),
+            )
+            .unwrap();
+        };
+        assert!(!case("another attribute.bin", &attribute));
+        let old = |path: &Path| record_open_at(path, SystemTime::now() - Duration::from_secs(60));
+        assert!(!case("old date.bin", &old));
+        // Recorded, then the file grew.
+        assert!(!case("longer.bin", &|path| {
+            record_open(path);
+            fs::OpenOptions::new()
+                .append(true)
+                .open(path)
+                .unwrap()
+                .write_all(b"B")
+                .unwrap();
+        }));
+        // A date new for the stamp but long before the new change time.
+        let path = folder.write("late write.bin", b"AAAA");
+        let file = open_regular(&path).unwrap();
+        let ten_seconds = 10_000_000_000;
+        let kept = SourceStamp::of(&file).unwrap().changed_earlier(ten_seconds);
+        let opened = now_nanos().map(|now| now - ten_seconds);
+        record_open_at(&path, SystemTime::now() - Duration::from_secs(3));
+        let current = SourceStamp::of(&file).unwrap();
+        assert!(!launch_services_opened(&file, opened, &kept, &current));
+        // The same write, with a date near it, is a record of the open.
+        record_open(&path);
+        let current = SourceStamp::of(&file).unwrap();
+        assert!(launch_services_opened(&file, opened, &kept, &current));
+        // A date long before the open started.
+        let later = now_nanos().map(|now| now + ten_seconds);
+        assert!(!launch_services_opened(&file, later, &kept, &current));
+        // And no open at all.
+        assert!(!launch_services_opened(&file, None, &kept, &current));
+    }
 }
 
-/// A nested archive keeps working when the status of the file it is read
-/// from changes just after the open, as Launch Services' record of the
-/// open does, and still notices that file being replaced.
+/// A nested archive keeps working when Launch Services records the open
+/// on the file it is read from just after the open, and still notices
+/// that file being replaced. Elsewhere a change of status is a change.
 #[test]
-fn a_status_change_just_after_the_open_keeps_nested_snapshots() {
+fn launch_services_record_just_after_the_open_keeps_nested_snapshots() {
     let folder = Folder::new();
     let inner = zip(&[("deep.txt", b"deep")]);
     let path = folder.write("outer.zip", &zip(&[("inner.zip", &inner)]));
     let budget = budget();
     let parent = open(&path, &budget, None).unwrap();
     let child = nested(&parent, 0, &budget, None).unwrap();
-    touch_status(&path);
+    record_open(&path);
+    if !RECORDS_OPENS {
+        assert_eq!(child.check_backing(), Err(ArchiveError::SourceChanged));
+        return;
+    }
     child.check_backing().unwrap();
     assert_eq!(read_entry(&child, 0).unwrap(), b"deep");
     assert_eq!(read_entry(&parent, 0).unwrap(), inner);
@@ -1049,11 +1099,12 @@ fn open_plainly(path: &Path, cancel: &CancellationToken) -> Result<ArchiveSnapsh
 /// ArcForge may already be reading the file. The open starts again from
 /// the file as it is then, and the snapshot holds the file's stamp after
 /// the change.
+#[cfg(target_os = "macos")]
 #[test]
-fn a_file_whose_status_changes_while_it_opens_is_read_again() {
+fn a_file_launch_services_records_while_it_opens_is_read_again() {
     let folder = Folder::new();
     let path = folder.write("opened.zip", &zip(&[("a.txt", b"first")]));
-    let (opens, guard) = on_open_of("opened.zip", 1, touch_status);
+    let (opens, guard) = on_open_of("opened.zip", 1, record_open);
     let opened = open_plainly(&path, &CancellationToken::new());
     drop(guard);
     let snapshot = opened.unwrap();
@@ -1067,10 +1118,30 @@ fn a_file_whose_status_changes_while_it_opens_is_read_again() {
     );
 }
 
-/// A file whose status changes on every reading is not opened: the last
-/// attempt fails as a single one would.
+/// A change of status while a file opens that is not Launch Services'
+/// record of the open, such as of its permissions, fails the open at once,
+/// as a change.
 #[test]
-fn a_file_whose_status_keeps_changing_while_it_opens_fails_with_source_changed() {
+fn a_status_change_while_a_file_opens_fails_at_once() {
+    let folder = Folder::new();
+    let path = folder.write("chmod.zip", &zip(&[("a.txt", b"first")]));
+    let (opens, guard) = on_open_of("chmod.zip", 1, touch_status);
+    let opened = open_plainly(&path, &CancellationToken::new());
+    drop(guard);
+    let error = opened.map(|snapshot| snapshot.entries.len()).unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        crate::archive::diagnose_open(&path, &error).failure,
+        crate::archive::OpenFailure::Changed
+    );
+}
+
+/// A file Launch Services records on every reading is not opened: the
+/// last attempt fails as a single one would.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_recorded_on_every_reading_fails_with_source_changed() {
     let folder = Folder::new();
     let path = folder.write("changing.zip", &zip(&[("a.txt", b"first")]));
     let opens = Arc::new(AtomicUsize::new(0));
@@ -1078,7 +1149,7 @@ fn a_file_whose_status_keeps_changing_while_it_opens_fails_with_source_changed()
     let guard = super::nested::on_open_step_for_tests(move |step| {
         if let super::nested::OpenStep::Opened(opened) = step {
             seen.fetch_add(1, Ordering::SeqCst);
-            touch_status(opened);
+            record_open(opened);
         }
     });
     let opened = open_plainly(&path, &CancellationToken::new());
@@ -1153,8 +1224,9 @@ fn a_file_rewritten_or_replaced_while_it_opens_fails_at_once() {
     }
 }
 
-/// Cancel, when it comes while an attempt fails on a change of status, is
-/// honored before the file is read again.
+/// Cancel, when it comes while an attempt fails on Launch Services' record
+/// of the open, is honored before the file is read again.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_cancel_between_attempts_stops_the_open_at_once() {
     let folder = Folder::new();
@@ -1166,7 +1238,7 @@ fn a_cancel_between_attempts_stops_the_open_at_once() {
         super::nested::on_open_step_for_tests(move |step| match step {
             super::nested::OpenStep::Opened(opened) => {
                 if seen.fetch_add(1, Ordering::SeqCst) == 0 {
-                    touch_status(opened);
+                    record_open(opened);
                 }
             }
             super::nested::OpenStep::Changed => cancel.cancel(),

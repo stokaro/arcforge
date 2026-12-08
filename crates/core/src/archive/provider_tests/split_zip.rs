@@ -9,10 +9,11 @@
 //! as one, and neither ZIP64 nor concatenation is taken for one.
 
 use std::io::Read as _;
+#[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
-use crate::archive::source::touch_status;
+use crate::archive::source::{RECORDS_OPENS, record_open};
 
 fn diagnose(path: &Path) -> OpenFailure {
     let error = open_with_limits(path, &ArchiveLimits::default()).expect_err("does not open");
@@ -597,6 +598,7 @@ fn a_file_replaced_during_the_open_or_a_read_fails_with_source_changed() {
 }
 
 /// What the opens on a thread did while an [`on_opens`] guard was held.
+#[cfg(target_os = "macos")]
 #[derive(Default)]
 struct Opens {
     /// Files opened before an attempt failed on a change, and after.
@@ -607,6 +609,7 @@ struct Opens {
 
 /// Count the files the opens on this thread open, and run `change` on the
 /// first open of a file named `name`, until the guard is dropped.
+#[cfg(target_os = "macos")]
 fn on_opens(
     name: &'static str,
     change: impl Fn(&Path) + 'static,
@@ -635,12 +638,12 @@ fn on_opens(
 }
 
 /// Launch Services stamps each file it hands to an application, which
-/// moves its change time. A set whose other file has only its status
-/// changed while the open reads it is read again, every file of it, and
-/// opens. A directory the first reading wrote to a private file is
-/// removed.
+/// moves its change time. A set whose other file Launch Services records
+/// while the open reads it is read again, every file of it, and opens. A
+/// directory the first reading wrote to a private file is removed.
+#[cfg(target_os = "macos")]
 #[test]
-fn a_status_change_on_another_file_of_the_set_reads_the_set_again() {
+fn launch_services_record_on_another_file_of_the_set_reads_the_set_again() {
     let folder = sets();
     // Names of their own, so the directory's private file is this test's.
     for part in FIELD.parts {
@@ -663,7 +666,7 @@ fn a_status_change_on_another_file_of_the_set_reads_the_set_again() {
         let once = plain.before.load(Ordering::SeqCst);
         assert!(once >= FIELD.parts.len(), "{once}");
 
-        let (opens, guard) = on_opens("Restamped.zip", touch_status);
+        let (opens, guard) = on_opens("Restamped.zip", record_open);
         let opened = open_with_limits(&selected, &ArchiveLimits::default());
         drop(guard);
         let snapshot = opened.unwrap_or_else(|error| panic!("{in_file}: {error:?}"));
@@ -687,21 +690,24 @@ fn a_status_change_on_another_file_of_the_set_reads_the_set_again() {
 }
 
 /// Launch Services' record of the open can land just after the open
-/// returns. A set whose selected file and another file had only their
-/// status changed then still lists, tests and checks its directory.
+/// returns. A set whose selected file and another file it recorded then
+/// still lists, tests and checks its directory. Elsewhere a change of
+/// status is a change.
 #[test]
-fn a_status_change_just_after_a_set_opens_keeps_its_snapshot() {
+fn launch_services_record_just_after_a_set_opens_keeps_its_snapshot() {
     let folder = sets();
     let selected = folder.directory.join("Field.z01");
     let snapshot = open_with_limits(&selected, &ArchiveLimits::default()).unwrap();
-    touch_status(&selected);
-    touch_status(&folder.directory.join("Field.zip"));
-    assert_eq!(
-        snapshot
-            .session
-            .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
-        Ok(())
-    );
+    record_open(&selected);
+    record_open(&folder.directory.join("Field.zip"));
+    let verified = snapshot
+        .session
+        .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new());
+    if !RECORDS_OPENS {
+        assert_eq!(verified, Err(ArchiveError::SourceChanged));
+        return;
+    }
+    assert_eq!(verified, Ok(()));
     let report = test_all(&snapshot).unwrap();
     assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
     assert_eq!(report.damaged, 0, "{report:?}");
@@ -713,6 +719,7 @@ fn a_status_change_just_after_a_set_opens_keeps_its_snapshot() {
 /// fits the metadata limit that a single open fits. Two directories and
 /// the entries' metadata of the Field set pass 5,322 bytes; one of each
 /// does not.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_set_read_again_charges_its_directory_once() {
     let folder = sets();
@@ -735,7 +742,7 @@ fn a_set_read_again_charges_its_directory_once() {
         },
         &cancel,
     );
-    let (opens, guard) = on_opens("Field.zip", touch_status);
+    let (opens, guard) = on_opens("Field.zip", record_open);
     let opened = open(&limited);
     drop(guard);
     assert_eq!(opens.changes.load(Ordering::SeqCst), 1);

@@ -1347,18 +1347,19 @@ fn changed_central_metadata_with_restored_timestamp_invalidates_the_snapshot() {
 
 /// macOS records in an extended attribute that Launch Services handed a
 /// file to ArcForge, and on the macOS 15 runners that write landed up to
-/// 13 ms after the open had returned. The snapshot takes that change of
-/// status alone, with the directory reading the same: preview, test,
-/// extraction and a save still work.
+/// 13 ms after the open had returned. The snapshot takes that record, with
+/// the directory reading the same: preview, test, extraction and a save
+/// still work.
+#[cfg(target_os = "macos")]
 #[test]
-fn a_status_change_just_after_the_open_keeps_the_snapshot() {
+fn launch_services_record_just_after_the_open_keeps_the_snapshot() {
     let fixture = zip_fixture(
         &[EntryFixture::stored(b"notes.txt", b"calm water")],
         b"note",
     );
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
-    source::touch_status(&file.path);
+    source::record_open(&file.path);
     assert_eq!(preview(&snapshot, 0).bytes, b"calm water");
     let cancel = CancellationToken::new();
     snapshot
@@ -1374,7 +1375,7 @@ fn a_status_change_just_after_the_open_keeps_the_snapshot() {
         &mut |_| {},
     )
     .unwrap();
-    source::touch_status(&file.path);
+    source::record_open(&file.path);
     let mut stream = begin_stream(&snapshot, &StreamLimits::default(), &cancel).unwrap();
     let mut sink = CountingSink::default();
     stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap();
@@ -1383,9 +1384,51 @@ fn a_status_change_just_after_the_open_keeps_the_snapshot() {
     assert_eq!(preview(&saved.snapshot, 0).bytes, b"calm water");
 }
 
+/// A change of status just after the open that is not Launch Services'
+/// record of it is a change of the file: of the permissions on every
+/// system, and on macOS of another attribute, or a last-used date older
+/// than the open.
+#[test]
+fn a_status_change_just_after_the_open_without_a_record_of_it_is_a_change() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    type Change = fn(&Path);
+    let changes: Vec<(&str, Change)> = vec![
+        ("permissions", source::touch_status),
+        #[cfg(target_os = "macos")]
+        ("another attribute", |path| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            rustix::fs::lsetxattr(
+                path,
+                "com.example.arcforge-test",
+                b"mark",
+                rustix::fs::XattrFlags::empty(),
+            )
+            .unwrap();
+        }),
+        #[cfg(target_os = "macos")]
+        ("old date", |path| {
+            let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+            source::record_open_at(path, old);
+        }),
+    ];
+    for (how, change) in changes {
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        change(&file.path);
+        assert_eq!(
+            snapshot
+                .session
+                .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+            Err(ArchiveError::SourceChanged),
+            "{how}"
+        );
+    }
+}
+
 /// A payload rewritten in place just after the open, with the length and
-/// modification time put back, is not taken for a change of status alone
-/// without notice: the entry's CRC finds it.
+/// modification time put back, and Launch Services' record of the open
+/// written over it, is not taken without notice: the entry's CRC finds it.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_payload_rewritten_with_its_old_time_just_after_the_open_fails_its_crc() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
@@ -1404,6 +1447,7 @@ fn a_payload_rewritten_with_its_old_time_just_after_the_open_fails_its_crc() {
         .set_times(FileTimes::new().set_modified(modified))
         .unwrap();
     drop(writer);
+    source::record_open(&file.path);
     let error = preview_entry(
         &snapshot,
         0,

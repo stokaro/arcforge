@@ -53,8 +53,8 @@ impl HostFile {
     }
 
     /// The length and times the file has had since it was opened: its
-    /// change time moves with a change of status once the open has
-    /// returned ([`KeptStamp`]).
+    /// change time moves with Launch Services' record of the open
+    /// ([`KeptStamp`]).
     pub(in crate::archive) fn stamp(&self) -> SourceStamp {
         self.stamp.get()
     }
@@ -167,7 +167,7 @@ impl Parts {
             path: host.path().to_owned(),
             origin,
             key,
-            stamp: KeptStamp::new(host.stamp()),
+            stamp: host.stamp.duplicate(),
             length: host.len(),
             slot: Mutex::new(Some(host)),
         });
@@ -399,7 +399,7 @@ impl PartFile {
                 Arc::clone(resolved.host())
             }
         };
-        if !self.stamp.admits(&host.stamp()) {
+        if !self.stamp.admits(&host.file, &host.stamp()) {
             return Err(ArchiveError::SourceChanged);
         }
         Ok(host)

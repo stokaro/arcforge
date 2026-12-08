@@ -48,9 +48,9 @@ pub use nested::{
     LayerEntry, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo, SourceLocation,
     open_nested,
 };
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(in crate::archive) use nested::{OpenStep, OpenStepGuard, on_open_step_for_tests};
-pub(in crate::archive) use nested::{open_detected, open_host, watch_status_grace};
+pub(in crate::archive) use nested::{open_detected, open_host, watch_opened_at};
 pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{
@@ -388,7 +388,7 @@ impl HostFile {
             open_for_reading(&self.path, self.follow).map_err(|_| ArchiveError::SourceChanged)?;
         if !file.metadata()?.is_file()
             || Handle::from_file(file.try_clone()?)? != self.handle
-            || !self.stamp.admits(&SourceStamp::of(&file)?)
+            || !self.stamp.admits(&file, &SourceStamp::of(&file)?)
         {
             return Err(ArchiveError::SourceChanged);
         }
@@ -459,7 +459,7 @@ impl ReadSource for HostFile {
 
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
         let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
-        if !self.stamp.admits(&current) {
+        if !self.stamp.admits(&self.file, &current) {
             return Err(ArchiveError::SourceChanged);
         }
         // The path must still name the same, unchanged file.
@@ -1281,10 +1281,10 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Move the change time of the file at `path` without touching its bytes,
-/// length or modification time, as Launch Services does when it records
-/// that it opened the file. Setting a file's mode moves its ctime on Unix;
-/// on Windows, setting its read-only attribute and clearing it again moves
-/// its ChangeTime and not its LastWriteTime.
+/// length or modification time, as a change of its permissions does.
+/// Setting a file's mode moves its ctime on Unix; on Windows, setting its
+/// read-only attribute and clearing it again moves its ChangeTime and not
+/// its LastWriteTime.
 #[cfg(test)]
 pub(in crate::archive) fn touch_status(path: &Path) {
     // The change time has the clock's resolution: leave it time to move.
@@ -1297,4 +1297,43 @@ pub(in crate::archive) fn touch_status(path: &Path) {
         std::fs::set_permissions(path, read_only).unwrap();
     }
     std::fs::set_permissions(path, permissions).unwrap();
+}
+
+/// Whether this system has Launch Services' record of an open, which
+/// ArcForge takes as no change of the file.
+#[cfg(test)]
+pub(in crate::archive) const RECORDS_OPENS: bool = cfg!(target_os = "macos");
+
+/// Do to the file at `path` what Launch Services does when it hands the
+/// file to an application: on macOS, write the date it did so, now, to the
+/// file's last-used date attribute, which moves the file's change time.
+/// Other systems have no such record, and a test there moves the change
+/// time alone with [`touch_status`], which is a change of the file.
+#[cfg(test)]
+pub(in crate::archive) fn record_open(path: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        // The date must be later than the change time the file had.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        record_open_at(path, std::time::SystemTime::now());
+    }
+    #[cfg(not(target_os = "macos"))]
+    touch_status(path);
+}
+
+/// Write `date` to the last-used date attribute of the file at `path`, as
+/// Launch Services does: a `struct timespec` in the machine's byte order.
+#[cfg(all(test, target_os = "macos"))]
+pub(in crate::archive) fn record_open_at(path: &Path, date: std::time::SystemTime) {
+    let since = date.duration_since(std::time::UNIX_EPOCH).unwrap();
+    let seconds = i64::try_from(since.as_secs()).unwrap();
+    let mut value = seconds.to_ne_bytes().to_vec();
+    value.extend_from_slice(&i64::from(since.subsec_nanos()).to_ne_bytes());
+    rustix::fs::lsetxattr(
+        path,
+        "com.apple.lastuseddate#PS",
+        &value,
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
 }

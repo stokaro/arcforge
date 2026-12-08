@@ -36,7 +36,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 
 use super::super::ArchiveError;
-use super::super::provider::{SourceStamp, StatusGrace};
+use super::super::provider::{OpenedAt, SourceStamp, launch_services_opened};
 use super::{HostFile, ReadSource, TraversalBudget};
 
 /// What a sidecar file is to the archive that needs it.
@@ -223,21 +223,24 @@ pub struct SidecarRequest<'a> {
 }
 
 /// A resolved file's identity and its length, modification and change
-/// times, to require that a later resolution finds it unchanged.
+/// times, to require that a later resolution finds it unchanged, and when
+/// the open that resolved it started, once it has returned.
 #[derive(Clone, Debug)]
 pub struct SidecarSeal {
     key: FileKey,
     stamp: SourceStamp,
-    grace: StatusGrace,
+    opened: OpenedAt,
 }
 
 impl SidecarSeal {
-    /// Whether `found` is the sealed file unchanged: the same identity and
-    /// stamp, or a stamp whose change time alone moved within the grace of
-    /// the open that resolved it, as a change of the file's status moves it.
-    fn admits(&self, found: &Self) -> bool {
+    /// Whether `found`, the seal of the open `file`, is this file
+    /// unchanged: the same identity and stamp, or a stamp that differs only
+    /// by Launch Services' record of the open that sealed it
+    /// ([`launch_services_opened`]).
+    fn admits(&self, found: &Self, file: &std::fs::File) -> bool {
         self.key == found.key
-            && (self.stamp == found.stamp || self.grace.admits(&self.stamp, &found.stamp))
+            && (self.stamp == found.stamp
+                || launch_services_opened(file, self.opened.get(), &self.stamp, &found.stamp))
     }
 }
 
@@ -597,12 +600,12 @@ impl SidecarResolver {
         let seal = SidecarSeal {
             key,
             stamp: SourceStamp::of(&file)?,
-            grace: StatusGrace::watched(),
+            opened: OpenedAt::watched(),
         };
         if request
             .expect
             .as_ref()
-            .is_some_and(|expected| !expected.admits(&seal))
+            .is_some_and(|expected| !expected.admits(&seal, &file))
         {
             return Err(ArchiveError::SourceChanged);
         }
