@@ -284,6 +284,46 @@ public static class ArchiveMenuDesktop
         return result.ToString();
     }
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern IntPtr ILCreateFromPathW(string path);
+    [DllImport("shell32.dll")] static extern IntPtr ILFindLastID(IntPtr item);
+    [DllImport("shell32.dll")] static extern void ILFree(IntPtr item);
+    [DllImport("shell32.dll")]
+    static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint count, IntPtr[] children, uint flags);
+    [DllImport("ole32.dll")] static extern int CoInitializeEx(IntPtr reserved, uint apartment);
+    [DllImport("ole32.dll")] static extern void CoUninitialize();
+
+    public static int NativeRevealControl(string path, bool explicitChild)
+    {
+        int result = unchecked((int)0x80004005);
+        var worker = new Thread(() => {
+            int initialized = CoInitializeEx(IntPtr.Zero, 2);
+            if (initialized < 0) { result = initialized; return; }
+            var item = ILCreateFromPathW(path);
+            IntPtr parent = IntPtr.Zero;
+            try
+            {
+                if (item == IntPtr.Zero) return;
+                if (!explicitChild) result = SHOpenFolderAndSelectItems(item, 0, null, 0);
+                else
+                {
+                    parent = ILCreateFromPathW(System.IO.Path.GetDirectoryName(path));
+                    if (parent != IntPtr.Zero)
+                        result = SHOpenFolderAndSelectItems(parent, 1, new[] { ILFindLastID(item) }, 0);
+                }
+            }
+            finally
+            {
+                if (parent != IntPtr.Zero) ILFree(parent);
+                if (item != IntPtr.Zero) ILFree(item);
+                CoUninitialize();
+            }
+        });
+        worker.Start();
+        worker.Join();
+        return result;
+    }
+
     public static string[] ExplorerSelection(IntPtr window, string uniqueAncestor, string folder)
     {
         if (window == IntPtr.Zero) return null;
@@ -681,20 +721,43 @@ try {
     $null = Wait-For 'the restored file in the focused workspace' {
         [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and (Files-Row $newName)
     }
-    Invoke-FilesRowCommand $newName 'Show in File Explorer' '10-native-reveal-menu'
     $folder = [IO.Path]::GetDirectoryName($destination)
     $fixtureLabel = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($folder))
     $folderLabel = [IO.Path]::GetFileName($folder)
     $destinationStem = [IO.Path]::GetFileNameWithoutExtension($destination)
-    $explorer = Wait-For 'the exact restored archive selected in File Explorer' {
-        $active = [ArchiveMenuDesktop]::GetForegroundWindow()
-        $observed = @([ArchiveMenuDesktop]::ExplorerSelection($active, $fixtureLabel, $folderLabel))
-        if ($observed -contains "$destinationStem|True" -or $observed -contains "$newName|True") { $active }
+    $report.explorer_controls = [ordered]@{}
+    foreach ($method in @('app', 'native_full_path', 'native_explicit_child')) {
+        if ($method -eq 'app') {
+            Invoke-FilesRowCommand $newName 'Show in File Explorer' '10-native-reveal-menu'
+            $result = $null
+        } else {
+            $result = [ArchiveMenuDesktop]::NativeRevealControl($destination, $method -eq 'native_explicit_child')
+        }
+        $explorer = Wait-For 'the correct Explorer folder and archive list' {
+            $active = [ArchiveMenuDesktop]::GetForegroundWindow()
+            $items = @([ArchiveMenuDesktop]::ExplorerSelection($active, $fixtureLabel, $folderLabel))
+            if (($items -match '^Refreshed(\.zip)?\|').Count -eq 1 -and
+                ($items -match '^Renamed Archive(\.zip)?\|').Count -eq 1) { $active }
+        }
+        # The list can become accessible before Explorer processes selection.
+        $observed = @()
+        for ($i = 0; $i -lt 25; $i++) {
+            $observed = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
+            if ($observed -contains "$destinationStem|True" -or $observed -contains "$newName|True") { break }
+            Start-Sleep -Milliseconds 120
+        }
+        $selected = $observed -contains "$destinationStem|True" -or $observed -contains "$newName|True"
+        $report.explorer_controls[$method] = @{ selected = $selected; result = $result; items = $observed }
+        Capture-Window $explorer "11-file-explorer-$method"
+        [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
+        $null = Wait-For 'the preceding Explorer window to close' {
+            [ArchiveMenuDesktop]::GetForegroundWindow() -ne $explorer
+        }
     }
-    $report.steps.explorer_selected_the_exact_revealed_path = $true
-    $report.explorer_items = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
-    Capture-Window $explorer '11-file-explorer-selected-archive'
-    [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
+    $report.steps.explorer_selected_the_exact_revealed_path = $report.explorer_controls.app.selected
+    if (-not $report.steps.explorer_selected_the_exact_revealed_path) {
+        throw 'ArcForge opened the correct Explorer folder without selecting the archive; see the native controls.'
+    }
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message
