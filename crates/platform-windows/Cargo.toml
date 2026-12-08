@@ -22,8 +22,8 @@ windows-sys = { version = "0.61", features = ["Wdk_System_SystemServices", "Win3
 [dev-dependencies]
 arcforge-save-name.workspace = true
 
-# This is the only Win32 FFI boundary. The private windows module locally
-# permits the TaskDialogIndirect, password dialog, popup menu, menu
+# The private windows module is this crate's only Win32 FFI boundary. It
+# locally permits the TaskDialogIndirect, password dialog, popup menu, menu
 # appearance, Open with, Show in Explorer and Save dialog calls; portable
 # code denies it.
 [lints.rust]

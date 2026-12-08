@@ -9,6 +9,15 @@ use crate::Result;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// A DLL a bundle carries: its Cargo package, file name and the exports
+/// the package check requires.
+#[derive(Debug)]
+pub(crate) struct Library {
+    pub package: &'static str,
+    pub file: &'static str,
+    pub exports: &'static [&'static str],
+}
+
 #[derive(Debug)]
 pub(crate) struct Target {
     pub target: String,
@@ -36,6 +45,25 @@ impl Target {
     pub fn helpers(&self) -> &'static [&'static str] {
         if self.target.contains("linux") {
             &["arcforge-alert-gtk"]
+        } else {
+            &[]
+        }
+    }
+
+    /// Libraries installed next to the GUI: on Windows, the Explorer
+    /// preview handler (#97). The bundle carries it unregistered.
+    pub fn libraries(&self) -> &'static [Library] {
+        if self.target.contains("windows") {
+            &[Library {
+                package: "arcforge-preview-windows",
+                file: "arcforge_preview.dll",
+                exports: &[
+                    "DllCanUnloadNow",
+                    "DllGetClassObject",
+                    "DllRegisterServer",
+                    "DllUnregisterServer",
+                ],
+            }]
         } else {
             &[]
         }

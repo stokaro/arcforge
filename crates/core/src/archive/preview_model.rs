@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess,
-    EntryId, EntryKind, NameCandidate, NameResolution, NameState, escape_display,
+    EntryId, EntryKind, ModifiedTime, NameCandidate, NameResolution, NameState, escape_display,
 };
 
 /// IDs belong to one `PreviewIdentity`; filenames are never payload selectors.
@@ -112,6 +112,8 @@ pub struct PreviewRecord {
     pub original_size: Option<u64>,
     pub compressed_size: Option<u64>,
     pub modified: Option<String>,
+    /// The same time in a form a host can format in its own locale.
+    pub modified_time: ModifiedTime,
     pub encrypted: bool,
     pub compression_method: u16,
     pub payload: PreviewPayload,
@@ -612,6 +614,7 @@ impl<'a> Builder<'a> {
             original_size: entry.recorded_size(),
             compressed_size: entry.recorded_packed_size(),
             modified: entry.modified.clone(),
+            modified_time: entry.modified_time,
             encrypted: entry.encrypted,
             compression_method: entry.compression_method,
             payload: plan.payload,

@@ -127,6 +127,16 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         fs::create_dir_all(destination.parent().unwrap())?;
         fs::write(&destination, executable(&target.target, &destination))?;
     }
+    for library in target.libraries() {
+        fs::write(
+            staging.0.join(library.file),
+            crate::package::library_fixture(
+                target.target.starts_with("aarch64"),
+                library.exports,
+                true,
+            ),
+        )?;
+    }
     fs::write(
         staging.0.join("BUILD-INFO.json"),
         serde_json::to_vec(build)?,
