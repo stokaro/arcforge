@@ -54,7 +54,7 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/ArcForge.app/Contents/Info.plist")" = com.stokaro.arcforge
           cp "$app/BUILD-INFO.json" "$out/"
           sw_vers > "$out/os.txt"
-          swiftc scripts/probe_macos_baseline_632.swift -o "$RUNNER_TEMP/baseline-replay"
+          swiftc scripts/probe_macos_baseline_632.swift -o "$RUNNER_TEMP/baseline-replay-driver"
           if [[ "$EXPECTED_SCALE" == 2 ]]; then
             clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
             "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
@@ -73,7 +73,7 @@ jobs:
             "$RUNNER_TEMP/arcforge-window-helper" --fit-desktop > "$out/display.json"
           fi
           python3 scripts/generate_ui_fixture.py "$RUNNER_TEMP/workspace-demo.zip" --images
-          "$RUNNER_TEMP/baseline-replay" "$app/ArcForge.app/Contents/MacOS/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$out"
+          "$RUNNER_TEMP/baseline-replay-driver" "$app/ArcForge.app/Contents/MacOS/arcforge" "$RUNNER_TEMP/workspace-demo.zip" "$out"
           jq -e --arg sha "$PRODUCT_SOURCE" --arg appearance "$ARCFORGE_PROBE_APPEARANCE" --argjson scale "$EXPECTED_SCALE" '
             .status == "passed" and .source_commit == $sha and .appearance == $appearance and .backing_scale == $scale and
             .toolbar_layout_and_mode_persisted and .toolbar_defaults_persisted and .workspace_preference_persisted and
