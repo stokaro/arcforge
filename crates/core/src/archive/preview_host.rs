@@ -13,9 +13,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use super::preview_model::bounded_diagnostic;
 use super::{
-    ArchiveError, ArchiveLimits, ArchivePreviewModel, CancellationToken, FilenamePolicy,
-    HostStream, PreviewFailure, PreviewModelLimits, build_archive_preview, open_archive,
+    ArchiveLimits, ArchivePreviewModel, CancellationToken, FilenamePolicy, HostStream,
+    PreviewFailure, PreviewModelLimits, build_archive_preview, open_archive_for_preview,
     open_lent_archive,
 };
 
@@ -31,11 +32,31 @@ pub enum PreviewSource {
 }
 
 /// The limits of one preview: the short background budget of an open the
-/// user is not waiting on, and the model's own bounds.
-#[derive(Clone, Debug, Default)]
+/// user is not waiting on, the model's own bounds, and the largest private
+/// copy of a lent stream.
+#[derive(Clone, Debug)]
 pub struct PreviewLimits {
     pub archive: ArchiveLimits,
     pub model: PreviewModelLimits,
+    /// The most a private copy of a lent stream may hold, for a format
+    /// whose provider reads only files, such as 7z, RAR or TAR from
+    /// Explorer's `IStream`. 0 refuses those formats; a larger stream is
+    /// refused at this limit. ZIP is read in place and needs no copy.
+    pub lent_copy_bytes: u64,
+}
+
+/// The default copy limit of a lent stream: 256 MiB, the background
+/// budget's read limit.
+pub const LENT_COPY_BYTES: u64 = 256 * 1024 * 1024;
+
+impl Default for PreviewLimits {
+    fn default() -> Self {
+        Self {
+            archive: ArchiveLimits::default(),
+            model: PreviewModelLimits::default(),
+            lent_copy_bytes: LENT_COPY_BYTES,
+        }
+    }
 }
 
 /// What a request produced.
@@ -148,7 +169,9 @@ impl PreviewTicket {
 }
 
 /// Open `source` and build its model, for `ticket`. Run it on a worker
-/// thread. The source is dropped before this returns.
+/// thread. The source, and any private copy of it, is dropped before this
+/// returns. A path is never copied: a split's parts are not joined. A lent
+/// stream is read in place (ZIP) or copied within `lent_copy_bytes`.
 pub fn load_preview(
     source: PreviewSource,
     ticket: &PreviewTicket,
@@ -157,8 +180,16 @@ pub fn load_preview(
     let policy = FilenamePolicy::default();
     let cancel = ticket.cancellation();
     let opened = match source {
-        PreviewSource::Path(path) => open_archive(&path, &policy, &limits.archive, cancel),
-        PreviewSource::Lent(stream) => open_lent_archive(stream, &policy, &limits.archive, cancel),
+        PreviewSource::Path(path) => {
+            open_archive_for_preview(&path, &policy, &limits.archive, cancel)
+        }
+        PreviewSource::Lent(stream) => open_lent_archive(
+            stream,
+            &policy,
+            &limits.archive,
+            limits.lent_copy_bytes,
+            cancel,
+        ),
     };
     match opened {
         Ok(snapshot) => PreviewOutcome {
@@ -169,21 +200,7 @@ pub fn load_preview(
         Err(error) => PreviewOutcome {
             generation: ticket.generation(),
             model: ArchivePreviewModel::unavailable(PreviewFailure::from_archive_error(&error)),
-            diagnostic: Some(bounded(&error)),
+            diagnostic: Some(bounded_diagnostic(&error)),
         },
     }
-}
-
-/// `error`'s message, cut to at most 1024 UTF-8 bytes with an ellipsis.
-fn bounded(error: &ArchiveError) -> String {
-    const MAX: usize = 1024;
-    let message = error.to_string();
-    if message.len() <= MAX {
-        return message;
-    }
-    let mut end = MAX - '…'.len_utf8();
-    while !message.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}…", &message[..end])
 }

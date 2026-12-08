@@ -10,7 +10,10 @@ write, extraction, process launch, or remote request.
 A host reaches the model through `load_preview` (#94): it opens a path or a
 stream the host lends (`PreviewSource`), under the short background budget,
 for one request of `PreviewRequests`, and returns the model with that request's
-generation and a bounded diagnostic when the archive could not be opened. The
+generation and a bounded diagnostic when the archive could not be opened. A
+path is never copied; a lent stream is read in place (ZIP) or through a private
+copy of at most `PreviewLimits::lent_copy_bytes`. A model of a lent stream has
+`payload_preview_supported` false: the stream is gone when the request ends. The
 [native preview hosts decision](decisions/native-preview-hosts.md) records the
 sources, budgets, threads and isolation of each host. `PreviewFailure` maps a
 password the archive needs to `PasswordRequired`; a preview never asks for one.
