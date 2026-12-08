@@ -1047,8 +1047,14 @@ fn a_file_whose_status_keeps_changing_while_it_opens_fails_with_source_changed()
     });
     let opened = open_plainly(&path, &CancellationToken::new());
     drop(guard);
-    assert_eq!(opened.unwrap_err(), ArchiveError::SourceChanged);
+    let error = opened.unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
     assert_eq!(opens.load(Ordering::SeqCst), 3);
+    // Said as a change, not as damage.
+    assert_eq!(
+        crate::archive::diagnose_open(&path, &error).failure,
+        crate::archive::OpenFailure::Changed
+    );
 }
 
 /// A file whose bytes, length, modification time or identity change while
