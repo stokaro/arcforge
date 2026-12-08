@@ -385,7 +385,7 @@ what is left.
 - [ ] Preview, Test, hash and Extract work inside a child and name the chain in their reports; extraction keeps the download mark. They work, and Test names the chain; the extraction report names the destination only, as for a file, and the download mark comes from the core (#53) without a desktop test.
 - [ ] Two and three levels, mixing ZIP, RAR, 7z, TAR and compressed TAR, open with no depth limit; a cycle is refused. The desktop tests cover three levels of ZIP and a RAR inside a ZIP; mixing the other formats and the cycle are covered by the core's `open_nested` tests only.
 - [x] Leaving a level releases its copy, handles and caches; closing the window or opening another file releases every level.
-- [ ] Native captures on macOS, Windows and Linux show a child with its path, the return to the parent with the entry selected, and the open progress. See [the captures](../../screenshots/nested-archives/README.md).
+- [x] Native captures on macOS, Windows and Linux show a child with its path, the return to the parent with the entry selected, and the open progress. See [the captures](../../screenshots/nested-archives/README.md).
 
 ## Decisions made for the first slice
 
