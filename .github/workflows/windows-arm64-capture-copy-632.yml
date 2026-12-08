@@ -27,6 +27,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: windows-arm64-632-capture
+      - name: Build the instrumented capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare the CI-only Mesa capture driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Capture the archive and observe clipboard event state
