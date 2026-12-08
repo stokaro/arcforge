@@ -392,6 +392,21 @@ element never took it. The original ZIP stayed byte-identical.
 [X64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16175110173) ·
 [ARM64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16174795855)
 
+The Windows ARM64 Narrator replay received the same UI Automation event.
+Narrator owned the speech recap window, and the observer did not find the
+close announcement there. Spoken output on Windows remains open.
+[ARM64 Narrator report](https://github.com/stokaro/arcforge/actions/runs/48077421862/artifacts/16176066560)
+
+On hosted macOS 26.7.2 ARM64, an independent Accessibility client first
+found the synthetic ZIP's `notes.txt` entry in the ArcForge accessibility
+tree. Command-W changed the window title to `Untitled` and posted one
+`AXAnnouncementRequested` notification with the polite priority (50) and the
+text `Archive closed.` The ArcForge window kept focus and the ZIP stayed
+byte-identical. An AppKit reference app exercised the same observer APIs
+before the ArcForge run. VoiceOver speech and the macOS 15 application
+replay remain open.
+[macOS 26 AX report and package identity](https://github.com/stokaro/arcforge/actions/runs/48077755697/artifacts/16177426598)
+
 OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
 
 The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.
