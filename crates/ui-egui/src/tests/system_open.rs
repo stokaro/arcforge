@@ -37,7 +37,7 @@ fn a_system_request_opens_the_file_in_this_window() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
 
-    workspace.open_files_from_system(vec![path.clone()], &context);
+    workspace.open_files_from_system(vec![path.clone()], 0, &context);
     frame(&mut workspace, &context);
     finish_job(&mut workspace);
 
@@ -58,7 +58,7 @@ fn a_system_request_starts_without_a_frame_while_the_window_is_hidden() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
 
-    workspace.open_files_from_system(vec![incoming.clone()], &context);
+    workspace.open_files_from_system(vec![incoming.clone()], 0, &context);
     finish_job(&mut workspace);
     assert_eq!(open_path(&workspace), Some(incoming));
 
@@ -67,7 +67,7 @@ fn a_system_request_starts_without_a_frame_while_the_window_is_hidden() {
     workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
     finish_job(&mut workspace);
     let other = archive_named(&fixture, "other.zip");
-    workspace.open_files_from_system(vec![other.clone()], &context);
+    workspace.open_files_from_system(vec![other.clone()], 0, &context);
     assert_eq!(
         asked(&workspace),
         Some((Transition::Open(other), Prompt::SaveChanges))
@@ -85,7 +85,7 @@ fn a_system_request_asks_before_replacing_staged_edits() {
     workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
     finish_job(&mut workspace);
 
-    workspace.open_files_from_system(vec![incoming.clone()], &context);
+    workspace.open_files_from_system(vec![incoming.clone()], 0, &context);
     frame(&mut workspace, &context);
     assert_eq!(
         asked(&workspace),
@@ -98,7 +98,7 @@ fn a_system_request_asks_before_replacing_staged_edits() {
     assert!(workspace.has_staged_edits());
 
     // Asked again, the user discards the edits and the file opens.
-    workspace.open_files_from_system(vec![incoming.clone()], &context);
+    workspace.open_files_from_system(vec![incoming.clone()], 0, &context);
     frame(&mut workspace, &context);
     workspace.answer_transition(Decision::Proceed, &context);
     finish_job(&mut workspace);
@@ -119,13 +119,13 @@ fn a_system_request_waits_while_open_is_unavailable_and_the_newest_wins() {
     workspace.close(&context);
     assert!(!workspace.toolbar_state().can_open);
 
-    workspace.open_files_from_system(vec![older], &context);
+    workspace.open_files_from_system(vec![older], 0, &context);
     frame(&mut workspace, &context);
     assert_eq!(
         workspace.system_open_waiting().as_deref(),
         Some("“older.zip” opens when the current task ends.")
     );
-    workspace.open_files_from_system(vec![newer.clone()], &context);
+    workspace.open_files_from_system(vec![newer.clone()], 0, &context);
     frame(&mut workspace, &context);
     assert_eq!(
         asked(&workspace),
@@ -159,7 +159,7 @@ fn a_file_the_user_opens_replaces_a_waiting_system_request() {
     // The Open panel is up, so the request waits.
     let (picker, answer) = controlled_picker(workspace.generation, &context);
     workspace.native_picker = Some(picker);
-    workspace.open_files_from_system(vec![from_finder], &context);
+    workspace.open_files_from_system(vec![from_finder], 0, &context);
     frame(&mut workspace, &context);
     assert_eq!(open_path(&workspace), None);
     assert_eq!(
@@ -189,7 +189,7 @@ fn of_several_files_the_first_opens_and_the_others_are_named_once_it_has() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
 
-    workspace.open_files_from_system(vec![first.clone(), second, third], &context);
+    workspace.open_files_from_system(vec![first.clone(), second, third], 0, &context);
     frame(&mut workspace, &context);
     assert_eq!(workspace.error, None, "nothing is reported before it opens");
     finish_job(&mut workspace);
@@ -213,7 +213,7 @@ fn the_message_names_three_files_and_counts_the_rest() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
 
-    workspace.open_files_from_system(paths[..2].to_vec(), &context);
+    workspace.open_files_from_system(paths[..2].to_vec(), 0, &context);
     frame(&mut workspace, &context);
     finish_job(&mut workspace);
     assert_eq!(
@@ -221,7 +221,7 @@ fn the_message_names_three_files_and_counts_the_rest() {
         Some("Did not open “b.zip”. This window shows one archive at a time.")
     );
 
-    workspace.open_files_from_system(paths, &context);
+    workspace.open_files_from_system(paths, 0, &context);
     frame(&mut workspace, &context);
     finish_job(&mut workspace);
     assert_eq!(
@@ -242,7 +242,7 @@ fn files_left_out_are_not_reported_after_the_first_was_refused() {
     workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
     finish_job(&mut workspace);
 
-    workspace.open_files_from_system(vec![first.clone(), second], &context);
+    workspace.open_files_from_system(vec![first.clone(), second], 0, &context);
     frame(&mut workspace, &context);
     workspace.answer_transition(Decision::Cancel, &context);
 
@@ -263,7 +263,7 @@ fn a_failed_first_file_reports_the_failure_and_not_the_others() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
 
-    workspace.open_files_from_system(vec![damaged, second.clone()], &context);
+    workspace.open_files_from_system(vec![damaged, second.clone()], 0, &context);
     frame(&mut workspace, &context);
     finish_job(&mut workspace);
     assert_eq!(open_path(&workspace), None);
@@ -288,8 +288,65 @@ fn an_empty_request_changes_nothing() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    workspace.open_files_from_system(Vec::new(), &context);
+    workspace.open_files_from_system(Vec::new(), 0, &context);
     frame(&mut workspace, &context);
     assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
     assert!(workspace.system_open.is_none());
+}
+
+#[test]
+fn files_that_were_not_found_are_reported_and_a_waiting_request_stays() {
+    let fixture = Fixture::new(b"guide.txt");
+    let waiting = archive_named(&fixture, "waiting.zip");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
+    finish_job(&mut workspace);
+    workspace.close(&context);
+    workspace.open_files_from_system(vec![waiting.clone()], 0, &context);
+
+    // A bookmark to a deleted file, say: nothing to open, but the user
+    // learns that the request arrived.
+    workspace.open_files_from_system(Vec::new(), 2, &context);
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("2 files could not be found.")
+    );
+    assert_eq!(
+        workspace.system_open_waiting().as_deref(),
+        Some("“waiting.zip” opens when the current task ends.")
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
+    frame(&mut workspace, &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::Open(waiting), Prompt::SaveChanges))
+    );
+}
+
+#[test]
+fn files_that_were_not_found_are_named_with_the_others_once_the_first_opens() {
+    let fixture = Fixture::new(b"unused.txt");
+    let first = archive_named(&fixture, "first.zip");
+    let second = archive_named(&fixture, "second.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+
+    workspace.open_files_from_system(vec![first.clone()], 1, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(first.clone()));
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("1 file could not be found.")
+    );
+
+    workspace.open_files_from_system(vec![second.clone(), first], 3, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(second));
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some(
+            "Did not open “first.zip”. This window shows one archive at a time. 3 files could not be found."
+        )
+    );
 }

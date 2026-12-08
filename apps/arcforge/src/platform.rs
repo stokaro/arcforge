@@ -1993,11 +1993,14 @@ struct MacOpenRequests(arcforge_platform_macos::OpenRequests);
 
 #[cfg(target_os = "macos")]
 impl crate::open_requests::OpenRequestSource for MacOpenRequests {
-    fn take(&mut self) -> Vec<Vec<std::path::PathBuf>> {
+    fn take(&mut self) -> Vec<crate::open_requests::SystemRequest> {
         self.0
             .take()
             .into_iter()
-            .map(|request| request.paths)
+            .map(|request| crate::open_requests::SystemRequest {
+                paths: request.paths,
+                unresolved: request.unresolved,
+            })
             .collect()
     }
 }

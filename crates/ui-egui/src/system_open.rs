@@ -7,7 +7,9 @@
 //! an alert or a sheet, an Open panel, a password prompt), the request
 //! waits, and the newest request replaces one that is still waiting, as
 //! does a file the user opens meanwhile. Of several files, the first opens,
-//! and the others are named in the window's message line once it has.
+//! and the others are named in the window's message line once it has,
+//! with the number of files the system could not find. A request of
+//! files that were all not found reports them at once and opens nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +21,7 @@ const NAMED_FILES: usize = 3;
 /// A request the window has not acted on yet.
 pub(super) struct SystemOpen {
     paths: Vec<PathBuf>,
+    unresolved: usize,
 }
 
 /// The files of a request that were left out, shown once its first opens.
@@ -30,13 +33,26 @@ pub(super) struct NotOpened {
 impl ArchiveWorkspace {
     /// Open files the operating system asked for, in this window, as if the
     /// first had been chosen in the Open panel. See the module documentation
-    /// for the policy. It draws nothing, so it may be called while the
-    /// window is hidden; an alert it needs waits for the next `show`.
-    pub fn open_files_from_system(&mut self, paths: Vec<PathBuf>, context: &egui::Context) {
+    /// for the policy. `unresolved` counts the request's files that the
+    /// system could not find, such as a bookmark to a file deleted since;
+    /// the message line reports them. It draws nothing, so it may be called
+    /// while the window is hidden; an alert it needs waits for the next
+    /// `show`.
+    pub fn open_files_from_system(
+        &mut self,
+        paths: Vec<PathBuf>,
+        unresolved: usize,
+        context: &egui::Context,
+    ) {
         if paths.is_empty() {
+            // Nothing to open: a request that is waiting keeps waiting.
+            if unresolved > 0 {
+                self.error = Some(not_found_message(unresolved));
+                context.request_repaint();
+            }
             return;
         }
-        self.system_open = Some(SystemOpen { paths });
+        self.system_open = Some(SystemOpen { paths, unresolved });
         self.not_opened = None;
         // Now, also for a window that is minimized or covered: the desktop
         // calls this from eframe's logic pass, which runs without `show`.
@@ -55,14 +71,25 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        let Some(SystemOpen { mut paths }) = self.system_open.take() else {
+        let Some(SystemOpen {
+            mut paths,
+            unresolved,
+        }) = self.system_open.take()
+        else {
             return;
         };
         let first = paths.remove(0);
-        if !paths.is_empty() {
+        let message: Vec<String> = [
+            (!paths.is_empty()).then(|| not_opened_message(&paths)),
+            (unresolved > 0).then(|| not_found_message(unresolved)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !message.is_empty() {
             self.not_opened = Some(NotOpened {
                 opened: first.clone(),
-                message: not_opened_message(&paths),
+                message: message.join(" "),
             });
         }
         self.show_open_path = false;
@@ -97,6 +124,13 @@ impl ArchiveWorkspace {
         }) {
             self.not_opened = None;
         }
+    }
+}
+
+fn not_found_message(unresolved: usize) -> String {
+    match unresolved {
+        1 => "1 file could not be found.".into(),
+        count => format!("{count} files could not be found."),
     }
 }
 

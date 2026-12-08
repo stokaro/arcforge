@@ -10,9 +10,18 @@ use std::path::PathBuf;
 use arcforge_ui_egui::ArchiveWorkspace;
 use eframe::egui;
 
-/// A source of open requests, each a list of native paths, oldest first.
+/// One request from the system.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct SystemRequest {
+    /// The files, as native paths.
+    pub(crate) paths: Vec<PathBuf>,
+    /// How many of its files the system could not find.
+    pub(crate) unresolved: usize,
+}
+
+/// A source of open requests, oldest first.
 pub(crate) trait OpenRequestSource {
-    fn take(&mut self) -> Vec<Vec<PathBuf>>;
+    fn take(&mut self) -> Vec<SystemRequest>;
 }
 
 #[derive(Default)]
@@ -25,22 +34,25 @@ impl OpenRequestRouter {
         Self { source }
     }
 
-    /// Hand the newest request to the workspace and bring the window
-    /// forward. The window holds one archive, so an older request that is
-    /// still waiting in the same frame would only be replaced.
+    /// Hand the newest files to the workspace and bring the window forward.
+    /// The window holds one archive, so an older request of the same frame
+    /// would only be replaced; the files none of them found are added up.
     pub(crate) fn route(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         let Some(source) = &mut self.source else {
             return;
         };
-        let Some(paths) = source
-            .take()
+        let requests = source.take();
+        let unresolved = requests.iter().map(|request| request.unresolved).sum();
+        let paths = requests
             .into_iter()
             .rev()
+            .map(|request| request.paths)
             .find(|paths| !paths.is_empty())
-        else {
+            .unwrap_or_default();
+        if paths.is_empty() && unresolved == 0 {
             return;
-        };
-        workspace.open_files_from_system(paths, context);
+        }
+        workspace.open_files_from_system(paths, unresolved, context);
         // winit focuses only a window that is not minimized.
         if context.input(|input| input.viewport().minimized == Some(true)) {
             context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -59,18 +71,23 @@ mod tests {
 
     /// Requests a test queues, delivered on the next frame.
     #[derive(Clone, Default)]
-    struct FakeSource(Rc<RefCell<VecDeque<Vec<PathBuf>>>>);
+    struct FakeSource(Rc<RefCell<VecDeque<SystemRequest>>>);
 
     impl FakeSource {
         fn send(&self, paths: &[&std::path::Path]) {
-            self.0
-                .borrow_mut()
-                .push_back(paths.iter().map(|path| path.to_path_buf()).collect());
+            self.send_request(paths, 0);
+        }
+
+        fn send_request(&self, paths: &[&std::path::Path], unresolved: usize) {
+            self.0.borrow_mut().push_back(SystemRequest {
+                paths: paths.iter().map(|path| path.to_path_buf()).collect(),
+                unresolved,
+            });
         }
     }
 
     impl OpenRequestSource for FakeSource {
-        fn take(&mut self) -> Vec<Vec<PathBuf>> {
+        fn take(&mut self) -> Vec<SystemRequest> {
             self.0.borrow_mut().drain(..).collect()
         }
     }
@@ -229,6 +246,15 @@ mod tests {
         source.send(&[&older]);
         desktop.frame(false);
         desktop.wait_for_title("older.zip");
+    }
+
+    #[test]
+    fn a_request_whose_files_were_all_not_found_still_reaches_the_window() {
+        let source = FakeSource::default();
+        let mut desktop = Desktop::new(&source);
+        desktop.frame(false);
+        source.send_request(&[], 1);
+        assert_eq!(desktop.frame(false), [egui::ViewportCommand::Focus]);
     }
 
     #[test]

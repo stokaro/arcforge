@@ -35,22 +35,34 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   pinned objc2-app-kit 0.3.2. It implements no window or application delegate, so
   winit retains ownership of its event loop, window lifecycle and content view.
 - Open-documents Apple events (`OpenRequests`) use a second `NSObject` subclass
-  with no ivars and no custom `Drop`, `MainThreadOnly`. `listen` registers it
-  for `NSApplicationWillFinishLaunchingNotification` and, from that callback,
-  sets it as `NSAppleEventManager`'s handler for `kCoreEventClass`/
-  `kAEOpenDocuments` with `setEventHandler:andSelector:forEventClass:andEventID:`.
-  AppKit has installed its own handler by then and dispatches the launch event
-  afterwards. Neither the center nor the manager retains the target, so it is
-  leaked for the life of the process. It is no application delegate: winit's
-  delegate keeps reopen, activation and termination. The keyword methods
-  (`paramDescriptorForKeyword:`, `descriptorType`) and the handler registration
-  are called through `msg_send!` with four-character codes as `unsigned int`,
+  with no ivars and no custom `Drop`, `MainThreadOnly`. `listen` sets it as
+  `NSAppleEventManager`'s handler for `kCoreEventClass`/`kAEOpenDocuments`
+  with `setEventHandler:andSelector:forEventClass:andEventID:` at once, and
+  again from `NSApplicationWillFinishLaunchingNotification`, for which it
+  registers the same object: AppKit installs its own handler while it
+  finishes launching, before that notification, and dispatches the launch
+  event afterwards. The immediate call covers an application that has already
+  finished launching. Neither the center nor the manager retains the target,
+  so it is leaked for the life of the process. It is no application delegate:
+  winit's delegate keeps reopen, activation and termination. The keyword
+  methods (`paramDescriptorForKeyword:`, `descriptorType`,
+  `descriptorWithDescriptorType:data:`) and the handler registration are
+  called through `msg_send!` with four-character codes as `unsigned int`,
   because the typed objc2 bindings need the unlocked `objc2-core-services`
-  crate. The handler reads file URL, bookmark, alias and FSRef items only. A
-  path is decoded from the URL's percent escapes, since Foundation's file
-  system representation decomposes precomposed names and fails for bytes that
-  are not UTF-8; a resolved reference is passed through `realpath` for the
-  name on disk. Paths go to a mutex queue; the waker runs after the lock is
+  crate.
+- The handler reads the event on the main thread without touching the file
+  system: the path of a file URL item, and a copy of the data of a bookmark,
+  alias, FSRef or FSSpec item; other items are logged and left out. A thread
+  of its own, `arcforge-open-documents`, takes the events in order. It
+  resolves a bookmark with `URLByResolvingBookmarkData:` without UI and
+  without mounting a volume, rebuilds an older record as a descriptor and
+  reads its `fileURLValue`, and passes the resolved path through `realpath`
+  for the name on disk. That file system access is bounded by the volume it
+  touches: a slow or unresponsive network volume holds the requests behind it
+  on that thread, never the main thread. A path is decoded from the URL's
+  percent escapes, since Foundation's file system representation decomposes
+  precomposed names and fails for bytes that are not UTF-8. Requests go to a
+  mutex queue; the waker runs on the resolver thread after the lock is
   released. [Apple event handlers in Cocoa](https://developer.apple.com/documentation/foundation/nsappleeventmanager/seteventhandler(_:andselector:foreventclass:andeventid:))
 - Each `msg_send!` invokes `NSObject.init` on an allocated custom class only
   after Rust ivars have been initialized. No raw window pointer is dereferenced.
@@ -150,9 +162,9 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   state. This is native-menu coverage, not macOS keyboard delivery, and posts no
   input outside the application.
 
-The adapter does no archive processing and no filesystem I/O apart from the
-`realpath` of a file an open-documents event names, replaces no native
-content view, and creates no background AppKit windows or views. Open With
+The adapter does no archive processing and no filesystem I/O apart from
+resolving the files an open-documents event names, on a thread of its own,
+replaces no native content view, and creates no background AppKit windows or views. Open With
 (#163) asks Launch Services for the applications of a type on a worker
 thread: `UTType` from the name's extension, then `NSWorkspace`'s
 `URLsForApplicationsToOpenContentType:` and

@@ -33,15 +33,19 @@ pub use macos::{
 pub struct OpenRequest {
     /// The files in the order the event lists them, as native paths.
     pub paths: Vec<std::path::PathBuf>,
+    /// How many of the event's files could not be found: a bookmark to a
+    /// file deleted since, or on a volume that is not mounted.
+    pub unresolved: usize,
 }
 
 /// Receives [`OpenRequest`]s for the whole life of the process.
 ///
 /// Start it on the main thread before the event loop runs, so the event
-/// that launched the application is not missed. Requests queue until
-/// [`OpenRequests::take`]; the waker runs, on the main thread, after each
-/// one arrives. The handle is not `Send`: AppKit delivers the events on the
-/// main thread, where the desktop takes them.
+/// that launched the application is not missed. The main thread only reads
+/// each event; a thread of its own resolves the files, which reads the file
+/// system, and queues the request until [`OpenRequests::take`]. The waker
+/// runs on that thread after each request arrives. The handle is not
+/// `Send`: the desktop takes the requests on the main thread.
 #[cfg(target_os = "macos")]
 pub struct OpenRequests {
     _main_thread: std::marker::PhantomData<*const ()>,
@@ -59,7 +63,8 @@ impl OpenRequests {
     }
 
     /// Run `wake` after each request arrives, and now if one is waiting, so
-    /// an idle or background event loop draws the next frame.
+    /// an idle or background event loop draws the next frame. It runs on
+    /// the thread that resolves the files.
     pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
         macos::open_documents::set_waker(std::sync::Arc::new(wake));
     }
@@ -73,12 +78,15 @@ impl OpenRequests {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ListenError {
     NotMainThread,
+    /// The thread that resolves the files could not start.
+    NoResolver,
 }
 
 impl std::fmt::Display for ListenError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::NotMainThread => "open requests must be received on the macOS main thread",
+            Self::NoResolver => "the thread that finds the files of open requests did not start",
         })
     }
 }

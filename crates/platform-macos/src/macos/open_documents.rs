@@ -4,14 +4,15 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use objc2::rc::Retained;
-use objc2::{MainThreadOnly, define_class, msg_send, sel};
+use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::NSApplicationWillFinishLaunchingNotification;
 use objc2_foundation::{
-    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSNotification,
-    NSNotificationCenter, NSObject, NSObjectProtocol,
+    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSData, NSNotification,
+    NSNotificationCenter, NSObject, NSObjectProtocol, NSURL, NSURLBookmarkResolutionOptions,
 };
 
 use crate::{ListenError, OpenRequest};
@@ -46,6 +47,29 @@ static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
 
 static LISTENING: AtomicBool = AtomicBool::new(false);
 
+/// The resolver thread's queue. Every event goes through it, so requests
+/// arrive in the order of their events.
+static RESOLVER: Mutex<Option<Sender<Pending>>> = Mutex::new(None);
+
+/// One item of an event, as the main thread reads it without touching the
+/// file system.
+#[derive(Debug, Eq, PartialEq)]
+enum Item {
+    /// A file URL's path, as the sender spelled it.
+    Path(PathBuf),
+    /// A bookmark, alias, FSRef or FSSpec record (its type and data), for
+    /// the resolver thread.
+    Reference { kind: u32, data: Vec<u8> },
+    /// A file URL that names no local file.
+    Unresolved,
+}
+
+/// The files of one event, on their way to the resolver thread.
+#[derive(Debug, Default, Eq, PartialEq)]
+struct Pending {
+    items: Vec<Item>,
+}
+
 fn inbox() -> std::sync::MutexGuard<'static, Inbox> {
     // Nothing panics while the lock is held; a poisoned queue is still whole.
     INBOX.lock().unwrap_or_else(PoisonError::into_inner)
@@ -75,14 +99,19 @@ define_class!(
         // the event and its reply descriptor.
         #[unsafe(method(handleOpenDocuments:withReplyEvent:))]
         fn open_documents(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
-            let (paths, skipped) = files_of(event);
-            if skipped > 0 {
+            let (pending, not_files) = read_event(event);
+            if not_files > 0 {
                 eprintln!(
-                    "arcforge: ignored {skipped} item(s) of an open request that are not files"
+                    "arcforge: ignored {not_files} item(s) of an open request that are not files"
                 );
             }
-            if !paths.is_empty() {
-                deliver(OpenRequest { paths });
+            if pending.items.is_empty() {
+                return;
+            }
+            let resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(resolver) = resolver.as_ref() {
+                // The thread runs for the life of the process.
+                let _ = resolver.send(pending);
             }
         }
     }
@@ -129,6 +158,16 @@ pub(crate) fn listen() -> Result<(), ListenError> {
     if LISTENING.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
+    let (sender, receiver) = channel();
+    if std::thread::Builder::new()
+        .name("arcforge-open-documents".into())
+        .spawn(move || resolve_requests(receiver))
+        .is_err()
+    {
+        LISTENING.store(false, Ordering::SeqCst);
+        return Err(ListenError::NoResolver);
+    }
+    *RESOLVER.lock().unwrap_or_else(PoisonError::into_inner) = Some(sender);
     let target = OpenDocumentsTarget::new(mtm);
     // SAFETY: The selector is the target's notification method with the
     // documented argument. The notification name is AppKit's constant. The
@@ -177,35 +216,35 @@ pub(crate) fn take() -> Vec<OpenRequest> {
     std::mem::take(&mut inbox().requests)
 }
 
-/// The files an open-documents event names, in its order, and the number
-/// of its items that are not files.
-pub(super) fn files_of(event: &NSAppleEventDescriptor) -> (Vec<PathBuf>, usize) {
+/// The items of an open-documents event, in its order, and the number of
+/// its items that are not files at all. This reads the event only: a file
+/// reference is resolved on the resolver thread, since resolving it reads
+/// the file system and may wait for a slow volume.
+fn read_event(event: &NSAppleEventDescriptor) -> (Pending, usize) {
     // SAFETY: paramDescriptorForKeyword: takes an AEKeyword (`unsigned
     // int`) and returns nil when the event has no such parameter.
     let direct: Option<Retained<NSAppleEventDescriptor>> =
         unsafe { msg_send![event, paramDescriptorForKeyword: DIRECT_OBJECT] };
     let Some(direct) = direct else {
-        return (Vec::new(), 0);
+        return (Pending::default(), 0);
     };
-    if descriptor_type(&direct) != LIST {
-        return match file_path(&direct) {
-            Some(path) => (vec![path], 0),
-            None => (Vec::new(), 1),
-        };
-    }
-    let mut paths = Vec::new();
-    let mut skipped = 0;
-    // Apple event lists count from 1.
-    for index in 1..=direct.numberOfItems() {
-        match direct
-            .descriptorAtIndex(index)
-            .and_then(|item| file_path(&item))
-        {
-            Some(path) => paths.push(path),
-            None => skipped += 1,
+    let descriptors = if descriptor_type(&direct) == LIST {
+        // Apple event lists count from 1.
+        (1..=direct.numberOfItems())
+            .map(|index| direct.descriptorAtIndex(index))
+            .collect()
+    } else {
+        vec![Some(direct)]
+    };
+    let mut pending = Pending::default();
+    let mut not_files = 0;
+    for descriptor in descriptors {
+        match descriptor.as_deref().and_then(read_item) {
+            Some(item) => pending.items.push(item),
+            None => not_files += 1,
         }
     }
-    (paths, skipped)
+    (pending, not_files)
 }
 
 fn descriptor_type(descriptor: &NSAppleEventDescriptor) -> u32 {
@@ -216,37 +255,116 @@ fn descriptor_type(descriptor: &NSAppleEventDescriptor) -> u32 {
 
 /// `typeFileURL`: a URL the sender spelled itself.
 const FILE_URL: u32 = code(b"furl");
-/// File references that Foundation resolves: `typeBookmarkData` (what
-/// Launch Services sends for `open -a`, Finder and `NSWorkspace`),
-/// `typeAlias`, `typeFSRef` and `typeFSS`. Text is left out, although
-/// `fileURLValue` would read it as a path.
-const FILE_REFERENCES: [u32; 4] = [code(b"bmrk"), code(b"alis"), code(b"fsrf"), code(b"fss ")];
+/// `typeBookmarkData`: what Launch Services sends for `open -a`, Finder and
+/// `NSWorkspace`.
+const BOOKMARK: u32 = code(b"bmrk");
+/// Older file references: `typeAlias`, `typeFSRef` and `typeFSS`. Text is
+/// left out, although `fileURLValue` would read it as a path.
+const OLDER_REFERENCES: [u32; 3] = [code(b"alis"), code(b"fsrf"), code(b"fss ")];
 
-/// The native path of one item.
-fn file_path(item: &NSAppleEventDescriptor) -> Option<PathBuf> {
+/// One item, or `None` for an item that is not a file.
+fn read_item(item: &NSAppleEventDescriptor) -> Option<Item> {
+    let kind = descriptor_type(item);
+    if kind == FILE_URL {
+        // The URL is the descriptor's data; reading it touches no file.
+        return Some(
+            item.fileURLValue()
+                .and_then(|url| url_path(&url))
+                .map_or(Item::Unresolved, Item::Path),
+        );
+    }
+    (kind == BOOKMARK || OLDER_REFERENCES.contains(&kind)).then(|| Item::Reference {
+        kind,
+        data: item.data().to_vec(),
+    })
+}
+
+/// The path of a local file URL, from its percent escapes: Foundation's
+/// file system representation decomposes precomposed names and fails for
+/// bytes that are not UTF-8.
+fn url_path(url: &NSURL) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
 
-    let kind = descriptor_type(item);
-    if kind != FILE_URL && !FILE_REFERENCES.contains(&kind) {
-        return None;
-    }
-    let url = item.fileURLValue()?;
     if !url.isFileURL() {
         return None;
     }
     let text = url.absoluteURL()?.absoluteString()?.to_string();
-    let path = PathBuf::from(std::ffi::OsString::from_vec(
+    Some(PathBuf::from(std::ffi::OsString::from_vec(
         crate::file_url::file_url_path(&text)?,
-    ));
-    if kind == FILE_URL {
-        return Some(path);
+    )))
+}
+
+fn resolve_requests(requests: Receiver<Pending>) {
+    for pending in requests {
+        let request = objc2::rc::autoreleasepool(|_| resolve(pending));
+        if request.unresolved > 0 {
+            eprintln!(
+                "arcforge: {} file(s) of an open request could not be found",
+                request.unresolved
+            );
+        }
+        // A request of files that are all missing still reaches the window,
+        // which says so.
+        deliver(request);
     }
+}
+
+/// Resolve an event's file references, on the resolver thread.
+fn resolve(pending: Pending) -> OpenRequest {
+    let mut paths = Vec::new();
+    let mut unresolved = 0;
+    for item in pending.items {
+        match item {
+            Item::Path(path) => paths.push(path),
+            Item::Reference { kind, data } => match resolve_reference(kind, &data) {
+                Some(path) => paths.push(path),
+                None => unresolved += 1,
+            },
+            Item::Unresolved => unresolved += 1,
+        }
+    }
+    OpenRequest { paths, unresolved }
+}
+
+/// The path of a file reference, or `None` for a file that cannot be found,
+/// such as one deleted since or on a volume that is not mounted.
+fn resolve_reference(kind: u32, data: &[u8]) -> Option<PathBuf> {
+    let data = NSData::with_bytes(data);
+    let url = if kind == BOOKMARK {
+        // Without UI and without mounting: a request names files on the
+        // volumes the sender sees, and the resolver must not wait for a
+        // server or ask anything.
+        // SAFETY: A null `is_stale` pointer is allowed.
+        unsafe {
+            NSURL::URLByResolvingBookmarkData_options_relativeToURL_bookmarkDataIsStale_error(
+                &data,
+                NSURLBookmarkResolutionOptions::WithoutUI
+                    | NSURLBookmarkResolutionOptions::WithoutMounting,
+                None,
+                std::ptr::null_mut(),
+            )
+        }
+        .ok()?
+    } else {
+        // Records older than bookmarks: Foundation's coercion resolves them.
+        // SAFETY: descriptorWithDescriptorType:data: takes a DescType
+        // (`unsigned int`) and an NSData, and returns nil for data it cannot
+        // hold.
+        let descriptor: Option<Retained<NSAppleEventDescriptor>> = unsafe {
+            msg_send![
+                NSAppleEventDescriptor::class(),
+                descriptorWithDescriptorType: kind,
+                data: &*data
+            ]
+        };
+        descriptor?.fileURLValue()?
+    };
+    let path = url_path(&url)?;
     // Foundation spells a resolved reference decomposed (NFD), even when the
-    // name on disk is precomposed, and has already followed its symbolic
-    // links. realpath returns the file system's own spelling, so the path
-    // equals the one the Open panel, the Files pane and the command line give
-    // for the same file. A file that has gone keeps the resolved spelling,
-    // and opening it reports the error.
+    // name on disk is precomposed, and spells /tmp as /private/tmp, having
+    // followed its symbolic links. realpath returns the file system's own
+    // spelling of the resolved file, which is how the Open panel and the
+    // Files pane name it.
     Some(std::fs::canonicalize(&path).unwrap_or(path))
 }
 
@@ -255,8 +373,6 @@ mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
-    use objc2::ClassType;
-    use objc2::runtime::AnyObject;
     use objc2_foundation::{NSString, NSURL};
 
     use super::*;
@@ -304,6 +420,39 @@ mod tests {
         PathBuf::from(OsStr::from_bytes(bytes))
     }
 
+    /// What the handler and then the resolver thread make of an event: the
+    /// request, and the number of items that are not files.
+    fn files_of(event: &NSAppleEventDescriptor) -> (OpenRequest, usize) {
+        let (pending, not_files) = read_event(event);
+        (resolve(pending), not_files)
+    }
+
+    fn request(paths: Vec<PathBuf>, unresolved: usize) -> OpenRequest {
+        OpenRequest { paths, unresolved }
+    }
+
+    /// A bookmark item, as Launch Services sends for Finder and `open -a`.
+    fn bookmark(file: &std::path::Path) -> Retained<NSAppleEventDescriptor> {
+        let url = NSURL::from_file_path(file).expect("file URL");
+        let data = url
+            .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+                objc2_foundation::NSURLBookmarkCreationOptions::empty(),
+                None,
+                None,
+            )
+            .expect("bookmark data");
+        // SAFETY: descriptorWithDescriptorType:data: takes a DescType
+        // (`unsigned int`) and an NSData.
+        let descriptor: Option<Retained<NSAppleEventDescriptor>> = unsafe {
+            msg_send![
+                NSAppleEventDescriptor::class(),
+                descriptorWithDescriptorType: BOOKMARK,
+                data: &*data
+            ]
+        };
+        descriptor.expect("bookmark descriptor")
+    }
+
     #[test]
     fn an_open_documents_list_becomes_native_paths_in_its_order() {
         let event = open_documents_event(Some(&list(&[
@@ -314,11 +463,14 @@ mod tests {
         assert_eq!(
             files_of(&event),
             (
-                vec![
-                    path(b"/tmp/arcforge open/with space.zip"),
-                    path(b"/tmp/arcforge open/-leading hyphen.zip"),
-                    path("/tmp/arcforge open/Zwölf 日本.zip".as_bytes()),
-                ],
+                request(
+                    vec![
+                        path(b"/tmp/arcforge open/with space.zip"),
+                        path(b"/tmp/arcforge open/-leading hyphen.zip"),
+                        path("/tmp/arcforge open/Zwölf 日本.zip".as_bytes()),
+                    ],
+                    0
+                ),
                 0
             )
         );
@@ -334,70 +486,83 @@ mod tests {
         assert_eq!(
             files_of(&event),
             (
-                vec![
-                    path(b"/tmp/caf\xc3\xa9.zip"),
-                    path(b"/tmp/cafe\xcc\x81.zip"),
-                    path(b"/tmp/archive-\xff.zip"),
-                ],
+                request(
+                    vec![
+                        path(b"/tmp/caf\xc3\xa9.zip"),
+                        path(b"/tmp/cafe\xcc\x81.zip"),
+                        path(b"/tmp/archive-\xff.zip"),
+                    ],
+                    0
+                ),
                 0
             )
         );
     }
 
     #[test]
-    fn a_bookmark_resolves_to_the_name_on_disk() {
+    fn a_bookmark_is_resolved_off_the_main_thread_to_the_name_on_disk() {
         let directory = tempfile::tempdir().expect("temporary directory");
         // std writes the precomposed bytes, which APFS keeps.
         let archive = directory.path().join("Zwölf café.zip");
         std::fs::write(&archive, b"").expect("fixture");
         let on_disk = std::fs::canonicalize(&archive).expect("canonical path");
-        let url = NSURL::from_file_path(&on_disk).expect("file URL");
-        // SAFETY: bookmarkDataWithOptions:includingResourceValuesForKeys:
-        // relativeToURL:error: takes an option mask (`NSUInteger`), two
-        // optional objects and an optional error pointer, and returns an
-        // NSData or nil. descriptorWithDescriptorType:data: takes a DescType
-        // (`unsigned int`) and that NSData.
-        let bookmark: Retained<NSAppleEventDescriptor> = unsafe {
-            let data: Option<Retained<AnyObject>> = msg_send![
-                &url,
-                bookmarkDataWithOptions: 0usize,
-                includingResourceValuesForKeys: Option::<&AnyObject>::None,
-                relativeToURL: Option::<&NSURL>::None,
-                error: std::ptr::null_mut::<*mut AnyObject>()
-            ];
-            let data = data.expect("bookmark data");
-            msg_send![
-                NSAppleEventDescriptor::class(),
-                descriptorWithDescriptorType: code(b"bmrk"),
-                data: &*data
-            ]
-        };
-        let (paths, skipped) = files_of(&open_documents_event(Some(&list(&[bookmark]))));
-        assert_eq!(skipped, 0);
+        let event = open_documents_event(Some(&list(&[bookmark(&on_disk)])));
+
+        // The main thread copies the bookmark and reads no file.
+        let (pending, not_files) = read_event(&event);
+        assert_eq!(not_files, 0);
+        assert!(matches!(
+            pending.items.as_slice(),
+            [Item::Reference { kind: BOOKMARK, .. }]
+        ));
         // The bytes on disk, not Foundation's decomposed spelling.
-        assert_eq!(paths, [on_disk]);
+        assert_eq!(resolve(pending), request(vec![on_disk], 0));
+    }
+
+    #[test]
+    fn a_bookmark_to_a_file_that_has_gone_is_counted_as_not_found() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let kept = std::fs::canonicalize(directory.path())
+            .expect("canonical directory")
+            .join("kept.zip");
+        let gone = kept.with_file_name("gone.zip");
+        std::fs::write(&kept, b"").expect("fixture");
+        std::fs::write(&gone, b"").expect("fixture");
+        let event = open_documents_event(Some(&list(&[bookmark(&gone), bookmark(&kept)])));
+        std::fs::remove_file(&gone).expect("remove the file");
+
+        assert_eq!(files_of(&event), (request(vec![kept], 1), 0));
     }
 
     #[test]
     fn a_single_file_without_a_list_is_one_path() {
         let event = open_documents_event(Some(&file("file:///tmp/one.zip")));
-        assert_eq!(files_of(&event), (vec![path(b"/tmp/one.zip")], 0));
+        assert_eq!(
+            files_of(&event),
+            (request(vec![path(b"/tmp/one.zip")], 0), 0)
+        );
     }
 
     #[test]
-    fn items_that_are_not_local_files_are_counted_and_left_out() {
+    fn remote_urls_are_not_found_and_items_that_are_not_files_are_left_out() {
         let event = open_documents_event(Some(&list(&[
             file("https://example.com/a.zip"),
             NSAppleEventDescriptor::descriptorWithString(&NSString::from_str("/tmp/text.zip")),
             file("file:///tmp/kept.zip"),
         ])));
-        assert_eq!(files_of(&event), (vec![path(b"/tmp/kept.zip")], 2));
+        assert_eq!(
+            files_of(&event),
+            (request(vec![path(b"/tmp/kept.zip")], 1), 1)
+        );
     }
 
     #[test]
     fn an_event_without_files_names_nothing() {
-        assert_eq!(files_of(&open_documents_event(None)), (Vec::new(), 0));
+        assert_eq!(
+            files_of(&open_documents_event(None)),
+            (request(vec![], 0), 0)
+        );
         let empty = open_documents_event(Some(&list(&[])));
-        assert_eq!(files_of(&empty), (Vec::new(), 0));
+        assert_eq!(files_of(&empty), (request(vec![], 0), 0));
     }
 }
