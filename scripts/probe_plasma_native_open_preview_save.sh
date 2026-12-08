@@ -72,4 +72,4 @@ gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/
 gdbus call --session --timeout 15 --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
     --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.FileChooser version >"$output/filechooser-version.txt"
 
-/usr/bin/python3 -B "$root/scripts/check_wayland_open_preview_save.py" "$app" "$output/flow" "$source"
+/usr/bin/python3 -B "$root/scripts/check_wayland_keyboard_flow_41.py" "$app" "$output/flow" "$source"

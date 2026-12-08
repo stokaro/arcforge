@@ -1,0 +1,229 @@
+"""Replay the primary archive workflow using only keyboard input on Wayland."""
+
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import time
+import zipfile
+
+import pyatspi
+
+from check_wayland_archive_close import Observation, active_helper
+from check_wayland_archive_go import editor_values, find, keys, wait, walk
+from check_wayland_window_captions import capture, window_state
+from check_x11_archive_open_scroll import xdotool
+
+
+ARCHIVE = "Desktop smoke.zip"
+GUIDE = "Guide.txt"
+NOTES = "Notes.txt"
+CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Remove this staged entry.\n"}
+
+
+def run(application, output, source):
+    output.mkdir()
+    portable, home = output / "settings", output / "home"
+    portable.mkdir()
+    home.mkdir()
+    (portable / "settings.json").write_text(json.dumps({
+        "appearance": "light",
+        "window": {"width": 1040, "height": 700},
+        "pane_sizes": {"favorites": 180, "inspector": 300},
+    }) + "\n")
+    fixture = output / ARCHIVE
+    with zipfile.ZipFile(fixture, "x") as archive:
+        for name, payload in CONTENTS.items():
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
+    original = fixture.read_bytes()
+    target = fixture.with_name("Desktop smoke edited.zip")
+    destination = output / "Extracted"
+    destination.mkdir()
+    trace = output / "wayland-client.log"
+    env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
+    env.pop("DISPLAY", None)
+    is_plasma = env["XDG_CURRENT_DESKTOP"] == "KDE"
+    desktop = pyatspi.Registry.getDesktop(0)
+    report = {"source_commit": source, "desktop": env["XDG_CURRENT_DESKTOP"],
+              "platform": platform.platform(), "status": "failed", "steps": [], "frames": []}
+
+    def press(*chords):
+        report["steps"].append({"keys": chords})
+        keys(*chords)
+
+    def type_text(value, label):
+        report["steps"].append({"type": label})
+        xdotool("type", "--clearmodifiers", "--delay", "18", str(value))
+
+    def workspace():
+        return next((app for app in desktop if app.name == "arcforge"), None)
+
+    def state(title):
+        return next((window for name, window in window_state(trace).items()
+                     if title == name and window["keyboard_focus"]), None)
+
+    def row(name):
+        app = workspace()
+        return find(app, name, "table row") if app else None
+
+    def selected(name):
+        entry = row(name)
+        return bool(entry and entry.getState().contains(pyatspi.STATE_SELECTED))
+
+    def chooser(title):
+        for app in desktop:
+            if ("kde" if is_plasma else "gtk") not in app.name.casefold():
+                continue
+            for node in walk(app):
+                if (node.getRoleName() in ("file chooser", "dialog", "frame") and node.name
+                        and title(node.name.casefold()) and node.getState().contains(pyatspi.STATE_SHOWING)):
+                    return node
+        return None
+
+    def focused_names(root):
+        if not root:
+            return []
+        return [node.name for node in walk(root) if node.name
+                and node.getState().contains(pyatspi.STATE_FOCUSED)]
+
+    def activate(scope, choices, *, navigation="Tab", confirmation="Return", maximum=30):
+        for _ in range(maximum):
+            current = focused_names(scope())
+            if any(name.rstrip("…").casefold() in choices for name in current):
+                press(confirmation)
+                return
+            press(navigation)
+            # Keyboard focus events arrive after the compositor processes the key.
+            deadline = time.monotonic() + 0.30
+            while time.monotonic() < deadline and focused_names(scope()) == current:
+                time.sleep(0.025)
+        raise AssertionError(f"Could not reach {choices} using {navigation}; focused: {focused_names(scope())}")
+
+    def mark(name):
+        capture(output, name)
+        report["frames"].append(name)
+
+    def enter_path(path, label):
+        press("alt+n" if is_plasma else "ctrl+l")
+        type_text(path, label)
+        press("Return")
+
+    open_title = lambda title: title == "open archive"
+    save_title = lambda title: title.startswith("save ") and title.endswith(" as")
+    folder_title = lambda title: "folder for extraction" in title
+
+    with trace.open("wb") as stream:
+        process = subprocess.Popen([application], env=env, stdout=stream, stderr=subprocess.STDOUT)
+        screen = Observation(process, output, report)
+        try:
+            wait("focused empty workspace", lambda: state("ArcForge") and workspace())
+            mark("00-fresh-start")
+            press("ctrl+o")
+            wait("the native Open archive chooser", lambda: chooser(open_title))
+            mark("01-system-open")
+            enter_path(fixture, "original ZIP path")
+            opened = wait("both archive rows with keyboard focus", lambda: (
+                state(ARCHIVE) if row(GUIDE) and row(NOTES) else None
+            ))
+            press("Down")
+            wait("Guide.txt selected", lambda: selected(GUIDE) and not selected(NOTES))
+            press("Down")
+            wait("Notes.txt selected", lambda: selected(NOTES) and not selected(GUIDE))
+            press("Up")
+            wait("Guide.txt reselected", lambda: selected(GUIDE) and not selected(NOTES))
+            mark("02-keyboard-browse")
+
+            press("ctrl+f")
+            type_text("notes", "archive search")
+            wait("focused archive search and the filtered Notes.txt row", lambda: (
+                "notes" in tuple(editor_values(workspace(), focused_only=True))
+                and row(NOTES) and not row(GUIDE)
+            ))
+            mark("03-search")
+            press("ctrl+a", "BackSpace")
+            wait("both rows restored after clearing search", lambda: row(GUIDE) and row(NOTES))
+            press("Escape")
+            for _ in range(3):
+                if selected(NOTES):
+                    break
+                press("Down")
+                wait("a keyboard-selected archive row", lambda: selected(GUIDE) or selected(NOTES))
+            assert selected(NOTES) and not selected(GUIDE), "Expected only Notes.txt before deleting"
+            press("Delete")
+            wait("deletion staged in the archive view", lambda: row(GUIDE) and not row(NOTES))
+            assert fixture.read_bytes() == original
+            mark("04-staged-edit")
+
+            press("ctrl+shift+s")
+            wait("the native Save As chooser", lambda: chooser(save_title))
+            press("Escape")
+            wait("archive focus and staged edit after cancelling Save As", lambda: state(ARCHIVE) and not row(NOTES))
+            assert fixture.read_bytes() == original and not target.exists()
+            press("ctrl+shift+s")
+            wait("the native Save As chooser on retry", lambda: chooser(save_title))
+            mark("05-system-save-as")
+            press("Return")
+            saved = wait("the saved copy open and focused", lambda: target.is_file() and state(target.name))
+            assert saved["surface"] == opened["surface"]
+            with zipfile.ZipFile(target) as copy:
+                assert copy.namelist() == [GUIDE] and copy.testzip() is None
+                assert copy.read(GUIDE) == CONTENTS[GUIDE]
+            saved_bytes = target.read_bytes()
+            mark("06-saved-copy")
+
+            press("alt+f")
+            screen.wait("File menu", ("open archive", "extract"))
+            activate(workspace, {"extract"}, navigation="Down", confirmation="Right")
+            screen.wait("Extract submenu", ("extract all",))
+            activate(workspace, {"extract all"}, navigation="Down")
+            wait("the native extraction folder chooser", lambda: chooser(folder_title))
+            mark("07-extraction-chooser")
+            enter_path(destination, "extraction destination path")
+            screen.wait("Extraction options", ("all entries", "continue"))
+            mark("08-extraction-options")
+            activate(workspace, {"continue"})
+            wait("the metadata confirmation helper", lambda: active_helper(process, "arcforge-alert-gtk"))
+            screen.wait("Native Extract confirmation", ("extract archive entries", "review metadata"))
+            mark("09-native-extract-confirmation")
+            press("Return")
+            written = destination / GUIDE
+            wait("selected folder contains the exact extracted file", lambda: (
+                written.is_file() and written.read_bytes() == CONTENTS[GUIDE]
+            ))
+            screen.wait("Extraction report", ("extraction complete", "done"))
+            mark("10-extraction-complete")
+            activate(workspace, {"done"})
+            wait("same archive focused after closing the extraction report", lambda: state(target.name))
+            press("ctrl+w")
+            closed = wait("empty workspace with the archive closed", lambda: (
+                state("ArcForge") if not row(GUIDE) else None
+            ))
+            assert closed["surface"] == opened["surface"]
+            assert list(destination.iterdir()) == [written]
+            assert fixture.read_bytes() == original and target.read_bytes() == saved_bytes
+            mark("11-closed")
+            report.update(status="passed", source_unchanged=True, saved_copy_verified=True,
+                          extracted_verified_bytes=len(CONTENTS[GUIDE]), archive_closed=True)
+        except Exception as error:
+            report["reason"] = str(error)
+            report["focused"] = [name for app in desktop for name in focused_names(app)]
+            report["visible_windows"] = window_state(trace)
+            mark("failure")
+            raise
+        finally:
+            (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert os.environ.get("WAYLAND_DISPLAY") in ("arcforge-test", "arcforge-plasma")
+    run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])

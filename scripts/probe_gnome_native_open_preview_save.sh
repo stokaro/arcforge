@@ -54,4 +54,4 @@ timeout 35 bash -c 'until gdbus call --session --timeout 2 --dest org.gnome.Sess
 xdotool mousemove 550 320 key Escape
 dbus-update-activation-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
 
-/usr/bin/python3 -B "$root/scripts/check_wayland_open_preview_save.py" "$app" "$output/flow" "$source"
+/usr/bin/python3 -B "$root/scripts/check_wayland_keyboard_flow_41.py" "$app" "$output/flow" "$source"
