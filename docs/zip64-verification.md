@@ -51,6 +51,12 @@ The core suite exercises the shared read and time budgets across source
 revalidation and verifies that a failed retry leaves the original and
 destination directory intact.
 
+The [raw-export package run](https://github.com/stokaro/arcforge/actions/runs/48060533577)
+passed on all six native targets at `37266ece192963b42329d6c0aaaf11eb2a37e3f2`.
+Every report records two distinct entry IDs with verified CRCs, hashes of
+both exported payloads, rejection of a stale revision and an occupied
+destination, and an unchanged source ZIP.
+
 The [large ZIP64 package run](https://github.com/stokaro/arcforge/actions/runs/48058622815)
 passed on macOS, Linux, and Windows MSVC, each on ARM64 and x86-64.
 The six reports bind a clean package at `6b104c77839527cabc752ceb66a3b90db162c2e8`
