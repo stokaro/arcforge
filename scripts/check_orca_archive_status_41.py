@@ -22,7 +22,9 @@ from check_wayland_window_captions import window_state
 ANNOUNCEMENT = "Archive closed."
 ORCA_READY = "ORCA: Starting Atspi main event loop"
 PICKER_FAILURE = "Could not open the file chooser:"
-PROGRESS_MIB = 512
+# The live region samples an active job every two seconds. A smaller
+# Deflate member finished within one second on both hosted desktops.
+PROGRESS_MIB = 2048
 
 
 def run_xdotool(*args):
