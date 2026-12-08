@@ -1,0 +1,164 @@
+"""Approve and cancel a guarded Save requested by Close Archive on Wayland."""
+
+import argparse
+import json
+import os
+import platform
+import re
+import struct
+import subprocess
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo
+import zlib
+
+from check_wayland_archive_close import Observation, active_helper, click, keys
+from check_wayland_window_captions import wait, window_state
+
+OLD = b"Guide.txt"
+NEW = "Revised.txt"
+KEEP = "KeepMarker.txt"
+GUIDE = b"The original synthetic guide.\n"
+MARKER = b"Unchanged second entry.\n"
+COMMENT = b"Original synthetic archive comment"
+
+
+def extra_tags(data):
+    tags = []
+    offset = 0
+    while offset + 4 <= len(data):
+        tag, count = struct.unpack_from("<HH", data, offset)
+        tags.append(tag)
+        offset += 4 + count
+    assert offset == len(data), "Malformed extra field"
+    return tags
+
+
+def archive_output(path):
+    with ZipFile(path) as archive:
+        assert archive.namelist() == [NEW, KEEP], archive.namelist()
+        assert archive.testzip() is None
+        assert archive.read(NEW) == GUIDE and archive.read(KEEP) == MARKER
+        assert archive.comment == COMMENT
+        entry = archive.getinfo(NEW)
+        assert 0x7075 not in extra_tags(entry.extra)
+        payload = path.read_bytes()
+        name_size, extra_size = struct.unpack_from("<HH", payload, entry.header_offset + 26)
+        extra_offset = entry.header_offset + 30 + name_size
+        assert 0x7075 not in extra_tags(payload[extra_offset:extra_offset + extra_size])
+
+
+def save_button(screen, lines):
+    """Use the Save button on the same row as Cancel, excluding Don't Save."""
+    _, cancel_y = screen.label("cancel", lines, (290, 225, 1250, 800))
+    candidates = []
+    for line in lines:
+        previous = ""
+        for item in line:
+            word = re.sub(r"[^a-z']", "", item["text"].casefold().replace("’", "'"))
+            x = int(item["left"]) + int(item["width"]) // 2
+            y = int(item["top"]) + int(item["height"]) // 2
+            if word == "save" and previous != "don't" and 290 <= x <= 1250 and abs(cancel_y - y) <= 8:
+                candidates.append((x, y))
+            previous = word
+    assert len(candidates) == 1, f"Expected one Save button on the alert's action row: {candidates}"
+    return candidates[0]
+
+
+def run(options):
+    output = options.output.resolve()
+    settings = output / "portable"
+    settings.mkdir(parents=True)
+    (settings / "settings.json").write_text(json.dumps({
+        "appearance": options.appearance, "window": {"width": 1140, "height": 740},
+        "pane_sizes": {"favorites": 180, "inspector": 300},
+    }) + "\n")
+    home = output / "home"
+    for folder in ("Desktop", "Documents", "Downloads"):
+        (home / folder).mkdir(parents=True)
+    fixture = home / "Documents" / "Close Save.zip"
+    guide = ZipInfo(OLD.decode(), (2026, 1, 15, 10, 30, 0))
+    guide.extra = struct.pack("<HHBI", 0x7075, len(OLD) + 5, 1, zlib.crc32(OLD)) + OLD
+    with ZipFile(fixture, "x") as archive:
+        archive.writestr(guide, GUIDE)
+        archive.writestr(ZipInfo(KEEP, guide.date_time), MARKER)
+        archive.comment = COMMENT
+    original = fixture.read_bytes()
+    report = {
+        "status": "failed", "source_commit": options.source, "platform": platform.platform(),
+        "desktop": os.environ["XDG_CURRENT_DESKTOP"], "appearance": options.appearance,
+        "alert_helper": options.helper, "input": "XTEST to the nested compositor", "frames": [],
+    }
+    env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(settings), "WAYLAND_DEBUG": "client"}
+    del env["DISPLAY"]
+    trace = output / "wayland-client.log"
+    with trace.open("wb") as stream:
+        app = subprocess.Popen([options.application, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
+        screen = Observation(app, output, report)
+        names = (NEW, KEEP)
+        close_prompt = ("save the changes", "don't save", "cancel")
+        guard_prompt = ("save these archive changes", "cancel")
+        try:
+            rows = screen.wait("initial archive", (OLD.decode(), KEEP))
+            click(screen.label(OLD.decode(), rows, (195, 115, 1000, 510)))
+            screen.wait("selected original guide", ("1 selected",))
+            keys("F2", "ctrl+a")
+            subprocess.run(["xdotool", "type", "--clearmodifiers", NEW], check=True, timeout=5)
+            keys("Return")
+            screen.wait("01-staged-rename", names, ("rename entry",), capture=True)
+            assert fixture.read_bytes() == original
+
+            def open_review(first_name, second_name):
+                keys("ctrl+w")
+                first = screen.wait(first_name, close_prompt, capture=True)
+                assert active_helper(app, options.helper), "Unexpected close prompt provider"
+                click(save_button(screen, first))
+                second = screen.wait(second_name, guard_prompt, capture=True)
+                assert active_helper(app, options.helper), "Unexpected guarded Save provider"
+                assert fixture.read_bytes() == original, "Before approval the source must be byte-identical"
+                return second
+
+            open_review("02-native-close-prompt", "03-guarded-save")
+            keys("Escape")
+            screen.wait("04-canceled-save-kept-draft", (*names, "changes were not saved"), guard_prompt[:1], capture=True)
+            assert not active_helper(app, options.helper) and fixture.read_bytes() == original
+            wait("focus back in the original archive", lambda: any(
+                fixture.name in title and state["keyboard_focus"] for title, state in window_state(trace).items()
+            ))
+            report["cancel_kept_staged_rename_and_source"] = True
+            report["cancel_restored_archive_focus"] = True
+
+            approval = open_review("05-retried-close-prompt", "06-retried-save-review")
+            click(save_button(screen, approval))
+            screen.wait("07-saved-and-closed", ("open archive",), names + guard_prompt[:1], capture=True)
+            assert fixture.read_bytes() != original
+            archive_output(fixture)
+            wait("focus in the empty ArcForge workspace", lambda: any(
+                title == "ArcForge" and state["keyboard_focus"] for title, state in window_state(trace).items()
+            ))
+            report["save_published_and_closed_archive"] = True
+            report["retained_payloads_crc_and_comment_verified"] = True
+            report["renamed_entry_unicode_path_removed_from_both_headers"] = True
+            report["status"] = "passed"
+        finally:
+            if report["status"] == "passed":
+                report.pop("last_text", None)
+            (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+            if app.poll() is None:
+                app.terminate()
+                try:
+                    app.wait(3)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+                    app.wait(3)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("application", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--appearance", choices=("light", "dark"), required=True)
+    parser.add_argument("--helper", required=True)
+    if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not all(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY")):
+        parser.error("Use an isolated Wayland desktop nested in X11")
+    run(parser.parse_args())

@@ -1,0 +1,100 @@
+name: Verify Save from Close Archive on Wayland
+
+on:
+  push:
+    branches: [probe/wayland-close-save-473]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SOURCE: fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            desktop: gnome
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            desktop: plasma
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the deployed source
+        run: git diff --exit-code "$SOURCE" HEAD -- apps crates Cargo.toml Cargo.lock rust-toolchain.toml vendor
+      - name: Install GNOME and build dependencies
+        if: matrix.desktop == 'gnome'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
+            gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri libgtk-4-1 libadwaita-1-0 xvfb xdotool imagemagick tesseract-ocr \
+            wl-clipboard python3-gi python3-pil python3-pyatspi at-spi2-core fonts-cantarell libxkbcommon-dev \
+            libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Install Plasma and build dependencies
+        if: matrix.desktop == 'plasma'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick tesseract-ocr wl-clipboard python3-pil \
+            python3-gi python3-pyatspi at-spi2-core fonts-noto-cjk libegl-mesa0 libgl1-mesa-dri \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl-dev libgtk-4-1 libadwaita-1-0 \
+            cmake ninja-build qt6-base-dev qt6-wayland libqt6svg6 libkf6config-dev \
+            libkf6colorscheme-dev libkf6windowsystem-dev libkf6widgetsaddons-dev kde-style-breeze
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47953361900
+          name: arcforge-${{ matrix.target }}
+          path: ${{ runner.temp }}/package
+      - name: Replay the guarded save from Close Archive in both appearances
+        env:
+          DESKTOP: ${{ matrix.desktop }}
+        run: |
+          set -euo pipefail
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          dist="$RUNNER_TEMP/package"
+          (
+            cd "$dist"
+            sha256sum -c "$bundle.tar.gz.sha256"
+            tar xzf "$bundle.tar.gz"
+          )
+          build="$dist/$bundle/BUILD-INFO.json"
+          jq -e --arg sha "$SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$build"
+          result="$RUNNER_TEMP/close-save"
+          mkdir -p "$result/light" "$result/dark"
+          cp "$build" "$result/build-info.json"
+          if [[ $DESKTOP == plasma ]]; then
+            cmake -S crates/platform-linux/kde-alert -B "$RUNNER_TEMP/kde-alert" -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$RUNNER_TEMP/kde-alert"
+            install -m 755 "$RUNNER_TEMP/kde-alert/arcforge-alert-kde" "$dist/$bundle/arcforge-alert-kde"
+          fi
+          for appearance in light dark; do
+            bash "scripts/run_${DESKTOP}_close_save.sh" "$dist/$bundle/arcforge" \
+              "$result/$appearance" "$SOURCE" "$appearance"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: close-save-${{ matrix.desktop }}
+          path: |
+            ${{ runner.temp }}/close-save/**/*.png
+            ${{ runner.temp }}/close-save/**/*.log
+            ${{ runner.temp }}/close-save/**/*.json
+            ${{ runner.temp }}/close-save/**/versions.txt
+            ${{ runner.temp }}/close-save/**/wayland-info.txt
+          retention-days: 7
