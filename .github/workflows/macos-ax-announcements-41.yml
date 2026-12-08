@@ -1,0 +1,49 @@
+name: Observe AppKit announcement delivery for issue 41
+
+on:
+  push:
+    branches: [probe/macos-ax-announcements-41]
+
+permissions:
+  contents: read
+
+jobs:
+  checkpoint:
+    name: AppKit announcement checkpoint on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Post an AppKit announcement to an independent AX observer
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/announcement-checkpoint"
+          observer="$RUNNER_TEMP/arcforge-ax-observer"
+          bundle="$RUNNER_TEMP/Archive Announcement Checkpoint.app"
+          mkdir -p "$output" "$bundle/Contents/MacOS"
+          swiftc scripts/check_macos_ax_announcement_41.swift -o "$observer"
+          cp "$observer" "$bundle/Contents/MacOS/checkpoint"
+          cat > "$bundle/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>org.stokaro.arcforge.announcement-checkpoint</string>
+          <key>CFBundleName</key><string>Archive Announcement Checkpoint</string>
+          <key>CFBundleExecutable</key><string>checkpoint</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - "$bundle"
+          "$observer" "$bundle/Contents/MacOS/checkpoint" "$output"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-announcement-checkpoint-${{ matrix.runner }}
+          path: ${{ runner.temp }}/announcement-checkpoint/*.json
+          if-no-files-found: warn
+          retention-days: 14
