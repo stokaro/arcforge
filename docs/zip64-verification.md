@@ -71,6 +71,11 @@ The [aggregate release verification](https://github.com/stokaro/arcforge/actions
 ran `verify-release --large-zip64` against the six native bundles from
 clean source `c6b6f4297f78c4b01a54957ad26aa795e2944848`. It verified all 18
 assets and required both materialized ZIP64 reports for every target.
+The six native jobs also passed the split ZIP fixture regressions. Each
+shipped CLI opened the reference set from every volume, verified preview
+and extraction payload bytes, diagnosed missing and refused sidecars, and
+kept the input set unchanged. The [format inventory](formats.md#zip) records
+the six targets for split ZIP reads.
 
 Run the materialized offset and entry-count cases with the CI workflow's
 `large_zip64` checkbox. The same cases can run against a local native package.

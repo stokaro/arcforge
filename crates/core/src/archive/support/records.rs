@@ -343,8 +343,8 @@ const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
         "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files",
         "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file",
     ],
-    targets: &["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"],
-    revision: "7f56eccd623e365b6a643543d94ab18f391832df",
+    targets: SIX_TARGETS,
+    revision: "c6b6f4297f78c4b01a54957ad26aa795e2944848",
 };
 
 /// What the ZIP provider reads of a split ZIP (#491).
