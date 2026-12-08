@@ -3,9 +3,17 @@
 `build_archive_preview` in `arcforge_core::archive` implements the shared metadata
 contract for [#95](https://github.com/stokaro/arcforge/issues/95). It builds a
 bounded, owned hierarchy from an already opened `ArchiveSnapshot`. Native Quick
-Look and Explorer adapters remain separate deliveries (#94, #96, #97, #99).
+Look and Explorer adapters remain separate deliveries (#96, #97, #99).
 This model adds no native extension, payload renderer, filesystem mount, archive
 write, extraction, process launch, or remote request.
+
+A host reaches the model through `load_preview` (#94): it opens a path or a
+stream the host lends (`PreviewSource`), under the short background budget,
+for one request of `PreviewRequests`, and returns the model with that request's
+generation and a bounded diagnostic when the archive could not be opened. The
+[native preview hosts decision](decisions/native-preview-hosts.md) records the
+sources, budgets, threads and isolation of each host. `PreviewFailure` maps a
+password the archive needs to `PasswordRequired`; a preview never asks for one.
 
 ## Identity and hierarchy
 

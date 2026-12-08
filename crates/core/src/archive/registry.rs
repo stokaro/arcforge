@@ -188,6 +188,32 @@ pub trait ArchiveProvider: Send + Sync {
         ))
     }
 
+    /// Whether [`Self::open_lent`] reads bytes a native preview host lends
+    /// where they are (#94).
+    fn reads_lent(&self) -> bool {
+        false
+    }
+
+    /// Open the archive in `source`, bytes a native preview host lends for
+    /// one request and that have no path to open again. Reads are added
+    /// to `meter`, and the open reports to `progress`. The archive is read
+    /// only: nothing is written back to a lent stream.
+    #[allow(clippy::too_many_arguments)]
+    fn open_lent(
+        &self,
+        _source: std::sync::Arc<dyn super::source::ReadSource>,
+        _meter: &super::source::ReadMeter,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "provider does not read a lent stream".into(),
+        ))
+    }
+
     /// Open the archive in `window` of `source.file`; offsets inside it
     /// count from `window.start`, and nothing outside it is read. Reads
     /// are added to `meter`, so the traversal budget can charge them, and
@@ -968,6 +994,40 @@ impl ProviderRegistry {
         request.default_limits = true;
         super::source::open_host(self, path, &request)
     }
+
+    /// Open the archive in bytes a native preview host lends for one
+    /// request (#94), such as the `IStream` Explorer hands a preview
+    /// handler. Detection and the provider read the stream in place under
+    /// `limits`; a format whose provider cannot is refused as unsupported
+    /// rather than copied. The snapshot is read only and checks the host's
+    /// stamp before each operation.
+    pub fn open_lent(
+        &self,
+        source: super::source::HostStream,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        cancel.check()?;
+        policy.validate().map_err(ArchiveError::Unsupported)?;
+        let budget = super::source::TraversalBudget::new(
+            super::source::TraversalLimits {
+                max_depth: 0,
+                max_read_bytes: limits.max_read_bytes,
+                max_metadata_bytes: limits.max_metadata_bytes,
+                time_limit: limits.operation_timeout,
+                ..super::source::TraversalLimits::default()
+            },
+            cancel,
+        );
+        let request = super::source::OpenRequest::new(policy, limits, &budget);
+        let name = source.name().to_owned();
+        let source: Arc<dyn super::source::ReadSource> = Arc::new(source);
+        let snapshot =
+            super::source::open_detected(self, source, &name, Path::new(&name), None, &request)?;
+        let read = budget.usage().read_bytes;
+        Ok(snapshot.with_opened_read(read))
+    }
 }
 
 pub(in crate::archive) fn unrecognized() -> ArchiveError {
@@ -986,6 +1046,17 @@ pub fn open_archive(
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     builtin_registry().open(path, policy, limits, cancel)
+}
+
+/// Open the archive in a stream a native preview host lends, as
+/// [`ProviderRegistry::open_lent`] does.
+pub fn open_lent_archive(
+    source: super::source::HostStream,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    builtin_registry().open_lent(source, policy, limits, cancel)
 }
 
 /// Open `path` with the password the user gave for it, reporting how far the

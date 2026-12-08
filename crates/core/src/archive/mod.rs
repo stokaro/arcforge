@@ -32,6 +32,7 @@ pub mod passphrase;
 mod password;
 mod placement;
 mod portable_cleanup;
+mod preview_host;
 mod preview_model;
 mod provider;
 pub mod rar;
@@ -109,6 +110,7 @@ pub use open_progress::{OpenPhase, OpenProgress, OpenProgressSink};
 pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
+pub use preview_host::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;
 pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries, scan_entries_with_progress};
@@ -119,8 +121,8 @@ pub use registry::{
 pub use relocation::{MovedFile, move_file};
 pub use rewrite_metadata::*;
 pub use source::{
-    Detection, Interpretation, OpenRequest, SidecarPolicy, SidecarReference, SourceLocation,
-    TraversalBudget, TraversalLimits,
+    Detection, HostReader, HostStamp, HostStream, Interpretation, OpenRequest, SidecarPolicy,
+    SidecarReference, SourceLocation, TraversalBudget, TraversalLimits,
 };
 pub use split_join::{SplitReport, join_parts, split_file};
 pub use utf8::*;

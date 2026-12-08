@@ -520,7 +520,7 @@ fn prepare_rewrite<'a>(
     } else {
         Some(ExistingTarget::inspect(
             &target,
-            &source.identity,
+            source.file_identity()?,
             publication,
         )?)
     };
@@ -635,7 +635,12 @@ fn prepare_rewrite<'a>(
     if output_count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded("edited ZIP entry count".into()));
     }
-    check_source_identity(reader, &source.path, &source.identity, &source.stamp)?;
+    check_source_identity(
+        reader,
+        &source.path,
+        source.identity.as_ref(),
+        &source.stamp,
+    )?;
     Ok(RewritePreparation {
         footer_comment,
         directories,
@@ -1011,7 +1016,7 @@ fn rewrite_from_reader(
         &staged_path,
         &target,
         existing.as_ref(),
-        (source.identity.as_file(), &source.path),
+        (source.file_identity()?.as_file(), &source.path),
     )?;
     crate::durable::sync_all(&writer)?;
     let bytes_written = writer.metadata()?.len();
@@ -1057,7 +1062,9 @@ fn rewrite_from_reader(
         None,
     )
     .map_err(staged_changed)?;
-    if saved.source.identity != identity || saved.contents.entries.len() as u64 != count {
+    if saved.source.identity.as_ref() != Some(&identity)
+        || saved.contents.entries.len() as u64 != count
+    {
         return Err(ArchiveError::DestinationChanged);
     }
     if saved.source.footer.comment != footer_comment {
@@ -2411,7 +2418,7 @@ impl<'a> StagingZip<'a> {
         // Hold the file through its published name when that name still
         // opens it, which closes the handle the document read the stage by.
         if let Some(published) = self.published_identity(&identity) {
-            source.identity = published;
+            source.identity = Some(published);
         }
         // Linking the file under its name, renaming it there and removing
         // the staging name each move its change time, and on Windows so
@@ -2436,7 +2443,11 @@ impl<'a> StagingZip<'a> {
             let _ = self.directory.remove_file(STAGED_FILE);
             self.unlinked(Path::new(STAGED_FILE));
         }
-        if let Ok(stamp) = SourceStamp::of(source.identity.as_file()) {
+        if let Some(Ok(stamp)) = source
+            .identity
+            .as_ref()
+            .map(|identity| SourceStamp::of(identity.as_file()))
+        {
             source.stamp = stamp;
         }
         #[cfg(test)]
