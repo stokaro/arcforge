@@ -11,6 +11,7 @@ import pyatspi
 from gi.repository import GLib
 
 from check_wayland_archive_go import walk
+from check_wayland_detached_preview import activate
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
     APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, mouse, rect, showing,
@@ -169,7 +170,10 @@ def run():
 
         report["stage"] = "refresh"
         if not files_row(TARGET):
-            click_files_row(PINNED)
+            pinned = wait("the pinned synthetic Files root", lambda: files_row(PINNED))
+            # Use accessibility activation for setup. The nested folder's
+            # Refresh and the archive's Rename still require pointer input.
+            report["initial_root_activation"] = activate(pinned)
         wait("the nested folder", lambda: files_row(TARGET))
         if not files_row(ORIGINAL):
             click_files_row(TARGET)
