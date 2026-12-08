@@ -51,6 +51,16 @@ The core suite exercises the shared read and time budgets across source
 revalidation and verifies that a failed retry leaves the original and
 destination directory intact.
 
+The [large ZIP64 package run](https://github.com/stokaro/arcforge/actions/runs/48058622815)
+passed on macOS, Linux, and Windows MSVC, each on ARM64 and x86-64.
+The six reports bind a clean package at `6b104c77839527cabc752ceb66a3b90db162c2e8`
+to its native target. Each records 65,537 entries, a 4,294,967,812-byte
+source archive, the last local record at byte 4,294,967,393, and an
+unchanged source with no staging file after the forced read-budget
+failure. The run covers the materialized offset and entry-count cases.
+The large logical file and disk-full cases have the separate coverage
+listed above.
+
 Run the materialized offset and entry-count cases with the CI workflow's
 `large_zip64` checkbox. The same cases can run against a local native package.
 
