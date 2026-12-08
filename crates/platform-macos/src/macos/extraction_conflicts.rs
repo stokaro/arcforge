@@ -33,6 +33,18 @@ const BULK: [ExtractionConflictChoice; 3] = [
     ExtractionConflictChoice::Skip,
 ];
 
+impl ExtractionConflictChoice {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Replace => "Replace",
+            Self::KeepNewer => "Replace if newer",
+            Self::KeepBoth => "Keep both",
+            Self::Skip => "Skip",
+            Self::Merge => "Merge",
+        }
+    }
+}
+
 pub(super) struct ConflictSheet {
     panel: Retained<NSPanel>,
     heading: Retained<NSTextField>,

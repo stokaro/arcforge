@@ -286,9 +286,14 @@ The harness then waits for two actual renderer screenshot callbacks with the
 same ready state; it discards the first frame and saves the second. A UI layout
 pass alone does not count as a painted frame. There is no guessed loading sleep.
 PNG encoding and acknowledgement waits run on a separate writer thread. The
-application session deadline is 345 seconds and the process watchdog is
-360 seconds. Individual scenes have a 60-second limit and each scene
-acknowledgement has a 45-second limit. A macOS 26 replay reached the final
+application session deadline is 420 seconds and the process watchdog is
+435 seconds. Individual scenes have a 60-second limit and each scene
+acknowledgement has a 45-second limit. The expanded AppKit replay wrote
+101 scenes over 337 seconds before its previous 345-second session limit.
+The last ten captures arrived within five seconds of the preceding scene.
+[Original capture and application log](https://github.com/stokaro/arcforge/actions/runs/48092677336/artifacts/16183032562)
+
+A macOS 26 replay reached the final
 editor-save scene at the previous 285-second deadline. Its output ZIP
 contained the expected edit, but the deadline expired before the observer
 recorded the reopened window. The Intel macOS runner
