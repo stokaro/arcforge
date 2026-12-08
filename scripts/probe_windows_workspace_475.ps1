@@ -176,13 +176,15 @@ function Wait-For([string]$Name, [scriptblock]$Probe) {
     throw "Timed out waiting for $Name."
 }
 
-function Find-Control([IntPtr]$Window, [string]$Name, [System.Windows.Automation.ControlType]$Type = $null) {
+function Find-Control([IntPtr]$Window, [string]$Name,
+    [System.Windows.Automation.ControlType]$Type = $null, [double]$MinimumX = [double]::NegativeInfinity) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
     $property = [System.Windows.Automation.AutomationElement]::NameProperty
     $condition = [System.Windows.Automation.PropertyCondition]::new($property, $Name)
     foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
         $current = $item.Current
         if (-not $current.IsOffscreen -and -not $current.BoundingRectangle.IsEmpty -and
+            $current.BoundingRectangle.Left -ge $MinimumX -and
             (-not $Type -or $current.ControlType -eq $Type)) {
             return $item
         }
@@ -306,14 +308,13 @@ function Start-WorkspaceScene([string]$Appearance, $Case) {
         $Case.stage = 'disable Folders First and restore plain sorting'
         Set-FolderGrouping $window $process (Join-Path $folder '06-column-menu') $false
         $Case.orders.restored_name_ascending = Wait-RowOrder $window $Case.stage $ascending
-        $null = Wait-For 'selection preserved through sorting' { Find-Control $window '1 selected' }
+        $Case.stage = 'verify the same file stayed selected after sorting'
+        $null = Wait-For 'one selected entry after sorting' { Find-Control $window '1 selected' }
         $selectedRow = Find-Control $window 'Willow.txt' $row
-        $selection = $null
-        if (-not $selectedRow.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection) -or
-            -not $selection.Current.IsSelected) {
-            throw 'The previously selected Willow.txt row did not remain selected.'
+        $inspectorTitle = Wait-For 'Willow.txt Inspector title after sorting' {
+            Find-Control $window 'Willow.txt' -MinimumX $selectedRow.Current.BoundingRectangle.Right
         }
-        $Case.selected_entry = $selectedRow.Current.Name
+        $Case.selected_entry = $inspectorTitle.Current.Name
         $Case.grouping_reversible = $true
         [WorkspaceReplay]::Capture($window, (Join-Path $folder '07-restored-ascending.png'))
         $Case.archive_unchanged = $before -eq (Get-FileHash -LiteralPath $env:ARCFORGE_COLUMN_FIXTURE).Hash
