@@ -1,0 +1,210 @@
+# Quick Look preview extension
+
+`arcforge-quicklook-macos` builds `arcforge-quicklook`, the executable of
+`ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex`. Finder Quick Look
+runs it to show an archive's folder outline (#96), for every format the core
+opens by path. The decisions it
+follows are in [native preview hosts](../../docs/decisions/native-preview-hosts.md);
+the model rules are in the [shared preview model](../../docs/native-preview-model.md).
+
+## Extension contract
+
+| Item | Value |
+| --- | --- |
+| Extension point | `com.apple.quicklook.preview`, view-controller based (`QLIsDataBasedPreview` false) |
+| Principal class | `ArcForgeQuickLookPreviewController`, an `NSViewController` defined in Rust that adopts `QLPreviewingController` |
+| Entry point | `main` registers the class, then calls Foundation's `NSExtensionMain` |
+| Bundle ID | `com.stokaro.arcforge.quicklook` (the app is `com.stokaro.arcforge`) |
+| Content types | 18 types of ZIP, 7z, RAR, TAR and its compressed forms, and gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams; see below |
+| Searchable items | Not supported (`QLSupportsSearchableItems` false) |
+| Minimum system | macOS 11, the app's minimum until #58 publishes one |
+| Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has. No network and no writes; Quick Look grants read access to the previewed file only |
+| Signing | Ad hoc in the development bundle; the Developer ID identity, hardened runtime and a timestamp in the signed bundle |
+| Frameworks | AppKit, Foundation, QuickLookUI, UniformTypeIdentifiers |
+
+`cargo xtask package` writes the extension's Info.plist and signs the
+development bundle ad hoc, inside out: the bundled CLI, the extension with
+its entitlements, then the app. An app extension must be sandboxed, and the
+entitlement is part of the signature, so an unsigned extension would not
+load. `cargo xtask verify-package` checks the Info.plist, the architecture,
+`codesign --verify --deep --strict` and the sandbox entitlement.
+`scripts/macos_sign.py sign` signs the extension the same way with the
+Developer ID identity before the app, so notarization covers it; see
+[release](../../docs/release.md#quick-look-extension).
+
+## Content types
+
+`QLSupportedContentTypes` names a type for each readable format that
+`arcforge-cli formats` lists. Eleven are declared by macOS; their
+extensions were checked with `mdls -name kMDItemContentType` on real files
+on macOS 27.2:
+
+| Type | Extensions |
+| --- | --- |
+| `public.zip-archive`, `com.pkware.zip-archive` | `.zip` |
+| `org.7-zip.7-zip-archive` | `.7z` |
+| `public.tar-archive` | `.tar` |
+| `org.gnu.gnu-zip-archive` | `.gz`, and `.tar.gz` by its last suffix |
+| `org.gnu.gnu-zip-tar-archive` | `.tgz` |
+| `public.bzip2-archive` | `.bz2`, and `.tar.bz2` |
+| `public.tar-bzip2-archive` | `.tbz`, `.tbz2` |
+| `org.tukaani.xz-archive` | `.xz`, and `.tar.xz` |
+| `org.tukaani.tar-xz-archive` | `.txz` |
+| `public.z-archive` | `.Z`, and `.tar.Z` |
+
+macOS gives `.rar`, `.zst`, `.tzst`, `.br`, `.lz`, `.lzma` and `.zz` a
+dynamic type (`dyn.…`), which an extension cannot name. ArcForge.app
+imports them in `UTImportedTypeDeclarations`, without claiming them as
+documents: `com.rarlab.rar-archive`, `com.facebook.zst-archive`,
+`com.facebook.tar-zst-archive` and `com.google.br-archive`, as other archive
+apps import them, and `org.nongnu.lzip-archive`, `org.tukaani.lzma-archive`
+and `net.zlib.zlib-archive`. An imported declaration yields to an exported
+one from another app.
+
+Not declared: `.zip.001` and `.7z.001` parts, because a preview opens a
+path without joining a byte split's parts; `.r00` and `.z01` continuation
+parts, which are not the first part of a set; `.taz` and `.tlz`; and files
+that are ZIP inside but have their own type (`.jar`, `.ipa`, `.docx`),
+which keep their own preview.
+
+A RAR volume set is previewed from its first part. Quick Look grants the
+extension read access to the previewed file only, so the core cannot open
+the other parts and the view shows Can’t Read Archive with the core's
+reason; outside the sandbox the same file lists the whole set.
+
+Declaring a type does not make macOS choose ArcForge over another installed
+preview of it; see Activation.
+
+## Behavior
+
+`preparePreviewOfFileAtURL:completionHandler:` starts a request on the
+core's `PreviewRequests` and calls the completion handler at once with no
+error. Apple asks for the handler to be called as soon as possible, and the
+view shows its own loading state, so a slow archive shows "Loading Archive
+Contents…" instead of the host's spinner. Failures are shown in the view as
+typed states (damaged, unsupported, encrypted list, changed, too large,
+canceled, unreadable) rather than passed to the handler as an `NSError`,
+which would replace the view with the host's generic file preview and hide
+the reason.
+
+A background thread runs `arcforge_core::archive::load_preview` on the
+file's path under the short background budget. The core drops the open file
+before returning, as Quick Look asks. The result goes to the main queue and
+is applied only if `PreviewTicket::accept` still finds the request current.
+Dropping the controller drops the only strong reference to its
+`PreviewRequests`, which cancels the token; a late result is then dropped.
+
+The view is native AppKit:
+
+- an `NSOutlineView` in an `NSScrollView`, full-width style, alternating
+  rows, 13-point system text, 16-point system icons for each item's type
+  (`NSWorkspace` icon for the content type of the extension; the folder icon
+  for folders);
+- columns Name, Date Modified and Size by default, and Packed Size, Ratio
+  and Kind from the header's context menu, as in Finder;
+- disclosure triangles for every folder, Option-click to expand or
+  collapse recursively, arrow keys, type-to-select on names, and multiple
+  selection;
+- a status line with the visible items and their original size from the
+  shared model (`NSByteCountFormatter`, "Zero bytes" as Finder writes it),
+  "at least" when some sizes are unknown and "size unknown" when none is
+  known (a gzip or Brotli stream records none), hidden and encrypted counts,
+  and "Incomplete" with the reason for a partial model;
+- Show Hidden Items, which refilters the same model and keeps expansion and
+  selection by node ID;
+- Open in ArcForge, which hands the original file URL to the containing app
+  through `NSWorkspace`.
+
+Dates are the recorded wall-clock values, formatted in UTC so they are not
+shifted: ZIP stores local time without a zone. A damaged, unsupported,
+unreadable or changed file shows the core's reason under the explanation;
+an encrypted list or a limit does not, because the explanation already says
+what to do.
+
+There is no toolbar, password prompt, extraction, write or network access.
+
+## Settings
+
+The extension reads three keys from its own defaults domain,
+`com.stokaro.arcforge.quicklook`, at start:
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `Columns` | array of strings | `["name", "modified", "size"]` | Shown columns: `name`, `modified`, `size`, `packed`, `ratio`, `kind`. Name is always shown |
+| `ShowHiddenItems` | boolean | false | Show Hidden Items starts selected |
+| `ExpandFolders` | boolean | false | Every folder starts expanded, for outlines of at most 5,000 rows |
+
+Choosing columns in the header menu writes `Columns`. The sandbox keeps the
+domain in the extension's container,
+`~/Library/Containers/com.stokaro.arcforge.quicklook/Data/Library/Preferences/`.
+Sharing settings with the app needs an App Group, whose identifier starts
+with the Developer ID team (`G663WAP3L2`) and which only a team-signed build
+can use. When the signed packages of #98 exist, the app and the extension
+can read one group suite; until then the app does not write these keys.
+
+## Activation
+
+LaunchServices registers the extension with the app, for example when
+ArcForge.app is opened from Applications; `pluginkit -a` registers an
+extension explicitly during development. System Settings turns it on or off
+(General → Login Items & Extensions → Quick Look on macOS 15 and later).
+
+When several extensions preview ZIP, the system picks one.
+`pluginkit -mAvvv -p com.apple.quicklook.preview` lists the candidates; a
+leading `+` marks an enabled one and `-` a disabled one. `pluginkit -e use
+-i com.stokaro.arcforge.quicklook` enables ArcForge's and `pluginkit -e
+ignore -i <other id>` disables another; System Settings does the same. The
+[native evidence](../../screenshots/native-archive-preview/macos/README.md)
+records which provider was active.
+
+## Native evidence
+
+`scripts/check_macos_quicklook.py --app <ArcForge.app> --output <dir>`
+installs the app in `~/Applications`, registers it with LaunchServices and
+pluginkit, lists the preview providers of each declared type, writes one
+small archive of every format with the bundled CLI, records the content
+type macOS assigns it, opens it with `qlmanage -p` (and Finder's Quick
+Look with `--finder`), captures the screen, reads the state the extension
+logged, writes `report.json` and removes what it installed. A capture needs
+an unlocked console session; a refused capture is reported as unavailable,
+and the logged state is still checked.
+
+`cargo run -p arcforge-quicklook-macos --example render_scenes -- <fixtures>
+<output>` draws the real controller into PNG files at 2× without a screen.
+These are client-area frames: no Quick Look panel, no window chrome, and an
+inactive window, so selections are gray. They show the outline, columns,
+states and appearance, not that Quick Look hosts the extension.
+
+The extension logs each request's number, resulting state, row count and
+time, and Open in ArcForge results, never file names, with `syslog(3)`:
+the unified log shows `NSLog` text from a sandboxed extension as
+`<private>`. Read it with
+`log show --predicate 'eventMessage CONTAINS "ArcForge Quick Look:"'`.
+
+## Audited unsafe scope
+
+All unsafe code is in the private `macos` module; the rest of the crate
+denies it.
+
+- `NSExtensionMain` is declared from Foundation with its C signature and
+  called once with a null-terminated `argv` that outlives the call.
+- `syslog` is declared from libc with its C signature and always called
+  with the constant format `%s` and a NUL-terminated message.
+- `QLPreviewingController` is declared with `extern_protocol!` from the
+  public QuickLookUI header, because objc2 0.3.2 has no QuickLookUI crate.
+  Linking QuickLookUI makes the protocol available to the runtime.
+- The two classes (`ArcForgeQuickLookPreviewController`,
+  `ArcForgeQuickLookNode`) are `MainThreadOnly`, have no custom `Drop` and
+  override the designated initializers, so their ivars are set before any
+  other method runs. Method signatures match the AppKit headers of pinned
+  objc2-app-kit 0.3.2.
+- Outline items are `ArcForgeQuickLookNode` objects that the controller
+  keeps for the model's lifetime, because `NSOutlineView` does not retain
+  items. Items are recognized by downcast.
+- Data source, delegate, button and menu targets are weak in AppKit. The
+  controller's `Views` clears them when the controller goes away.
+- `NSTableCellView`'s `textField` and `imageView` outlets are unretained;
+  they point to the cell's own subviews.
+- The background result crosses to the main queue through dispatch2's
+  `MainThreadBound`, which holds a weak reference to the controller and is
+  only read on the main thread.
