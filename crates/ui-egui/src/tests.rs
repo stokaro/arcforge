@@ -4461,6 +4461,16 @@ fn agreed_memory_belongs_to_one_document() {
     );
 }
 
+/// The capture-only memory source is one for the process: a test that sets
+/// it, or ends a capture and so resets it, holds this while it runs.
+#[cfg(feature = "native-capture")]
+pub(super) fn hold_capture_memory() -> std::sync::MutexGuard<'static, ()> {
+    static MEMORY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// What capture scene 108 shows (#579), with the capture-only memory
 /// source: a Zstandard frame whose decoder needs 514 MiB opens while plenty
 /// is available, and its test, with 64 MiB available, stops before
@@ -4470,6 +4480,7 @@ fn agreed_memory_belongs_to_one_document() {
 #[test]
 fn a_test_past_the_memory_available_asks_in_the_memory_alert() {
     use arcforge_core::archive::memory::capture_memory;
+    let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("Long Window.zst");
     let text = b"Field notes, kept in a frame with a 512 MiB window.\n";

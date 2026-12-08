@@ -626,6 +626,80 @@ fn a_nested_open_that_ends_without_a_reply_leaves_nothing_behind() {
     );
 }
 
+/// An entry whose copy needs more memory for the parent's decoder than is
+/// available asks with the memory alert a file gets, naming the entry and
+/// its parent. Open Anyway agrees to the amount for the parent, whose
+/// decoder needs it, and copies the entry again; Forward then copies it
+/// with that agreement and does not ask again (#54). The capture-only
+/// memory source stands in for a machine short of memory.
+#[cfg(feature = "native-capture")]
+#[test]
+fn an_entry_past_the_memory_available_asks_and_open_anyway_keeps_the_parent_s_agreement() {
+    use crate::open_failure::{FailureAction, Pending};
+    use arcforge_core::archive::memory::capture_memory;
+    let _memory = super::hold_capture_memory();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("Field Notes.zip.zst");
+    // One raw block in a frame with a 512 MiB window and no content size:
+    // its decoder needs the whole window.
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1 | (inner.len() as u32) << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(&inner);
+    fs::write(&path, frame).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    capture_memory::set(Some(64 << 30));
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    let parent = workspace.document.clone().expect("the frame opens");
+    let id = parent.snapshot.entries[0].id;
+
+    capture_memory::set(Some(64 << 20));
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        capture_memory::set(None);
+        panic!(
+            "the memory alert asks: {} {:?}",
+            workspace.status, workspace.error
+        );
+    };
+    assert!(
+        failed
+            .memory_needed()
+            .is_some_and(|needed| needed > 64 << 20),
+        "{:?}",
+        failed.diagnosis
+    );
+    assert!(
+        workspace
+            .failure_actions(&failed)
+            .iter()
+            .any(|action| matches!(action, FailureAction::OpenAnyway))
+    );
+    assert!(
+        workspace
+            .status
+            .starts_with("“Field Notes.zip” in “Field Notes.zip.zst” needs "),
+        "{}",
+        workspace.status
+    );
+
+    workspace.answer_open_failure(&failed, Some(FailureAction::OpenAnyway), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    assert_eq!(names(&workspace), ["a.txt"]);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert!(parent.agreed_memory().is_some());
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    capture_memory::set(None);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    assert!(workspace.open_failure.is_none());
+}
+
 #[test]
 fn an_entry_that_is_not_an_archive_says_why_and_keeps_the_parent() {
     let context = egui::Context::default();

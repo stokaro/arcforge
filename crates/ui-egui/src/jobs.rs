@@ -1851,10 +1851,15 @@ fn open_nested(
     cancel: &CancellationToken,
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
+    // The copy reads the entry with the parent's decoders, so the memory
+    // the user agreed to for the parent holds, as for its extraction; an
+    // amount agreed for this open's child comes on top.
     let mut limits = ArchiveLimits::user_started();
-    if let Some(bytes) = open.memory {
-        limits.decoder_memory = DecoderMemory::Agreed(bytes);
-    }
+    limits.decoder_memory = open
+        .parent
+        .agreed_memory()
+        .max(open.memory)
+        .map_or(DecoderMemory::Available, DecoderMemory::Agreed);
     // One traversal for this open, with the chain's cancellation; a retry
     // after a password or a choice is a job of its own, as for a file.
     let budget = arcforge_core::archive::source::TraversalBudget::new(

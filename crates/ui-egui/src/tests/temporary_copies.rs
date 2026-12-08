@@ -1264,6 +1264,8 @@ fn capture_scenes_83_and_84_clean_up_when_the_last_alert_is_discarded() {
 
 #[cfg(feature = "native-capture")]
 fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
+    // Finishing the capture resets the memory source.
+    let _memory = super::hold_capture_memory();
     use crate::filesystem::FilesystemBrowser;
     use crate::native_capture::{ReadyScene, Scene};
 

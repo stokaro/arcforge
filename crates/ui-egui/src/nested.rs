@@ -781,11 +781,21 @@ impl ArchiveWorkspace {
                 let Some(needed) = failed.memory_needed() else {
                     return;
                 };
+                // The amount goes with the document whose decoder asked
+                // for it: the parent's, for a copy that stopped, which then
+                // holds for its extraction and for Forward too; otherwise
+                // the child's, once it opens.
+                let child_memory = if nested.from_copy {
+                    nested.parent.agree_memory(Some(needed));
+                    None
+                } else {
+                    Some(needed)
+                };
                 self.submit_nested_open(
                     Arc::clone(&nested.parent),
                     nested.entry.clone(),
                     failed.password.as_ref().map(ArchivePassword::share),
-                    Some(needed),
+                    child_memory,
                     context,
                 );
             }

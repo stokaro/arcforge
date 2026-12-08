@@ -136,6 +136,12 @@ impl OpenFailed {
                 ArchiveError::Io(reason) => OpenFailure::Unreadable {
                     reason: reason.clone(),
                 },
+                // The parent's decoder needs it to copy the entry: Open
+                // Anyway agrees to it for the parent, as for a file.
+                ArchiveError::MemoryNeeded { needed, limit } => OpenFailure::MemoryNeeded {
+                    needed: *needed,
+                    limit: *limit,
+                },
                 _ => OpenFailure::Other {
                     reason: technical.clone(),
                 },
