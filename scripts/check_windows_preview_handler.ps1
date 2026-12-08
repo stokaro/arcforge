@@ -404,9 +404,19 @@ public static class ArcForgePreviewPane
     {
         var names = new List<string>();
         var element = AutomationElement.FromHandle(new IntPtr(list));
-        var items = element.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+        // A report-view list exposes its rows as data items.
+        var rows = new OrCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+        var items = element.FindAll(TreeScope.Children, rows);
         for (int index = 0; index < Math.Min(items.Count, max); index++)
             names.Add(items[index].Current.Name);
+        if (names.Count == 0)
+        {
+            var children = element.FindAll(TreeScope.Children, Condition.TrueCondition);
+            for (int index = 0; index < Math.Min(children.Count, max); index++)
+                names.Add("(" + children[index].Current.ControlType.ProgrammaticName + ") " + children[index].Current.Name);
+        }
         return names;
     }
 
@@ -852,6 +862,16 @@ function Invoke-Regsvr32([string[]]$Arguments) {
     $process.ExitCode
 }
 
+# The core's default private folder below the user's temporary folder,
+# which the low-integrity preview host must never use.
+function Get-UserSessions {
+    $root = Join-Path $env:TEMP 'arcforge-sessions'
+    if (-not (Test-Path -LiteralPath $root)) { return @() }
+    @(Get-ChildItem -LiteralPath $root -Recurse -Force | ForEach-Object {
+        "$($_.FullName.Substring($root.Length)) $($_.LastWriteTimeUtc.ToString('o'))"
+    })
+}
+
 function Get-LowFolder {
     $root = Join-Path $env:USERPROFILE 'AppData\LocalLow\ArcForge'
     if (-not (Test-Path -LiteralPath $root)) { return @() }
@@ -874,7 +894,9 @@ function Find-FolderWindow {
     $null
 }
 
+$Selected = $null
 function Select-File([string]$Name) {
+    $script:Selected = $Name
     $document = $Explorer.Document
     $item = $document.Folder.ParseName($Name)
     if ($null -eq $item) { throw "Explorer does not list $Name." }
@@ -888,7 +910,7 @@ function Read-Preview([int]$Names = 60) { [ArcForgePreviewPane]::Read($Frame, $N
 # an outline or a message other than the loading one. Returns the last
 # state seen, settled or not; $script:Settled says which.
 $Settled = $false
-function Wait-Preview([int]$Seconds = 20, [scriptblock]$Ready) {
+function Wait-Preview([int]$Seconds = 30, [scriptblock]$Ready) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     $last = $null
     $script:Settled = $false
@@ -989,8 +1011,18 @@ function Save-Capture([string]$Scene) {
 
 $Scenes = [ordered]@{}
 function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
+    # A new selection gets a new view window: wait for it, so the previous
+    # file's view is never taken for this one. Selecting the file already
+    # shown keeps its view.
+    $current = Read-Preview
+    $previousWindow = if ($Selected -ne $File -and $current) { $current.Window } else { $null }
+    $sceneCondition = $Ready
+    $newViewReady = {
+        param($s)
+        ($null -eq $previousWindow -or $s.Window -ne $previousWindow) -and (& $sceneCondition $s)
+    }.GetNewClosure()
     Select-File $File
-    $state = Wait-Preview -Ready $Ready
+    $state = Wait-Preview -Ready $newViewReady
     $entry = [ordered]@{ file = $File; settled = $script:Settled; preview = Describe $state }
     if ($state) {
         $entry.capture = Save-Capture $Scene
@@ -1062,6 +1094,9 @@ try {
         }
         $Report.inProcess[$file] = $hosted
     }
+    # The tests above may have used the core's default folder; Explorer's
+    # previews must leave it alone.
+    $Report.userSessionsBefore = Get-UserSessions
     $Report.lookup = [ordered]@{}
     foreach ($extension in '.zip', '.7z', '.rar', '.tar', '.gz') { $Report.lookup[$extension] = Get-Lookup $extension }
 
@@ -1170,6 +1205,7 @@ try {
     $keyboard.focus = ('0x{0:X}' -f [ArcForgePreviewPane]::FocusWindow())
     foreach ($step in @(
             @{ name = 'Home'; key = 0x24 },
+            @{ name = 'Down moves to Trip Photos'; key = 0x28 },
             @{ name = 'Right expands Trip Photos'; key = 0x27 },
             @{ name = 'Right moves to the first child'; key = 0x27 },
             @{ name = 'Left returns to the parent'; key = 0x25 },
@@ -1182,7 +1218,7 @@ try {
         $after = Read-Preview
         $keyboard.steps.Add([ordered]@{ step = $step.name; rows = $after.Rows; focused = $after.Focused; names = @($after.Names); glyphs = @($after.Glyphs) })
     }
-    if ($real) { $null = [ArcForgePreviewPane]::Keys(0x24, 0x27) } else { [ArcForgePreviewPane]::PostKey($state.List, 0x24); [ArcForgePreviewPane]::PostKey($state.List, 0x27) }
+    if ($real) { $null = [ArcForgePreviewPane]::Keys(0x24, 0x28, 0x27) } else { foreach ($key in 0x24, 0x28, 0x27) { [ArcForgePreviewPane]::PostKey($state.List, $key) } }
     Start-Sleep -Milliseconds 500
     $keyboard.expanded = Describe (Read-Preview)
     $keyboard.capture = Save-Capture 'keyboard-expanded'
@@ -1274,7 +1310,8 @@ try {
 
     $Report.prevhostAtEnd = [ArcForgePreviewPane]::ProcessInfo($first.ProcessId, 'arcforge_preview')
     $Report.lowFolderAtEnd = Get-LowFolder
-    $Report.userTemporarySessions = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'arcforge-sessions' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $Report.userSessionsAtEnd = Get-UserSessions
+    $Report.userSessionsUnchanged = (($Report.userSessionsAtEnd -join '|') -eq ($Report.userSessionsBefore -join '|'))
     $Report.crashEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $Started } -ErrorAction SilentlyContinue |
         Where-Object { $_.ProviderName -in 'Application Error', 'Windows Error Reporting' -and $_.Message -match 'prevhost|arcforge' } |
         ForEach-Object { "$($_.TimeCreated.ToString('o')) $($_.ProviderName) $($_.Id): $($_.Message -replace '\s+', ' ')" })
