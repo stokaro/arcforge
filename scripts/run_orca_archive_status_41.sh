@@ -19,11 +19,10 @@ atspi_status() {
 gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled true
 atspi_status Set IsEnabled '<true>'
 atspi_status Set ScreenReaderEnabled '<true>'
-{
-    atspi_status Get IsEnabled
-    atspi_status Get ScreenReaderEnabled
-} > "$output/atspi-status.txt"
-test "$(rg -Fc '(<true>,)' "$output/atspi-status.txt")" -eq 2
+accessibility=$(atspi_status Get IsEnabled)
+screen_reader=$(atspi_status Get ScreenReaderEnabled)
+printf '%s\n' "$accessibility" "$screen_reader" > "$output/atspi-status.txt"
+[[ "$accessibility" == '(<true>,)' && "$screen_reader" == '(<true>,)' ]]
 
 openbox --sm-disable > "$output/openbox.log" 2>&1 &
 wm=$!
