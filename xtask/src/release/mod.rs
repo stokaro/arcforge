@@ -165,22 +165,23 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let mut conformance = serde_json::Map::new();
     let cli = directory.0.join(&target.cli);
     if let Some(output) = &options.zip_write_evidence {
+        let output = std::path::absolute(output)?;
         let zip64_checks: &[&str] = if options.large_zip64 {
             &["--large-offset", "--entry-count"]
         } else {
             &[]
         };
-        let report = verify_python_archive_evidence(
+        let report = read_python_archive_evidence(
             root,
             &cli,
-            &std::path::absolute(output)?,
+            &output,
             "scripts/verify_zip_creation.py",
             conformance::ZIP_CLASS,
             zip64_checks,
             &package,
         )?;
         conformance::validate_materialized_zip64(&report["checks"], options.large_zip64)?;
-        conformance.insert("zip".to_owned(), report);
+        conformance.insert("zip".to_owned(), write_conformance_report(&output, report)?);
     }
     if let Some(output) = &options.sevenz_write_evidence {
         let report =
@@ -188,17 +189,18 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         conformance.insert("7z".to_owned(), report);
     }
     if let Some(output) = &options.tar_write_evidence {
-        let report = verify_python_archive_evidence(
+        let output = std::path::absolute(output)?;
+        let report = read_python_archive_evidence(
             root,
             &cli,
-            &std::path::absolute(output)?,
+            &output,
             "scripts/verify_tar_bundle.py",
             conformance::TAR_CLASS,
             &[],
             &package,
         )?;
         conformance::validate_tar(&report["checks"])?;
-        conformance.insert("tar".to_owned(), report);
+        conformance.insert("tar".to_owned(), write_conformance_report(&output, report)?);
     }
     let conformance = Value::Object(conformance);
     if options.zip_write_evidence.is_some()
@@ -231,7 +233,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     Ok(())
 }
 
-fn verify_python_archive_evidence(
+fn read_python_archive_evidence(
     root: &Path,
     cli: &Path,
     output: &Path,
@@ -254,13 +256,12 @@ fn verify_python_archive_evidence(
     crate::run(&mut command)?;
     let report_path = output.join("evidence.json");
     let report: Value = serde_json::from_slice(&read_small(&report_path, 64 * 1024)?)?;
-    let evidence = json!({
+    Ok(json!({
         "schema_version": 1,
         "evidence_class": evidence_class,
         "package": package,
         "checks": report,
-    });
-    write_conformance_report(output, evidence)
+    }))
 }
 
 fn write_conformance_report(output: &Path, evidence: Value) -> Result<Value> {

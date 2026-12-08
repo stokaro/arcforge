@@ -105,7 +105,7 @@ FORMATS = {
 
 def write_reference(path, encode, layout, files):
     payloads = io.BytesIO()
-    with tarfile.open(fileobj=payloads, mode="w", format=HEADER_FORMATS[layout]) as archive:
+    with tarfile.open(fileobj=payloads, mode="w", format=HEADER_FORMATS[layout], encoding="utf-8") as archive:
         for name in DIRECTORIES:
             directory = tarfile.TarInfo(name)
             directory.type = tarfile.DIRTYPE
@@ -130,7 +130,7 @@ def independent_read(path, decode, expected, *, reference_tar=None):
         require({"bytes": len(raw), "sha256": digest(raw)} == reference_tar,
                 f"Reference wrapper changed the TAR bytes: {path.name}")
     unpacked = io.BytesIO(raw)
-    with tarfile.open(fileobj=unpacked, mode="r:") as archive:
+    with tarfile.open(fileobj=unpacked, mode="r:", encoding="utf-8") as archive:
         members = archive.getmembers()
         require(len(members) == len(DIRECTORIES) + len(expected), f"Wrong entry count: {path.name}")
         require({member.name for member in members if member.isdir()} == set(DIRECTORIES),
