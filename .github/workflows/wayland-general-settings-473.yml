@@ -1,8 +1,8 @@
-name: Verify Files row actions on Wayland
+name: Verify Wayland Files row trash and reveal
 
 on:
   push:
-    branches: [probe/wayland-files-row-473]
+    branches: [probe/wayland-files-trash-473]
 
 permissions:
   actions: read
@@ -41,13 +41,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends dbus-x11 gnome-shell gnome-session-bin \
             gnome-settings-daemon wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick tesseract-ocr libgtk-4-1 libadwaita-1-0 \
             python3-gi python3-pyatspi at-spi2-core fonts-cantarell \
-            xdg-desktop-portal xdg-desktop-portal-gtk
+            xdg-desktop-portal xdg-desktop-portal-gtk nautilus libglib2.0-bin
       - name: Install a disposable Plasma desktop
         if: matrix.desktop == 'plasma'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends kwin-wayland plasma-desktop plasma-workspace \
-            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde \
+            plasma-integration breeze breeze-icon-theme xdg-desktop-portal xdg-desktop-portal-kde dolphin libglib2.0-bin \
             dbus-x11 wayland-utils xvfb xdotool x11-utils imagemagick python3-gi python3-pyatspi \
             at-spi2-core libegl-mesa0 libgl1-mesa-dri tesseract-ocr libgtk-4-1 libadwaita-1-0
       - name: Verify the exact packaged application
@@ -91,12 +91,12 @@ jobs:
             if [ "${{ matrix.desktop }}" = plasma ]; then
               report="$RUNNER_TEMP/files-row-replay/$appearance/replay/replay.json"
             fi
-            jq -e --arg source "$SOURCE" '.status == "verified" and .source_commit == $source and .native_row_refresh_observed_new_archive and .cancel_preserved_path_and_focus and .renamed_on_same_surface and .archive_bytes_unchanged' "$report"
+            jq -e --arg source "$SOURCE" '.status == "verified" and .source_commit == $source and .native_row_refresh_observed_new_archive and .trash_preserved_archive_bytes_after_workspace_closed and .file_manager_selected_archive and .cancel_preserved_path_and_focus and .renamed_on_same_surface and .archive_bytes_unchanged' "$report"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: files-row-${{ matrix.desktop }}-${{ matrix.appearance }}
+          name: files-trash-${{ matrix.desktop }}-${{ matrix.appearance }}
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/*.log

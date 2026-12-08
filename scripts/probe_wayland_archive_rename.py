@@ -1,10 +1,12 @@
-"""Exercise Files row Refresh and Rename on actual Wayland desktops."""
+"""Exercise Files row actions with the installed Wayland shell integrations."""
 
+from configparser import ConfigParser
 import json
 import os
 import platform
 import subprocess
 import time
+from urllib.parse import unquote
 from zipfile import ZipFile
 
 import pyatspi
@@ -21,7 +23,7 @@ ORIGINAL = "Rename Source.zip"
 RENAMED = "Renamed Archive.zip"
 ENTRY = "KeepMarker.txt"
 PINNED = "Replay files"
-TARGET = "Refresh target"
+TARGET = "Files Replay Refresh Target"
 SIBLING = "Refreshed.zip"
 
 
@@ -75,7 +77,10 @@ def run():
         archive.writestr(ENTRY, b"Original synthetic ZIP for ArcForge's Rename replay.\n")
     original_bytes = source.read_bytes()
     trace = OUTPUT / "wayland-client.log"
-    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(profile), "WAYLAND_DEBUG": "client"}
+    shell_data = OUTPUT / "shell-data"
+    shell_data.mkdir()
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(profile), "WAYLAND_DEBUG": "client",
+           "XDG_DATA_HOME": str(shell_data)}
     env.pop("DISPLAY", None)
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"status": "failed", "source_commit": SOURCE, "desktop": env["XDG_CURRENT_DESKTOP"],
@@ -210,7 +215,49 @@ def run():
         assert destination.read_bytes() == sibling.read_bytes() == original_bytes
         wait("the original archive entry is still shown", lambda: showing(root, ENTRY, "table row"))
         capture(OUTPUT, "07-renamed-archive")
-        report.update(status="verified", renamed_on_same_surface=True, archive_bytes_unchanged=True)
+        report.update(renamed_on_same_surface=True, archive_bytes_unchanged=True)
+
+        report["stage"] = "trash"
+        files_action(RENAMED, "move to trash", "08-files-trash-menu")
+        wait("the trashed source closes in the same workspace", lambda:
+             not destination.exists() and workspace() and not showing(root, ENTRY, "table row"))
+        trash = shell_data / "Trash"
+
+        def matching_trash_item():
+            for record in (trash / "info").glob("*.trashinfo"):
+                config = ConfigParser(interpolation=None)
+                config.read(record)
+                source_location = unquote(config.get("Trash Info", "Path", fallback=""))
+                if source_location == str(destination):
+                    item = trash / "files" / record.name.removesuffix(".trashinfo")
+                    return item if item.is_file() else None
+            return None
+
+        item = wait("the exact original path and relocated ZIP in the isolated Trash", matching_trash_item)
+        assert item.read_bytes() == sibling.read_bytes() == original_bytes
+        capture(OUTPUT, "09-trashed-archive-closed")
+        report["trash_preserved_archive_bytes_after_workspace_closed"] = True
+
+        report["stage"] = "reveal"
+        files_action(SIBLING, "show in file manager", "10-files-reveal-menu")
+
+        def selected_in_manager():
+            for program in desktop:
+                if not any(name in program.name.casefold() for name in ("nautilus", "dolphin")):
+                    continue
+                for frame in walk(program):
+                    if (frame.getRoleName() == "frame" and TARGET in frame.name
+                            and frame.getState().contains(pyatspi.STATE_SHOWING)):
+                        return next(((program.name, node.name) for node in walk(frame)
+                                     if node.name == SIBLING
+                                     and node.getState().contains(pyatspi.STATE_SELECTED)), None)
+            return None
+
+        report["file_manager_selection"] = wait("the exact sibling selected in the system file manager",
+                                                selected_in_manager)
+        capture(OUTPUT, "11-revealed-archive-selected")
+        assert sibling.read_bytes() == original_bytes
+        report.update(status="verified", file_manager_selected_archive=True)
     except Exception as error:
         report["reason"] = str(error)
         report["windows"] = window_state(trace)
