@@ -161,7 +161,8 @@ folders. A click on an outer component returns to that level and folder.
 **Back** at the child's root, **Enclosing Folder** there and the path bar
 return to the parent, in the folder that holds the entry, with the entry
 selected and scrolled into view; the parent's selection, view, search,
-inspector tab and the entry's preview are as they were. **Forward** then opens the child again,
+inspector tab and the entry's preview are as they were; a preview not read
+yet is read as for a selection. **Forward** then opens the child again,
 from a new copy, in the folder it was left in, and down the chain when
 several levels were left at once. Opening another folder of the parent
 drops what was ahead. Two entries with the same name open their own
