@@ -397,6 +397,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-quicklook-macos"
+version = "0.1.0-dev"
+dependencies = [
+ "arcforge-core",
+ "block2 0.6.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
+ "tempfile",
+]
+
+[[package]]
 name = "arcforge-save-name"
 version = "0.1.0-dev"
 

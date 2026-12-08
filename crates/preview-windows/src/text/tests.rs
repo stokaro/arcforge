@@ -186,6 +186,18 @@ fn each_state_has_a_truthful_message() {
         .text(),
         "The archive could not be read\n\nThe host refused the read."
     );
+    // The diagnostic names a missing volume in a CLI's terms; the pane
+    // says why it cannot read it and where it can be read.
+    assert_eq!(
+        shown(
+            PreviewState::Unavailable(PreviewFailure::VolumesUnavailable),
+            Some("missing sidecar: Archive.z01")
+        )
+        .unwrap()
+        .text(),
+        "This archive continues in other volumes\n\nThe preview reads only the selected file. \
+         Open it in ArcForge to read all of its volumes."
+    );
 }
 
 #[test]

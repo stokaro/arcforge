@@ -14,10 +14,12 @@ pub(crate) const EXTRA_FILES: [&str; 3] = [
     "ArcForge.app/Contents/_CodeSignature/CodeResources",
     "ArcForge.app/Contents/CodeResources",
 ];
-const HASHED_FILES: [&str; 5] = [
+const HASHED_FILES: [&str; 7] = [
     "ArcForge.app/Contents/MacOS/arcforge",
     "ArcForge.app/Contents/MacOS/arcforge-cli",
     "arcforge-cli",
+    "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+    "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/_CodeSignature/CodeResources",
     "ArcForge.app/Contents/_CodeSignature/CodeResources",
     "ArcForge.app/Contents/CodeResources",
 ];
