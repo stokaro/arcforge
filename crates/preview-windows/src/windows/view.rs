@@ -36,17 +36,15 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::{
-    ArchivePreviewModel, EntryKind, ModifiedTime, PreviewState, PreviewTicket,
-};
+use arcforge_core::archive::{ArchivePreviewModel, PreviewState, PreviewTicket};
 use windows_api::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_api::Win32::Graphics::Gdi::{
     CreateSolidBrush, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK,
-    DeleteObject, DrawFocusRect, DrawTextW, FillRect, GetDC, GetTextMetricsW, HBRUSH, HDC, HGDIOBJ,
-    InvalidateRect, PtInRect, ReleaseDC, ScreenToClient, SelectObject, SetBkColor, SetBkMode,
-    SetTextColor, TEXTMETRICW, TRANSPARENT,
+    DeleteObject, DrawFocusRect, DrawTextW, FillRect, GetDC, GetTextExtentPoint32W,
+    GetTextMetricsW, HBRUSH, HDC, HGDIOBJ, InvalidateRect, PtInRect, ReleaseDC, ScreenToClient,
+    SelectObject, SetBkColor, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT,
 };
 use windows_api::Win32::System::SystemServices::{SS_CENTER, SS_LEFT, SS_NOPREFIX};
 use windows_api::Win32::UI::Controls::{
@@ -61,15 +59,14 @@ use windows_api::Win32::UI::Controls::{
     LVFI_SUBSTRING, LVHITTESTINFO, LVHT_ONITEMSTATEICON, LVIF_IMAGE, LVIF_INDENT, LVIF_STATE,
     LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVIS_STATEIMAGEMASK, LVITEMW,
     LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETITEMRECT,
-    LVM_GETITEMSPACING, LVM_GETNEXTITEM, LVM_GETSTRINGWIDTHW, LVM_INSERTCOLUMNW, LVM_SETBKCOLOR,
-    LVM_SETCALLBACKMASK, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST,
-    LVM_SETITEMCOUNT, LVM_SETITEMSTATE, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVM_SUBITEMHITTEST,
-    LVN_COLUMNCLICK, LVN_GETDISPINFOW, LVN_ODFINDITEMW, LVNI_FOCUSED, LVS_EX_DOUBLEBUFFER,
-    LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS,
-    LVS_SHOWSELALWAYS, LVS_SINGLESEL, LVSCW_AUTOSIZE_USEHEADER, LVSICF_NOSCROLL, LVSIL_SMALL,
-    LVSIL_STATE, NM_CLICK, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMITEMACTIVATE,
-    NMLISTVIEW, NMLVDISPINFOW, NMLVFINDITEMW, OpenThemeData, SetWindowTheme, TS_DRAW, WC_BUTTONW,
-    WC_LISTVIEWW, WC_STATICW,
+    LVM_GETITEMSPACING, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_SETBKCOLOR, LVM_SETCALLBACKMASK,
+    LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMCOUNT,
+    LVM_SETITEMSTATE, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK,
+    LVN_GETDISPINFOW, LVN_ODFINDITEMW, LVNI_FOCUSED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
+    LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS, LVS_SHOWSELALWAYS,
+    LVS_SINGLESEL, LVSCW_AUTOSIZE_USEHEADER, LVSICF_NOSCROLL, LVSIL_SMALL, LVSIL_STATE, NM_CLICK,
+    NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW,
+    NMLVFINDITEMW, OpenThemeData, SetWindowTheme, TS_DRAW, WC_BUTTONW, WC_LISTVIEWW, WC_STATICW,
 };
 use windows_api::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_HOSTING_BEHAVIOR_MIXED, GetDpiForWindow,
@@ -96,7 +93,7 @@ use windows_api::Win32::UI::WindowsAndMessaging::{
 };
 use windows_api::core::{PCWSTR, PWSTR, w};
 
-use crate::columns::{Column, ColumnSet};
+use crate::columns::{self, Column, ColumnSet, ColumnText};
 use crate::outline::{Change, Key, Outline, Sort};
 use crate::text;
 
@@ -104,7 +101,7 @@ use super::module;
 use super::shell::{Shell, system_small_icons, wide};
 use super::stream::{Delivered, Mailbox};
 use super::theme::{self, Activation, Font, ImageList, Palette, RowIcons, Visuals, scale};
-use crate::text::{Formats, Message, Source};
+use crate::text::{Message, Source};
 
 /// The worker posts this when the mailbox holds an outcome.
 pub(super) const WM_PREVIEW_LOADED: u32 = WM_APP + 0x41;
@@ -232,75 +229,37 @@ fn client(window: HWND) -> RECT {
     rect
 }
 
+/// Run `measure` with a DC of `window` that has `font` selected.
+fn with_font(window: HWND, font: &Font, measure: impl FnOnce(HDC)) {
+    // SAFETY: A DC of `window`, released below, with `font` selected only
+    // while measuring.
+    unsafe {
+        let dc = GetDC(Some(window));
+        let old = SelectObject(dc, HGDIOBJ(font.0.0));
+        measure(dc);
+        SelectObject(dc, old);
+        ReleaseDC(Some(window), dc);
+    }
+}
+
+/// The width of `value` on one line in the font selected into `dc`.
+fn text_width(dc: HDC, value: &str) -> i32 {
+    if value.is_empty() {
+        return 0;
+    }
+    let value: Vec<u16> = value.encode_utf16().collect();
+    let mut size = SIZE::default();
+    // SAFETY: Reads `value` and writes `size`.
+    let _ = unsafe { GetTextExtentPoint32W(dc, &value, &mut size) };
+    size.cx
+}
+
 /// The text of a control.
 fn window_text(window: HWND) -> String {
     let mut buffer = [0_u16; 512];
     // SAFETY: The buffer is writable for its length.
     let length = unsafe { GetWindowTextW(window, &mut buffer) };
     String::from_utf16_lossy(&buffer[..usize::try_from(length).unwrap_or(0).min(buffer.len())])
-}
-
-/// Name's narrowest width, at 96 DPI, before the list scrolls sideways.
-const NAME_MIN_WIDTH: i32 = 96;
-
-/// The texts of `column` that may be its widest: the longest size and
-/// ratio, every distinct type name, and a date with two-digit fields. A
-/// date's width barely depends on its value, so one sample stands for all
-/// rather than formatting every record's date.
-fn widest_texts(loaded: Option<&Loaded>, column: Column, formats: &dyn Formats) -> Vec<String> {
-    let Some(loaded) = loaded else {
-        return Vec::new();
-    };
-    let files = || {
-        loaded
-            .model
-            .nodes
-            .iter()
-            .filter_map(|node| node.record.as_ref())
-            .filter(|record| record.kind != EntryKind::Directory)
-    };
-    match column {
-        Column::Name => Vec::new(),
-        Column::Modified => {
-            // 2026-12-28 22:58, read as recorded.
-            let sample = ModifiedTime {
-                utc_seconds: None,
-                dos_seconds: Some(1_798_498_680),
-            };
-            formats.date(sample).into_iter().collect()
-        }
-        Column::Type => {
-            let mut names: Vec<String> = Vec::new();
-            for node in &loaded.model.nodes {
-                let name = formats.type_name(node);
-                if !names.contains(&name) {
-                    names.push(name);
-                    if names.len() >= 64 {
-                        break;
-                    }
-                }
-            }
-            names
-        }
-        Column::Size => files()
-            .filter_map(|record| record.original_size)
-            .max()
-            .map(|size| formats.size_column(size))
-            .into_iter()
-            .collect(),
-        Column::Packed => files()
-            .filter_map(|record| record.compressed_size)
-            .max()
-            .map(|size| formats.size_column(size))
-            .into_iter()
-            .collect(),
-        Column::Ratio => files()
-            .filter_map(|record| text::ratio(record.original_size?, record.compressed_size?))
-            .max()
-            .map(|percent| format!("{percent}%"))
-            .into_iter()
-            .collect(),
-    }
 }
 
 fn key_down(key: windows_api::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
@@ -350,9 +309,12 @@ struct State {
     widths: HashMap<Column, i32>,
     /// The columns fit the pane until the user sizes one.
     user_sized: bool,
-    /// The widest text of each column but Name, in pixels at the current
-    /// font, measured once per model and font.
+    /// The widest text of each column but Name in the rows that show, in
+    /// pixels of the list's font, until the rows change.
     text_widths: HashMap<Column, i32>,
+    /// Each node's text width in a column, by node index, -1 until
+    /// measured, kept for the model and font.
+    cell_widths: HashMap<Column, Vec<i32>>,
     loading_shown: bool,
     /// The status line under the list shows.
     bar: bool,
@@ -605,6 +567,7 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
             widths: HashMap::new(),
             user_sized: false,
             text_widths: HashMap::new(),
+            cell_widths: HashMap::new(),
             loading_shown: false,
             bar: false,
             message: None,
@@ -1020,6 +983,7 @@ impl View {
                 source,
             });
             state.text_widths.clear();
+            state.cell_widths.clear();
         }
         self.refresh_content();
         if self.row_count() > 0 && self.focused().is_none() {
@@ -1163,6 +1127,7 @@ impl View {
             state.title_font = Some(title_font);
             state.font_height = font_height;
             state.text_widths.clear();
+            state.cell_widths.clear();
             if glyphs.is_some() {
                 state.glyphs = glyphs;
             }
@@ -1495,61 +1460,79 @@ impl View {
         }
     }
 
-    /// Fit the columns to the list's width: every column but Name as wide
-    /// as its widest text and its header, Name the rest down to a minimum,
-    /// past which the list scrolls sideways.
+    /// Fit the columns to the list's width and the rows that show; see
+    /// [`columns::fit_widths`].
     fn fit_widths(&self, columns: &[Column], dpi: u32) {
-        let widths: Vec<i32> = columns
+        let titles = self.text_widths_of(columns.iter().map(|column| column.title()));
+        let texts: Vec<ColumnText> = columns
             .iter()
-            .map(|column| match column {
-                Column::Name => 0,
-                column => self.text_width(*column, dpi),
+            .zip(titles)
+            .map(|(column, title)| ColumnText {
+                column: *column,
+                widest: self.widest_text(*column),
+                title,
             })
             .collect();
-        let others: i32 = widths.iter().sum();
-        let inner = client(self.list).right;
-        let name = (inner - others).max(scale(NAME_MIN_WIDTH, dpi));
-        for (index, (column, width)) in columns.iter().zip(widths).enumerate() {
-            let width = if *column == Column::Name { name } else { width };
+        let widths = columns::fit_widths(client(self.list).right, &texts, dpi);
+        for (index, width) in widths.into_iter().enumerate() {
             if send(self.list, LVM_GETCOLUMNWIDTH, index, 0) as i32 != width {
                 send(self.list, LVM_SETCOLUMNWIDTH, index, width as isize);
             }
         }
     }
 
-    /// The width `column` needs for its header and its widest text, in
-    /// the list's font, kept until the model or the font changes.
-    fn text_width(&self, column: Column, dpi: u32) -> i32 {
-        if let Some(width) = self
-            .state
-            .try_borrow()
-            .ok()
-            .and_then(|state| state.text_widths.get(&column).copied())
-        {
-            return width;
+    /// The width of `column`'s widest text in the rows that show, in the
+    /// list's font. Name's is not needed: it takes the rest. Each node is
+    /// measured once per model and font, so expanding a large folder
+    /// again costs only the comparison.
+    fn widest_text(&self, column: Column) -> i32 {
+        if column == Column::Name {
+            return 0;
         }
-        let samples = match self.state.try_borrow() {
-            Ok(state) => widest_texts(state.loaded.as_ref(), column, &self.shell),
-            Err(_) => Vec::new(),
+        let Ok(mut guard) = self.state.try_borrow_mut() else {
+            return 0;
         };
-        let measure = |value: &str| -> i32 {
-            let value = wide(value);
-            send(self.list, LVM_GETSTRINGWIDTHW, 0, value.as_ptr() as isize) as i32
-        };
-        // The list pads a cell's text by 6 px on each side and the header
-        // its title by a little more.
-        let content = samples
-            .iter()
-            .map(|value| measure(value))
-            .max()
-            .unwrap_or(0)
-            + scale(14, dpi);
-        let header = measure(column.title()) + scale(18, dpi);
-        let width = content.max(header);
-        if let Ok(mut state) = self.state.try_borrow_mut() {
-            state.text_widths.insert(column, width);
+        let state = &mut *guard;
+        if let Some(width) = state.text_widths.get(&column) {
+            return *width;
         }
-        width
+        let (Some(loaded), Some(font)) = (state.loaded.as_ref(), state.font.as_ref()) else {
+            return 0;
+        };
+        let nodes = &loaded.model.nodes;
+        let cells = state
+            .cell_widths
+            .entry(column)
+            .or_insert_with(|| vec![-1; nodes.len()]);
+        let mut widest = 0;
+        with_font(self.list, font, |dc| {
+            for row in state.outline.rows() {
+                let Some(cell) = cells.get_mut(row.node) else {
+                    continue;
+                };
+                if *cell < 0 {
+                    *cell = text_width(dc, &text::cell(&nodes[row.node], column, &self.shell));
+                }
+                widest = widest.max(*cell);
+            }
+        });
+        state.text_widths.insert(column, widest);
+        widest
+    }
+
+    /// The widths of `values` in the list's font.
+    fn text_widths_of<'a>(&self, values: impl Iterator<Item = &'a str>) -> Vec<i32> {
+        let Ok(state) = self.state.try_borrow() else {
+            return values.map(|_| 0).collect();
+        };
+        let Some(font) = state.font.as_ref() else {
+            return values.map(|_| 0).collect();
+        };
+        let mut widths = Vec::new();
+        with_font(self.list, font, |dc| {
+            widths.extend(values.map(|value| text_width(dc, value)));
+        });
+        widths
     }
 
     /// The size of `value` in the view's font, or its title font, on one
@@ -1740,6 +1723,10 @@ impl View {
     /// Show the rows after `change` and keep `focus` in view.
     fn changed(&self, change: Change, focus: usize, count: usize) {
         if !change.is_empty() {
+            // Other rows show: the columns fit to them again.
+            if let Ok(mut state) = self.state.try_borrow_mut() {
+                state.text_widths.clear();
+            }
             send(self.list, LVM_SETITEMCOUNT, count, LVSICF_NOSCROLL as isize);
         }
         if count == 0 {
@@ -1841,6 +1828,7 @@ impl View {
                 .and_then(|focus| state.outline.rows().get(focus))
                 .map(|row| row.node);
             change(&mut state.outline, model, &self.shell);
+            state.text_widths.clear();
             let mut row = None;
             while let Some(index) = node {
                 row = state.outline.find(model, &model.nodes[index].id);

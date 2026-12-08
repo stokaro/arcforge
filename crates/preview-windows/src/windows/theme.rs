@@ -250,8 +250,7 @@ pub(super) fn palette(visuals: &Visuals) -> Palette {
 
 /// `value` device-independent pixels at `dpi`.
 pub(super) fn scale(value: i32, dpi: u32) -> i32 {
-    let dpi = i64::from(dpi.max(96));
-    ((i64::from(value) * dpi + 48) / 96) as i32
+    crate::columns::scaled(value, dpi)
 }
 
 /// A GDI font the view owns.

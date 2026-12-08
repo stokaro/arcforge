@@ -85,9 +85,13 @@ message font at the window's DPI:
 - the columns Name, Date modified and Size. Type, Packed size and Ratio are
   in the header's context menu, which also offers "Size all columns to
   fit". A click on a header sorts by it; folders stay first. The columns
-  fit the pane: each column but Name is as wide as its widest text and its
-  header, Name takes the rest down to 96 px at 100%, and past that the list
-  scrolls sideways. The fit follows the pane until the user sizes a column.
+  fit the pane and the rows that show: each column but Name is as wide as
+  its widest text in those rows, or its header, measured in the list's
+  font with the cell's padding. Name takes the rest, but not less than
+  96 px at 100%. In a narrower pane Date modified gives up width and shows
+  an ellipsis, down to 72 px, and past that the list scrolls sideways.
+  The fit is measured again when folders expand or collapse and when
+  hidden items show or hide, until the user sizes a column.
 - rows as tall as Explorer's details view beside the pane on Windows 11
   and Server 2025 without Compact view: 28 px at 100% and 37 px at 125%.
   Explorer does not scale its row in proportion; both measured heights are
