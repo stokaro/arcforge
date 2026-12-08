@@ -79,6 +79,29 @@ At this width Ratio sits at the right edge in both desktops.
 - [Plasma replay](plasma-wayland/replay.json) · [Capture provenance](plasma-wayland/capture.json) · [Original artifact](https://github.com/stokaro/arcforge/actions/runs/48092127415/artifacts/16181359994)
 - [Native driver and fixture](https://github.com/stokaro/arcforge/blob/804a8e46bf4254a0e2ce405982fc24ba14b5093d/scripts/check_wayland_open_preview_save.py) · [Passing CI run on both desktops](https://github.com/stokaro/arcforge/actions/runs/48092127415)
 
+### Read-only and incomplete ZIP states
+
+Both desktops opened the registered three-volume fixture from Field.z01.
+Info listed all three volumes, identified volume 1 as the opened part,
+and showed that Save copy was unavailable. The baseline 300-point
+Inspector truncated the first volume size and the combined size.
+
+| State | GNOME Wayland | Plasma Wayland |
+| --- | --- | --- |
+| Read-only split ZIP | [Info](gnome-wayland/10-split-zip-read-only.png) | [Info](plasma-wayland/10-split-zip-read-only.png) |
+| Incomplete ZIP | [Native alert](gnome-wayland/11-incomplete-zip-alert.png) | [Native alert](plasma-wayland/11-incomplete-zip-alert.png) |
+
+Opening Download.zip without its central directory displayed the packaged
+GTK alert in both desktops. Plasma used the portable package's GTK
+fallback with the Breeze GTK theme. The optional KDE companion was
+outside this replay. Escape returned focus to the same empty archive
+workspace. The complete split set and the incomplete ZIP stayed
+byte-identical.
+
+- [GNOME replay](gnome-wayland/archive-alert-replay.json) · [Capture provenance](gnome-wayland/archive-alert-capture.json)
+- [Plasma replay](plasma-wayland/archive-alert-replay.json) · [Capture provenance](plasma-wayland/archive-alert-capture.json)
+- [Passing native replay on both desktops](https://github.com/stokaro/arcforge/actions/runs/48097310795)
+
 ## Remaining coverage
 
 - The matched empty state follows Close. The [fresh-start replays](../compact-startup-workspace/README.md)
@@ -88,5 +111,5 @@ At this width Ratio sits at the right edge in both desktops.
   preservation on macOS, Windows, GNOME Wayland, and Plasma Wayland.
   Their provenance and viewport dimensions are in the individual reports.
 - The [filtered-listing replays](../scoped-listing/README.md) cover Windows,
-  GNOME, and Plasma. The remaining matched Wayland read-only and error
-  states, password prompts, and recovery variations are open for [#40](https://github.com/stokaro/arcforge/issues/40).
+  GNOME, and Plasma. Native frames of the split ZIP size wrapping fix,
+  password prompts, and recovery variations are open for [#40](https://github.com/stokaro/arcforge/issues/40).
