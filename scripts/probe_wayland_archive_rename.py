@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import subprocess
+import time
 from zipfile import ZipFile
 
 import pyatspi
@@ -12,7 +13,7 @@ from gi.repository import GLib
 from check_wayland_archive_go import walk
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
-    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, rect, showing,
+    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, mouse, rect, showing,
 )
 
 
@@ -110,9 +111,32 @@ def run():
 
         def files_row(name):
             header_x, _, _, _ = rect(header)
-            return next((node for node in walk(root) if node.name == name
+            return next((node for node in walk(root) if node.name == name and node.getRoleName() == "list item"
                          and node.getState().contains(pyatspi.STATE_SHOWING)
                          and 0 <= rect(node)[0] < header_x and rect(node)[2] > 0), None)
+
+        def click_files_row(name, button=1):
+            # The initial Downloads scan can insert rows while the pointer is
+            # moving. Confirm the named row is still at the captured location.
+            def positioned():
+                node = files_row(name)
+                if not node:
+                    return None
+                bounds = rect(node)
+                x, y, width, height = bounds
+                point = (round((origin[0] + (x + width / 2) / unit) * SCALE),
+                         round((origin[1] + (y + height / 2) / unit) * SCALE))
+                mouse("mousemove", *point)
+                for _ in range(3):
+                    time.sleep(0.13)
+                    current = files_row(name)
+                    if not current or rect(current) != bounds:
+                        return None
+                report["last_files_target"] = {"name": name, "bounds": bounds, "pointer": point}
+                return True
+
+            wait(f"a stable Files row hit target: {name}", positioned)
+            mouse("mousedown", button, "sleep", 0.1, "mouseup", button)
 
         def file_menu_item(prefix):
             return next((node for node in walk(root) if node.name and node.name.casefold().startswith(prefix)
@@ -132,7 +156,7 @@ def run():
             return None
 
         def files_action(row_name, menu_command, frame=None):
-            click_control(wait(f"visible Files row: {row_name}", lambda: files_row(row_name)), 3)
+            click_files_row(row_name, 3)
             wait("the Files row context menu", lambda: file_menu_item("show in file manager"))
             menu_item = wait(f"enabled Files row action: {menu_command}", lambda: file_menu_item(menu_command))
             if frame:
@@ -144,18 +168,17 @@ def run():
             return wait("the owned Rename archive file panel", chooser)
 
         report["stage"] = "refresh"
-        pinned = wait("the pinned synthetic fixture root", lambda: files_row(PINNED))
         if not files_row(TARGET):
-            click_control(pinned)
-        target_row = wait("the nested folder", lambda: files_row(TARGET))
+            click_files_row(PINNED)
+        wait("the nested folder", lambda: files_row(TARGET))
         if not files_row(ORIGINAL):
-            click_control(target_row)
+            click_files_row(TARGET)
         wait("the cached archive row", lambda: files_row(ORIGINAL))
-        click_control(files_row(TARGET))
+        click_files_row(TARGET)
         wait("the collapsed folder hides its archive", lambda: not files_row(ORIGINAL))
         with sibling.open("xb") as new_archive:
             new_archive.write(original_bytes)
-        click_control(files_row(TARGET))
+        click_files_row(TARGET)
         wait("the old listing after reopening the cached folder", lambda: files_row(ORIGINAL))
         assert not files_row(SIBLING), "The watcher discovered the new sibling before explicit Refresh."
         capture(OUTPUT, "01-cached-files")
