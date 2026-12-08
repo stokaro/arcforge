@@ -59,6 +59,7 @@ comment, and removal of the Unicode Path field from both headers.
 | Desktop | Close prompt | Save review | After Escape | Saved and closed | Replay |
 | --- | --- | --- | --- | --- | --- |
 | Plasma 6.6.7, light | [PNG](plasma-6.6.7/light/02-native-close-prompt.png) | [PNG](plasma-6.6.7/light/03-guarded-save.png) | [PNG](plasma-6.6.7/light/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/light/07-saved-and-closed.png) | [JSON](plasma-6.6.7/light/replay.json) |
+| Plasma 6.6.7, dark | [PNG](plasma-6.6.7/dark/02-native-close-prompt.png) | [PNG](plasma-6.6.7/dark/03-guarded-save.png) | [PNG](plasma-6.6.7/dark/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/dark/07-saved-and-closed.png) | [JSON](plasma-6.6.7/dark/replay.json) |
 
 The Plasma frames show the compositor desktop, window decorations, and the
 installed Breeze helper. The output was 1440 × 900 at 1× in a 1600 × 1000
@@ -67,9 +68,11 @@ the x64 Ubuntu 26.04 [release artifact](https://github.com/stokaro/arcforge/acti
 for merge checkout `fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9`. The
 [replay source and workflow](https://github.com/stokaro/arcforge/tree/7291a47ba709b1b5306565a514c3edc8598759e7)
 created the fixture with Python, sent real clicks and keys to nested KWin, and
-captured the original frames in [run 48020478830](https://github.com/stokaro/arcforge/actions/runs/48020478830).
-That run also attempted GNOME and dark Plasma, where the visual observer stopped
-at the first visible Save button. Both attempts remain unverified in that run.
+captured the original light frames in [run 48020478830](https://github.com/stokaro/arcforge/actions/runs/48020478830).
+[Run 48022295780](https://github.com/stokaro/arcforge/actions/runs/48022295780)
+repeated the light scenario and captured the original dark frames. Its GNOME
+replay verified Escape and focus recovery. The observer stopped during the
+retry, so it did not verify publication on GNOME.
 
 ## Capture details
 
