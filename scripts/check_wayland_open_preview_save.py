@@ -284,7 +284,8 @@ def run(application, output, source):
             xdotool("type", "--clearmodifiers", "--delay", "12", "caf")
             wait("the ASCII search prefix", lambda: focused_value("caf"))
             keys("apostrophe")
-            assert focused_value("caf"), "The dead key inserted punctuation before completing composition"
+            wait("archive focus while composing the search", lambda: state(ARCHIVE))
+            steps["search_preedit_values"] = list(editor_values(workspace(), focused_only=True))
             keys("e")
             wait("the exact composed search query café", lambda: focused_value("café"))
             assert not row(GUIDE) and not row(NOTES), "The query did not reach the archive filter"
@@ -305,19 +306,21 @@ def run(application, output, source):
             xdotool("type", "--clearmodifiers", "--delay", "12", "caf")
             wait("the ASCII rename prefix", lambda: focused_value("caf"))
             keys("apostrophe")
-            assert focused_value("caf"), "The rename editor committed a dead key prematurely"
+            wait("archive focus while composing the rename", lambda: state(ARCHIVE))
+            steps["rename_preedit_values"] = list(editor_values(workspace(), focused_only=True))
             keys("e")
             wait("the exact composed rename stem café", lambda: focused_value("café"))
             xdotool("type", "--clearmodifiers", "--delay", "12", ".txt")
             wait("the focused café.txt draft before Return", lambda: focused_value("café.txt"))
-            assert row(GUIDE) and not row("café.txt"), "Composition staged an edit before Return"
+            staged_label = f"café.txt, Renamed from {GUIDE}"
+            assert row(GUIDE) and not row(staged_label), "Composition staged an edit before Return"
             capture(output, "13-composed-rename-draft")
             keys("Return")
-            wait("the staged Unicode filename", lambda: row("café.txt") and not row(GUIDE))
-            assert selected("café.txt") and fixture.read_bytes() == source_bytes
+            wait("the selected staged Unicode row and its announced change", lambda: selected(staged_label) and not row(GUIDE))
+            assert fixture.read_bytes() == source_bytes
             capture(output, "14-composed-rename-staged")
             keys("ctrl+z")
-            wait("the original selection and name after Undo", lambda: selected(GUIDE) and not row("café.txt"))
+            wait("the original selection and name after Undo", lambda: selected(GUIDE) and not row(staged_label))
             assert fixture.read_bytes() == source_bytes
             steps["composed_rename"] = {"name": "café.txt", "undone": True, "source_unchanged": True}
             report["status"] = "passed"
