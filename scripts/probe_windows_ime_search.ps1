@@ -32,6 +32,8 @@ using System.Threading;
 
 public static class ArcForgeImeInput
 {
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
     delegate bool WindowVisitor(IntPtr window, IntPtr state);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr state);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -43,6 +45,10 @@ public static class ArcForgeImeInput
     [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint key, uint mapType, IntPtr layout);
     [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr window);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRect bounds);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 
     public static uint WindowProcess(IntPtr window)
@@ -93,6 +99,32 @@ public static class ArcForgeImeInput
         uint owner;
         return window != IntPtr.Zero && window == GetForegroundWindow()
             && GetWindowThreadProcessId(window, out owner) != 0 && owner == process;
+    }
+
+    public static void CenterWindow(IntPtr window, uint process)
+    {
+        if (!OwnsForeground(window, process))
+            throw new InvalidOperationException("The owned workspace is not in the foreground.");
+        IntPtr previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previousDpi == IntPtr.Zero)
+            throw new InvalidOperationException("Cannot read the physical desktop bounds.");
+        try {
+            int screenWidth = GetSystemMetrics(78);
+            int screenHeight = GetSystemMetrics(79);
+            if (!GetWindowRect(window, out NativeRect frame))
+                throw new InvalidOperationException("Cannot read the native window bounds.");
+            int width = frame.Right - frame.Left;
+            int height = frame.Bottom - frame.Top;
+            if (width > screenWidth || height > screenHeight)
+                throw new InvalidOperationException("The workspace is larger than the hosted display.");
+            int x = GetSystemMetrics(76) + (screenWidth - width) / 2;
+            int y = GetSystemMetrics(77) + (screenHeight - height) / 2;
+            // Keep the current size, stacking order, and foreground state.
+            if (!SetWindowPos(window, IntPtr.Zero, x, y, 0, 0, 0x0015))
+                throw new InvalidOperationException("Cannot center the owned workspace.");
+        } finally {
+            SetThreadDpiAwarenessContext(previousDpi);
+        }
     }
 
     static IntPtr Layout(IntPtr window)
@@ -237,16 +269,17 @@ function Enter-Composition([IntPtr]$TargetWindow, [uint32]$ProcessId, $Observati
     }
     $Observation.preedit_value = Get-EditValue $edit
     [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x20, 0)
+    $Observation.first_candidate_value = Get-EditValue $edit
     [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x20, 0)
     $Observation.candidate_value = Get-EditValue $edit
 }
 
-function Confirm-Composition([IntPtr]$TargetWindow, [uint32]$ProcessId, $Observation) {
+function Confirm-Composition([IntPtr]$TargetWindow, [uint32]$ProcessId, $Observation, [string[]]$Expected) {
     [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x0D, 0)
     Wait-For 'the exact committed Japanese text' {
         $value = Get-EditValue (Get-FocusedEdit $ProcessId)
         $Observation.last_observed_value = $value
-        if ($value -ceq '日本') { $value }
+        if ($value -cin $Expected) { $value }
     }
 }
 
@@ -265,7 +298,8 @@ function Measure-NativeEdit {
         if ($sample.edit_class -notmatch 'EDIT') { throw 'The reference must be the native EDIT control.' }
         Enter-Composition $referenceWindow $reference.Id $sample
         $sample.stage = 'Confirm native edit composition'
-        $sample.committed_text = Confirm-Composition $referenceWindow $reference.Id $sample
+        # Either dictionary homophone demonstrates a confirmed native conversion.
+        $sample.committed_text = Confirm-Composition $referenceWindow $reference.Id $sample @('日本', '二本')
         $sample.status = 'passed'
     } catch {
         $sample.error = $_.Exception.GetBaseException().Message
@@ -290,6 +324,7 @@ try {
     $app = Start-Process -FilePath $Application -ArgumentList ('-- "' + $fixture + '"') -PassThru `
         -RedirectStandardError (Join-Path $Output 'application-stderr.log')
     $window = Wait-ForegroundWindow $app $workspaceTitle $record
+    [ArcForgeImeInput]::CenterWindow($window, $app.Id)
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $record.visible_before_search = @(Wait-For 'both original ZIP rows' {
         $names = @(Get-FixtureRows $root)
@@ -299,11 +334,19 @@ try {
     [ArcForgeImeInput]::Key($window, $app.Id, 0x46, 0x11)
     $searchEdit = Wait-For 'the focused Search edit' { Get-FocusedEdit $app.Id }
     Enter-Composition $window $app.Id $record
+    $record.stage = 'Select the Japan conversion candidate'
+    $candidateTrail = @($record.candidate_value)
+    for ($i = 0; $i -lt 6 -and $candidateTrail[-1] -cne '日本'; $i++) {
+        [ArcForgeImeInput]::Key($window, $app.Id, 0x26, 0)
+        $candidateTrail += Get-EditValue $searchEdit
+    }
+    $record.candidate_trail = $candidateTrail
+    if ($candidateTrail[-1] -cne '日本') { throw 'The Japan candidate was not selected.' }
     $record.visible_during_composition = @(Get-FixtureRows $root)
     Capture-Workspace '01-conversion-candidates'
 
     $record.stage = 'Confirm candidate and filter'
-    $record.committed_text = Confirm-Composition $window $app.Id $record
+    $record.committed_text = Confirm-Composition $window $app.Id $record @("日本")
     $record.visible_matches = @(Wait-For 'only the matching ZIP row' {
         $names = @(Get-FixtureRows $root)
         if ($names.Count -eq 1 -and $names[0] -ceq '日本-guide.txt') { $names }
