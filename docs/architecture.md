@@ -375,6 +375,16 @@ ArcForge ran without an X11 display. The outer Xvfb drove input to the
 nested compositor and supplied Orca's keyboard map. The original ZIP
 stayed byte-identical. [Wayland replay and reports](https://github.com/stokaro/arcforge/actions/runs/48070301974/artifacts/16171874389)
 
+Orca also announced progress for a real archive test on both sessions.
+The replay opened the File menu with Alt+F and invoked Test Archive
+through AT-SPI. While ArcForge verified the two entries of a synthetic ZIP,
+the live region announced the first sampled progress about two seconds
+after the test started. Speech Dispatcher accepted the intermediate
+status and the completion result as separate messages. The test read
+a 2 GiB logical Deflate entry and kept the original ZIP byte-identical.
+[X11 progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16173981641) ·
+[Wayland progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16174190350)
+
 OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
 
 The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.
