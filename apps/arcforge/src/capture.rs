@@ -172,6 +172,9 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 window_size: Default::default(),
                 capture: Some(capture),
                 type_capture: None,
+                // Scenes are scripted: files the system sends are not
+                // listened for.
+                open_requests: Default::default(),
             }))
         }),
     );
