@@ -237,8 +237,10 @@ thread_local! {
 }
 
 /// Run `hook` each time an open on this thread has opened and stamped the
-/// selected file, until it is replaced.
-#[cfg(test)]
+/// selected file, until it is replaced. The tests that use it move the
+/// change time with a permission change, which only Unix does without
+/// changing anything else.
+#[cfg(all(test, unix))]
 pub(in crate::archive) fn after_selected_open_for_tests(hook: Option<SelectedOpenHook>) {
     TEST_AFTER_SELECTED_OPEN.with(|cell| *cell.borrow_mut() = hook);
 }
