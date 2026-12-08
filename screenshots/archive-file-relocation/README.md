@@ -98,3 +98,28 @@ the outcome fields and omit runner window and control dumps.
 The Windows frames use 96 DPI. The ArcForge workspace is 902 × 661 px and
 Explorer is 786 × 593 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47950540139)
 · [Scenario](https://github.com/stokaro/arcforge/blob/00d92611d545c3b7b8c92963bda2ba26da6021b0/scripts/check_windows_general_settings.ps1)
+
+## GNOME and Plasma Trash and Reveal
+
+Both Wayland desktops used the same clean package and nested synthetic Files
+fixture at the scales above. **Move to Trash** closed the archive, and the
+per-replay Trash contained an entry recording the exact original path. That
+archive and its sibling matched their original bytes. **Show in File Manager**
+then opened the fixture folder and selected the sibling archive.
+
+Dolphin exposed that selection in AT-SPI. Nautilus displayed the exact
+filename and byte count in its selection status on both captures. The
+Nautilus observer checked that visible text because its accessible tree did
+not expose the selected icon.
+
+| Desktop | Original Trash and Reveal frames | Replay report |
+| --- | --- | --- |
+| GNOME Light | [Trash menu](gnome/light/trash-and-reveal/08-files-trash-menu.png) · [Archive closed](gnome/light/trash-and-reveal/09-trashed-archive-closed.png) · [Nautilus](gnome/light/trash-and-reveal/11-revealed-archive-selected.png) | [Report](gnome/light/trash-and-reveal/replay.json) |
+| GNOME Dark | [Trash menu](gnome/dark/trash-and-reveal/08-files-trash-menu.png) · [Archive closed](gnome/dark/trash-and-reveal/09-trashed-archive-closed.png) · [Nautilus](gnome/dark/trash-and-reveal/11-revealed-archive-selected.png) | [Report](gnome/dark/trash-and-reveal/replay.json) |
+| Plasma Light | [Trash menu](plasma/light/trash-and-reveal/08-files-trash-menu.png) · [Archive closed](plasma/light/trash-and-reveal/09-trashed-archive-closed.png) · [Dolphin](plasma/light/trash-and-reveal/11-revealed-archive-selected.png) | [Report](plasma/light/trash-and-reveal/replay.json) |
+| Plasma Dark | [Trash menu](plasma/dark/trash-and-reveal/08-files-trash-menu.png) · [Archive closed](plasma/dark/trash-and-reveal/09-trashed-archive-closed.png) · [Dolphin](plasma/dark/trash-and-reveal/11-revealed-archive-selected.png) | [Report](plasma/dark/trash-and-reveal/replay.json) |
+
+[GNOME job](https://github.com/stokaro/arcforge/actions/runs/47953286715/job/147096686474)
+· [GNOME scenario](https://github.com/stokaro/arcforge/blob/486b747cf506d496e47a43986478156441a23b64/scripts/probe_wayland_archive_rename.py)
+· [Plasma job](https://github.com/stokaro/arcforge/actions/runs/47952458194/job/147093791536)
+· [Plasma scenario](https://github.com/stokaro/arcforge/blob/63141dff12cbfa9c33c65de5e7289b74b865e0b8/scripts/probe_wayland_archive_rename.py)

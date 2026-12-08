@@ -1,0 +1,49 @@
+{
+  "status": "verified",
+  "source_commit": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "desktop": "GNOME",
+  "appearance": "light",
+  "display_scale": 2,
+  "architecture": "aarch64",
+  "stage": "reveal",
+  "initial_root_activation": {
+    "name": "Replay files",
+    "role": "list item",
+    "action": "click"
+  },
+  "last_pointer_position": {
+    "screen": [
+      740,
+      927
+    ],
+    "client": [
+      240.5,
+      346.0
+    ]
+  },
+  "last_files_target": {
+    "name": "Refreshed.zip",
+    "bounds": [
+      18,
+      612,
+      563,
+      64
+    ],
+    "pointer": [
+      560,
+      880
+    ]
+  },
+  "native_row_refresh_observed_new_archive": true,
+  "rename_picker": "xdg-desktop-portal-gtk",
+  "cancel_preserved_path_and_focus": true,
+  "renamed_on_same_surface": true,
+  "archive_bytes_unchanged": true,
+  "trash_preserved_archive_bytes_after_workspace_closed": true,
+  "file_manager_selection": {
+    "app": "org.gnome.Nautilus",
+    "name": "Refreshed.zip",
+    "observation": "visible selection status"
+  },
+  "file_manager_selected_archive": true
+}
