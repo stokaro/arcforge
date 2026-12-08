@@ -167,7 +167,12 @@ def run(options):
                 keys("ctrl+w")
                 first = screen.wait(first_name, close_prompt, capture=True)
                 assert active_helper(app, options.helper), "Unexpected close prompt provider"
-                click(save_button(screen, first))
+                if report["desktop"] == "GNOME":
+                    # Libadwaita marks Save as the default response. Press
+                    # Return while the real close alert has keyboard focus.
+                    keys("Return")
+                else:
+                    click(save_button(screen, first))
                 second = screen.wait(second_name, guard_prompt, capture=True)
                 assert active_helper(app, options.helper), "Unexpected guarded Save provider"
                 assert fixture.read_bytes() == original, "Before approval the source must be byte-identical"
