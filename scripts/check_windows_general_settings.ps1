@@ -462,10 +462,11 @@ public static class ArchiveMenuDesktop
 
     static string DarkTextMask(Bitmap capture, Rectangle area)
     {
+        // Match dark text strokes across the runner's changing background gradient.
         var mask = new byte[area.Width * area.Height];
         for (int y = 0; y < area.Height; y++)
             for (int x = 0; x < area.Width; x++)
-                mask[y * area.Width + x] = capture.GetPixel(area.X + x, area.Y + y).G <= 101
+                mask[y * area.Width + x] = capture.GetPixel(area.X + x, area.Y + y).G <= 76
                     ? (byte)0 : (byte)255;
         return Convert.ToHexString(SHA256.HashData(mask)).ToLowerInvariant();
     }
@@ -475,9 +476,9 @@ public static class ArchiveMenuDesktop
         using var bitmap = new Bitmap(screenshot);
         return bitmap.Width == 1024 && bitmap.Height == 768
             && DarkTextMask(bitmap, new Rectangle(545, 107, 370, 55))
-                == "10979e63b00ed4502a9de6e4539c59636fe630dace2678336a2e3304e329b75e"
+                == "379e0c40b5a5cad3223b9db322ed537ca7e070f11476697889b76e297e6c13fb"
             && DarkTextMask(bitmap, new Rectangle(545, 506, 110, 21))
-                == "e98401ca5be513bc6602ac136187982fe7bf5c9dcf41701dd9e59c8e3cc79632"
+                == "065844659aafe3d71be19fa12a99883d1167dbc0e03f53f2b858fdf2d8877093"
             && bitmap.GetPixel(814, 645).ToArgb() == Color.FromArgb(0, 103, 192).ToArgb();
     }
 
