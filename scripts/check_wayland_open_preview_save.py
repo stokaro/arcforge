@@ -65,6 +65,7 @@ def run(application, output, source):
     env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
     is_plasma = env["XDG_CURRENT_DESKTOP"] == "KDE"
+    outer_dead_key = "apostrophe" if is_plasma else "dead_acute"
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"source_commit": source, "desktop": env["XDG_CURRENT_DESKTOP"],
               "platform": platform.platform(), "status": "failed", "steps": {}, "frames": []}
@@ -283,7 +284,7 @@ def run(application, output, source):
             wait("the empty archive search field", lambda: focused_value(""))
             xdotool("type", "--clearmodifiers", "--delay", "12", "caf")
             wait("the ASCII search prefix", lambda: focused_value("caf"))
-            keys("apostrophe")
+            keys(outer_dead_key)
             wait("archive focus while composing the search", lambda: state(ARCHIVE))
             steps["search_preedit_values"] = list(editor_values(workspace(), focused_only=True))
             keys("e")
@@ -305,7 +306,7 @@ def run(application, output, source):
             keys("ctrl+a")
             xdotool("type", "--clearmodifiers", "--delay", "12", "caf")
             wait("the ASCII rename prefix", lambda: focused_value("caf"))
-            keys("apostrophe")
+            keys(outer_dead_key)
             wait("archive focus while composing the rename", lambda: state(ARCHIVE))
             steps["rename_preedit_values"] = list(editor_values(workspace(), focused_only=True))
             keys("e")

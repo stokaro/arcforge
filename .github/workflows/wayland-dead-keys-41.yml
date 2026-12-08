@@ -49,7 +49,7 @@ jobs:
                     python3-gi python3-pyatspi at-spi2-core libgtk-4-1 libadwaita-1-0
                     wl-clipboard tesseract-ocr tesseract-ocr-eng fonts-noto-cjk)
           case "$DESKTOP" in
-            gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gtk) ;;
+            gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gtk x11-xkb-utils) ;;
             plasma) packages+=(kwin-wayland plasma-desktop plasma-workspace plasma-integration breeze breeze-icon-theme
                                xdg-desktop-portal-kde x11-utils) ;;
           esac
@@ -89,4 +89,5 @@ jobs:
             ${{ runner.temp }}/workspace-flow/*.log
             ${{ runner.temp }}/workspace-flow/*.txt
             ${{ runner.temp }}/workspace-flow/BUILD-INFO.json
+            ${{ runner.temp }}/workspace-flow/outer-keymap.txt
           retention-days: 14

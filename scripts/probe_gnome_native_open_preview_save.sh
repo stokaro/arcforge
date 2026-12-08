@@ -32,6 +32,9 @@ EOF
     xvfb=$!
     trap 'kill "$xvfb" 2>/dev/null || true' EXIT
     timeout 15 bash -c 'until xdotool getdisplaygeometry >/dev/null 2>&1; do sleep .15; done'
+    # Mutter's nested backend also reads the outer X server's keymap.
+    setxkbmap -layout us -variant intl
+    setxkbmap -query > "$output/outer-keymap.txt"
     dbus-run-session -- bash "$0" "$app" "$output" "$source" inner
     exit
 fi
