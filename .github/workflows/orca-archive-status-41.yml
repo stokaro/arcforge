@@ -5,7 +5,6 @@ on:
     branches: [probe/orca-archive-status-41]
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
@@ -17,11 +16,12 @@ jobs:
         shell: bash
     env:
       LIBGL_ALWAYS_SOFTWARE: "1"
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 8
       - name: Install the Linux desktop and speech prerequisites
         run: |
           sudo apt-get update
@@ -35,25 +35,13 @@ jobs:
           dpkg-query -W orca at-spi2-core speech-dispatcher speech-dispatcher-espeak-ng openbox \
             > "$RUNNER_TEMP/arcforge-orca/runtime.txt"
           git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/arcforge-orca/source.txt"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: orca-archive-status-app-41
-          path: ${{ runner.temp }}/built-app
-          github-token: ${{ github.token }}
-          run-id: 48061008088
-      - name: Verify the exact ArcForge binary from the stack capture
+      - name: Build and identify the test application
         run: |
-          source=12110349de57691e1cb4fdf2b87746b16129be22
-          git diff --exit-code "$source" HEAD -- . \
-            ':!.github/workflows/orca-archive-status-41.yml' \
-            ':!scripts/run_orca_archive_status_41.sh' \
-            ':!scripts/check_orca_archive_status_41.py'
-          app=$(find "$RUNNER_TEMP/built-app" -type f -name arcforge)
-          checksum=$(find "$RUNNER_TEMP/built-app" -type f -name executable.sha256)
-          printf '%s  %s\n' "$(awk 'NR == 1 {print $1}' "$checksum")" "$app" | sha256sum -c
-          chmod u+x "$app"
-          printf '%s\n' "$source" >> "$RUNNER_TEMP/arcforge-orca/source.txt"
-          printf 'ARCFORGE_PROBE_APP=%s\n' "$app" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo test --locked -p arcforge-ui-egui --lib workspace_exposes_operation_results_and_errors_through_the_live_region
+          cargo build --locked -p arcforge
+          sha256sum target/debug/arcforge > "$RUNNER_TEMP/arcforge-orca/arcforge.sha256"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$PWD/target/debug/arcforge" >> "$GITHUB_ENV"
       - name: Replay native chooser errors and archive close with Orca listening
         run: |
           out="$RUNNER_TEMP/arcforge-orca"
@@ -85,5 +73,6 @@ jobs:
             ${{ runner.temp }}/arcforge-orca/*.log
             ${{ runner.temp }}/arcforge-orca/*.json
             ${{ runner.temp }}/arcforge-orca/*.jsonl
+            ${{ runner.temp }}/arcforge-orca/*.sha256
           if-no-files-found: warn
           retention-days: 14
