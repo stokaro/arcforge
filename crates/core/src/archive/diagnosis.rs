@@ -12,8 +12,10 @@ use super::{ArchiveError, Interpretation, MemoryLimit, PasswordEvidence, Unsuppo
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
 /// image has its signature at 32 KiB.
 const HEAD: usize = 0x8006;
-/// The end record of a ZIP is in its last 64 KiB and 22 bytes.
-const TAIL: u64 = 22 + u16::MAX as u64;
+const ZIP_END_LEN: usize = 22;
+const ZIP64_LOCATOR_LEN: usize = 20;
+/// The conventional end record, its maximum comment, and a ZIP64 locator.
+const TAIL: u64 = (ZIP_END_LEN + ZIP64_LOCATOR_LEN) as u64 + u16::MAX as u64;
 
 /// What kept a file from opening.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -500,7 +502,7 @@ fn planned_issues(format: &str) -> Option<String> {
 struct Found {
     length: u64,
     content: Content,
-    /// The end record of a ZIP is somewhere in the last 64 KiB.
+    /// A complete ZIP end record and its declared comment fit in the tail.
     end_record: bool,
 }
 
@@ -525,8 +527,33 @@ fn sniff(path: &Path) -> io::Result<Found> {
     Ok(Found {
         length,
         content: recognize(&head),
-        end_record: tail.windows(4).any(|window| window == b"PK\x05\x06"),
+        end_record: has_complete_zip_end(&tail, tail_start),
     })
+}
+
+fn has_complete_zip_end(tail: &[u8], tail_start: u64) -> bool {
+    let mut has_complete_signature = false;
+    for (start, record) in tail.windows(ZIP_END_LEN).enumerate() {
+        if !record.starts_with(b"PK\x05\x06") {
+            continue;
+        }
+        let comment = usize::from(u16::from_le_bytes([record[20], record[21]]));
+        let complete = comment <= tail.len() - start - ZIP_END_LEN;
+        let size = u32::from_le_bytes([record[12], record[13], record[14], record[15]]);
+        let offset = u32::from_le_bytes([record[16], record[17], record[18], record[19]]);
+        let central_ends_here = u64::from(offset) + u64::from(size) == tail_start + start as u64;
+        let has_locator = start
+            .checked_sub(ZIP64_LOCATOR_LEN)
+            .is_some_and(|locator| tail[locator..start].starts_with(b"PK\x06\x07"));
+        // Prefer a record associated with the outer ZIP. An otherwise complete
+        // signature in its comment cannot complete a cut-short outer record.
+        if central_ends_here || has_locator {
+            return complete;
+        }
+        has_complete_signature |= complete;
+    }
+    // A corrupted directory can leave a complete footer with damaged offsets.
+    has_complete_signature
 }
 
 fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
@@ -824,6 +851,52 @@ mod tests {
                 problem: "central directory offset is out of range".into()
             }
         );
+    }
+
+    #[test]
+    fn a_cut_short_zip_end_is_incomplete_but_a_complete_footer_with_extra_data_is_damaged() {
+        let local = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0a";
+        let end = b"PK\x05\x06\0\0\0\0\x01\0\x01\0\x2e\0\0\0\x1f\0\0\0\x03\0end";
+        let open_error = || {
+            ArchiveError::Unsupported(
+                "requires a ZIP EOCD ending at EOF; trailing data is not supported".into(),
+            )
+        };
+
+        for length in 4..end.len() {
+            let bytes = [local.as_slice(), &end[..length]].concat();
+            assert_eq!(failure(&bytes, open_error()), OpenFailure::Incomplete);
+        }
+
+        let bytes = [local.as_slice(), end, b"more data"].concat();
+        assert_eq!(
+            failure(&bytes, open_error()),
+            OpenFailure::Damaged {
+                problem: "there is data after the end of the archive".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_cut_short_zip_comment_can_contain_another_complete_end_record() {
+        let empty_zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()))
+            .finish()
+            .unwrap()
+            .into_inner();
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        writer
+            .start_file("example.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let mut comment = empty_zip;
+        comment.extend_from_slice(b"tail");
+        writer.set_raw_comment(comment.into_boxed_slice()).unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        bytes.pop();
+
+        let error = ArchiveError::Unsupported(
+            "requires a ZIP EOCD ending at EOF; trailing data is not supported".into(),
+        );
+        assert_eq!(failure(&bytes, error), OpenFailure::Incomplete);
     }
 
     #[test]
