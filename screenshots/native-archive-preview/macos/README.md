@@ -95,13 +95,15 @@ What the panel evidence now covers for #96, on both architectures:
   the extension logged `focus outline`: the outline takes the arrow keys
   without a click. Message states log `none (message shown)`.
 
-The frames also show two flaws outside the states. In US English the
-Date Modified column at the panel's default width cuts
-"Dec 8, 2026 at 12:14 PM" to "Dec 8, 2026 at 12:14 P…" (Encrypted
-Entries.zip and the `Trip` folders); Finder switches to a shorter date
-style when a column gets narrow, and the extension does not yet. The
-Damaged Archive reason, "The end of the ZIP archive is missing", has no
-closing period, unlike the sentence above it.
+These captures predate `ba3c78cd` and `3b1232a0`, which fix two flaws
+they show. In US English the Date Modified column at the panel's default
+width cut "Dec 8, 2026 at 12:14 PM" to "Dec 8, 2026 at 12:14 P…"
+(Encrypted Entries.zip and the `Trip` folders); the column now starts
+wide enough for the medium style and changes between the long, medium
+and short styles as it is resized, as Finder's list view does (frames 34
+and 35 below). The Damaged Archive reason, "The end of the ZIP archive is
+missing", had no closing period; every reason now ends with one. The next
+CI run replaces these captures.
 
 The qlmanage previews logged "preview closed" for 8 of 29 previews on the
 Apple silicon runner and 23 of 29 on the Intel one. The extension logs it
@@ -115,26 +117,22 @@ qlmanage ones.
 ## Sandbox run on a shared Mac
 
 The sandbox run and the client-area frames come from `feat/quicklook-96`
-at `2e49e16f`, on top of `origin/main` at `added889`, with no local
-changes, built with the pinned Rust 1.100.1 toolchain and locked
-dependencies:
+at `d2371dab`, on top of `added889` from `main`, with no local changes,
+built with the pinned Rust 1.100.1 toolchain and locked dependencies:
 
 - `cargo xtask package --target aarch64-apple-darwin`, a release bundle
   with SHA-256
-  `ea6c87d62fbc62f2da759d970883f195a5f81c9e033c7170fdfe967acd5bc4fc`,
+  `b7d0d2d16622fee665400eaf9afa2798a0c8a52eb7bde903f2d8e2faef023249`,
   signed ad hoc with hardened runtime through `scripts/macos_sign.py`,
   linked against the macOS 27.2 SDK (build 26B118, recorded in the
   extension's `DTSDKName` and `DTSDKBuild`), and accepted by
   `cargo xtask verify-package --target aarch64-apple-darwin`;
 - `cargo build --locked -p arcforge-quicklook-macos --features
   render-scenes --example render_scenes`, a debug build of the same crate
-  source. The later commit `2382dc9c` removes three scenes from the example
-  and does not change frames 01 to 33.
+  source.
 
-The sandbox check ran `scripts/check_macos_quicklook.py` as in
-`5e66e81d`, except that it still listed superseded copies of other
-providers among the names a failure gives. No other provider declares
-these types on this Mac, so the result is the same.
+The sandbox check ran `scripts/check_macos_quicklook.py` from the same
+commit.
 
 The host is a Mac with Apple silicon (arm64) and macOS 27.2.1 (26B131),
 reached over ssh. Its region formats dates as `2. 1. 2024` and groups
@@ -185,7 +183,7 @@ report, with the home folder written as `~`. It exited 0:
   which allow reading titles, the app showed one window named Untitled:
   the desktop does not open a file handed to it by an open-documents
   event yet;
-- 23 of the 29 closed previews logged "preview closed" before the next
+- 27 of the 29 closed previews logged "preview closed" before the next
   one started; Quick Look ends the extension process at its own pace.
 
 Every fixture got a content type the extension declares, including the
@@ -237,11 +235,16 @@ each frame's state, rows, summary, message and size. These frames show no
 Quick Look panel, window chrome or shadow. Because the window is inactive,
 Show Hidden Items is drawn inactive. Where the outline scrolls (frame 13),
 the space of the legacy vertical scroller this Mac uses is left blank: the
-offscreen drawing does not draw the scroller.
+offscreen drawing does not draw the scroller. Frames 34 and 35 set the
+Date Modified column's width with `NSTableColumn` as a drag on its header
+divider does, so the style change goes through the outline's
+column-resize notification. Dates follow this Mac's region, so the medium
+style reads `2. 1. 2024 at 03:04`; the US English styles are in the
+[crate README](../../../crates/quicklook-macos/README.md).
 
 | Frame | What to verify |
 | --- | --- |
-| [01 Outline](aarch64-apple-darwin/01-outline-light.png) | 760 × 480 points. Name, Date Modified and Size headers; Trip Photos, empty and Readme.txt at the root with folder and text icons; "7 items, 26 bytes, 4 hidden" |
+| [01 Outline](aarch64-apple-darwin/01-outline-light.png) | 760 × 480 points. Name, Date Modified and Size headers; Trip Photos, empty and Readme.txt at the root with folder and text icons; dates in the medium style at the column's default 170 points; "7 items, 26 bytes, 4 hidden" |
 | [02 Dark](aarch64-apple-darwin/02-outline-dark.png) | The same in the dark appearance |
 | [03 Expanded](aarch64-apple-darwin/03-expanded.png) | Trip Photos expanded: Beach and café.txt, 6 bytes, right-aligned |
 | [04 Option-click](aarch64-apple-darwin/04-option-expand-all.png) | Recursive expansion shows both duplicate readme.txt records, 6 and 10 bytes |
@@ -250,9 +253,9 @@ offscreen drawing does not draw the scroller.
 | [07 Folders expanded](aarch64-apple-darwin/07-folders-start-expanded-dark.png) | `ExpandFolders` on, dark |
 | [08 Narrow](aarch64-apple-darwin/08-narrow.png) | 360 × 300 points. Name narrows and the outline scrolls sideways, with Size cut at the edge; the summary truncates with an ellipsis, the controls stay whole |
 | [09 Encrypted entries](aarch64-apple-darwin/09-encrypted-entries.png) | Lock symbols after Plan.txt and Readme.txt, on the names' baseline; "3 items, 486 bytes, 2 encrypted" |
-| [10 Damaged](aarch64-apple-darwin/10-damaged.png) | Damaged Archive for the truncated ZIP, with "The end of the ZIP archive is missing" |
+| [10 Damaged](aarch64-apple-darwin/10-damaged.png) | Damaged Archive for the truncated ZIP, with the core's reason as a sentence: "The end of the ZIP archive is missing." |
 | [11 Empty](aarch64-apple-darwin/11-empty.png) | Empty Archive; "0 items" |
-| [12 Not an archive](aarch64-apple-darwin/12-not-an-archive-dark.png) | notes.txt: Can't Preview This Archive with the core's reason, dark |
+| [12 Not an archive](aarch64-apple-darwin/12-not-an-archive-dark.png) | notes.txt: Can't Preview This Archive with the core's reason, ending with a period, dark |
 | [13 Partial](aarch64-apple-darwin/13-partial.png) | The first folders and "110 000 items, Zero bytes. Incomplete: 55 000 of 60 000 entries loaded because the preview limit was reached", truncated at the controls; the full line is the summary's expansion tooltip |
 | [14 Too many](aarch64-apple-darwin/14-too-many-entries.png) | Archive Too Large to Preview with Open in ArcForge under the message, without the core's reason |
 | [15 7z](aarch64-apple-darwin/15-7z.png) | Trip expanded recursively: Docs, Photos and four files; "7 items, 6 KB, 1 hidden" |
@@ -263,6 +266,8 @@ offscreen drawing does not draw the scroller.
 | [20 TAR](aarch64-apple-darwin/20-tar.png) to [26](aarch64-apple-darwin/26-tar-br.png) | TAR, then gzip, bzip2, XZ, Zstandard (dark), lzip and Brotli TARs, each "7 items, 6 KB, 1 hidden": a compressed TAR records every member's size, so the total is exact. Trip is expanded one level, recursively in 21 and 24 |
 | [27 gzip](aarch64-apple-darwin/27-gzip-stream.png) to [32](aarch64-apple-darwin/32-brotli-stream-dark.png) | Single streams: one Readme.txt row. gzip, Zstandard, LZMA, compress and Brotli say "size unknown"; XZ records "460 bytes". Frame 27 has all six columns at the default 760 points: Kind reads Plain Text Document in full |
 | [33 First volume alone](aarch64-apple-darwin/33-rar-first-volume-alone.png) | Other Volumes Needed, the advice to open the archive in ArcForge, and the enabled Open in ArcForge button: the state the sandbox gives a volume set |
+| [34 Date column wide](aarch64-apple-darwin/34-date-column-wide.png) | Date Modified resized to 240 points: the long style, "2 January 2024 at 03:04"; Name gives up the width |
+| [35 Date column narrow](aarch64-apple-darwin/35-date-column-narrow.png) | Date Modified resized to 125 points: the short style, "02.01.2024, 03:04", in full; the freed width stays to the right of Size |
 
 Increase Contrast and larger text are not rendered. AppKit's high-contrast
 appearance names are for matching only: asked for one, it returns the
@@ -281,6 +286,7 @@ does by default.
   unverified.
 - The move to the next file inside one Quick Look panel is unverified:
   the one capture of it showed the first file, as above.
-- The Date Modified column cuts the time in US English at the default
-  panel width, and the Damaged Archive reason lacks its closing period.
+- The panel captures from run 48053169307 predate the date style and
+  sentence fixes of `ba3c78cd` and `3b1232a0`; the next run replaces
+  them.
 - Increase Contrast is unverified, as above.
