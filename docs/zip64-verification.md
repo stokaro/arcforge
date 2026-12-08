@@ -91,6 +91,32 @@ run requires at least 9 GiB free before starting and keeps the final
 in-place archive. All inputs are synthetic. Physical offset, count and
 logical entry-size checks have separate evidence.
 
+## Rejection checks on delivered bundles
+
+The ARM64 macOS verifier at `f739a882117ca20826b07e022c78d2727498ee82`
+accepted the unmodified package against its clean source
+`add829cd0adaebf81b4c2ce42d963e7626836971`. Four copies with a freshly
+computed archive checksum each exited 1 when checked by the same verifier.
+Both downloaded packages kept their original bytes.
+[ARM64 package](https://github.com/stokaro/arcforge/actions/runs/48094846779/artifacts/16184652673) ·
+[Intel package](https://github.com/stokaro/arcforge/actions/runs/48094846779/artifacts/16189723348)
+
+| Change to the ARM64 bundle | Rejection |
+| --- | --- |
+| Remove the standalone CLI, keeping the copy inside the app | Bundle layout reports the missing CLI. |
+| Replace the standalone CLI with the Intel executable from the same source | Executable architecture check rejects the Intel Mach-O. |
+| Set the top-level `BUILD-INFO.json` version to `0.0.0` | Source, version, and target metadata check rejects the new version. |
+| Append one line to the top-level `THIRD_PARTY_NOTICES.md` | The delivered notice differs from the original source. |
+
+Each negative case began with a copy of the successful evidence JSON.
+The verifier removed that stale file and left no replacement when the check
+failed. To replay, run `xtask verify-package --target aarch64-apple-darwin
+--directory DIR` from the package's source checkout. Give the unmodified
+bundle and each variant a separate output directory. Preserve the archive
+name and per-file modes when repacking, regenerate the archive's SHA-256
+sidecar, and copy the successful evidence beside each variant before running
+the check.
+
 ## Reproduce
 
 Use a new evidence directory. The script checks both offsets and counts with
