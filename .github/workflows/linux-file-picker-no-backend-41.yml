@@ -2,44 +2,49 @@ name: Verify Linux chooser failure with no portal or helper
 
 on:
   push:
-    branches: [probe/linux-file-picker-no-backend-41]
+    branches: [fix/linux-file-picker-no-backend-41]
 
 permissions:
-  actions: read
   contents: read
 
 env:
-  PRODUCT_SOURCE: 94e81b59c0b9798db8151c046ac747c303d18907
+  PRODUCT_SOURCE: ${{ github.sha }}
   TARGET: x86_64-unknown-linux-gnu
 
 jobs:
   replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: arcforge-x86_64-unknown-linux-gnu
-          path: ${{ runner.temp }}/package
-          github-token: ${{ github.token }}
-          run-id: 48035214413
-      - name: Install native X11 observation and GTK runtime dependencies
+      - name: Install Linux development and X11 observation dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth openbox xdotool x11-utils libxkbcommon-x11-0 libgl1-mesa-dri libgtk-4-1 libadwaita-1-0 imagemagick tesseract-ocr tesseract-ocr-eng
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev xvfb xauth openbox xdotool x11-utils libxkbcommon-x11-0 libgl1-mesa-dri imagemagick tesseract-ocr tesseract-ocr-eng
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ env.TARGET }}
+      - name: Test the affected platform and desktop packages
+        run: |
+          cargo test --locked --target "$TARGET" -p arcforge-platform-linux file_chooser::
+          cargo test --locked --target "$TARGET" -p arcforge-ui-egui native_picker_
+          cargo clippy --locked --target "$TARGET" -p arcforge -p arcforge-platform-linux --all-targets -- -D warnings
+      - name: Package the exact candidate
+        run: cargo xtask package --target "$TARGET"
       - name: Run the same archive with and without the shipped chooser
         run: |
           out="$RUNNER_TEMP/picker-replay"
           package="$RUNNER_TEMP/package"
           bundle="arcforge-0.1.0-dev-$TARGET"
-          mkdir -p "$out/no-helper"
+          mkdir -p "$out/no-helper" "$package"
           (
-            cd "$package"
+            cd dist
             sha256sum -c "$bundle.tar.gz.sha256"
-            tar -xzf "$bundle.tar.gz"
+            tar -xzf "$bundle.tar.gz" -C "$package"
           )
           app="$package/$bundle"
           jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" '

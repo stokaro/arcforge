@@ -131,7 +131,7 @@ impl ChooserRequest {
 pub fn choose_files(
     request: ChooserRequest,
     parent: Option<WindowExport>,
-    helper: PathBuf,
+    helper: Option<PathBuf>,
 ) -> ChooserFuture {
     if let Some(formats) = &request.formats
         && (formats.selected >= formats.formats.len()
@@ -147,8 +147,11 @@ pub fn choose_files(
         .spawn(move || {
             let portal = async_io::block_on(pick_on_portal(&request, parent.as_ref()));
             let selection = finish(portal, || {
+                let helper = helper.as_deref().ok_or(
+                    "The bundled arcforge-alert-gtk executable is missing. Reinstall ArcForge or enable a desktop file chooser portal.",
+                )?;
                 let identifier = parent.as_ref().map(WindowExport::identifier);
-                pick_with_gtk(&request, identifier.as_deref(), &helper)
+                pick_with_gtk(&request, identifier.as_deref(), helper)
             });
             let _ = send.send(selection);
         });

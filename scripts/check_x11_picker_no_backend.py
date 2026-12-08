@@ -55,7 +55,8 @@ def run(options):
             if options.mode == 'gtk-fallback':
                 dialog = await_chooser(app, owner)
                 report['owned_gtk_dialog'] = True
-                screen.wait('02-owned-gtk-dialog', ('open archive',), capture=True)
+                assert xdotool('getwindowname', dialog).casefold() == 'open archive'
+                screen.wait('02-owned-gtk-dialog', (), capture=True)
                 assert xdotool('getactivewindow') == dialog, 'The GTK dialog lost focus before Escape'
                 keys('Escape')
                 screen.wait('03-canceled-gtk-dialog', selection, (error,), capture=True)
