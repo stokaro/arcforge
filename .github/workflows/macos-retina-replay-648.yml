@@ -1,4 +1,4 @@
-name: Replay the corrected Retina pane input for PR 648
+name: Replay both pane dividers on the packaged Retina workspace
 
 on:
   push:
@@ -17,8 +17,8 @@ jobs:
         shell: bash
     env:
       TARGET: aarch64-apple-darwin
-      PRODUCT_SOURCE: 67cb3452b1c3d403114e1237bd6083eb9934a45a
-      ARCFORGE_PROBE_SOURCE: 67cb3452b1c3d403114e1237bd6083eb9934a45a
+      PRODUCT_SOURCE: 94f0a7b51c29084ba99c6d5e24564bff873a0547
+      ARCFORGE_PROBE_SOURCE: 94f0a7b51c29084ba99c6d5e24564bff873a0547
       ARCFORGE_PROBE_OBSERVER: deferred
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -26,11 +26,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: macos-appearance-candidate
+          artifact-ids: 16217022087
           path: ${{ runner.temp }}/package
           github-token: ${{ github.token }}
-          run-id: 48032399631
-      - name: Verify the exact physical-replay package and fixture
+          run-id: 48156330890
+      - name: Verify the exact packaged workspace and fixture
         run: |
           out="$RUNNER_TEMP/retina-replay"
           archive="arcforge-0.1.0-dev-$TARGET"
@@ -44,7 +44,9 @@ jobs:
           jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" \
             '.source_commit == $sha and .target == $target and .source_dirty == false' "$bundle/BUILD-INFO.json"
           cp "$bundle/BUILD-INFO.json" "$out/"
-          printf 'ARCFORGE_PROBE_APP=%s\n' "$bundle/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+          application="$bundle/ArcForge.app/Contents/MacOS/arcforge"
+          shasum -a 256 "$application" > "$out/application.sha256"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$application" >> "$GITHUB_ENV"
           python3 scripts/generate_pane_motion_fixture_648.py "$out/Pane Motion.zip"
           printf 'ce206d76c295d274f92f509b61ce68f9ea0987650a9b51f35f7f61603aded586  %s\n' "$out/Pane Motion.zip" > "$out/fixture.sha256"
           shasum -a 256 -c "$out/fixture.sha256"
@@ -107,6 +109,7 @@ jobs:
               ([.input[].pane] | unique == ["files", "inspector"])' "$case_dir/drag/motion.json" || status=1
           done
           shasum -a 256 -c "$out/fixture.sha256" || status=1
+          shasum -a 256 -c "$out/application.sha256" || status=1
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
@@ -117,5 +120,6 @@ jobs:
             ${{ runner.temp }}/retina-replay/**/*.png
             ${{ runner.temp }}/retina-replay/**/*.log
             ${{ runner.temp }}/retina-replay/*.txt
+            ${{ runner.temp }}/retina-replay/*.sha256
           if-no-files-found: warn
           retention-days: 14
