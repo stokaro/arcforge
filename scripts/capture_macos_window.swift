@@ -6,6 +6,7 @@ import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
+import Vision
 
 func output(_ value: [String: Any]) {
     let bytes = try! JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
@@ -323,6 +324,30 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--hidpi-desk
 
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--describe-desktop" {
     describeDesktop()
+    exit(0)
+}
+
+/// The text Vision recognizes in a captured PNG, so a check can tell which
+/// file a panel shows when the panel's title is drawn rather than set as
+/// its window title, as in the Quick Look panel.
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize-text" {
+    let url = URL(fileURLWithPath: CommandLine.arguments[2])
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        output(["status": "unavailable", "reason": "the image could not be read"])
+        exit(0)
+    }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    do {
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    } catch {
+        output(["status": "unavailable", "reason": "\(error)"])
+        exit(0)
+    }
+    let texts = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    output(["status": "observed", "texts": texts])
     exit(0)
 }
 

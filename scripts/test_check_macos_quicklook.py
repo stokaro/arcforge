@@ -2,6 +2,7 @@
 
 import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import check_macos_quicklook as check
@@ -89,33 +90,42 @@ class ProviderTests(unittest.TestCase):
 
 
 class PanelTests(unittest.TestCase):
-    def test_the_panel_title_is_read_through_accessibility(self):
-        listing = completed("[DEBUG] Sample.7z\nmissing value\n\n7 items\n")
-        with patch.object(check, "run", return_value=listing):
-            self.assertEqual(check.panel_texts(1), {"status": "observed", "texts": ["[DEBUG] Sample.7z", "7 items"]})
-
-    def test_the_move_is_seen_in_the_panel_title(self):
-        texts = {"status": "observed", "texts": ["[DEBUG] Sample.7z"]}
-        with patch.object(check, "panel_texts", return_value=texts):
-            self.assertTrue(check.wait_for_title(1, "Sample.7z", 5)["shows"])
+    def test_the_panel_title_is_read_from_the_capture(self):
+        recognized = completed('{"status": "observed", "texts": ["< > [DEBUG] Sample. 7z", "Name"]}')
+        with patch.object(check, "run", return_value=recognized), \
+                patch.object(check, "capture", return_value={"status": "captured"}), \
+                patch.object(Path, "exists", return_value=True):
+            title = check.panel_title(Path("helper"), 1, Path("after.png"), "Sample.7z")
+        self.assertTrue(title["shows"])
 
     def test_an_unreadable_title_stops_the_wait_without_a_move(self):
-        texts = {"status": "unavailable", "reason": "not allowed assistive access"}
-        with patch.object(check, "panel_texts", return_value=texts):
-            self.assertFalse(check.wait_for_title(1, "Sample.7z", 5)["shows"])
+        unreadable = {"status": "unavailable", "reason": "the panel was not captured", "shows": False}
+        with patch.object(check, "panel_title", return_value=unreadable):
+            self.assertFalse(check.wait_for_title(None, 1, Path("after.png"), "Sample.7z", 5)["shows"])
 
     def test_a_move_fails_only_when_the_first_title_was_read(self):
         first = {"status": "observed", "texts": ["[DEBUG] Trip Photos.zip"]}
         stayed = {"status": "observed", "texts": ["[DEBUG] Trip Photos.zip"], "shows": False}
         went = {"status": "observed", "texts": ["[DEBUG] Sample.7z"], "shows": True}
-        untitled = {"status": "observed", "texts": [""]}
+        untitled = {"status": "observed", "texts": ["Name", "Trip Photos"]}
         self.assertTrue(check.moved(first, went, "Trip Photos.zip"))
         self.assertFalse(check.moved(first, stayed, "Trip Photos.zip"))
         self.assertIsNone(check.moved(untitled, {**untitled, "shows": False}, "Trip Photos.zip"))
         self.assertIsNone(check.moved(first, {"status": "unavailable"}, "Trip Photos.zip"))
 
 
-class WarmUpTests(unittest.TestCase):
+class StallTests(unittest.TestCase):
+    QUIET = {
+        "qlmanage_running": True,
+        "windows": {"status": "observed", "windows": 0},
+        "extension_launched": True,
+        "extension_processes": [42],
+        "crash_reports": [],
+    }
+    BUILDING = (
+        "2026-12-08 12:15:02.700 Df arcforge-quicklook[33976:17362] ArcForge Quick Look: building the view"
+    )
+
     def test_times_are_measured_from_the_launch(self):
         start = check.log_time(PREPARING) - 2.5
         self.assertEqual(check.timings([PREPARING, SHOWN], start), {
@@ -125,14 +135,35 @@ class WarmUpTests(unittest.TestCase):
             "preparing_after_seconds": None, "shown_after_seconds": None,
         })
 
-    def test_only_a_miss_before_the_extension_started_is_retried(self):
-        quiet = {"extension_launched": False, "extension_processes": [], "crash_reports": []}
-        self.assertTrue(check.host_miss({"log": [], "diagnosis": quiet}))
-        self.assertFalse(check.host_miss({"log": [PREPARING, SHOWN]}))
-        self.assertFalse(check.host_miss({"log": [], "diagnosis": {**quiet, "extension_launched": True}}))
-        self.assertFalse(check.host_miss({"log": [], "diagnosis": {**quiet, "extension_processes": [42]}}))
-        self.assertFalse(check.host_miss({"log": [], "diagnosis": {**quiet, "crash_reports": ["a.ips"]}}))
-        self.assertFalse(check.host_miss({"log": [PREPARING], "diagnosis": quiet}))
+    def test_only_a_stall_before_the_extension_code_ran_is_retried(self):
+        quiet = self.QUIET
+        self.assertTrue(check.host_stall({"log": [], "diagnosis": quiet}))
+        self.assertFalse(check.host_stall({"log": [PREPARING, SHOWN]}))
+        self.assertFalse(check.host_stall({"log": [self.BUILDING], "diagnosis": quiet}))
+        self.assertFalse(check.host_stall({"log": [], "diagnosis": {**quiet, "crash_reports": ["a.ips"]}}))
+        self.assertFalse(check.host_stall({"log": [], "diagnosis": {**quiet, "qlmanage_running": False}}))
+        self.assertFalse(check.host_stall({"log": [], "diagnosis": {
+            **quiet, "windows": {"status": "observed", "windows": 1},
+        }}))
+        self.assertFalse(check.host_stall({"log": [], "diagnosis": {
+            **quiet, "windows": {"status": "unavailable"},
+        }}))
+
+    def test_a_stalled_preview_is_started_once_more(self):
+        stalled = {"log": [], "diagnosis": dict(self.QUIET)}
+        shown = {"log": [PREPARING, SHOWN]}
+        with patch.object(check, "quick_look", side_effect=[stalled, shown]) as preview, \
+                patch.object(Path, "exists", return_value=False):
+            result = check.previewed([Path("a.zip")], Path("out/a.png"), None, None)
+        self.assertEqual(preview.call_count, 2)
+        self.assertIs(result, shown)
+        self.assertEqual(result["stalled_attempt"]["diagnosis"]["system_log"], "a-stalled.system.log")
+
+    def test_a_preview_that_reached_the_extension_is_not_started_again(self):
+        failed = {"log": [self.BUILDING], "diagnosis": dict(self.QUIET)}
+        with patch.object(check, "quick_look", return_value=failed) as preview:
+            self.assertIs(check.previewed([Path("a.zip")], Path("out/a.png"), None, None), failed)
+        self.assertEqual(preview.call_count, 1)
 
 
 if __name__ == "__main__":

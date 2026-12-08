@@ -207,16 +207,20 @@ Before the judged previews it previews a copy of one fixture that is not
 judged: the first preview after registration starts Quick Look in the
 host and the extension for the first time and is the slowest, in Finder
 too. It keeps the system log of that preview and of any preview that
-does not show. When qlmanage showed nothing and RunningBoard never
-launched the extension for it, it starts qlmanage once more; an extension
-that started and showed nothing fails the check. With `--automation` it
+does not show. A qlmanage preview that stalls before Quick Look enters
+the extension's code, with no extension line at all (not even "building
+the view"), no crash report and qlmanage running without a window, is
+started once more and both attempts are recorded; a preview that reached
+the extension and showed nothing fails the check. With `--automation` it
 also presses Space on each fixture in Finder and Escape to close the
 panel, and requires the expected state and the extension's "preview
 closed" line for each; it moves to the next file inside one qlmanage
-panel with the right arrow key and reads the panel's title through the
-accessibility interface, because the panel leaves its window-server name
-empty. The move fails when the title named the first file and not the
-next one after the key. A qlmanage panel ends when the
+panel with the right arrow key and reads the panel's title from its
+capture with text recognition: the panel draws its title, its
+window-server name is empty, and System Events read no title or text
+from it on the CI runners. The move
+fails when the title named the first file and not the next one after
+the key. A qlmanage panel ends when the
 script terminates qlmanage, which often removes the extension without the
 close step, so there the close is recorded but not required. A capture
 needs an unlocked console session; a refused capture is reported as
