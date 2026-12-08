@@ -1388,11 +1388,13 @@ approximately 18% / 49% / 33% of the client width.
 The [matched native state frames](../../screenshots/workspace-native-states/README.md)
 extend this review through Close, a staged rename, a read-only archive, an
 incomplete archive alert, Add cancellation, and Save As completion. Their
-source reports distinguish client-area and composed-window evidence.
+source reports distinguish client-area and composed-window evidence. The
+AppKit filter replay adds a verified Search and Clear sequence in both
+appearances.
 
 This review covers each named presentation dimension for the sampled loaded
 workspace. A matched current set of interaction replays across all of the
-startup, filtered, password, and recovery variants for [#40](https://github.com/stokaro/arcforge/issues/40)
+startup, Wayland, password, and recovery variants for [#40](https://github.com/stokaro/arcforge/issues/40)
 remains open.
 
 ## Recording a design decision

@@ -36,6 +36,26 @@ complete captures contain earlier and later states around each frame.
 [Windows artifact](https://github.com/stokaro/arcforge/actions/runs/48057816292/artifacts/16168379111) ·
 [Linux X11 artifact](https://github.com/stokaro/arcforge/actions/runs/48057816292/artifacts/16167873177)
 
+## macOS archive filter
+
+The matching package at 42890c6e ran on macOS 26.7.2 ARM64 in Light and
+Dark. Quartz Command-F focused the native AppKit Search field. Typing
+readme left only Readme.txt in Outline. Command-A and Delete cleared
+Search, restored Guide.txt and Readme.txt, and left both the application
+and Search field focused. The ZIP stayed byte-identical. The composed
+frames include the toolbar and the complete 1280 × 800 pt window at 1×.
+The filter changes the visible Outline rows and keeps the Inspector's
+archive-wide count at two.
+
+| Appearance | Active query | Cleared query | Report |
+| --- | --- | --- | --- |
+| Light | [Filtered](macos-arm64/filter-light/01-filtered-archive.png) | [Restored](macos-arm64/filter-light/02-filter-cleared.png) | [Replay](macos-arm64/filter-light/replay.json) |
+| Dark | [Filtered](macos-arm64/filter-dark/01-filtered-archive.png) | [Restored](macos-arm64/filter-dark/02-filter-cleared.png) | [Replay](macos-arm64/filter-dark/replay.json) |
+
+[Native driver](https://github.com/stokaro/arcforge/blob/262f536d6de2e21a36bdaf9ffefce989aadd28ca/scripts/check_macos_archive_filter.swift) ·
+[Light artifact](https://github.com/stokaro/arcforge/actions/runs/48087141409/artifacts/16178553948) ·
+[Dark artifact](https://github.com/stokaro/arcforge/actions/runs/48087141409/artifacts/16178667909)
+
 ## Remaining coverage
 
 - The matched empty state follows Close. The [fresh-start replays](../compact-startup-workspace/README.md)
@@ -45,6 +65,5 @@ complete captures contain earlier and later states around each frame.
   preservation on macOS, Windows, GNOME Wayland, and Plasma Wayland.
   Their provenance and viewport dimensions are in the individual reports.
 - The [filtered-listing replays](../scoped-listing/README.md) cover Windows,
-  GNOME, and Plasma. The matching macOS filtered workspace, the matched
-  current Wayland state set, and the remaining password and recovery
-  variations are open for [#40](https://github.com/stokaro/arcforge/issues/40).
+  GNOME, and Plasma. The matched current Wayland state set and the
+  remaining password and recovery variations are open for [#40](https://github.com/stokaro/arcforge/issues/40).

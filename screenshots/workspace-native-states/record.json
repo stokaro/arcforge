@@ -261,5 +261,50 @@
         }
       }
     }
+  },
+  "macos_filter": {
+    "run": 48087141409,
+    "driver": "262f536d6de2e21a36bdaf9ffefce989aadd28ca",
+    "capture_kind": "native-window",
+    "appearances": {
+      "light": {
+        "artifact_id": 16178553948,
+        "rendered_pngs": {
+          "01-filtered-archive.png": {
+            "sha256": "c505c794d77fd65d300ab2dca4583e213c11fd34da13898272c531aeae42078d",
+            "pixels": [
+              1280,
+              800
+            ]
+          },
+          "02-filter-cleared.png": {
+            "sha256": "4f0e086f8df869261aae97218da34d759e982066a7d3eb8066bb9730153ccc95",
+            "pixels": [
+              1280,
+              800
+            ]
+          }
+        }
+      },
+      "dark": {
+        "artifact_id": 16178667909,
+        "rendered_pngs": {
+          "01-filtered-archive.png": {
+            "sha256": "972706e2bd2adf40a22bf50650617893bfbecb7089c36f13cac37f5ac8cd3609",
+            "pixels": [
+              1280,
+              800
+            ]
+          },
+          "02-filter-cleared.png": {
+            "sha256": "79de8ca65af248b385b97aa474daf2405b72b24bb794fcd5b79e0c32f0702d1b",
+            "pixels": [
+              1280,
+              800
+            ]
+          }
+        }
+      }
+    }
   }
 }
