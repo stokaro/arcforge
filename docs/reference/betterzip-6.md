@@ -92,7 +92,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Files | Per-type double-click action, application and preview mode; Known and Unknown file types | Per-type open rules with the existing handoff | #37 |
 | Passwords | Own password manager behind a master password, lock triggers, Touch ID through the keychain, passphrase suggestions, reveal toggle | Use the OS credential store directly; passphrase suggestions and a match indicator; no plain-text password editing | #49 |
 | Places | One list with sidebar, Move, Extract and Finder roles per folder; Trash in Move menu; indexing limit per Favorite | Implemented for Favorites: native folder selection, ordered custom places, display-only labels, missing/removable status and bounded nonrecursive refresh. Reuse for destination menus remains part of presets and placement work. | #67 |
-| Extensions | Quick Look defaults (hidden files, columns, tar size limit); Finder toolbar button, context actions, submenu, folder limits, external drives | Same choices on each platform's preview and file-manager integration | #96, #56 |
+| Extensions | Quick Look defaults (hidden files, columns, tar size limit); Finder toolbar button, context actions, submenu, folder limits, external drives | Same choices on each platform's preview and file-manager integration. The Quick Look extension reads its columns, Show Hidden Items and expanded folders from its own defaults until a team-signed App Group lets Settings write them ([keys](../../crates/quicklook-macos/README.md#settings)) | #96, #56 |
 | Advanced | Concurrency, threads, low priority, learned progress weights, notifications, save-name trimming, binary units, relative dates, ZIP fallback encoding with a confidence threshold, "Do not quarantine extracted apps" | Queue limits and honest progress; clean default save names; display preferences; encoding threshold; download mark carried to extracted files by default | #46, #64, #35, #142, #7, #143 |
 | Menus | File, Edit, View, Go, Window and Help cover every command with shortcuts: Enclosing Folder (Cmd-Up), Folder (Cmd-Down), view modes Cmd-1 to 4, pane focus, Find in sidebar, delete variants, document Rename, Move To, Duplicate and Revert To | Every command in a menu with platform shortcuts; command search on Windows and Linux; keep Save As instead of Duplicate because staged edits are not autosaved | #146, #141, #51, #44, #47, #50 |
 | Toolbar | Labels under icons; split buttons for Extract, Save, Move, View and Delete; » overflow; search collapses to a button; Icon and Text, Icon Only, Text Only and Customize Toolbar with the AppKit sheet | macOS has the AppKit customization sheet, the toolbar's own context menu with Text Only, and View > Hide Toolbar and Customize Toolbar…, all kept by AppKit's autosave (#211). Find brings back a hidden toolbar or a removed search field, because macOS has no other search field. Windows and Linux provide View > Hide toolbar and toolbar customization in Settings | #149 |
@@ -1339,7 +1339,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |
 | Save / extract presets | Owner's Settings → Presets and Extract menu | Reference inventory and disabled planned actions only | Preset model, editor, defaults and supported options are planned; visible names/options do not imply implementation |
 | Finder compression menu | Owner's Finder `Docs` scene | External integration reference; not part of the archive workspace implementation | Finder extension, selected-file dispatch, compression presets and creation/collection workflows are planned |
-| Native archive hierarchy preview | Owner's Quick Look scene | The [shared bounded hierarchy model](../native-preview-model.md) preserves record identities, hidden-item counts and provider-specific payload availability. [#13](https://github.com/stokaro/arcforge/issues/13) specifies the consuming Quick Look and Explorer adapters | Native extensions, packaging, activation, lifecycle and actual host execution remain planned; a preview pane is not an Explorer namespace extension |
+| Native archive hierarchy preview | Owner's Quick Look scene | The [shared bounded hierarchy model](../native-preview-model.md) preserves record identities, hidden-item counts and provider-specific payload availability. The macOS [Quick Look extension](../../crates/quicklook-macos/README.md) (#96) shows it in an AppKit outline: Name, Date Modified and Size by default, Packed Size, Ratio and Kind from the header menu as in Finder, Finder's own kind strings from LaunchServices, dates in the longest of the locale's long, medium and short styles that fits the column, as in Finder's list view, but never "Today" or "Yesterday", because an archive does not record the time zone of a time, columns that fit the panel by giving way in Name while a divider drag trades width with the last column, as in Finder's list view, expansion tooltips for truncated text, system icons per type, a summary from `NSByteCountFormatter`, Show Hidden Items keeping expansion, and Open in ArcForge. It improves on the reference with typed states for damaged, encrypted, partial, too-large and multi-volume archives instead of a blank panel, and puts Open in ArcForge under the states only the application can resolve. The [Explorer preview handler](../../crates/preview-windows/README.md) (#97) shows the same model in File Explorer's preview pane on Windows x64 and ARM64 for every listed format, with Explorer's own list control, tree glyphs, keyboard rules and status line rather than a copy of the Quick Look layout | Every format the core opens by path is declared, and each loaded with its expected state inside the Quick Look sandbox through `qlmanage` on macOS 27.2.1 and through Finder's Space bar on Apple silicon macOS 15.8 and Intel macOS 15.7. A RAR volume set shows Other Volumes Needed with Open in ArcForge, because the sandbox grants the first volume only. The [macOS evidence](../../screenshots/native-archive-preview/macos/README.md) has Finder panel captures with window chrome from CI and client-area frames of the real controller; the [Windows evidence](../../screenshots/native-archive-preview/windows/README.md) covers the preview pane. The Open in ArcForge handoff waits for the desktop to open documents from the system (PR #652). Explorer offers no command area, so there is no Open in ArcForge button on Windows. Installer activation (#98) remains planned; a preview pane is not an Explorer namespace extension |
 | Linux archive preview / folder browsing | Functional target from the owner's Quick Look scene, adapted to the actual Linux host | [#14](https://github.com/stokaro/arcforge/issues/14) is a feasibility investigation with separate interactive preview, folder navigation, thumbnail and launch-action outcomes | Host/API comparison, bounded prototype, packaging and native runtime evidence are pending; no universal Linux integration is promised |
 | Scripting / automation | Owner's Script Editor source image | API examples only; [#15](https://github.com/stokaro/arcforge/issues/15) investigates a typed shared-operation contract, portable scripting options and an optional AppleScript adapter | Engine choice, execution semantics, job/cancellation behavior and platform adapters are research scope; source displayed in an editor is not execution proof |
 
@@ -1351,6 +1351,56 @@ and Save As cancellation and completion on macOS, Windows, GNOME, and Plasma Way
 A separate ZIP reader checks the saved payload and CRC.
 
 The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record five actual Linux captures: workspace, selected destination, completion, existing-destination rejection, and cancellation with retained output. Native interaction and an independent file-content check accompany the images. They preserve extraction behavior evidence for their recorded source snapshots. Their text toolbar menus, thin typography and narrow inspector are known visual defects identified by the owner; the captures are not a full-parity sign-off or the target appearance for future work.
+
+### Loaded workspace review for #40
+
+The three native jobs below completed on clean main `94e81b59`. Each opened
+`workspace-demo.zip` in Light at 1×, selected `Documents/Guide.txt`, and
+recorded the same 170-byte CRC32-verified preview. The pane measurements
+come from the captured viewport reports. In each case the three widths are
+approximately 18% / 49% / 33% of the client width.
+
+| Desktop | Client size | Files / archive / Inspector (pt) | Regular / semibold weight | Original job artifact |
+| --- | --- | --- | --- | --- |
+| macOS 26.7.2 ARM64 | 1280 × 800 | 230.4 / 627.2 / 422.4 | System Font 400 / 590 | [AppKit windows and native sheets](https://github.com/stokaro/arcforge/actions/runs/48035214413/artifacts/16155224167) |
+| Windows Server 2025 x64 | 960 × 640 | 172.8 / 470.4 / 316.8 | Segoe UI 400 / 600 | [Win32 windows and client states](https://github.com/stokaro/arcforge/actions/runs/48035214413/artifacts/16159056831) |
+| Linux x64, Openbox X11 | 1280 × 800 | 230.4 / 627.2 / 422.4 | Open Sans 400 / 600 | [X11 client states and system dialogs](https://github.com/stokaro/arcforge/actions/runs/48035214413/artifacts/16157622915) |
+
+- **Titlebar and controls.** AppKit places the live archive name with the
+  grouped actions. Windows keeps the caption with `File`, `Edit`, `View`,
+  `Go`, and `Help`, above the command strip. The Openbox capture shows the
+  client menu and commands, and its displayed archive name is in the path
+  bar. The [Wayland desktop review](../../.research/skills/arcforge-native-ui-ux/references/platform-verification.md#desktop-presentation-review-for-476)
+  records compositor chrome and focused commands on GNOME and Plasma.
+- **Rows and selection.** The metadata yields row heights of 20 pt on
+  macOS, 24 pt on Windows, and 28 pt on Linux X11. The row highlight spans
+  the archive table, and alternating stripes continue below the final
+  entry. At the 960 pt Windows sample the Ratio header meets the right
+  viewport edge. [Windows horizontal access at 125%](../../screenshots/desktop-workspace/windows-11-layout-125/README.md)
+- **Inspector and preview.** The selected name heads the text preview in
+  all three frames. The verification line precedes the payload, and the
+  property list and collapsed filename metadata sit below it. The shared
+  input and CRC result establish that the panes show the same archive entry.
+- **Related states.** The same native job artifacts include a staged rename
+  (`13-staged-rename`), read-only split ZIP Info (`95-split-zip-info`), archive
+  open progress (`105-archive-search-status`), and the post-save workspace
+  (`09-saved-copy`). The independently driven [Open, preview, and Save
+  replays](../../screenshots/native-archive-workflow/README.md) cover picker
+  ownership and focus recovery. The [filtered listing
+  replays](../../screenshots/scoped-listing/README.md) cover the visible
+  matching rows and output on the named Windows and Wayland desktops.
+
+The [matched native state frames](../../screenshots/workspace-native-states/README.md)
+extend this review through Close, a staged rename, a read-only archive, an
+incomplete archive alert, Add cancellation, and Save As completion. Their
+source reports distinguish client-area and composed-window evidence. The
+AppKit filter replay adds a verified Search and Clear sequence in both
+appearances.
+
+This review covers each named presentation dimension for the sampled loaded
+workspace. A matched current set of interaction replays across all of the
+startup, Wayland, password, and recovery variants for [#40](https://github.com/stokaro/arcforge/issues/40)
+remains open.
 
 ## Recording a design decision
 

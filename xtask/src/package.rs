@@ -11,6 +11,7 @@ use zip::write::SimpleFileOptions;
 
 use crate::{Options, Result};
 
+pub(crate) mod quicklook;
 #[cfg(test)]
 mod tests;
 
@@ -40,6 +41,12 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     ]);
     for helper in delivery.helpers() {
         build.args(["-p", helper]);
+    }
+    for library in delivery.libraries() {
+        build.args(["-p", library.package]);
+    }
+    if target.contains("apple") {
+        build.args(["-p", quicklook::PACKAGE]);
     }
     crate::run(&mut build)?;
 
@@ -78,6 +85,11 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         verify_packaged_binary(&source, &target)?;
         copy_file(&source, &staging.join(format!("{helper}{suffix}")))?;
     }
+    for library in delivery.libraries() {
+        let source = binary_dir.join(library.file);
+        verify_library(&source, &target, library.exports)?;
+        copy_file(&source, &staging.join(library.file))?;
+    }
     for (source, destination) in application_icon_files(&target) {
         copy_file(&root.join(source), &staging.join(destination))?;
     }
@@ -89,6 +101,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             &app.join("MacOS/arcforge-cli"),
         )?;
         fs::write(app.join("Info.plist"), macos_bundle_info_plist())?;
+        quicklook::stage(&binary_dir, &staging, &target)?;
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         copy_file(&root.join(filename), &staging.join(filename))?;
@@ -110,9 +123,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     )?;
     fs::write(
         staging.join("DEVELOPMENT-BUNDLE.txt"),
-        format!(
-            "ArcForge {version}\nTarget: {target}\n\nUnsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed.\nThe application provides read-only ZIP browsing and small-entry previews; consult README.md for supported operations and limits.\n"
-        ),
+        development_bundle_text(version, &target),
     )?;
     let (commit, dirty) = crate::release::source_state(root)?;
     fs::write(
@@ -138,6 +149,8 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             copy_file(&staging.join(filename), &resources.join(filename))?;
         }
         copy_directory(&staging.join("licenses"), &resources.join("licenses"))?;
+        // Sign last: every file of the app is in place.
+        quicklook::sign_ad_hoc(root, &staging)?;
     }
 
     if options.sign_macos {
@@ -171,13 +184,31 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn development_bundle_text(version: &str, target: &str) -> String {
+    let installation = if target.contains("apple") {
+        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. No file associations are installed."
+    } else {
+        "Unsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed."
+    };
+    let mut text = format!(
+        "ArcForge {version}\nTarget: {target}\n\n{installation}\nThe application provides read-only ZIP browsing and small-entry previews; consult README.md for supported operations and limits.\n"
+    );
+    if target.contains("windows") {
+        text.push_str(
+            "\narcforge_preview.dll is the Explorer preview pane handler for the archive formats ArcForge lists. It is not registered.\nTo add it for the current user, run: regsvr32 arcforge_preview.dll\nTo remove it, run: regsvr32 /u arcforge_preview.dll\nRegistration records the DLL's path; remove it before moving or deleting this folder.\n",
+        );
+    }
+    text
+}
+
 pub(crate) fn macos_bundle_info_plist() -> String {
     let version = crate::release::VERSION;
     let numeric_version = version
         .split_once('-')
         .map_or(version, |(number, _)| number);
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundleIconName</key><string>ArcForge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundleIconName</key><string>ArcForge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}</dict></plist>\n",
+        quicklook::imported_types_plist()
     )
 }
 
@@ -288,6 +319,7 @@ fn mode(path: &Path) -> u32 {
                 | "arcforge.exe"
                 | "arcforge-cli.exe"
                 | "arcforge-alert-gtk"
+                | "arcforge-quicklook"
         )
     ) {
         0o755
@@ -472,6 +504,156 @@ fn verify_macos_gui_sdk(path: &Path) -> Result<()> {
         path.display()
     )
     .into())
+}
+
+/// Check a Windows DLL: the target's machine, the DLL flag and `exports`.
+pub(crate) fn verify_library(path: &Path, target: &str, exports: &[&str]) -> Result<()> {
+    verify_binary(path, target)?;
+    const LIMIT: u64 = 256 * 1024 * 1024;
+    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(format!("{} is larger than {LIMIT} bytes", path.display()).into());
+    }
+    let names = pe_exports(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+    let missing: Vec<_> = exports
+        .iter()
+        .filter(|export| !names.iter().any(|name| name == *export))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} does not export {missing:?}", path.display()).into())
+    }
+}
+
+/// The names a PE32+ DLL exports.
+pub(crate) fn pe_exports(bytes: &[u8]) -> Result<Vec<String>> {
+    const IMAGE_FILE_DLL: u16 = 0x2000;
+    let u16_at = |offset: usize| -> Result<u16> {
+        let field = bytes
+            .get(offset..offset.checked_add(2).ok_or("PE offset overflow")?)
+            .ok_or("truncated PE header")?;
+        Ok(u16::from_le_bytes(field.try_into()?))
+    };
+    let u32_at = |offset: usize| -> Result<u32> {
+        let field = bytes
+            .get(offset..offset.checked_add(4).ok_or("PE offset overflow")?)
+            .ok_or("truncated PE header")?;
+        Ok(u32::from_le_bytes(field.try_into()?))
+    };
+    let pe = u32_at(60)? as usize;
+    if bytes.get(pe..pe + 4) != Some(b"PE\0\0") {
+        return Err("no PE signature".into());
+    }
+    let coff = pe + 4;
+    let sections = usize::from(u16_at(coff + 2)?);
+    let optional_size = usize::from(u16_at(coff + 16)?);
+    if u16_at(coff + 18)? & IMAGE_FILE_DLL == 0 {
+        return Err("not a DLL".into());
+    }
+    let optional = coff + 20;
+    if u16_at(optional)? != 0x020b {
+        return Err("not a PE32+ image".into());
+    }
+    if u32_at(optional + 108)? == 0 {
+        return Ok(Vec::new());
+    }
+    let export_rva = u32_at(optional + 112)?;
+    if export_rva == 0 {
+        return Ok(Vec::new());
+    }
+    let table = optional + optional_size;
+    let offset_of = |rva: u32| -> Result<usize> {
+        for index in 0..sections {
+            let section = table + index * 40;
+            let start = u32_at(section + 12)?;
+            let size = u32_at(section + 16)?;
+            let raw = u32_at(section + 20)?;
+            if rva >= start && rva - start < size {
+                return Ok(raw as usize + (rva - start) as usize);
+            }
+        }
+        Err(format!("RVA {rva:#x} is outside every section").into())
+    };
+    let directory = offset_of(export_rva)?;
+    let count = u32_at(directory + 24)?;
+    if count > 65_536 {
+        return Err("implausible export count".into());
+    }
+    let names = offset_of(u32_at(directory + 32)?)?;
+    (0..count as usize)
+        .map(|index| {
+            let start = offset_of(u32_at(names + index * 4)?)?;
+            let tail = bytes.get(start..).ok_or("export name beyond the file")?;
+            let end = tail
+                .iter()
+                .take(512)
+                .position(|byte| *byte == 0)
+                .ok_or("unterminated export name")?;
+            Ok(String::from_utf8(tail[..end].to_vec())?)
+        })
+        .collect()
+}
+
+/// A minimal PE32+ image with one section of exports, for tests.
+#[cfg(test)]
+pub(crate) fn library_fixture(arm: bool, exports: &[&str], dll: bool) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 0x200];
+    bytes[..2].copy_from_slice(b"MZ");
+    bytes[60..64].copy_from_slice(&0x40_u32.to_le_bytes());
+    bytes[0x40..0x44].copy_from_slice(b"PE\0\0");
+    let machine: u16 = if arm { 0xaa64 } else { 0x8664 };
+    bytes[0x44..0x46].copy_from_slice(&machine.to_le_bytes());
+    bytes[0x46..0x48].copy_from_slice(&1_u16.to_le_bytes());
+    bytes[0x54..0x56].copy_from_slice(&240_u16.to_le_bytes());
+    let characteristics: u16 = 0x0022 | if dll { 0x2000 } else { 0 };
+    bytes[0x56..0x58].copy_from_slice(&characteristics.to_le_bytes());
+    let optional = 0x58;
+    bytes[optional..optional + 2].copy_from_slice(&0x020b_u16.to_le_bytes());
+    bytes[optional + 68..optional + 70].copy_from_slice(&2_u16.to_le_bytes());
+    bytes[optional + 108..optional + 112].copy_from_slice(&16_u32.to_le_bytes());
+    // The export section at RVA 0x1000, file offset 0x200.
+    let base = 0x1000_u32;
+    let count = exports.len() as u32;
+    let names_rva = base + 40;
+    let ordinals_rva = names_rva + 4 * count;
+    let functions_rva = ordinals_rva + 2 * count;
+    let mut strings_rva = functions_rva + 4 * count;
+    let mut section = vec![0_u8; 40];
+    section[20..24].copy_from_slice(&count.to_le_bytes());
+    section[24..28].copy_from_slice(&count.to_le_bytes());
+    section[28..32].copy_from_slice(&functions_rva.to_le_bytes());
+    section[32..36].copy_from_slice(&names_rva.to_le_bytes());
+    section[36..40].copy_from_slice(&ordinals_rva.to_le_bytes());
+    let mut strings = Vec::new();
+    for export in exports {
+        section.extend_from_slice(&strings_rva.to_le_bytes());
+        strings_rva += export.len() as u32 + 1;
+    }
+    for index in 0..count as u16 {
+        section.extend_from_slice(&index.to_le_bytes());
+    }
+    for _ in 0..count {
+        section.extend_from_slice(&0x2000_u32.to_le_bytes());
+    }
+    for export in exports {
+        strings.extend_from_slice(export.as_bytes());
+        strings.push(0);
+    }
+    section.extend_from_slice(&strings);
+    let size = section.len() as u32;
+    bytes[optional + 112..optional + 116].copy_from_slice(&base.to_le_bytes());
+    bytes[optional + 116..optional + 120].copy_from_slice(&size.to_le_bytes());
+    let header = optional + 240;
+    bytes[header..header + 6].copy_from_slice(b".edata");
+    bytes[header + 8..header + 12].copy_from_slice(&size.to_le_bytes());
+    bytes[header + 12..header + 16].copy_from_slice(&base.to_le_bytes());
+    bytes[header + 16..header + 20].copy_from_slice(&size.to_le_bytes());
+    bytes[header + 20..header + 24].copy_from_slice(&0x200_u32.to_le_bytes());
+    bytes.extend_from_slice(&section);
+    bytes
 }
 
 fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Result<bool> {

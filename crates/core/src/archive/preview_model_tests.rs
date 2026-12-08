@@ -76,6 +76,15 @@ fn preview_hierarchy_independent_scene_has_exact_columns_summary_and_hidden_togg
             .as_deref(),
         Some("2024-01-02 03:04:06")
     );
+    // A host formats the time in its own locale from the comparable form:
+    // the MS-DOS time 2024-01-02 03:04:06, with no zone recorded.
+    let time = entry_node(&result, 3)
+        .record
+        .as_ref()
+        .unwrap()
+        .modified_time;
+    assert_eq!(time.dos_seconds, Some(1_704_164_646));
+    assert_eq!(time.utc_seconds, None);
     assert_eq!(fs::read(&file.path).unwrap(), bytes);
 }
 
@@ -294,13 +303,38 @@ fn preview_hierarchy_known_zero_and_unknown_metadata_are_distinct() {
     let file = TempArchive::new(&fixture.bytes);
     let mut snapshot = file.open();
     snapshot.entries[0].modified = None;
+    snapshot.entries[0].modified_time = ModifiedTime::default();
     let result = model(&snapshot);
     let record = entry_node(&result, 0).record.as_ref().unwrap();
     assert_eq!(record.original_size, Some(0));
     assert!(record.modified.is_none());
+    assert_eq!(record.modified_time, ModifiedTime::default());
     let inferred = &result.nodes[result.roots[0]];
     assert!(inferred.record.is_none());
     assert_eq!(inferred.totals.unwrap().original_bytes, 0);
+}
+
+#[test]
+fn preview_hierarchy_counts_unknown_original_and_packed_sizes_apart() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", b"abc"),
+            EntryFixture::stored(b"b.txt", b"defg"),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let mut snapshot = file.open();
+    // A compressed TAR records a member's size and no packed size; a gzip
+    // stream records neither.
+    snapshot.entries[0].container.packed_size = None;
+    snapshot.entries[1].container.size = None;
+    snapshot.entries[1].container.packed_size = None;
+    let loaded = model(&snapshot).summary(true).loaded;
+    assert_eq!(loaded.unknown_original_sizes, 1);
+    assert_eq!(loaded.unknown_packed_sizes, 2);
+    assert_eq!(loaded.original_bytes, 3, "a lower bound without b.txt");
+    assert_eq!(loaded.compressed_bytes, 0);
 }
 
 #[test]
@@ -716,6 +750,7 @@ fn preview_hierarchy_empty_loading_and_unavailable_states_never_invent_totals() 
         PreviewFailure::Corrupt,
         PreviewFailure::SourceChanged,
         PreviewFailure::Unreadable,
+        PreviewFailure::VolumesUnavailable,
     ] {
         let unavailable = ArchivePreviewModel::unavailable(reason);
         assert_eq!(unavailable.state, PreviewState::Unavailable(reason));
@@ -730,6 +765,28 @@ fn preview_hierarchy_empty_loading_and_unavailable_states_never_invent_totals() 
         PreviewFailure::from_archive_error(&ArchiveError::InvalidArchive("bad header".into())),
         PreviewFailure::Corrupt
     );
+    // A missing or refused volume is not a damaged or unreadable archive:
+    // the application can ask for the file.
+    let missing = ArchiveError::MissingSidecar {
+        kind: "volume 2".into(),
+        reference: "set.part2.rar".into(),
+        searched: vec!["/archives".into()],
+        native: Box::new("set.part2.rar".into()),
+    };
+    let denied = ArchiveError::SidecarDenied {
+        kind: "volume 2".into(),
+        reference: "set.part2.rar".into(),
+        reason: "it could not be opened: Operation not permitted".into(),
+        selectable: true,
+        native: Box::new("set.part2.rar".into()),
+    };
+    for error in [missing, denied] {
+        assert_eq!(
+            PreviewFailure::from_archive_error(&error),
+            PreviewFailure::VolumesUnavailable,
+            "{error}"
+        );
+    }
     // A layout ArcForge recognizes and does not read is unsupported, as
     // an unsupported format is, not an unreadable file.
     for layout in [

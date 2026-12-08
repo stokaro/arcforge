@@ -28,6 +28,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
+| [Native workspace states](workspace-native-states/README.md) | Matched empty, loaded, staged, read-only, error, canceled, and saved states on macOS, Windows, and Linux X11 |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Windows startup access keys, archive shortcuts on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
@@ -98,6 +99,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact archive views](archive-views/README.md) | List, Flat List, Columns, and Icons on GNOME and Plasma Wayland, plus native icon name clicks on macOS and Windows |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |
+| [Archive preview in the File Explorer preview pane](native-archive-preview/windows/README.md) | ArcForge's preview handler on Windows Server 2025 x64 and Windows 11 ARM64 at 100% and 125% display scale: a ZIP read in place, RAR, 7z, TAR and .tar.gz through the bounded copy, the 256 MiB limit, every message state, rows as tall as Explorer's, dark mode and high contrast |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
 | [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
@@ -129,6 +131,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
 | [macOS metadata in archives](macos-archive-metadata/README.md) | Extraction review and report, the metadata choice, and Finder metadata in the Inspector on macOS, Windows, and Linux |
 | [Archives inside an archive](nested-archives/README.md) | The copy of an inner ZIP with its progress and Stop, the inner ZIP in the same window with its chain in the title and path bar and its read-only Info, and Back to the parent with the entry selected, on macOS 26, Windows and Linux |
+| [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
 | [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 

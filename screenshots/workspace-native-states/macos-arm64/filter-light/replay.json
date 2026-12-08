@@ -1,0 +1,32 @@
+{
+  "appearance" : "light",
+  "architecture" : "arm64",
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "filtered_rows" : [
+    "Readme.txt"
+  ],
+  "initial_rows" : [
+    "Guide.txt",
+    "Readme.txt"
+  ],
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "query" : "readme",
+  "restored_rows" : [
+    "Guide.txt",
+    "Readme.txt"
+  ],
+  "search_editor_role" : "AXTextField",
+  "search_editor_subrole" : "AXSearchField",
+  "source_commit" : "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "stage" : "complete",
+  "status" : "passed",
+  "window_points" : [
+    1280,
+    800
+  ]
+}

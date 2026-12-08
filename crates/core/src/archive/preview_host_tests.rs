@@ -483,12 +483,46 @@ fn damaged_truncated_and_empty_streams_match_the_file() {
         outcome.diagnostic
     );
     // A ZIP cut before the end of its end record has none at its end,
-    // which the ZIP provider refuses as a layout it does not read, from a
-    // file and from a stream alike.
+    // which the ZIP provider refuses as a layout it does not read. A file's
+    // content is read again and shows a damaged ZIP, as the application's
+    // open alert says; a lent stream is gone with its open and keeps the
+    // provider's class.
     let bytes = fixture_bytes();
     let cut = bytes[..bytes.len() - 10].to_vec();
     let file = TempArchive::new(&cut);
     let from_path = load(PreviewSource::Path(file.path.clone()));
+    assert_eq!(
+        from_path.model.state,
+        PreviewState::Unavailable(PreviewFailure::Corrupt),
+        "{:?}",
+        from_path.diagnostic
+    );
+    // The end record's signature is still in the tail, so the reason is
+    // the one the application's alert gives for this file.
+    let error = open_archive_for_preview(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    let OpenFailure::Damaged { problem } = diagnose_open(&file.path, &error).failure else {
+        panic!("the alert does not call the cut ZIP damaged");
+    };
+    assert_eq!(from_path.diagnostic, Some(problem));
+    // Cut in the middle, the end record is gone: incomplete.
+    let half = TempArchive::new(&bytes[..bytes.len() / 2]);
+    let halved = load(PreviewSource::Path(half.path.clone()));
+    assert_eq!(
+        halved.model.state,
+        PreviewState::Unavailable(PreviewFailure::Corrupt),
+        "{:?}",
+        halved.diagnostic
+    );
+    assert_eq!(
+        halved.diagnostic.as_deref(),
+        Some("the end of the ZIP archive is missing")
+    );
     let truncated = load(lent(Synthetic {
         bytes: cut,
         ..Synthetic::default()
@@ -499,8 +533,15 @@ fn damaged_truncated_and_empty_streams_match_the_file() {
         "{:?}",
         truncated.diagnostic
     );
-    assert_eq!(truncated.model.state, from_path.model.state);
-    assert_eq!(truncated.diagnostic, from_path.diagnostic);
+    // A file that is not an archive stays unsupported.
+    let text = TempArchive::new(b"plain text, not an archive\n");
+    let not_archive = load(PreviewSource::Path(text.path.clone()));
+    assert_eq!(
+        not_archive.model.state,
+        PreviewState::Unavailable(PreviewFailure::Unsupported),
+        "{:?}",
+        not_archive.diagnostic
+    );
     let empty = load(lent(Synthetic {
         bytes: zip_fixture(&[], b"").bytes,
         ..Synthetic::default()
@@ -617,6 +658,34 @@ fn a_path_preview_does_not_join_a_splits_parts() {
     )
     .unwrap();
     assert_eq!(opened.entries.len(), 8);
+}
+
+#[test]
+fn a_reader_that_panics_ends_the_request_as_unreadable() {
+    struct Panicking;
+    impl HostReader for Panicking {
+        fn read_at(&mut self, _offset: u64, _buffer: &mut [u8]) -> io::Result<usize> {
+            panic!("reader failure inside Secret Folder/secret.zip");
+        }
+        fn stamp(&mut self) -> io::Result<HostStamp> {
+            Ok(HostStamp {
+                len: 4096,
+                modified: Some(1),
+            })
+        }
+    }
+    let requests = PreviewRequests::new();
+    let ticket = requests.begin();
+    let source = PreviewSource::Lent(HostStream::new(Box::new(Panicking), "a.zip").unwrap());
+    let outcome = load_preview(source, &ticket, &PreviewLimits::default());
+    assert_eq!(outcome.generation, ticket.generation());
+    assert_eq!(
+        outcome.model.state,
+        PreviewState::Unavailable(PreviewFailure::Unreadable)
+    );
+    // The panic's message, which may name a path, is not passed on.
+    assert_eq!(outcome.diagnostic.as_deref(), Some(PANIC_DIAGNOSTIC));
+    assert!(ticket.accept(()).is_some(), "the request is still current");
 }
 
 #[test]

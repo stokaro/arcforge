@@ -2,8 +2,10 @@
 
 `build_archive_preview` in `arcforge_core::archive` implements the shared metadata
 contract for [#95](https://github.com/stokaro/arcforge/issues/95). It builds a
-bounded, owned hierarchy from an already opened `ArchiveSnapshot`. Native Quick
-Look and Explorer adapters remain separate deliveries (#96, #97, #99).
+bounded, owned hierarchy from an already opened `ArchiveSnapshot`. The macOS
+[Quick Look extension](../crates/quicklook-macos/README.md) (#96) and the
+[Explorer preview handler](../crates/preview-windows/README.md) (#97) show it;
+installer activation and the release gate remain separate deliveries (#98, #99).
 This model adds no native extension, payload renderer, filesystem mount, archive
 write, extraction, process launch, or remote request.
 
@@ -17,6 +19,16 @@ copy of at most `PreviewLimits::lent_copy_bytes`. A model of a lent stream has
 [native preview hosts decision](decisions/native-preview-hosts.md) records the
 sources, budgets, threads and isolation of each host. `PreviewFailure` maps a
 password the archive needs to `PasswordRequired`; a preview never asks for one.
+It maps a volume, or another file the archive needs beside it, that is missing
+or may not be read to `VolumesUnavailable`: a sandboxed host such as Quick Look
+may read only the previewed file, and the application can ask for the others.
+When a path fails as unsupported or unreadable, `load_preview` reads its start
+and end as the application's open alert does (`diagnose_open`): a ZIP whose end
+is missing or whose directory is damaged is `Corrupt`, not `Unsupported`. A lent
+stream is gone with its failed open and keeps the provider's class. A panic in a
+provider or a host reader ends the request as `Unavailable(Unreadable)` with a
+generic diagnostic, never the panic's message, so a host does not wait on a
+worker that is gone.
 
 ## Identity and hierarchy
 
@@ -81,7 +93,10 @@ inferred folders; `files`, `directory_records`, `symlinks` and `special` partiti
 those records. `inferred_directories` is separate from directory records.
 Original/compressed byte sums count each original record exactly once, including
 an unusual directory record that declares nonzero content. Inferred directories
-contribute no additional bytes. Per-folder totals contain the folder record and
+contribute no additional bytes. `unknown_original_sizes` and `unknown_packed_sizes`
+count the records that do not record that size, as a gzip stream records no
+original size and a compressed TAR no packed size per member; a byte sum with a
+nonzero count is a lower bound. Per-folder totals contain the folder record and
 its actual subtree; global totals are computed from original records, never by
 adding overlapping folder totals. Arithmetic overflow stops the model with an
 explicit limit state.
@@ -127,8 +142,8 @@ third-party implementation cannot be preempted by this model.
 `Loading`, `Empty` and `Complete` are distinct. A build interrupted after accepted
 records returns `Partial(reason)` and retains that complete prefix. Failure
 before accepting a record returns `Unavailable(reason)`. Reasons distinguish
-unsupported, password-required, corrupt, source-changed, limit, cancelled and
-unreadable states. Hosts can use `unavailable` before a snapshot exists and
+unsupported, password-required, corrupt, source-changed, limit, cancelled,
+unreadable and volumes-unavailable states. Hosts can use `unavailable` before a snapshot exists and
 `PreviewFailure::from_archive_error` for existing typed failures.
 
 Partial summaries never invent a complete item/byte total. Subtree totals remain

@@ -15,7 +15,7 @@ rows and selection stop changing.
 
 | Desktop | System motion from the normal toolbar | Held collapse, reversal, and restore | Selection and autoscroll after release |
 | --- | --- | --- | --- |
-| macOS 26 ARM64 | Hosted Retina traces record both settings and both panes. Reduce Motion reached the endpoints with zero intermediate positions. Enabled motion reached the endpoints, with composition holds described in the traces. [Frames and timing](#confirmation-using-the-host-presentation-clock) | [Both held reversals at 1×](../sidebar-resize/README.md#reversing-a-held-drag-on-either-divider) and [width restoration](../sidebar-resize/README.md#reverse-the-same-held-drag-on-desktop-dividers) | [Both releases and stable later samples](../desktop-marquee/README.md#macos-26-arm64) |
+| macOS 26 ARM64 | Hosted Retina traces record both settings and both panes. Reduce Motion reached the endpoints with zero intermediate positions. Enabled motion reached the endpoints, with composition holds described in the traces. [Corrected hosted Retina replay](#corrected-replay-on-hosted-retina) | [Both held reversals at 1×](../sidebar-resize/README.md#reversing-a-held-drag-on-either-divider), [width restoration](../sidebar-resize/README.md#reverse-the-same-held-drag-on-desktop-dividers), and [held resize at hosted 2×](#corrected-replay-on-hosted-retina) | [Both releases and stable later samples](../desktop-marquee/README.md#macos-26-arm64) |
 | Windows 11 ARM64 | At 120 DPI in both appearances, 16 disabled transitions used the two endpoints. Eight enabled transitions showed four to seven intermediate widths. [Frames and measurements](../desktop-marquee/README.md#windows-11-arm64-at-125-percent) | [Both panes, 120 DPI](../sidebar-resize/README.md#windows-11-arm64-at-125-percent) | [Both releases, 800 ms stability at 120 DPI](../desktop-marquee/README.md#windows-11-arm64-at-125-percent) |
 | GNOME Shell Wayland | At 1×, the Settings portal reported disabled, enabled, and disabled again. The enabled traces showed 18 to 23 distinct widths. [Composed motion frames and trace](../desktop-menu-keyboard/README.md#gnome-shell-wayland) | [Both panes, 125% Wayland output](../sidebar-resize/README.md#reverse-the-same-held-drag-on-desktop-dividers) | [Both releases, 40 and 39 selected rows](../desktop-menu-keyboard/README.md#gnome-shell-wayland) |
 | Plasma Wayland | At 1×, factor `1` produced 13 to 14 distinct widths per transition. At factor `0`, only the endpoints appeared. [Composed frames and settings traces](../kde-pane-motion/README.md#empty-startup-on-plasma-wayland) | [Both panes, 125% Wayland output](../sidebar-resize/README.md#held-reversal-on-plasma-wayland-at-125) | [Both releases, unchanged client a second later](../plasma-wayland/README.md#rectangle-selection) |
@@ -214,3 +214,86 @@ each observed first pane change to the width laid out by the application.
 In the slowest traced Inspector opening, the Metal present call returned
 in 1.1 ms. ScreenCaptureKit still saw the preceding surface for 18 complete
 frames before observing the submitted frame 466 ms after the call returned.
+
+
+### First capture on physical Retina
+
+A clean macOS ARM64 package at `67cb3452` ran on physical macOS 27.2.1
+(26B131) with a 2× Retina display reporting 120 Hz. The package includes the
+AppKit changes merged in #632. The native toolbar replay used an empty
+1040 × 660 pt window. The loaded 994 × 676 pt window used the synthetic
+`Pane Motion.zip` with 120 numbered UTF-8 text entries. The source ZIP kept
+its original bytes in both runs. [Package build](https://github.com/stokaro/arcforge/actions/runs/48032399631)
+
+The observers use Quartz input and timestamped ScreenCaptureKit frames.
+The [toolbar observer](https://github.com/stokaro/arcforge/blob/d592baa9eb3602fe282ff8a04506945871518e20/scripts/probe_macos_empty_motion.swift)
+and [divider observer](https://github.com/stokaro/arcforge/blob/9fc460c4311f17a2e05d5bca955650cbaa6d9987/scripts/check_macos_loaded_divider_motion.swift)
+were run locally with a manually selected Reduce Motion setting, a portable
+application profile, and explicit checks for a Retina display and capture
+permissions. Times in the reports are relative to the first presented
+frame in each report.
+
+| Physical operation | Reduce Motion off | Reduce Motion on |
+| --- | --- | --- |
+| Close and reopen Files | 12 and 13 intermediate widths. Longest changed-frame interval 22.15 ms. | Zero intermediate widths in both directions. |
+| Close and reopen Inspector | 13 intermediate widths in each direction. Longest changed-frame interval 22.86 ms. | Width stayed at 360 pt after the toolbar click. The reopen step did not run. |
+| Reverse a held Inspector drag | 113.5 pt of measured edge travel. Longest changed-edge interval during input 49.65 ms. | 119.5 pt of measured edge travel. Longest changed-edge interval during input 49.31 ms. |
+| Reverse a held Files drag | The replay's starting coordinates missed the divider. | The replay's starting coordinates missed the divider. |
+
+[Toolbar, motion off](macos-retina-physical/reduce-motion-off-toolbar.json) ·
+[Toolbar, motion on](macos-retina-physical/reduce-motion-on-toolbar.json) ·
+[Held drags, motion off](macos-retina-physical/reduce-motion-off-held-drag.json) ·
+[Held drags, motion on](macos-retina-physical/reduce-motion-on-held-drag.json)
+
+During the held Inspector drags, the distance from the table edge to the
+first blue tab pixels was about 30 pt at rest and about 22–23 pt at narrower
+Inspector widths. In both runs the change recurred at the same widths.
+The divider capture reported zero dropped samples. The repeat uses the
+measured Files divider position and the native Inspector menu shortcut.
+Physical verification for [#478](https://github.com/stokaro/arcforge/issues/478)
+remains open.
+
+
+### Corrected replay on hosted Retina
+
+The [native CI replay](https://github.com/stokaro/arcforge/actions/runs/48057229025/job/147445766392)
+used the same ARM64 package and synthetic Pane Motion ZIP as the physical
+trial. It verified the package checksum before launch and the fixture
+checksum before and after the replay. The hosted macOS 26.7.2 (25G332)
+display reported 60 Hz. Both ArcForge windows measured a 2× backing scale.
+The observer checked both
+Reduce Motion settings and restored the runner's initial setting.
+[Package manifest](macos-retina-hosted-replay/BUILD-INFO.json) ·
+[Display measurement](macos-retina-hosted-replay/display.json) ·
+[Preference record](macos-retina-hosted-replay/preferences.txt)
+
+In the 1040 × 660 pt empty window, the observer clicked the AppKit Files
+toolbar control and used the AppKit Command-I menu shortcut for Inspector.
+Both panes reached zero width and returned to their initial 220 and 360 pt.
+The opposite divider stayed fixed throughout each transition.
+
+| Action | Intermediate widths with Reduce Motion on | Intermediate widths with Reduce Motion off | Longest interval between changed frames with Reduce Motion off |
+| --- | ---: | ---: | ---: |
+| Close Files | 0 | 4 | 93.67 ms |
+| Open Files | 0 | 7 | 42.87 ms |
+| Close Inspector | 0 | 6 | 296.47 ms |
+| Open Inspector | 0 | 6 | 70.56 ms |
+
+In the loaded 994 × 676 pt window, both held drags moved the visible
+divider through a reversal in each run. Files traveled 103–104 pt.
+Inspector traveled 123.5 pt in each run. Both edges returned to their
+initial positions and the observer reported zero dropped samples.
+During Inspector close, the first visible width change arrived 379.4 ms
+after the shortcut. During the 296.47 ms gap, 15 captured frames held the
+divider at 94 pt. The longest pixel-buffer acquisition among those
+frames was 17.67 ms. The repeated width locates the hold in the observed
+composition. Cursor-to-divider cadence and both corrected runs on physical
+Retina remain open for [#478](https://github.com/stokaro/arcforge/issues/478).
+
+| Reduce Motion | Empty-window toggles | Loaded-window drags |
+| --- | --- | --- |
+| On | [Original trace](macos-retina-hosted-replay/reduce-motion-on-toggle.json) | [Original trace](macos-retina-hosted-replay/reduce-motion-on-drag.json) |
+| Off | [Original trace](macos-retina-hosted-replay/reduce-motion-off-toggle.json) | [Original trace](macos-retina-hosted-replay/reduce-motion-off-drag.json) |
+
+[Reproduction workflow](https://github.com/stokaro/arcforge/blob/e032d8920cd69aa03456873cd5e451efbeb073d7/.github/workflows/macos-retina-replay-648.yml) ·
+[Original captures and logs](https://github.com/stokaro/arcforge/actions/runs/48057229025/artifacts/16165018582)
