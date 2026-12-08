@@ -586,28 +586,28 @@ function Dismiss-HostedRunnerSetup {
     return $observation
 }
 
-function Open-HostedExplorerHome {
-    $before = [ArcForgeCaptureDesktop]::Foreground()
+function Close-HostedRunnerSetup {
     $setup = 'Windows.UI.Core.CoreWindow / WWAHost / Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
-    $observation = [ordered]@{ before = $before; outcome = 'setup-not-foreground' }
-    if ($before -ine $setup) { return $observation }
-
     $window = [ArchiveMenuDesktop]::GetForegroundWindow()
-    if ([ArcForgeCaptureDesktop]::Foreground() -ine $setup) {
-        $observation.outcome = 'foreground-changed-before-shortcut'
+    $before = [ArcForgeCaptureDesktop]::Foreground()
+    $observation = [ordered]@{ before = $before; outcome = 'setup-not-foreground' }
+    if ($window -eq [IntPtr]::Zero -or $before -ine $setup -or
+        [ArchiveMenuDesktop]::GetForegroundWindow() -ne $window) {
         return $observation
     }
-    # Request the usual Explorer Home window without opening a fixture folder.
-    [ArchiveMenuDesktop]::Key($window, 0x45, 0x5B)
+
+    # Close only the identified setup window through the usual system shortcut.
+    # This leaves the fixture folder unopened for the first Reveal command.
+    [ArchiveMenuDesktop]::Key($window, 0x73, 0x12)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
         Start-Sleep -Milliseconds 125
         $observation.after = [ArcForgeCaptureDesktop]::Foreground()
     } while ($observation.after -in @($setup, 'none') -and $clock.Elapsed.TotalSeconds -lt 6)
-    $observation.outcome = if ($observation.after -ieq 'CabinetWClass / explorer') {
-        'explorer-foreground'
+    $observation.outcome = if ($observation.after -in @($setup, 'none')) {
+        'system-close-did-not-return-to-the-desktop'
     } else {
-        'explorer-did-not-take-foreground'
+        'system-close-changed-foreground'
     }
     return $observation
 }
@@ -715,7 +715,7 @@ try {
     if ($ExpectedDesktop -ceq 'Default') {
         $report.stage = 'check runner setup'
         $report.runner_setup = Dismiss-HostedRunnerSetup
-        $report.explorer_home = Open-HostedExplorerHome
+        $report.runner_setup_close = Close-HostedRunnerSetup
         $report.stage = 'launch'
     }
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
