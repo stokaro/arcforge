@@ -147,8 +147,12 @@ On the hosted Windows ARM64 Default desktop, a foreground
 invoke Reveal. On an isolated ARM64 desktop the same fix opened Explorer at
 the correct location for both the untouched and restored ZIPs, with both
 rows unselected. Both direct shell controls returned `E_ABORT` there.
-This leaves selection on ARM64 unverified on an ordinary Explorer desktop
-and failed in the isolated setup.
+A repeat with the unchanged packaged `34d194ba` executable temporarily raised
+only ArcForge's own test window for a hit-tested activation click. It restored
+the window order before continuing. The same foreground system window still
+covered the test caption in both fresh jobs, before either Reveal command.
+Ordinary ARM64 Explorer selection remains unverified.
+[Packaged Default retry](https://github.com/stokaro/arcforge/actions/runs/48029247571)
 [Default-desktop results](https://github.com/stokaro/arcforge/actions/runs/47958727280)
 · [Isolated-desktop results](https://github.com/stokaro/arcforge/actions/runs/47959636457)
 

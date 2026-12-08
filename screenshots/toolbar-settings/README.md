@@ -173,8 +173,12 @@ native panel and its attached sheet.
 | Light, 1× | [PNG](macos-delivery/1x-light/04-restarted.png) | [PNG](macos-delivery/1x-light/07-reset-relaunched.png) | [PNG](macos-delivery/1x-light/09-reset-sheet.png) | [PNG](macos-delivery/1x-light/10-reset-restored-workspace.png) | [Replay](macos-delivery/1x-light/replay.json) · [Build](macos-delivery/1x-light/BUILD-INFO.json) · [Display](macos-delivery/1x-light/display.json) |
 | Dark, 2× | [PNG](macos-delivery/2x-dark/04-restarted.png) | [PNG](macos-delivery/2x-dark/07-reset-relaunched.png) | [PNG](macos-delivery/2x-dark/09-reset-sheet.png) | [PNG](macos-delivery/2x-dark/10-reset-restored-workspace.png) | [Replay](macos-delivery/2x-dark/replay.json) · [Build](macos-delivery/2x-dark/BUILD-INFO.json) · [Display](macos-delivery/2x-dark/display.json) |
 
-The 2× functional replay also exposed a visual defect on this checkout. Setting
-Dark in ArcForge darkened the archive window while the separate Settings panel
-and its Reset sheet stayed light. Reset restored the system appearance. The
-Light and Dark rows record the original results before the appearance change.
+The 2× functional replay also exposed a visual defect on this checkout.
+With Dark selected in ArcForge, a median sRGB luma sample was 0.28 in the
+archive workspace, 1.00 in [Settings](macos-delivery/2x-dark/08-native-settings.png),
+and 0.96 in the Reset sheet. In Light, all three surfaces were in the range
+0.96–1.00. The same sampler classified both Light captures and the Dark
+workspace correctly and rejected the Dark Settings surfaces.
+[Light color samples](macos-delivery/1x-light/appearance.json) ·
+[Dark color samples](macos-delivery/2x-dark/appearance.json)
 [Replay and workflow](https://github.com/stokaro/arcforge/actions/runs/48027933905)
