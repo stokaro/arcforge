@@ -1485,3 +1485,35 @@ fn an_entry_past_4_gib_of_the_set_reads_through_a_zip64_offset() {
         assert_eq!(fs::read(out.join("b.txt")).unwrap(), b.1, "{part}");
     }
 }
+
+/// A preview reads a set in place, and names the volumes it lacks as a
+/// state of its own, which a Quick Look extension shows when its sandbox
+/// keeps the other parts from it (#96).
+#[test]
+fn a_preview_reads_a_set_in_place_and_needs_every_volume() {
+    let folder = sets();
+    let preview = |part: &str| {
+        load_preview(
+            PreviewSource::Path(folder.directory.join(part)),
+            &PreviewRequests::new().begin(),
+            &PreviewLimits::default(),
+        )
+    };
+    let whole = preview("Field.zip");
+    assert_eq!(whole.model.state, PreviewState::Complete);
+    assert_eq!(
+        whole.model.summary(true).loaded.records,
+        FIELD.entries as u64
+    );
+    fs::remove_file(folder.directory.join("Field.z02")).unwrap();
+    let partial = preview("Field.zip");
+    assert_eq!(
+        partial.model.state,
+        PreviewState::Unavailable(PreviewFailure::VolumesUnavailable)
+    );
+    assert!(
+        partial.diagnostic.as_deref().unwrap().contains("Field.z02"),
+        "{:?}",
+        partial.diagnostic
+    );
+}

@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import plistlib
 from pathlib import Path
 import subprocess
 import stat
@@ -24,7 +25,7 @@ class SigningTests(unittest.TestCase):
         self.staging = self.root / "package"
         self.staging.mkdir()
         self.diagnostics = self.root / "diagnostics"
-        for name in macos_sign.PAYLOADS:
+        for name in (*macos_sign.PAYLOADS, *macos_sign.EXTENSION):
             path = self.staging / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"executable")
@@ -98,13 +99,19 @@ class SigningTests(unittest.TestCase):
             if args[args.index("--keychain") + 1] not in self.keychains:
                 return subprocess.CompletedProcess(args, 1, "", "error: The specified item could not be found in the keychain.")
             path = Path(args[-1])
-            if path.name == macos_sign.APP:
+            if path.name == Path(macos_sign.APPEX).name:
+                self.assertEqual(args[args.index("--entitlements") + 1], str(macos_sign.APPEX_ENTITLEMENTS))
+                (path / "Contents/MacOS/arcforge-quicklook").write_bytes(b"signed extension")
+                (path / "Contents/_CodeSignature/CodeResources").write_bytes(b"extension seal")
+            elif path.name == macos_sign.APP:
                 (path / "Contents/MacOS/arcforge").write_bytes(b"signed main")
                 resources = path / "Contents/_CodeSignature/CodeResources"
                 resources.parent.mkdir()
                 resources.write_bytes(b"resource seal")
             else:
                 path.write_bytes(b"signed helper")
+        elif args[:3] == ["codesign", "--display", "--entitlements"]:
+            output = macos_sign.APPEX_ENTITLEMENTS.read_text()
         elif args[:2] == ["codesign", "--display"]:
             output = f"TeamIdentifier={macos_sign.TEAM_ID}\nAuthority=Developer ID Application: V-Media\nTimestamp=now\nflags=0x10000(runtime)\n"
         elif args[:3] == ["xcrun", "notarytool", "submit"]:
@@ -241,6 +248,33 @@ class SigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dirty"):
                 macos_sign.sign(self.staging, self.diagnostics)
         run.assert_not_called()
+
+    def test_the_extension_carries_exactly_the_committed_entitlements(self):
+        committed = plistlib.loads(macos_sign.APPEX_ENTITLEMENTS.read_bytes())
+        printed = {}
+
+        def run(args, **kwargs):
+            if args[:3] == ["codesign", "--display", "--entitlements"]:
+                return subprocess.CompletedProcess(args, 0, printed["xml"], "")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        # codesign prints the plist in its own layout; the values decide.
+        printed["xml"] = plistlib.dumps(committed, fmt=plistlib.FMT_XML).decode().replace("\n", "")
+        with patch.object(subprocess, "run", side_effect=run):
+            macos_sign.verify_extension(self.staging)
+        for changed in (
+            {**committed, "com.apple.security.network.client": True},
+            {key: value for key, value in committed.items() if key != "com.apple.security.files.user-selected.read-only"},
+            {"com.apple.security.app-sandbox": True, "com.apple.security.files.user-selected.read-write": True},
+        ):
+            printed["xml"] = plistlib.dumps(changed).decode()
+            with patch.object(subprocess, "run", side_effect=run):
+                with self.assertRaisesRegex(ValueError, "differ"):
+                    macos_sign.verify_extension(self.staging)
+        printed["xml"] = "Executable=/somewhere\n"
+        with patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "no entitlements"):
+                macos_sign.verify_extension(self.staging)
 
 
 if __name__ == "__main__":

@@ -56,6 +56,10 @@ pub enum PreviewFailure {
     Limit(PreviewLimit),
     Cancelled,
     Unreadable,
+    /// Another volume of the set, or another file the archive needs beside
+    /// it, is missing or may not be read: a Quick Look extension may read
+    /// only the file it previews. The application can ask for the file.
+    VolumesUnavailable,
 }
 
 impl PreviewFailure {
@@ -77,6 +81,9 @@ impl PreviewFailure {
                 Self::PasswordRequired
             }
             ArchiveError::ProviderUnavailable { .. } => Self::Unsupported,
+            ArchiveError::MissingSidecar { .. } | ArchiveError::SidecarDenied { .. } => {
+                Self::VolumesUnavailable
+            }
             _ => Self::Unreadable,
         }
     }
@@ -136,9 +143,12 @@ pub struct PreviewCounts {
     /// Inferred directories contribute zero, not another copy of descendant bytes.
     pub original_bytes: u64,
     pub compressed_bytes: u64,
-    /// Records whose size or packed size is not recorded; the byte sums
-    /// leave them out and are then lower bounds.
-    pub unknown_sizes: u64,
+    /// Records whose original size is not recorded, as in a gzip stream;
+    /// `original_bytes` leaves them out and is then a lower bound.
+    pub unknown_original_sizes: u64,
+    /// Records whose packed size is not recorded, as in every member of a
+    /// compressed TAR; `compressed_bytes` is then a lower bound.
+    pub unknown_packed_sizes: u64,
 }
 
 impl PreviewCounts {
@@ -157,7 +167,12 @@ impl PreviewCounts {
                 .checked_add(other.inferred_directories)?,
             original_bytes: self.original_bytes.checked_add(other.original_bytes)?,
             compressed_bytes: self.compressed_bytes.checked_add(other.compressed_bytes)?,
-            unknown_sizes: self.unknown_sizes.checked_add(other.unknown_sizes)?,
+            unknown_original_sizes: self
+                .unknown_original_sizes
+                .checked_add(other.unknown_original_sizes)?,
+            unknown_packed_sizes: self
+                .unknown_packed_sizes
+                .checked_add(other.unknown_packed_sizes)?,
         })
     }
 
@@ -171,9 +186,8 @@ impl PreviewCounts {
             special: u64::from(entry.kind == EntryKind::Special),
             original_bytes: entry.recorded_size().unwrap_or(0),
             compressed_bytes: entry.recorded_packed_size().unwrap_or(0),
-            unknown_sizes: u64::from(
-                entry.recorded_size().is_none() || entry.recorded_packed_size().is_none(),
-            ),
+            unknown_original_sizes: u64::from(entry.recorded_size().is_none()),
+            unknown_packed_sizes: u64::from(entry.recorded_packed_size().is_none()),
             ..Self::default()
         }
     }
@@ -702,9 +716,8 @@ impl<'a> Builder<'a> {
                     special: u64::from(record.kind == EntryKind::Special),
                     original_bytes: record.original_size.unwrap_or(0),
                     compressed_bytes: record.compressed_size.unwrap_or(0),
-                    unknown_sizes: u64::from(
-                        record.original_size.is_none() || record.compressed_size.is_none(),
-                    ),
+                    unknown_original_sizes: u64::from(record.original_size.is_none()),
+                    unknown_packed_sizes: u64::from(record.compressed_size.is_none()),
                     ..PreviewCounts::default()
                 }
             } else {

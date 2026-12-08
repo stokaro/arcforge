@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shlex
 import shutil
@@ -25,6 +26,14 @@ import uuid
 TEAM_ID = "G663WAP3L2"
 REPORT = "MACOS-SIGNING.json"
 APP = "ArcForge.app"
+# The Quick Look extension is signed with its own entitlements after the
+# bundled CLI and before the app that contains it.
+APPEX = f"{APP}/Contents/PlugIns/ArcForgeQuickLook.appex"
+APPEX_ENTITLEMENTS = Path(__file__).resolve().parent.parent / "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+EXTENSION = (
+    f"{APPEX}/Contents/MacOS/arcforge-quicklook",
+    f"{APPEX}/Contents/_CodeSignature/CodeResources",
+)
 SIGNATURE_FILES = (
     f"{APP}/Contents/_CodeSignature/CodeResources",
     f"{APP}/Contents/CodeResources",
@@ -97,7 +106,7 @@ def validate_report(staging):
     ):
         raise ValueError("invalid macOS signing report")
     uuid.UUID(report["submission_id"])
-    expected = {*PAYLOADS, *SIGNATURE_FILES}
+    expected = {*PAYLOADS, *EXTENSION, *SIGNATURE_FILES}
     if set(report["sha256"]) != expected:
         raise ValueError("macOS signing report has an unexpected file inventory")
     for relative in expected:
@@ -121,10 +130,46 @@ def verify_identity(path):
         raise ValueError(f"not a timestamped hardened Developer ID signature: {path.name}")
 
 
+def verify_extension(staging):
+    """The extension's signature is valid and carries exactly the committed
+    entitlements: the App Sandbox, without which macOS does not load it, and
+    nothing that was not reviewed."""
+    command("codesign", "--verify", "--strict", "--verbose=2", staging / APPEX)
+    printed = command("codesign", "--display", "--entitlements", "-", "--xml", staging / APPEX).stdout
+    try:
+        signed = plistlib.loads(printed.encode())
+    except Exception as error:  # plistlib raises several parser errors
+        raise ValueError(f"codesign printed no entitlements for the Quick Look extension: {error}") from None
+    if signed != plistlib.loads(APPEX_ENTITLEMENTS.read_bytes()):
+        raise ValueError(
+            "the Quick Look extension's signed entitlements differ from "
+            "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+        )
+
+
+def sign_bundle(staging, identity, keychain=None):
+    """Sign inside out: the bundled CLI, the Quick Look extension with its
+    entitlements, then the app, which signs its main executable. The
+    standalone CLI is a copy of the signed bundled one. Identity "-" signs
+    ad hoc, without a keychain or timestamp, to check this path."""
+    options = ["--force", "--options", "runtime"]
+    if identity != "-":
+        options += ["--timestamp", "--keychain", keychain]
+    if not (staging / APPEX).is_dir():
+        raise ValueError(f"missing Quick Look extension: {APPEX}")
+    command("codesign", *options, "--sign", identity, staging / PAYLOADS[1])
+    shutil.copy2(staging / PAYLOADS[1], staging / PAYLOADS[2])
+    command("codesign", *options, "--entitlements", APPEX_ENTITLEMENTS, "--sign", identity, staging / APPEX)
+    command("codesign", *options, "--sign", identity, staging / APP)
+    command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
+    verify_extension(staging)
+
+
 def verify(staging):
     report = validate_report(staging)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
-    for relative in PAYLOADS:
+    verify_extension(staging)
+    for relative in (*PAYLOADS, EXTENSION[0]):
         command("codesign", "--verify", "--strict", "--verbose=2", staging / relative)
         verify_identity(staging / relative)
     command("xcrun", "stapler", "validate", staging / APP)
@@ -151,7 +196,7 @@ def sign(staging, diagnostics):
         raise ValueError("refusing to sign a dirty source snapshot")
     if not build.get("target", "").endswith("-apple-darwin"):
         raise ValueError("signing requires a macOS package")
-    for relative in PAYLOADS:
+    for relative in (*PAYLOADS, EXTENSION[0]):
         path = staging / relative
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"missing regular executable: {relative}")
@@ -180,14 +225,8 @@ def sign(staging, diagnostics):
         identities = command("security", "find-identity", "-v", "-p", "codesigning", keychain).stdout
         if identity not in identities or "Developer ID Application:" not in identities:
             raise ValueError("requested Developer ID signing identity is not in the imported keychain")
-        # The current release contract has two executables in the .app. Sign
-        # the helper first, copy its exact signed bytes to the standalone CLI,
-        # then sign the outer bundle (which signs its main executable).
-        command("codesign", "--force", "--options", "runtime", "--timestamp", "--keychain", keychain, "--sign", identity, staging / PAYLOADS[1])
-        shutil.copy2(staging / PAYLOADS[1], staging / PAYLOADS[2])
-        command("codesign", "--force", "--options", "runtime", "--timestamp", "--keychain", keychain, "--sign", identity, staging / APP)
-        command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
-        for relative in PAYLOADS:
+        sign_bundle(staging, identity, keychain)
+        for relative in (*PAYLOADS, EXTENSION[0]):
             verify_identity(staging / relative)
         submission = work / "submission.zip"
         command("ditto", "-c", "-k", "--keepParent", staging, submission)
@@ -229,14 +268,14 @@ def sign(staging, diagnostics):
             "submission_id": submission_id,
             "status": "Accepted",
             "stapled": True,
-            "sha256": {name: sha256(staging / name) for name in (*PAYLOADS, *SIGNATURE_FILES)},
+            "sha256": {name: sha256(staging / name) for name in (*PAYLOADS, *EXTENSION, *SIGNATURE_FILES)},
         }
         (staging / REPORT).write_text(json.dumps(report, indent=2) + "\n")
         (staging / "DEVELOPMENT-BUNDLE.txt").write_text(
             "ArcForge portable development bundle.\n"
             "macOS application and CLI signed by V-Media s.r.o. and notarized by Apple.\n"
             "The application has a stapled ticket; the standalone CLI uses Apple's online ticket lookup.\n"
-            "No installer, file associations or shell extensions are installed.\n"
+            "No installer or file associations are installed. The app contains a Quick Look extension for archives.\n"
         )
         verify(staging)
     except BaseException:
@@ -264,7 +303,6 @@ def smoke(directory, diagnostics):
     command("xcrun", "clang", source, "-o", app / "MacOS/arcforge")
     shutil.copy2(app / "MacOS/arcforge", app / "MacOS/arcforge-cli")
     shutil.copy2(app / "MacOS/arcforge", staging / "arcforge-cli")
-    import plistlib
     (app / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": "com.stokaro.arcforge.signing-probe",
         "CFBundleName": "ArcForge Signing Probe",
@@ -295,7 +333,7 @@ def smoke(directory, diagnostics):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("sign", "verify", "smoke"))
+    parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--diagnostics", type=Path)
     args = parser.parse_args()
@@ -308,6 +346,11 @@ def main():
     try:
         if args.operation == "verify":
             verify(directory)
+        elif args.operation == "ad-hoc":
+            # The signing order and checks of `sign`, with no credentials:
+            # for a development bundle, not for distribution.
+            sign_bundle(directory, "-")
+            print(f"Signed ad hoc and verified: {directory / APP}")
         else:
             diagnostics = args.diagnostics or Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "arcforge-notarization"
             if args.operation == "sign":

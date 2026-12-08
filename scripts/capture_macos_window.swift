@@ -6,6 +6,7 @@ import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
+import Vision
 
 func output(_ value: [String: Any]) {
     let bytes = try! JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
@@ -323,6 +324,51 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--hidpi-desk
 
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--describe-desktop" {
     describeDesktop()
+    exit(0)
+}
+
+/// The text Vision recognizes in a captured PNG, so a check can tell which
+/// file a panel shows when the panel's title is drawn rather than set as
+/// its window title, as in the Quick Look panel.
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize-text" {
+    let url = URL(fileURLWithPath: CommandLine.arguments[2])
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        output(["status": "unavailable", "reason": "the image could not be read"])
+        exit(0)
+    }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    do {
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    } catch {
+        output(["status": "unavailable", "reason": "\(error)"])
+        exit(0)
+    }
+    let texts = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    output(["status": "observed", "texts": texts])
+    exit(0)
+}
+
+/// The titles of a process's on-screen document windows, so a check can
+/// tell which file an app opened. WindowServer reports titles only with
+/// screen-recording permission; without it the titles are absent.
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--window-names",
+   let pid = Int32(CommandLine.arguments[2]) {
+    let windows = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+    let owned = windows.filter {
+        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+            && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+    }
+    output([
+        "status": "observed",
+        "windows": owned.count,
+        "names": owned.compactMap { $0[kCGWindowName as String] as? String },
+        "screen_recording": CGPreflightScreenCaptureAccess(),
+    ])
     exit(0)
 }
 
