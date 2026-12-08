@@ -127,7 +127,9 @@ pub(super) fn high_contrast() -> bool {
 
 /// The colors for `visuals`. High contrast always takes the system's
 /// colors; otherwise the host's colors win, and a dark background turns on
-/// the dark control themes.
+/// the dark control themes. In dark app mode, a host background equal to
+/// the light system window color counts as no choice: File Explorer on
+/// Windows 11 and Server 2025 passes that color while it draws itself dark.
 pub(super) fn palette(visuals: &Visuals) -> Palette {
     if high_contrast() {
         let background = system_color(COLOR_WINDOW);
@@ -140,15 +142,20 @@ pub(super) fn palette(visuals: &Visuals) -> Palette {
         };
     }
     // System colors do not follow the dark app mode. When the host names
-    // no colors and the user chose dark apps, use Explorer's dark list
-    // colors.
-    let (default_background, default_text) = if visuals.background.is_none() && apps_use_dark() {
+    // no colors of its own and the user chose dark apps, use Explorer's
+    // dark list colors.
+    let window = system_color(COLOR_WINDOW);
+    let host_chose = visuals.background.is_some_and(|color| color != window);
+    let (background, text) = if !host_chose && apps_use_dark() {
         (COLORREF(0x0019_1919), COLORREF(0x00ff_ffff))
     } else {
-        (system_color(COLOR_WINDOW), system_color(COLOR_WINDOWTEXT))
+        (
+            visuals.background.unwrap_or(window),
+            visuals
+                .text
+                .unwrap_or_else(|| system_color(COLOR_WINDOWTEXT)),
+        )
     };
-    let background = visuals.background.unwrap_or(default_background);
-    let text = visuals.text.unwrap_or(default_text);
     let dark = luminance(background) < 0.5;
     let secondary = if dark {
         blend(text, background, 70)
