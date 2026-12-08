@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "source": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "stage": "rename",
+  "steps": {
+    "native_row_refresh_observed_new_archive": true,
+    "cancel_preserved_path_and_focus": true,
+    "renamed_on_same_surface": true,
+    "archive_bytes_unchanged": true
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "initial_file_name": "Rename Source"
+}

@@ -39,3 +39,23 @@ The Windows probe sends real keyboard events after verifying the focused
 editor's current text. The Common Item Dialog exposes that editor as a focused
 UI Automation pane without a ValuePattern. [Run](https://github.com/stokaro/arcforge/actions/runs/47948255851)
 · [Scenario](https://github.com/stokaro/arcforge/blob/ed5a5747de99e78437a9f102496c965438104922/scripts/check_windows_general_settings.ps1)
+
+## Refresh and Rename from the Files row menu
+
+The Windows x64 and ARM64 replays on the same clean package opened a synthetic
+ZIP in a nested folder under a seeded portable location. They cached the
+folder, collapsed it, added a second ZIP on disk, and reopened the folder.
+The cached listing still showed only the original. **Refresh folder** in the
+folder row's native menu exposed the second ZIP without changing the open
+archive. The active archive's own Files row menu also opened **Rename
+archive**. The report checks Escape, confirmation in the same workspace, and
+byte preservation for both files.
+
+The composed workspace frames below include the Windows caption at 96 DPI
+and are 902 × 661 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47949371669)
+· [Scenario](https://github.com/stokaro/arcforge/blob/00e94d90b63f83e206ca02cc3c25830794075ae4/scripts/check_windows_general_settings.ps1)
+
+| Desktop | Cached list, native menu, and refresh result | Replay report |
+| --- | --- | --- |
+| Windows Server 2025 x64 | [Before](windows/x64/files-row/01-cached-files.png) · [Menu](windows/x64/files-row/02-native-refresh-menu.png) · [After](windows/x64/files-row/03-refreshed-files.png) | [Report](windows/x64/files-row/replay.json) |
+| Windows 11 ARM64 | [Before](windows/arm64/files-row/01-cached-files.png) · [Menu](windows/arm64/files-row/02-native-refresh-menu.png) · [After](windows/arm64/files-row/03-refreshed-files.png) | [Report](windows/arm64/files-row/replay.json) |
