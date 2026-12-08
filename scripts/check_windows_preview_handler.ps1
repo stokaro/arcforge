@@ -1032,6 +1032,15 @@ function Find-FolderWindow {
     $null
 }
 
+# The Explorer window's place for the scenes: left, top, width, height.
+function Get-WindowPlace {
+    $area = [ArcForgePreviewPane]::WorkArea()
+    $area.Left + 16
+    $area.Top + 16
+    [Math]::Min(1180, $area.Right - $area.Left - 32)
+    [Math]::Min(720, $area.Bottom - $area.Top - 32)
+}
+
 # Opens the fixture folder in a new Explorer window, placed at the scene
 # size in Details view, and returns the window.
 function Open-FolderWindow {
@@ -1043,10 +1052,8 @@ function Open-FolderWindow {
         $window = Find-FolderWindow
     }
     if (-not $window) { throw 'File Explorer did not open the fixture folder.' }
-    $area = [ArcForgePreviewPane]::WorkArea()
-    $width = [Math]::Min(1180, $area.Right - $area.Left - 32)
-    $height = [Math]::Min(720, $area.Bottom - $area.Top - 32)
-    $null = [ArcForgePreviewPane]::Place([long]$window.HWND, $area.Left + 16, $area.Top + 16, $width, $height)
+    $left, $top, $width, $height = Get-WindowPlace
+    $null = [ArcForgePreviewPane]::Place([long]$window.HWND, $left, $top, $width, $height)
     # Details view, so each archive's size and type show beside the pane.
     try { $window.Document.CurrentViewMode = 4 } catch { Note "Could not switch the folder to Details view: $($_.Exception.Message)" }
     $window
@@ -1472,8 +1479,9 @@ try {
 
     # Resize Explorer, and with it the pane.
     $resize = [Collections.Generic.List[object]]::new()
+    $left, $top, $width, $height = Get-WindowPlace
     foreach ($size in @(@(900, 560), @($width, $height))) {
-        $null = [ArcForgePreviewPane]::Place($Frame, $area.Left + 16, $area.Top + 16, $size[0], $size[1])
+        $null = [ArcForgePreviewPane]::Place($Frame, $left, $top, $size[0], $size[1])
         Start-Sleep -Milliseconds 900
         $after = Read-Preview
         $resize.Add([ordered]@{ frame = $size; pane = @($after.Left, $after.Top, $after.Width, $after.Height); rows = $after.Rows; capture = Save-Capture "resized-$($size[0])x$($size[1])" })
