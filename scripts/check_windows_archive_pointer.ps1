@@ -343,12 +343,16 @@ function Find-Control([IntPtr]$Window, [string]$Name, [System.Windows.Automation
 }
 
 [ArchiveMenuDesktop]::SetNativeScale()
-$env:ARCFORGE_PORTABLE_HOME = Join-Path $Output 'portable'
-$null = New-Item -ItemType Directory -Path $env:ARCFORGE_PORTABLE_HOME
+$portableHome = Join-Path $Output 'portable'
+$null = New-Item -ItemType Directory -Path $portableHome
+# The runner's shared temporary folder can contain a previous ArcForge
+# session. Its recovery sheet takes focus even after the archive loads.
+$privateTemp = Join-Path ([IO.Path]::GetTempPath()) "arcforge-pointer-$([guid]::NewGuid().ToString('N'))"
+$null = New-Item -ItemType Directory -Path $privateTemp
 # Keep the fixture within the same hosted work area as the native marquee.
 $settings = @{ appearance = 'light'; window = @{ width = 880; height = 540 }
                pane_sizes = @{ favorites = 180; inspector = 300 } }
-$settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
+$settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portableHome 'settings.json')
 $name = [IO.Path]::GetFileName($Archive)
 $initialHash = (Get-FileHash -LiteralPath $Archive).Hash
 $report = [ordered]@{
@@ -421,7 +425,15 @@ function Open-ArchiveMenu([Drawing.Point]$Point, [switch]$VerifyRelease) {
 }
 
 try {
-    $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
+    $start = [Diagnostics.ProcessStartInfo]::new($Application)
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = $Output
+    $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portableHome
+    $start.Environment['TMP'] = $privateTemp
+    $start.Environment['TEMP'] = $privateTemp
+    $start.ArgumentList.Add($Archive)
+    $process = [Diagnostics.Process]::Start($start)
+    $report.private_temporary_directory = $true
     $workspace = Wait-For 'the foreground archive and both original rows' {
         $handle = [ArchiveMenuDesktop]::Find($process.Id, $name)
         if ($handle -eq [IntPtr]::Zero) { return }
@@ -527,6 +539,16 @@ try {
     }
     throw
 } finally {
-    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
-    if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id }
+    try {
+        if ($process) {
+            if (-not $process.HasExited) {
+                $process.Kill()
+                if (-not $process.WaitForExit(5000)) { throw 'The verification app did not exit.' }
+            }
+            $process.Dispose()
+        }
+        Remove-Item -LiteralPath $privateTemp -Recurse -Force
+    } finally {
+        $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
+    }
 }
