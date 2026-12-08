@@ -477,14 +477,17 @@ public static class ArchiveMenuDesktop
     public static int[] ReadHostedPrivacySwitches(string screenshot, bool finalPage)
     {
         using var bitmap = new Bitmap(screenshot);
-        var button = finalPage
-            ? "bd4d6af05e48000cd90d2a602d44e548b0f6f9149d64a504b68b04f31c82ce22"
-            : "443a258e4297db9ad5bd1e460769a0560bb32a605bfa5d5d0e8996ff31545782";
         if (bitmap.Width != 1024 || bitmap.Height != 768
             || PrivacyTextMask(bitmap, new Rectangle(545, 107, 370, 55))
-                != "379e0c40b5a5cad3223b9db322ed537ca7e070f11476697889b76e297e6c13fb"
-            || PrivacyTextMask(bitmap, new Rectangle(832, 646, 73, 22), light: true) != button)
-            throw new InvalidOperationException("The hosted Windows privacy page or its action changed.");
+                != "379e0c40b5a5cad3223b9db322ed537ca7e070f11476697889b76e297e6c13fb")
+            throw new InvalidOperationException("The hosted Windows privacy page changed.");
+        var button = PrivacyTextMask(bitmap, new Rectangle(832, 646, 73, 22), light: true);
+        bool expected = finalPage
+            ? button == "bd4d6af05e48000cd90d2a602d44e548b0f6f9149d64a504b68b04f31c82ce22"
+                || button == "7a9ed5180c43c0da2906286afbc428b1c31ba590c8596d4a5079b10e81f543ef"
+            : button == "443a258e4297db9ad5bd1e460769a0560bb32a605bfa5d5d0e8996ff31545782";
+        if (!expected)
+            throw new InvalidOperationException("The hosted Windows privacy action changed.");
 
         var switches = new System.Collections.Generic.List<int>();
         // The text around a switch can reflow after a setting changes. Match
@@ -673,7 +676,11 @@ function Disable-HostedPrivacyOptions([IntPtr]$Window, [string]$Setup, [int]$Cou
         $positions = @([ArchiveMenuDesktop]::ReadHostedPrivacySwitches((Join-Path $Output "$scene.png"), $FinalPage))
         $enabled = @($positions | Where-Object { $_ -gt 0 })
         $PageReport.observed += ,$positions
-        if ($positions.Count -ne $Count -or ($null -ne $previousEnabled -and $enabled.Count -ne ($previousEnabled - 1))) {
+        # Turning off Personalized offers shortens its explanation and
+        # exposes a third switch that was already disabled on the first page.
+        $visible = if ($FinalPage -and $enabled.Count -eq 0) { 3 } else { $Count }
+        if ($positions.Count -ne $visible -or ($FinalPage -and $enabled.Count -gt 1) -or
+            ($null -ne $previousEnabled -and $enabled.Count -ne ($previousEnabled - 1))) {
             throw 'The known privacy switches did not change from Yes to No one at a time.'
         }
         if ($enabled.Count -eq 0) { return }
@@ -692,8 +699,8 @@ function Complete-HostedPrivacySetup($Observation) {
     if ($Observation.before -ine $setup) { return }
 
     # This branch runs only on a disposable GitHub-hosted Windows desktop.
-    # Require exactly the observed groups of three and two known switches and
-    # a visible No for every optional setting before choosing Accept.
+    # Require the known groups of switches and a visible No for every
+    # optional setting before choosing Accept.
     $Observation.outcome = 'checking-first-page'
     $Observation.first = [ordered]@{ name = 'first'; observed = @() }
     Disable-HostedPrivacyOptions $window $setup 3 $false $Observation.first
