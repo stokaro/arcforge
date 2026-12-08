@@ -548,7 +548,8 @@ def check(options, source: Path, output: Path) -> dict:
                 "declared_types": types,
                 "pluginkit": [entry for entry in providers() if entry["id"] == BUNDLE_ID],
                 "competing_providers": competing_providers(types),
-                "version": info["CFBundleShortVersionString"],
+                # As the extension logs it: "version (build)".
+                "version": f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})",
                 "sdk": {"name": info.get("DTSDKName"), "build": info.get("DTSDKBuild")},
             }
             entries = report["extension"]["pluginkit"]
