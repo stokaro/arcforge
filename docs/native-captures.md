@@ -390,6 +390,25 @@ remain authoritative. Missing permission, WindowServer visibility, or capture
 failure does not invalidate separately successful client-area pixels; the
 limitation stays explicit in the artifact.
 
+### Physical macOS motion replays
+
+A local motion observer needs three successful preflight results:
+`CGPreflightScreenCaptureAccess()` for the composed frames,
+`AXIsProcessTrusted()` to verify the target window and control, and
+`CGPreflightPostEventAccess()` to send Quartz input. Check these from the
+terminal used to start the replay. Use **Privacy & Security → Screen & System
+Audio Recording** for capture and **Privacy & Security → Device Control and
+Data Access** for automation on macOS 27.0–27.2. The automation entry is named
+**Accessibility** on macOS 26. The terminal must be the app to which macOS
+assigns the permissions. [Apple permission guidance](https://support.apple.com/guide/mac-help/mh43185/mac) ·
+[Apple's macOS 27 permission changes](https://developer.apple.com/news/?id=oqng0zjk)
+
+Set **Reduce Motion** in **Accessibility → Display** before each run. Record
+its effective value, the active display backing scale and reported refresh
+rate, and the package source. Stop at preflight if any required permission
+is unavailable. Record composed drag and button timing against the [pane
+motion evidence](../screenshots/desktop-pane-motion/README.md).
+
 ### Native context menu observers
 
 Scenes 11, 39 and 40 open a context menu. Linux draws it in the window, so the

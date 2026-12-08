@@ -1,0 +1,42 @@
+{
+  "source_commit": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "desktop": "GNOME",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "status": "passed",
+  "steps": {
+    "file_menu": {
+      "command": "Open archive",
+      "input": "Alt+F and Escape to inspect the menu, Ctrl+O to open"
+    },
+    "open_picker": {
+      "provider": "xdg-desktop-portal-gtk",
+      "caption": "Open archive",
+      "role": "file chooser"
+    },
+    "open_picker_button": "Select",
+    "preview_clipboard_bytes": 36,
+    "preview_focus_and_selection_restored": true,
+    "save_picker": {
+      "provider": "xdg-desktop-portal-gtk",
+      "caption": "Save ZIP As",
+      "role": "file chooser"
+    },
+    "cancel_preserved_edit_and_source": true,
+    "save_picker_button": "Save",
+    "saved_verified_entry_bytes": 36,
+    "query": "notes",
+    "filtered_rows": [
+      "Notes.txt"
+    ],
+    "restored_rows": [
+      "Guide.txt",
+      "Notes.txt"
+    ],
+    "source_unchanged": true
+  },
+  "frames": [
+    "01-file-menu"
+  ],
+  "last_stage": "01-file-menu",
+  "last_text": "dec8 15:15 arcforge - a x file edit view go help new archive... ctrl+n 1 extract ih) it} bb view~ q gb inspector open archive. ctrl+ en recent open by path. ena \u00bbse archive reve! saved ena archive. move archive ~ 7 ave save a a ac archive epai archive rebuild slur pr d file here. a a drop an \u2018ck he pen e add fol open archive. add file: odate fi di new archive. ale cleanup. filenai e encoding. onvert filenai e: zip write limits, macos metadata in archive:"
+}

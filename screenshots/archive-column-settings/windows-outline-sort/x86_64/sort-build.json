@@ -1,0 +1,6 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "profile": "release",
+  "source": "34d194ba02156b473b0352a270383fc1ab89eacd",
+  "sha256": "17d04eebac602a5feb371686269f65ad3d5af4b177d45a58ae50656f13233ad1"
+}

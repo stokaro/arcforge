@@ -1,0 +1,142 @@
+{
+  "source_commit": "34d194ba02156b473b0352a270383fc1ab89eacd",
+  "binary_sha256": "c518e484ffb0fe6f530d5d4ac1ed014ecda6c3bf54498c830850532aca0ab7c4",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "requested_outer_window": [
+    940,
+    660
+  ],
+  "input": "Win32 SendInput on an isolated interactive desktop",
+  "fixture": "ColumnDemo.zip",
+  "scenes": {
+    "light": {
+      "status": "captured",
+      "stage": "verify the same file stayed selected after sorting",
+      "frame": [
+        19,
+        12,
+        926,
+        653
+      ],
+      "dpi": 96,
+      "orders": {
+        "name_ascending": [
+          "Amber.txt",
+          "Maple",
+          "Birch.txt",
+          "Cedar",
+          "Willow.txt",
+          "Topaz.txt"
+        ],
+        "name_descending": [
+          "Topaz.txt",
+          "Maple",
+          "Willow.txt",
+          "Cedar",
+          "Birch.txt",
+          "Amber.txt"
+        ],
+        "folders_first_descending": [
+          "Maple",
+          "Cedar",
+          "Willow.txt",
+          "Birch.txt",
+          "Topaz.txt",
+          "Amber.txt"
+        ],
+        "folders_first_ascending": [
+          "Maple",
+          "Cedar",
+          "Birch.txt",
+          "Willow.txt",
+          "Amber.txt",
+          "Topaz.txt"
+        ],
+        "restored_name_ascending": [
+          "Amber.txt",
+          "Maple",
+          "Birch.txt",
+          "Cedar",
+          "Willow.txt",
+          "Topaz.txt"
+        ]
+      },
+      "last_observed_order": [
+        "Amber.txt",
+        "Maple",
+        "Birch.txt",
+        "Cedar",
+        "Willow.txt",
+        "Topaz.txt"
+      ],
+      "selected_entry": "Willow.txt",
+      "grouping_reversible": true,
+      "archive_unchanged": true
+    },
+    "dark": {
+      "status": "captured",
+      "stage": "verify the same file stayed selected after sorting",
+      "frame": [
+        19,
+        12,
+        926,
+        653
+      ],
+      "dpi": 96,
+      "orders": {
+        "name_ascending": [
+          "Amber.txt",
+          "Maple",
+          "Birch.txt",
+          "Cedar",
+          "Willow.txt",
+          "Topaz.txt"
+        ],
+        "name_descending": [
+          "Topaz.txt",
+          "Maple",
+          "Willow.txt",
+          "Cedar",
+          "Birch.txt",
+          "Amber.txt"
+        ],
+        "folders_first_descending": [
+          "Maple",
+          "Cedar",
+          "Willow.txt",
+          "Birch.txt",
+          "Topaz.txt",
+          "Amber.txt"
+        ],
+        "folders_first_ascending": [
+          "Maple",
+          "Cedar",
+          "Birch.txt",
+          "Willow.txt",
+          "Amber.txt",
+          "Topaz.txt"
+        ],
+        "restored_name_ascending": [
+          "Amber.txt",
+          "Maple",
+          "Birch.txt",
+          "Cedar",
+          "Willow.txt",
+          "Topaz.txt"
+        ]
+      },
+      "last_observed_order": [
+        "Amber.txt",
+        "Maple",
+        "Birch.txt",
+        "Cedar",
+        "Willow.txt",
+        "Topaz.txt"
+      ],
+      "selected_entry": "Willow.txt",
+      "grouping_reversible": true,
+      "archive_unchanged": true
+    }
+  }
+}
