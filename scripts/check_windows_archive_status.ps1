@@ -154,6 +154,68 @@ public sealed class ArcForgeStatusObserver : IDisposable
         keybd_event(ControlKey, 0, KeyUp, UIntPtr.Zero);
     }
 
+    public sealed class NarratorRecap
+    {
+        public bool NarratorOwnedForeground { get; set; }
+        public bool RecapWindowFound { get; set; }
+        public bool CloseAnnouncementFound { get; set; }
+        public string Error { get; set; }
+    }
+
+    public static NarratorRecap ReadNarratorRecap(IntPtr appWindow, int appPid, int narratorPid)
+    {
+        if (!FocusedWindow(appWindow, appPid) || Title(appWindow) != "ArcForge")
+            throw new InvalidOperationException("ArcForge lost focus before opening Narrator speech recap.");
+        // Insert is the default Narrator key. The extended flag distinguishes
+        // it from the numeric keypad key on a hosted Windows keyboard.
+        const byte insert = 0x2d;
+        const byte alt = 0x12;
+        const byte x = 0x58;
+        const uint extended = 1;
+        keybd_event(insert, 0, extended, UIntPtr.Zero);
+        keybd_event(alt, 0, 0, UIntPtr.Zero);
+        keybd_event(x, 0, 0, UIntPtr.Zero);
+        keybd_event(x, 0, KeyUp, UIntPtr.Zero);
+        keybd_event(alt, 0, KeyUp, UIntPtr.Zero);
+        keybd_event(insert, 0, KeyUp | extended, UIntPtr.Zero);
+
+        var time = Stopwatch.StartNew();
+        var report = new NarratorRecap();
+        while (time.ElapsedMilliseconds < 10000)
+        {
+            var foreground = GetForegroundWindow();
+            if (GetWindowThreadProcessId(foreground, out uint owner) != 0 && owner == narratorPid)
+            {
+                report.NarratorOwnedForeground = true;
+                var title = Title(foreground);
+                if (title.Contains("Speech recap", StringComparison.OrdinalIgnoreCase))
+                {
+                    report.RecapWindowFound = true;
+                    try
+                    {
+                        var root = AutomationElement.FromHandle(foreground);
+                        foreach (AutomationElement node in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                        {
+                            if (node.Current.ProcessId != narratorPid) continue;
+                            var text = node.Current.Name ?? "";
+                            if (node.TryGetCurrentPattern(TextPattern.Pattern, out object pattern))
+                                text += ((TextPattern)pattern).DocumentRange.GetText(16384);
+                            if (text.Contains("Archive closed.", StringComparison.OrdinalIgnoreCase))
+                            {
+                                report.CloseAnnouncementFound = true;
+                                return report;
+                            }
+                        }
+                    }
+                    catch (ElementNotAvailableException) { }
+                    catch (InvalidOperationException failure) { report.Error = failure.Message; }
+                }
+            }
+            Thread.Sleep(100);
+        }
+        return report;
+    }
+
     public void WaitForClose(IntPtr window, int processId)
     {
         var time = Stopwatch.StartNew();
@@ -185,6 +247,7 @@ try {
 $hash = (Get-FileHash -LiteralPath $fixture).Hash
 $app = $null
 $observer = $null
+$narrator = $null
 $report = [ordered]@{
     status = 'failed'
     os = [Environment]::OSVersion.Version.ToString()
@@ -192,12 +255,23 @@ $report = [ordered]@{
     source = (git rev-parse HEAD)
     snapshot = $env:GITHUB_SHA
     input = 'Ctrl+W'
+    narrator_speech_requested = $env:ARCFORGE_PROBE_NARRATOR_SPEECH -eq '1'
     foreground_before = $false
     foreground_after = $false
     fixture_unchanged = $false
     events = @()
 }
 try {
+    if ($report.narrator_speech_requested) {
+        if (Get-Process -Name Narrator -ErrorAction SilentlyContinue) {
+            throw 'The disposable Windows desktop already had Narrator running.'
+        }
+        $narratorPath = Join-Path $env:WINDIR 'System32/Narrator.exe'
+        $report.narrator_version = (Get-Item -LiteralPath $narratorPath).VersionInfo.FileVersion
+        $narrator = Start-Process -FilePath $narratorPath -PassThru
+        Start-Sleep -Milliseconds 4200
+        if ($narrator.HasExited) { throw 'Narrator did not stay running.' }
+    }
     $app = Start-Process -FilePath $Application -ArgumentList ('"' + $fixture + '"') -PassThru
     $window = [ArcForgeStatusObserver]::WaitForArchive($app, [IO.Path]::GetFileName($fixture))
     $report.title_before = [ArcForgeStatusObserver]::Title($window)
@@ -214,6 +288,13 @@ try {
         -not $report.foreground_before -or -not $report.foreground_after -or -not $report.fixture_unchanged) {
         throw 'Close Archive did not emit exactly one polite, unfocused live-region event while preserving the original fixture.'
     }
+    if ($narrator) {
+        Start-Sleep -Milliseconds 900
+        $report.narrator_recap = [ArcForgeStatusObserver]::ReadNarratorRecap($window, $app.Id, $narrator.Id)
+        if (-not $report.narrator_recap.CloseAnnouncementFound) {
+            throw 'Narrator did not expose a speech recap containing the automatic close announcement.'
+        }
+    }
     $report.status = 'passed'
 } catch {
     $report.error = $_.Exception.GetBaseException().Message
@@ -225,4 +306,5 @@ try {
     }
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'archive-status.json')
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
+    if ($narrator -and -not $narrator.HasExited) { Stop-Process -Id $narrator.Id }
 }
