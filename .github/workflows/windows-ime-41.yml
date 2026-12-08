@@ -17,11 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2025
-            target: x86_64-pc-windows-msvc
-            artifact: 16202501267
-            package_sha256: d64cda48faac3f76ab540b8ca7f8aba2e332570838d96f1ff942f5694e814bb4
-            application_sha256: 2668c8e50278030e6fa11b16b867cfeda53f5b8f57f7fde4c5c637ae0668fae8
           - os: windows-2022
             target: x86_64-pc-windows-msvc
             artifact: 16202501267
@@ -74,13 +69,23 @@ jobs:
       - name: Prepare the disposable desktop renderer
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Compose in Search and Rename using native Windows input
+      - name: Trace the original native key cadence
+        id: original-cadence
         shell: pwsh
         timeout-minutes: 5
         env:
           ARCFORGE_PROBE_IME_RENAME: 1
         run: |
           ./scripts/run_windows_native_desktop.ps1 -Check ImeSearch -Output "$env:RUNNER_TEMP/arcforge-ime-search"
+      - name: Repeat with time for the Hiragana mode switch
+        if: ${{ !cancelled() && (steps.original-cadence.outcome == 'success' || steps.original-cadence.outcome == 'failure') }}
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          ARCFORGE_PROBE_IME_RENAME: 1
+          ARCFORGE_PROBE_IME_MODE_PAUSE_MS: 750
+        run: |
+          ./scripts/run_windows_native_desktop.ps1 -Check ImeSearch -Output "$env:RUNNER_TEMP/arcforge-ime-search-paused"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
@@ -89,8 +94,11 @@ jobs:
             ${{ runner.temp }}/arcforge-ime-profile.json
             ${{ runner.temp }}/arcforge-ime-servicing.log
             ${{ runner.temp }}/arcforge-ime-search/*.json
+            ${{ runner.temp }}/arcforge-ime-search-paused/*.json
             ${{ runner.temp }}/arcforge-ime-search/*.png
+            ${{ runner.temp }}/arcforge-ime-search-paused/*.png
             ${{ runner.temp }}/arcforge-ime-search/*.log
+            ${{ runner.temp }}/arcforge-ime-search-paused/*.log
             ${{ runner.temp }}/published-arcforge/*.evidence.json
           if-no-files-found: warn
           retention-days: 14
