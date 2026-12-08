@@ -1453,8 +1453,12 @@ fn encrypted_outer(encrypt_names: bool) -> Fixture {
     let inner = fixture.directory.join("inner.zip");
     fs::write(&inner, stored_zip(b"notes.txt", b"plain notes\n")).unwrap();
     let cancel = CancellationToken::new();
-    let inputs =
-        plan_new_archive_inputs(&[inner.clone()], &InputLimits::default(), &cancel).unwrap();
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&inner),
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
     fixture.path = fixture.directory.join("locked.rar");
     create_archive_encrypted(
         &inputs,
