@@ -1,5 +1,6 @@
 //! Release inventory and evidence for the actual delivered development bundles.
 
+mod conformance;
 pub(crate) mod macos_signing;
 mod manifest;
 mod unpack;
@@ -159,13 +160,8 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let zip_fixtures = reference_zip_catalog()?;
     let checks = smoke(&directory.0, target, &zip_fixtures)?;
     check_helpers(&directory.0, target)?;
-    let package = json!({
-        "schema_version": 1,
-        "archive": target.filename(),
-        "archive_sha256": digest,
-        "build": expected_build,
-        "host_target": host,
-    });
+    let package = conformance::package_identity(target, &expected_build, &digest);
+    let mut conformance = serde_json::Map::new();
     let cli = directory.0.join(&target.cli);
     if let Some(output) = &options.zip_write_evidence {
         let zip64_checks: &[&str] = if options.large_zip64 {
@@ -173,29 +169,40 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         } else {
             &[]
         };
-        verify_python_archive_evidence(
+        let report = verify_python_archive_evidence(
             root,
             &cli,
             &std::path::absolute(output)?,
             "scripts/verify_zip_creation.py",
-            "native-zip-write-conformance",
+            conformance::ZIP_CLASS,
             zip64_checks,
             &package,
         )?;
+        conformance.insert("zip".to_owned(), report);
     }
     if let Some(output) = &options.sevenz_write_evidence {
-        verify_sevenz_write(&directory.0, &cli, &std::path::absolute(output)?, &package)?;
+        let report =
+            verify_sevenz_write(&directory.0, &cli, &std::path::absolute(output)?, &package)?;
+        conformance.insert("7z".to_owned(), report);
     }
     if let Some(output) = &options.tar_write_evidence {
-        verify_python_archive_evidence(
+        let report = verify_python_archive_evidence(
             root,
             &cli,
             &std::path::absolute(output)?,
             "scripts/verify_tar_bundle.py",
-            "native-tar-conformance",
+            conformance::TAR_CLASS,
             &[],
             &package,
         )?;
+        conformance.insert("tar".to_owned(), report);
+    }
+    let conformance = Value::Object(conformance);
+    if options.zip_write_evidence.is_some()
+        && options.sevenz_write_evidence.is_some()
+        && options.tar_write_evidence.is_some()
+    {
+        conformance::validate(&conformance, &package, &zip_fixtures)?;
     }
     let evidence = json!({
         "schema_version": 1,
@@ -206,6 +213,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         "host_target": host,
         "zip_fixtures": zip_fixtures,
         "checks": checks,
+        "conformance": conformance,
     });
     let temporary = evidence_path.with_extension("json.partial");
     remove_if_present(&temporary)?;
@@ -227,7 +235,7 @@ fn verify_python_archive_evidence(
     evidence_class: &str,
     arguments: &[&str],
     package: &Value,
-) -> Result<()> {
+) -> Result<Value> {
     let python = if cfg!(windows) { "python" } else { "python3" };
     let mut command = Command::new(python);
     command
@@ -248,12 +256,16 @@ fn verify_python_archive_evidence(
         "package": package,
         "checks": report,
     });
+    write_conformance_report(output, evidence)
+}
+
+fn write_conformance_report(output: &Path, evidence: Value) -> Result<Value> {
     let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(output.join("bundle-evidence.json"))?;
     serde_json::to_writer_pretty(file, &evidence)?;
-    Ok(())
+    Ok(evidence)
 }
 
 fn sevenz_reference_program() -> PathBuf {
@@ -271,7 +283,12 @@ fn sevenz_reference_program() -> PathBuf {
     })
 }
 
-fn verify_sevenz_write(directory: &Path, cli: &Path, output: &Path, package: &Value) -> Result<()> {
+fn verify_sevenz_write(
+    directory: &Path,
+    cli: &Path,
+    output: &Path,
+    package: &Value,
+) -> Result<Value> {
     let source = directory.join(SMOKE_CREATED_SEVENZ);
     let archive_bytes = read_small(&source, SMOKE_SEVENZ_MAX_BYTES)?;
     let reader = sevenz_reference_program();
@@ -297,23 +314,18 @@ fn verify_sevenz_write(directory: &Path, cli: &Path, output: &Path, package: &Va
     }
     fs::create_dir(output)?;
     fs::write(output.join(SMOKE_CREATED_SEVENZ), &archive_bytes)?;
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(output.join("bundle-evidence.json"))?;
-    serde_json::to_writer_pretty(
-        file,
-        &json!({
+    write_conformance_report(
+        output,
+        json!({
             "schema_version": 1,
-            "evidence_class": "native-sevenz-write-conformance",
+            "evidence_class": conformance::SEVENZ_CLASS,
             "package": package,
-        "reader_command": { "program": program, "arguments": arguments },
-        "created_archive": SMOKE_CREATED_SEVENZ,
+            "reader_command": { "program": program, "arguments": arguments },
+            "created_archive": SMOKE_CREATED_SEVENZ,
             "checks": checks,
             "volume_set": volume_set,
         }),
-    )?;
-    Ok(())
+    )
 }
 
 fn verify_sevenz_volume_set(directory: &Path, cli: &Path, reader: &Path) -> Result<Value> {
@@ -1749,7 +1761,13 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
             return Err("invalid native smoke command evidence".into());
         }
     }
-    Ok(())
+    let package = conformance::package_identity(target, build, digest);
+    conformance::validate(
+        &evidence["conformance"],
+        &package,
+        &evidence["zip_fixtures"],
+    )
+    .map_err(|error| format!("{}: {error}", target.target).into())
 }
 
 pub(crate) fn remove_if_present(path: &Path) -> Result<()> {

@@ -279,7 +279,16 @@ For every manifest target, the expected assets are:
 2. The archive's exact filename followed by `.sha256`.
 3. `arcforge-{version}-{target}.evidence.json`.
 
-The six targets therefore require **18 files**. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, and missing or inconsistent native command evidence. It validates packages without executing binaries for other operating systems.
+The six targets therefore require **18 files**. `verify-release` rejects
+missing or extra files, incorrect checksums, mismatched target, version,
+manifest, or source metadata, dirty builds, and incomplete verification
+reports. Each target's evidence includes the ZIP, 7z, and TAR
+`bundle-evidence.json` reports under `conformance`. The verifier checks each
+report's package digest, target, source, and required results against the
+same delivered archive. A local `verify-package` run can omit the three
+conformance options. Include all three when producing evidence for
+`verify-release`. The verifier checks other operating systems' packages
+without running their executables.
 
 ```sh
 cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA
