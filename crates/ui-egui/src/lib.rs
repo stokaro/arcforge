@@ -1305,8 +1305,9 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::ReplaceArchive),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
-            // Another reading of an archive inside another is chosen from
-            // the parent's row menu (#54).
+            // An archive inside another keeps the reading its open chose;
+            // the alert offers the others when its content needs a choice
+            // (#54).
             can_open_as: has_archive
                 && idle
                 && !dirty
@@ -8992,6 +8993,7 @@ impl ArchiveWorkspace {
                             // read, when not by the signature at the start
                             // of the selected file (#53).
                             rows.extend(location_rows(&document.snapshot));
+                            rows.extend(self.entry_ordinal_row());
                             // Facts only this format has, such as a gzip
                             // header's stored name or an XZ stream's check.
                             // A format's own line replaces the general one

@@ -734,7 +734,8 @@ impl ArchiveWorkspace {
     /// Reload the document's file. The current document, its staged edits and
     /// undo history stay until the reload succeeds.
     fn revert_document(&mut self, context: &egui::Context) {
-        let Some(document) = self.document.clone() else {
+        // Inside an archive inside another, the file it is in opens again.
+        let Some(document) = self.file_document() else {
             return;
         };
         if !self.next_generation() {
@@ -774,6 +775,7 @@ impl ArchiveWorkspace {
     ) {
         let changed = document.snapshot.metadata_revision != revision;
         let name = archive_label(document.snapshot.path());
+        self.leave_for_reopened_file();
         self.reset_document_view();
         let mode = self.view_mode;
         self.install_document(document, rows, String::new(), mode);

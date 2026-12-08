@@ -352,7 +352,7 @@ impl ArchiveWorkspace {
             );
             return;
         }
-        let name = archive_label(document.snapshot.path());
+        let name = super::nested::chain_label(&document.snapshot);
         self.submit_integrity(document, None, &format!("Testing “{name}”…"), context);
     }
 
@@ -520,7 +520,7 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return;
         };
-        let name = archive_label(document.snapshot.path());
+        let name = super::nested::chain_label(&document.snapshot);
         self.status = status_line(&report, &name);
         self.error = None;
         if let Some(finding) = finding(&report, &name, self.generation, self.appearance) {
@@ -532,7 +532,7 @@ impl ArchiveWorkspace {
     pub(super) fn test_failed(&mut self, error: &ArchiveError) {
         let name = self.document.as_ref().map_or_else(
             || "the archive".into(),
-            |document| archive_label(document.snapshot.path()),
+            |document| super::nested::chain_label(&document.snapshot),
         );
         match error {
             ArchiveError::Cancelled => {

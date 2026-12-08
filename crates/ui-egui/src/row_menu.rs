@@ -1070,15 +1070,19 @@ impl ArchiveWorkspace {
                 let can_open_archive = self.workspace_idle()
                     && !self.blocks_selection
                     && self.archive_offer(entry.id).available();
-                let open_archive = (offer == arcforge_core::archive::nesting::NestedOffer::ByName)
-                    .then(|| {
-                        item(
-                            "Open Archive",
-                            can_open_archive,
-                            None,
-                            MenuCommand::OpenArchive(entry.id),
-                        )
-                    });
+                // An archive's name that cannot be opened, such as an
+                // encrypted ZIP entry, keeps the command, turned off.
+                let named = offer == arcforge_core::archive::nesting::NestedOffer::ByName
+                    || (!offer.available()
+                        && arcforge_core::archive::nesting::named_as_archive(&entry.name.display));
+                let open_archive = named.then(|| {
+                    item(
+                        "Open Archive",
+                        can_open_archive,
+                        None,
+                        MenuCommand::OpenArchive(entry.id),
+                    )
+                });
                 // An editor chosen for the kind is what a double-click
                 // opens, so it stays first.
                 if preferred.is_none() {

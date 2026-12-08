@@ -638,3 +638,187 @@ fn file_commands_stay_with_the_file_and_extraction_is_named_after_the_entry() {
         fixture.directory.join("Report 2026-extracted")
     );
 }
+
+/// Another program replaces `fixture`'s file with one whose inner.zip
+/// holds `content` in a.txt.
+fn replace_file(fixture: &Fixture, content: &[u8]) {
+    let changed = stored_zip_entries(&[(b"a.txt", content)]);
+    let staged = fixture.path.with_extension("replacement");
+    fs::write(
+        &staged,
+        stored_zip_entries(&[(b"docs/inner.zip", &changed)]),
+    )
+    .unwrap();
+    fs::rename(&staged, &fixture.path).unwrap();
+}
+
+#[test]
+fn a_changed_file_under_a_child_reopens_the_file_and_forward_opens_the_chain_again() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/inner.zip", &inner)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let id = entry_id(&workspace, "docs/inner.zip");
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+
+    // The child reads its copy, but a test is of the file's content.
+    replace_file(&fixture, b"ALPHA, changed");
+    go(&mut workspace, WorkspaceCommand::TestArchive, &context);
+    assert!(workspace.source_changed, "{}", workspace.status);
+    assert!(workspace.toolbar_state().can_reopen);
+
+    // Reopen opens the file, not the copy, and Forward the child again.
+    workspace.reopen(&context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(!workspace.source_changed);
+    assert_eq!(names(&workspace), ["docs/inner.zip"]);
+    assert_eq!(workspace.toolbar_state().title, "fixture.zip");
+    assert!(workspace.toolbar_state().can_go_forward);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(workspace.levels.depth(), 1);
+    let a = entry_id(&workspace, "a.txt");
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(a)
+            .unwrap()
+            .container
+            .size,
+        Some(14)
+    );
+
+    // A change found in a child is the file's: the parent says so, and
+    // Forward opens nothing from the old file.
+    replace_file(&fixture, b"third");
+    go(&mut workspace, WorkspaceCommand::TestArchive, &context);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(workspace.source_changed);
+    workspace.step_history(false, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("changed on disk")
+    );
+
+    // A copy made after the file changed is not shown.
+    replace_file(&fixture, b"fourth");
+    workspace.source_changed = false;
+    workspace.error = None;
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(workspace.source_changed, "{}", workspace.status);
+}
+
+#[test]
+fn info_tells_entries_with_the_same_name_apart() {
+    let context = egui::Context::default();
+    let first = stored_zip_entries(&[(b"first.txt", b"1")]);
+    let second = stored_zip_entries(&[(b"second.txt", b"2")]);
+    let fixture = outer_fixture(&[
+        (b"dup.zip", &first),
+        (b"dup.zip", &second),
+        (b"one.zip", &first),
+    ]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let ids = entry_ids(&workspace, "dup.zip");
+    workspace.open_entry_as_archive(ids[1], &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.entry_ordinal_row(),
+        Some(("Entry", "2 of 2 named “dup.zip”".into()))
+    );
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    let one = entry_id(&workspace, "one.zip");
+    workspace.open_entry_as_archive(one, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.entry_ordinal_row(), None);
+}
+
+#[test]
+fn an_archive_after_other_content_asks_how_to_open_it_and_opens_the_choice() {
+    use crate::open_failure::{FailureAction, Pending};
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let mut picture = b"\x89PNG\r\n\x1a\n".to_vec();
+    picture.resize(1024, 7);
+    picture.extend_from_slice(&inner);
+    let fixture = outer_fixture(&[(b"cover.png", &picture), (b"zip-named.txt", &inner)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+
+    // A ZIP under another name opens by its signature.
+    let renamed = entry_id(&workspace, "zip-named.txt");
+    workspace.open_entry_as_archive(renamed, &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["a.txt"]);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+
+    let cover = entry_id(&workspace, "cover.png");
+    workspace.open_entry_as_archive(cover, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(
+        workspace.status,
+        "“cover.png” in “fixture.zip” has an archive inside it."
+    );
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("the Open As alert asks");
+    };
+    let actions = workspace.failure_actions(&failed);
+    let open_as = actions
+        .iter()
+        .find(|action| matches!(action, FailureAction::OpenAs { index: 0, .. }))
+        .cloned()
+        .expect("Open as ZIP");
+    // An entry is no file to scan, show or complete with a chosen part.
+    assert!(actions.iter().all(|action| matches!(
+        action,
+        FailureAction::OpenAs { .. } | FailureAction::OpenInDefaultApp | FailureAction::OpenAnyway
+    )));
+    workspace.answer_open_failure(&failed, Some(open_as), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    assert_eq!(names(&workspace), ["a.txt"]);
+    assert_eq!(workspace.toolbar_state().title, "cover.png");
+    // Forward after Back opens the same reading again.
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(names(&workspace), ["a.txt"]);
+}
+
+#[test]
+fn a_zip_encrypted_entry_keeps_its_reason_until_zip_decryption() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries_with_flags(&[(b"secret.zip", &inner, 1)]),
+    )
+    .unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let id = entry_id(&workspace, "secret.zip");
+    let menu = row_menu_for(&mut workspace, id, &context);
+    assert_eq!(
+        menu_item(&menu, "Open Archive").map(|(_, enabled)| enabled),
+        Some(false)
+    );
+    workspace.open_entry_as_archive(id, &context);
+    assert!(workspace.current.is_none());
+    assert_eq!(workspace.status, "“secret.zip” was not opened.");
+    assert!(
+        workspace.error.as_deref().unwrap().contains("encrypted"),
+        "{:?}",
+        workspace.error
+    );
+}

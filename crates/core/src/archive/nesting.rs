@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use super::{ArchiveSnapshot, EntryAccess, EntryId, EntryKind};
+use super::{ArchiveError, ArchiveSnapshot, EntryAccess, EntryId, EntryKind};
 
 /// How many folders one level's history keeps, oldest dropped first.
 pub const HISTORY_STEPS: usize = 128;
@@ -342,7 +342,8 @@ impl NestedOffer {
 /// How the window offers to open `entry` of `snapshot` as an archive. It
 /// reads nothing: the name offers the command and the open decides by
 /// content. A folder, an empty file and an entry the archive cannot stream
-/// are not offered, with the reason.
+/// are not offered, with the reason; an entry that needs the archive's
+/// password is.
 pub fn nested_offer(snapshot: &ArchiveSnapshot, entry: EntryId) -> NestedOffer {
     let Some(record) = snapshot.entry(entry) else {
         return NestedOffer::Unavailable("The item is no longer in this archive.".into());
@@ -359,16 +360,27 @@ pub fn nested_offer(snapshot: &ArchiveSnapshot, entry: EntryId) -> NestedOffer {
             "“{file_name}” is empty, so it holds no archive."
         ));
     }
-    if let Err(error) = snapshot.check_entry(EntryAccess::Extract, entry) {
-        return NestedOffer::Unavailable(error.to_string());
+    match snapshot.check_entry(EntryAccess::Extract, entry) {
+        // An entry encrypted in its archive is offered: the window asks
+        // for the password before the copy.
+        Ok(()) | Err(ArchiveError::PasswordRequired { .. }) => {}
+        Err(error) => return NestedOffer::Unavailable(error.to_string()),
     }
-    let opens = Path::new(file_name)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(super::support::opens_extension);
-    if opens {
+    if named_as_archive(file_name) {
         NestedOffer::ByName
     } else {
         NestedOffer::ByContent
     }
+}
+
+/// Whether `name`, a file's path in an archive, ends with the extension of
+/// a format this build opens. The window then offers Open Archive for it,
+/// turned off with the reason when [`nested_offer`] finds it unavailable.
+/// A folder's path, which ends with `/`, names no archive.
+pub fn named_as_archive(name: &str) -> bool {
+    !name.ends_with('/')
+        && Path::new(name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(super::support::opens_extension)
 }

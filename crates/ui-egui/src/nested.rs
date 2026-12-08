@@ -47,6 +47,9 @@ pub(super) struct KeptLevel {
     document_token: u64,
     source_changed: bool,
     show_search: bool,
+    /// Which of the entries with its name the child came from, and how
+    /// many there are, when there are several.
+    child_ordinal: Option<(usize, usize)>,
 }
 
 /// The name the window shows for a snapshot: the file's, or for an
@@ -61,6 +64,15 @@ pub(super) fn level_label(snapshot: &ArchiveSnapshot) -> String {
     match entry {
         Some(entry) => bounded_display(file_name(&entry.name)),
         None => archive_label(snapshot.path()),
+    }
+}
+
+/// How reports name a snapshot: the file's name, or for an archive inside
+/// another, the whole chain, as "outer.zip › docs/inner.zip".
+pub(super) fn chain_label(snapshot: &ArchiveSnapshot) -> String {
+    match &snapshot.location {
+        Some(location) if location.is_nested() => bounded_display(&location.nesting_path(CHAIN)),
+        _ => archive_label(snapshot.path()),
     }
 }
 
@@ -369,6 +381,7 @@ impl ArchiveWorkspace {
             return;
         };
         let _ = self.take_inline_rename();
+        let child_ordinal = ordinal(&parent.snapshot, &entry);
         let kept = KeptLevel {
             document: parent,
             rows: std::mem::take(&mut self.rows),
@@ -387,6 +400,7 @@ impl ArchiveWorkspace {
             document_token: self.document_token,
             source_changed: self.source_changed,
             show_search: self.show_search,
+            child_ordinal,
         };
         let history = std::mem::take(&mut self.history);
         let mut history = self.levels.enter(history, kept, entry);
@@ -459,6 +473,8 @@ impl ArchiveWorkspace {
             return false;
         }
         let mut tokens = vec![self.document_token];
+        // A change found inside a child is a change to the file.
+        let changed = self.source_changed;
         self.document = None;
         self.rows.clear();
         let mut history = std::mem::take(&mut self.history);
@@ -485,7 +501,7 @@ impl ArchiveWorkspace {
         self.clear_level_state();
         self.document_token = kept.document_token;
         self.policy = kept.policy;
-        self.source_changed = kept.source_changed;
+        self.source_changed = kept.source_changed || changed;
         self.show_search = kept.show_search;
         self.inspector_tab = kept.inspector_tab;
         self.selected = kept.selected;
@@ -617,6 +633,53 @@ impl ArchiveWorkspace {
         self.open_child(document, entry, context);
     }
 
+    /// The document of the file the window shows: the outermost level.
+    pub(super) fn file_document(&self) -> Option<Arc<PreparedDocument>> {
+        self.levels
+            .outer()
+            .first()
+            .map(|outer| Arc::clone(&outer.kept.document))
+            .or_else(|| self.document.clone())
+    }
+
+    /// The file was opened again from inside a child, as Reopen does after
+    /// a change on disk: every level is left, and Forward opens the chain
+    /// again, entry by entry, while the reopened file still holds each
+    /// entry under its ID and name.
+    pub(super) fn leave_for_reopened_file(&mut self) {
+        if !self.levels.is_nested() {
+            return;
+        }
+        let mut tokens = vec![self.document_token];
+        let mut history = std::mem::take(&mut self.history);
+        let mut file_token = self.document_token;
+        while let Some(outer) = self.levels.leave(history) {
+            history = outer.history;
+            file_token = outer.kept.document_token;
+            tokens.push(file_token);
+        }
+        // The file's own copies stay with it, as for a file reopened.
+        tokens.pop();
+        for token in tokens {
+            self.release_sensitive_copies(token, temporary_copies::Why::Closed);
+        }
+        self.document_token = file_token;
+    }
+
+    /// Info's line for an archive opened from one of several entries with
+    /// the same name: which one it is.
+    pub(super) fn entry_ordinal_row(&self) -> Option<(&'static str, String)> {
+        let outer = self.levels.outer().last()?;
+        let (position, count) = outer.kept.child_ordinal?;
+        Some((
+            "Entry",
+            format!(
+                "{position} of {count} named “{}”",
+                bounded_display(outer.child.file_name())
+            ),
+        ))
+    }
+
     /// Enclosing Folder at the root of an archive inside another returns to
     /// the level behind it.
     pub(super) fn leave_at_root(&mut self, context: &egui::Context) -> bool {
@@ -736,6 +799,19 @@ impl ArchiveWorkspace {
             _ => {}
         }
     }
+}
+
+/// Which of `snapshot`'s entries named as `entry` it is, counted from 1,
+/// and how many there are, when there are several.
+fn ordinal(snapshot: &ArchiveSnapshot, entry: &NestedEntry) -> Option<(usize, usize)> {
+    let same: Vec<EntryId> = snapshot
+        .entries
+        .iter()
+        .filter(|candidate| candidate.name.display == entry.name)
+        .map(|candidate| candidate.id)
+        .collect();
+    let position = same.iter().position(|id| *id == entry.entry_id)?;
+    (same.len() > 1).then_some((position + 1, same.len()))
 }
 
 fn file_name(path: &str) -> &str {

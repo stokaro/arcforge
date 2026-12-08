@@ -1,6 +1,6 @@
 //! Tests for the levels of nested archives a window shows (#54).
 
-use super::nesting::{FolderHistory, HISTORY_STEPS, Levels, NestedEntry, Step};
+use super::nesting::{FolderHistory, HISTORY_STEPS, Levels, NestedEntry, Step, named_as_archive};
 
 fn entry(id: u64, name: &str) -> NestedEntry {
     NestedEntry {
@@ -190,4 +190,14 @@ fn back_at_the_file_s_own_root_goes_nowhere() {
     assert_eq!(levels.back(&FolderHistory::default()), None);
     assert!(levels.leave(FolderHistory::default()).is_none());
     assert!(levels.clear().is_empty());
+}
+
+#[test]
+fn an_archive_is_named_by_the_extension_of_a_format_this_build_opens() {
+    for name in ["docs/inner.zip", "a/b.RAR", "data.tar.gz", "set.7z"] {
+        assert!(named_as_archive(name), "{name}");
+    }
+    for name in ["docs/readme.txt", "zip", "inner.zip/", "cover.png"] {
+        assert!(!named_as_archive(name), "{name}");
+    }
 }
