@@ -25,3 +25,19 @@ their byte counts, and the total are visible together. The
 [previous GNOME replay](https://github.com/stokaro/arcforge/blob/21f07ccd3055e8aa7760a85e784909efd897761b/screenshots/workspace-native-states/gnome-wayland/10-split-zip-read-only.png)
 at the same width shows ellipses in place of the first and combined exact
 byte counts.
+
+## macOS native window
+
+Scene 95 opened the same `Field.z01` and set the Inspector to 300 logical
+points. The original 1280 × 800 frame has the AppKit toolbar and caption
+controls at 1× app zoom and 1× display scale in Light appearance. The
+first volume wraps to a second visual line. The four exact byte counts
+are visible, and the read-only message appears once.
+[Original frame](macos-26-arm64.png) · [Capture provenance](macos-26-arm64.json)
+
+The capture build used `ab2798c3daf014a0636c0d6768998ea53c538ef2` on macOS
+26.7.2 ARM64. The driver verified that the split fixture kept its original
+bytes before starting the separate Outline scroll check. The compact scene
+completed and its original hashes match the artifact. The job later failed
+when the Outline scroll check did not report frame 10.
+[Native artifact](https://github.com/stokaro/arcforge/actions/runs/48134995029/artifacts/16200399065)
