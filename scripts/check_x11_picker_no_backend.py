@@ -28,7 +28,7 @@ def run(options):
     }) + '\n')
     fixture = output / 'PickerDemo.zip'
     with zipfile.ZipFile(fixture, 'x') as archive:
-        entry = zipfile.ZipInfo('Guide.txt', (2026, 1, 15, 10, 30, 0))
+        entry = zipfile.ZipInfo('Guide Notes.txt', (2026, 1, 15, 10, 30, 0))
         archive.writestr(entry, b'Archive selection witness.\n')
     original = hashlib.sha256(fixture.read_bytes()).digest()
     report = {'state': 'failed', 'source_commit': options.source, 'mode': options.mode,
@@ -44,10 +44,10 @@ def run(options):
         app = subprocess.Popen([options.application, fixture], env=env, stdout=log, stderr=subprocess.STDOUT)
         screen = Observation(app, output, report)
         try:
-            first = screen.wait('archive loaded', ('guide.txt',))
+            first = screen.wait('archive loaded', ('guide notes',))
             owner = xdotool('getactivewindow')
             assert xdotool('getwindowpid', owner) == str(app.pid), 'The workspace never gained focus'
-            click(screen.label('guide.txt', first, (130, 110, 1250, 570)))
+            click(screen.label('guide', first, (130, 110, 1250, 570)))
             selection = ('1 selected', 'archive selection witness')
             screen.wait('01-selected-archive-entry', selection, capture=True)
             keys('ctrl+o')
