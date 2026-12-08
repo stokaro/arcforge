@@ -63,6 +63,14 @@ using System.Text;
 using System.Threading;
 using System.Windows.Automation;
 
+// One cell of the list beside Name: its text and the text's width in the
+// list's own font.
+public sealed class ListCell
+{
+    public int Row, Column, Width;
+    public string Text = "";
+}
+
 public sealed class PreviewControls
 {
     public long Window;
@@ -262,7 +270,7 @@ public static class ArcForgePreviewPane
     const uint WM_GETTEXT = 0x000D, WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, BM_GETCHECK = 0x00F0, BM_CLICK = 0x00F5;
     const uint LVM_GETITEMCOUNT = 0x1004, LVM_GETNEXTITEM = 0x100C, LVM_GETHEADER = 0x101F, LVM_GETITEMSTATE = 0x102C;
     const uint LVM_GETCOLUMNWIDTH = 0x101D;
-    const uint LVM_GETITEMTEXTW = 0x1073, HDM_GETITEMCOUNT = 0x1200;
+    const uint LVM_GETITEMTEXTW = 0x1073, LVM_GETSTRINGWIDTHW = 0x1057, HDM_GETITEMCOUNT = 0x1200;
     const uint SMTO_ABORTIFHUNG = 0x0002;
     static readonly IntPtr PerMonitorAwareV2 = new IntPtr(-4);
 
@@ -422,6 +430,47 @@ public static class ArcForgePreviewPane
             return Encoding.Unicode.GetString(text, 0, (int)Math.Min(length, characters - 1) * 2);
         }
         finally { VirtualFreeEx(process, remote, UIntPtr.Zero, 0x8000); }
+    }
+
+    /// The width of `text` in the list's font, measured by the list in its
+    /// own process.
+    static int StringWidth(IntPtr process, IntPtr list, string text)
+    {
+        var bytes = Encoding.Unicode.GetBytes(text + "\0");
+        IntPtr remote = VirtualAllocEx(process, IntPtr.Zero, new UIntPtr((uint)bytes.Length), 0x3000, 0x04);
+        if (remote == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "VirtualAllocEx");
+        try
+        {
+            if (!WriteProcessMemory(process, remote, bytes, new UIntPtr((uint)bytes.Length), out UIntPtr _))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "WriteProcessMemory");
+            return (int)Send(list, LVM_GETSTRINGWIDTHW, 0, remote.ToInt64());
+        }
+        finally { VirtualFreeEx(process, remote, UIntPtr.Zero, 0x8000); }
+    }
+
+    /// The text of every column but Name in the first `maxRows` rows, with
+    /// each text's width in the list's font. Empty cells are left out.
+    public static List<ListCell> Cells(long list, uint processId, int maxRows)
+    {
+        var handle = new IntPtr(list);
+        var cells = new List<ListCell>();
+        int rows = (int)Math.Min(Send(handle, LVM_GETITEMCOUNT, 0, 0), maxRows);
+        long header = Send(handle, LVM_GETHEADER, 0, 0);
+        int columns = header == 0 ? 0 : (int)Send(new IntPtr(header), HDM_GETITEMCOUNT, 0, 0);
+        IntPtr process = OpenProcess(0x0008 | 0x0010 | 0x0020, false, processId);
+        if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenProcess for the list");
+        try
+        {
+            for (int row = 0; row < rows; row++)
+                for (int column = 1; column < columns; column++)
+                {
+                    string text = ItemText(process, handle, row, column);
+                    if (text.Length == 0) continue;
+                    cells.Add(new ListCell { Row = row, Column = column, Text = text, Width = StringWidth(process, handle, text) });
+                }
+        }
+        finally { CloseHandle(process); }
+        return cells;
     }
 
     static string Awareness(IntPtr window)
@@ -1067,6 +1116,32 @@ function Set-PreviewPaneSetting {
     Set-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -Type Binary -Value ([byte[]](2, 0, 0, 0, 1, 0, 0, 0))
 }
 
+# The dates and sizes in the rows that show against their columns. A cell
+# is cut when its text and the list's 6 px margins need more than the
+# column. Only a pane so narrow that Name is down to its minimum may cut
+# the date; a cut cell beside a wider Name is an error.
+function Test-CellFit([string]$Scene, $State, $Entry) {
+    if (-not ($State -and $State.ListVisible -and $State.List -and $State.ColumnWidths.Count -gt 1)) { return }
+    try { $cells = @([ArcForgePreviewPane]::Cells($State.List, $State.ProcessId, 64)) }
+    catch { $Entry.cellError = $_.Exception.Message; return }
+    $margin = [int][Math]::Floor((12 * $State.Dpi + 48) / 96)
+    $nameMin = [int][Math]::Floor((96 * $State.Dpi + 48) / 96)
+    $widths = @($State.ColumnWidths)
+    $cut = @($cells | Where-Object { $_.Width + $margin -gt $widths[$_.Column] })
+    $Entry.cellsMeasured = $cells.Count
+    $Entry.widestCells = @(1..($widths.Count - 1) | ForEach-Object {
+            $column = $_
+            ($cells | Where-Object { $_.Column -eq $column } | Measure-Object -Property Width -Maximum).Maximum
+        })
+    $Entry.cutCells = @($cut | ForEach-Object {
+            [ordered]@{ row = $_.Row; column = $_.Column; text = $_.Text; width = $_.Width; columnWidth = $widths[$_.Column] }
+        })
+    if ($cut.Count -gt 0 -and $widths[0] -gt $nameMin) {
+        $first = $cut[0]
+        $Report.errors.Add("$Scene`: $($cut.Count) cell(s) cut beside a $($widths[0]) px Name column, such as '$($first.Text)', $($first.Width) px of text in $($widths[$first.Column]) px.")
+    }
+}
+
 $Selected = $null
 function Select-File([string]$Name) {
     $script:Selected = $Name
@@ -1226,6 +1301,7 @@ function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
             $Report.errors.Add("$Scene`: the columns need $total px of the list's $($state.ListClientWidth) px.")
         }
     }
+    Test-CellFit $Scene $state $entry
     if ($state -and $state.SummaryVisible -and $state.HiddenVisible) {
         $a = $state.SummaryRect; $b = $state.HiddenRect
         $entry.summaryClearOfCheckBox = $a.Right -le $b.Left -or $b.Bottom -le $a.Top -or $a.Bottom -le $b.Top
@@ -1458,7 +1534,9 @@ try {
     }
     if ($real) { $null = [ArcForgePreviewPane]::Keys(0x24, 0x28, 0x27) } else { foreach ($key in 0x24, 0x28, 0x27) { [ArcForgePreviewPane]::PostKey($state.List, $key) } }
     Start-Sleep -Milliseconds 500
-    $keyboard.expanded = Describe (Read-Preview)
+    $expanded = Read-Preview
+    $keyboard.expanded = Describe $expanded
+    Test-CellFit 'keyboard-expanded' $expanded $keyboard
     $keyboard.capture = Save-Capture 'keyboard-expanded'
     $Report.keyboard = $keyboard
 
@@ -1470,6 +1548,7 @@ try {
     Start-Sleep -Milliseconds 700
     $shown = Read-Preview
     $hidden.after = [ordered]@{ rows = $shown.Rows; summary = $shown.Summary; checked = $shown.HiddenChecked; names = @($shown.Names) }
+    Test-CellFit 'hidden-items-shown' $shown $hidden
     $hidden.capture = Save-Capture 'hidden-items-shown'
     try { $null = [ArcForgePreviewPane]::AutomationToggle($before.Hidden) } catch { [ArcForgePreviewPane]::Click($before.Hidden) }
     Start-Sleep -Milliseconds 700
