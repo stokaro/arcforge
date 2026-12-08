@@ -10,10 +10,7 @@ Linux desktop builds need the window-system development dependencies used by egu
 
 The portable Linux build first uses the session's XDG FileChooser portal. A GNOME, GTK, or KDE backend supplies its native Open, Save, and folder panels. If the portal request fails, the bundled GTK helper opens an owned file chooser. The X11 window ID or exported Wayland surface stays valid until the chooser closes. Dismissing a portal dialog ends the request. A save with file types, such as New Archive's, talks to the portal over D-Bus directly: it starts a portal that D-Bus starts on demand before the request, so the first save after login uses the portal too, and any answer ends the request, including one ArcForge cannot read, which is reported as an error rather than followed by a second chooser.
 
-A development build without the GTK helper uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. This route needs a working graphical session and either:
-
-- The `libdbus-1` runtime library, a session D-Bus, `xdg-desktop-portal`, and a desktop portal backend that implements **FileChooser**, such as the GTK, GNOME, or KDE backend.
-- The `zenity` executable on the application's `PATH`, which `rfd` uses when its portal request fails.
+A development build without the GTK helper can still use the desktop FileChooser portal. When `zenity` is executable on the application's `PATH`, the development build uses pinned `rfd` 0.18.0, which tries the portal and falls back to Zenity. When the portal is unavailable and neither fallback is installed, ArcForge reports the chooser failure and keeps the open archive and selection.
 
 The GTK portal under nested Mutter and the KDE portal under nested Plasma 6.3 kept the Open dialog above ArcForge and restored archive-list keyboard focus after dismissal. When a separate container denied the portal request, the Zenity fallback opened but could drop behind the workspace. [Wayland file chooser evidence](../screenshots/linux-file-chooser/README.md)
 
