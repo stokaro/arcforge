@@ -14,12 +14,15 @@ import zipfile
 from gi.repository import GLib
 import pyatspi
 
+from check_wayland_archive_go import find
+from check_wayland_detached_preview import activate
 from check_wayland_window_captions import window_state
 
 
 ANNOUNCEMENT = "Archive closed."
 ORCA_READY = "ORCA: Starting Atspi main event loop"
 PICKER_FAILURE = "Could not open the file chooser:"
+PROGRESS_MIB = 512
 
 
 def run_xdotool(*args):
@@ -53,6 +56,14 @@ def observe(app_path, out, report):
     with zipfile.ZipFile(fixture, "x") as archive:
         entry = zipfile.ZipInfo("Sample note.txt", (2026, 1, 15, 10, 30, 0))
         archive.writestr(entry, "Public synthetic fixture for ArcForge accessibility.\n")
+        payload = zipfile.ZipInfo("Progress.bin", (2026, 1, 15, 10, 30, 0))
+        payload.compress_type = zipfile.ZIP_DEFLATED
+        payload.file_size = PROGRESS_MIB * 1024 * 1024
+        chunk = bytes(1024 * 1024)
+        with archive.open(payload, "w") as data:
+            for _ in range(PROGRESS_MIB):
+                data.write(chunk)
+    report["test_payload_bytes"] = payload.file_size
     expected = hashlib.sha256(fixture.read_bytes()).digest()
     orca_debug = out / "orca-debug.log"
     orca_debug.touch()
@@ -149,6 +160,19 @@ def find_active_window(app, fixture_name, app_trace):
     return active_x11
 
 
+def test_menu_control(app):
+    run_xdotool("key", "--clearmodifiers", "alt+f")
+
+    def find_test():
+        desktop = pyatspi.Registry.getDesktop(0)
+        for process in desktop:
+            if process.get_process_id() == app.pid:
+                return find(process, "Test Archive") or find(process, "Test archive")
+        return None
+
+    return wait_for(find_test, app, "the Test Archive accessibility action")
+
+
 def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report, out, app_trace):
     active_window = find_active_window(app, fixture_name, app_trace)
     window, title = wait_for(
@@ -158,6 +182,15 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
     report["loaded_title"] = title
     if app_trace is not None:
         report["arcforge_wayland_client"] = True
+    control = test_menu_control(app)
+    progress = {"input": "Alt+F, AT-SPI click", "events": []}
+    report["observations"]["test-progress"] = progress
+    observe_command(
+        active_window, window, lambda: progress.update(control=activate(control)),
+        ((f"Testing “{fixture_name}”… ", 1), (f"Tested “{fixture_name}”: all 2 entries are intact.", 1)),
+        orca_debug, speech_record, progress, out / "orca-after-test-progress.log",
+    )
+
     cases = (
         ("picker-unavailable", "ctrl+o", PICKER_FAILURE, 2),
         ("picker-retry", "ctrl+o", PICKER_FAILURE, 2),
@@ -166,8 +199,12 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
     for name, shortcut, phrase, priority in cases:
         observation = {"input": shortcut, "events": []}
         report["observations"][name] = observation
-        observe_command(active_window, window, shortcut, phrase, priority, orca_debug, speech_record, observation,
-                        out / f"orca-after-{name}.log")
+        observe_command(
+            active_window, window, lambda: run_xdotool("key", "--clearmodifiers", shortcut),
+            ((phrase, priority),), orca_debug, speech_record, observation,
+            out / f"orca-after-{name}.log",
+        )
+
         def expected_window():
             current = active_window()
             if current and current[0] == window and (fixture_name in current[1]) == (name != "close"):
@@ -183,15 +220,17 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
                     ("picker-unavailable", "picker-retry"))
     if first != retry or "arcforge-alert-gtk executable is missing" not in first:
         raise RuntimeError("The two native chooser attempts did not announce the same backend failure")
-    messages = [item["dispatcher_message_id"] for item in report["observations"].values()]
-    if len(set(messages)) != len(cases):
+    messages = [match["dispatcher_message_id"] for item in report["observations"].values()
+                for match in item["matched_announcements"]]
+    if len(set(messages)) != len(messages):
         raise RuntimeError("Speech Dispatcher reused a message across distinct native commands")
 
 
-def observe_command(active_window, window, shortcut, phrase, priority, orca_debug, speech_record, observation, log_path):
+def observe_command(active_window, window, perform, expected, orca_debug, speech_record, observation, log_path):
+    action = observation["input"]
     focused = active_window()
     if focused is None or focused[0] != window:
-        raise RuntimeError(f"The archive window was unfocused before {shortcut}")
+        raise RuntimeError(f"The archive window was unfocused before {action}")
     observation["focused_window"] = focused[0]
     loop = GLib.MainLoop()
 
@@ -201,36 +240,41 @@ def observe_command(active_window, window, shortcut, phrase, priority, orca_debu
             "type": str(event.type),
             "message": str(event.any_data),
             "priority": event.detail1,
+            "received_at": time.monotonic(),
             "source": source_app.name if source_app is not None else None,
         })
 
     def press():
-        run_xdotool("key", "--clearmodifiers", shortcut)
+        try:
+            perform()
+        except (RuntimeError, AssertionError, LookupError, OSError) as error:
+            observation["activation_error"] = str(error)
+            loop.quit()
         return GLib.SOURCE_REMOVE
 
-    def confirm(event):
-        source = (event["source"] or "").casefold()
-        return (event["message"].startswith(phrase) and event["priority"] == priority
-                and source == "arcforge")
-
     def poll():
-        events = [event for event in observation["events"] if confirm(event)]
+        events = [event for event in observation["events"] if (event["source"] or "").casefold() == "arcforge"]
         if not events:
             return GLib.SOURCE_CONTINUE
         backend = speech_record.read_text(errors="replace")[speech_offset:]
         accepted = [json.loads(line) for line in backend.splitlines(keepends=True)
                     if line.endswith("\n")]
         observation["accepted_by_speech_dispatcher"] = accepted
-        messages = {event["message"] for event in events}
+        matched = []
+        observation["matched_announcements"] = matched
         for item in accepted:
             # Remove Orca's SSML word marks before comparing with the event.
-            text = html.unescape(re.sub(r"<[^>]*>", "", item["text"]))
+            message = html.unescape(re.sub(r"<[^>]*>", "", item["text"]))
             code, _, ids = item["message_id"]
-            if text in messages and code == 225 and len(ids) == 1:
-                observation["announcement"] = text
-                observation["dispatcher_message_id"] = ids[0]
-                loop.quit()
-                break
+            phrase, priority = expected[len(matched)]
+            if code != 225 or len(ids) != 1 or not message.startswith(phrase):
+                continue
+            if any(event["message"] == message and event["priority"] == priority for event in events):
+                matched.append({"announcement": message, "dispatcher_message_id": ids[0]})
+                if len(matched) == len(expected):
+                    observation.update(matched[-1])
+                    loop.quit()
+                    break
         return GLib.SOURCE_CONTINUE
 
     def stop_observer():
@@ -242,7 +286,7 @@ def observe_command(active_window, window, shortcut, phrase, priority, orca_debu
     pyatspi.Registry.registerEventListener(announcement, "object:announcement")
     GLib.timeout_add(200, press)
     polling = GLib.timeout_add(100, poll)
-    deadline = GLib.timeout_add_seconds(20, stop_observer)
+    deadline = GLib.timeout_add_seconds(45 if len(expected) > 1 else 20, stop_observer)
     try:
         loop.run()
     finally:
@@ -251,8 +295,9 @@ def observe_command(active_window, window, shortcut, phrase, priority, orca_debu
         pyatspi.Registry.deregisterEventListener(announcement, "object:announcement")
         log_path.write_text(orca_debug.read_text(errors="replace")[orca_offset:])
     if "dispatcher_message_id" not in observation:
-        raise RuntimeError(f"Missing ArcForge announcement or matching Orca speech for {shortcut}: {phrase}")
-    print(f"ArcForge AT-SPI and Orca both observed: {observation['announcement']}")
+        raise RuntimeError(f"Missing ArcForge announcement or matching Orca speech for {action}: {expected}")
+    for match in observation["matched_announcements"]:
+        print(f"ArcForge AT-SPI and Orca both observed: {match['announcement']}")
 
 
 def main():
