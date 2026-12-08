@@ -59,3 +59,24 @@ and are 902 × 661 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47
 | --- | --- | --- |
 | Windows Server 2025 x64 | [Before](windows/x64/files-row/01-cached-files.png) · [Menu](windows/x64/files-row/02-native-refresh-menu.png) · [After](windows/x64/files-row/03-refreshed-files.png) | [Report](windows/x64/files-row/replay.json) |
 | Windows 11 ARM64 | [Before](windows/arm64/files-row/01-cached-files.png) · [Menu](windows/arm64/files-row/02-native-refresh-menu.png) · [After](windows/arm64/files-row/03-refreshed-files.png) | [Report](windows/arm64/files-row/replay.json) |
+
+## Windows Recycle Bin and Reveal
+
+On Windows x64 and ARM64, **Move to Recycle Bin** closed the archive and removed
+the original path. The probe found the exact original path in the Recycle Bin
+and restored only that generated item. The restored ZIP and the sibling were
+byte-identical to their pre-operation contents.
+
+**Show in File Explorer** opened the correct folder. The running Explorer
+window displayed both synthetic ZIPs, but UI Automation reported both items
+unselected. The run failed at that later assertion. The reports below retain
+the outcome fields and omit runner window and control dumps.
+
+| Desktop | Recycle Bin and Explorer frames | Replay report |
+| --- | --- | --- |
+| Windows Server 2025 x64 | [Recycle menu](windows/x64/recycle-and-reveal/08-native-recycle-menu.png) · [Archive closed](windows/x64/recycle-and-reveal/09-recycled-archive-closed.png) · [Explorer](windows/x64/recycle-and-reveal/11-file-explorer-observed.png) | [Report](windows/x64/recycle-and-reveal/replay.json) |
+| Windows 11 ARM64 | [Recycle menu](windows/arm64/recycle-and-reveal/08-native-recycle-menu.png) · [Archive closed](windows/arm64/recycle-and-reveal/09-recycled-archive-closed.png) · [Explorer](windows/arm64/recycle-and-reveal/11-file-explorer-observed.png) | [Report](windows/arm64/recycle-and-reveal/replay.json) |
+
+The Windows frames use 96 DPI. The ArcForge workspace is 902 × 661 px and
+Explorer is 786 × 593 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47950540139)
+· [Scenario](https://github.com/stokaro/arcforge/blob/00d92611d545c3b7b8c92963bda2ba26da6021b0/scripts/check_windows_general_settings.ps1)
