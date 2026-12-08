@@ -110,17 +110,37 @@ documented forms of the direct API call preserved the selection in the open
 window. The source and restored ZIP remained byte-identical.
 
 The comparison shows that the native shell can omit selection on first
-open, even when its call succeeds. The test verifies ArcForge's result in the
-reopened x64 Explorer session. The first-open and recently restored variants
-remain open, and the isolated ARM64 evidence covers the correct folder and
-Recycle Bin. An earlier ARM64 attempt to use the default desktop could not
-establish foreground focus at startup.
+open, even when its call succeeds. This test verifies ArcForge's result in the
+reopened x64 Explorer session. The isolated ARM64 evidence covers the correct
+folder and Recycle Bin. An earlier ARM64 attempt to use the default desktop
+could not establish foreground focus at startup.
 
 [First Explorer opening](windows/x64/default-explorer/11-file-explorer-native_full_path_cold.png)
 · [ArcForge Reveal in reopened Explorer](windows/x64/default-explorer/11-file-explorer-app.png)
 · [Report](windows/x64/default-explorer/replay.json)
 · [Run](https://github.com/stokaro/arcforge/actions/runs/47954001510)
 · [Default ARM64 attempt](https://github.com/stokaro/arcforge/actions/runs/47953584516/job/147097711240)
+
+### First-open Explorer selection with the fix
+
+Two fresh Windows Server 2025 x64 jobs used the ordinary desktop in Light at
+96 DPI. Both built the native-capture debug binary from clean checkout
+`2f4a141b10a2a534bb8e32e4a6c88ce9a65689d5`. The Explorer frames retain the
+native window chrome at 786 × 593 px. ArcForge was the first action to open
+that folder. UI Automation verified the selected item before either direct
+shell control ran. The ZIPs matched their original bytes after the replay.
+
+| Fixture | First ArcForge Reveal | Result |
+| --- | --- | --- |
+| `Refreshed.zip`, never moved | [Explorer](windows/x64/first-explorer/stable/01-explorer-selection.png) | [Build and report](windows/x64/first-explorer/stable/replay.json) |
+| `Renamed Archive.zip`, restored from the Recycle Bin | [Explorer](windows/x64/first-explorer/restored/01-explorer-selection.png) | [Build and report](windows/x64/first-explorer/restored/replay.json) |
+
+The [baseline on packaged `2c57d9c6`](https://github.com/stokaro/arcforge/actions/runs/47954835528)
+opened the right folder with both rows unselected in both cases. The
+[passing build and raw replays](https://github.com/stokaro/arcforge/actions/runs/47956949952)
+use the same [native observer](https://github.com/stokaro/arcforge/blob/2f4a141b10a2a534bb8e32e4a6c88ce9a65689d5/scripts/check_windows_general_settings.ps1)
+and a fresh two-file ZIP fixture per job. The changed selection path is
+specific to Windows. GNOME and Plasma evidence follows below.
 
 ## GNOME and Plasma Trash and Reveal
 

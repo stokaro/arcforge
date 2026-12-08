@@ -166,8 +166,10 @@ The [first-open Windows replay](https://github.com/stokaro/arcforge/actions/runs
 reproduced the missing Explorer selection on x64 with a sibling archive that
 had never moved and with an archive restored from the Recycle Bin. The
 [ready-view comparison](https://github.com/stokaro/arcforge/actions/runs/47955646981)
-selected both files through the registered Explorer view. The #473 delivery
-gap stays open pending a replay of the application fix and native ARM64 evidence.
+selected both files through the registered Explorer view. The
+[x64 application fix](../../../../screenshots/archive-file-relocation/README.md#first-open-explorer-selection-with-the-fix)
+passed the same first-open and restored-file cases. #473 retains the native
+ARM64 replay on the ordinary Explorer desktop.
 Physical Retina pane motion remains assigned to #478. The desktop input checks
 verify row gestures on macOS and Windows. [Native pointer replays](../../../../screenshots/archive-context-menu/README.md#macos-right-click-and-drag-replay)
 
