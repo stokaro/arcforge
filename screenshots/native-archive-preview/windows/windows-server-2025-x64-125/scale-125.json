@@ -1,0 +1,18 @@
+﻿{
+    "status":  "applied",
+    "targetPercent":  125,
+    "targetDpi":  120,
+    "beforeDpi":  96,
+    "afterDpi":  120,
+    "method":  "display configuration",
+    "range":  [
+                  0,
+                  0,
+                  1
+              ],
+    "offered":  [
+                    100,
+                    125
+                ],
+    "selectStatus":  0
+}

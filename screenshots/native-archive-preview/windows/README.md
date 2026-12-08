@@ -1,23 +1,26 @@
 # Archive preview in the File Explorer preview pane
 
-ArcForge's preview handler (#97) shows an archive's folder hierarchy in File Explorer's preview pane. Explorer's preview host lends the selected file as a stream. The scenes show both ways the core reads such a stream (#646, #647): a ZIP read in place, and RAR, 7z, TAR and .tar.gz read from a private copy of at most 256 MiB. A TAR one byte over that limit is refused. The other scenes cover the remaining message states, keyboard use, hidden items, resizing, quick selection, dark mode and high contrast.
+ArcForge's preview handler (#97) shows an archive's folder hierarchy in File Explorer's preview pane. Explorer's preview host lends the selected file as a stream. The scenes show both ways the core reads such a stream (#646, #647): a ZIP read in place, and RAR, 7z, TAR and .tar.gz read from a private copy of at most 256 MiB. A TAR one byte over that limit is refused. The other scenes cover the remaining message states, keyboard use, hidden items, resizing, quick selection, dark mode and high contrast. Every scene was captured twice on each system: at 100% display scale (96 DPI) and at 125% (120 DPI).
 
 ## Run and source
 
-- Run: [48054246119](https://github.com/stokaro/arcforge/actions/runs/48054246119), jobs `Explorer preview x86_64-pc-windows-msvc` and `Explorer preview aarch64-pc-windows-msvc`, both successful.
-- Source: branch commit `a2437689`. The run's commit `7b506854` adds only `.github/workflows/preview-handler-probe.yml` on top of it. That workflow is not part of the branch: it runs the same script that the native CI job will run. The later branch commits change documentation only.
+- Run: [48071792755](https://github.com/stokaro/arcforge/actions/runs/48071792755), jobs `Explorer preview x86_64-pc-windows-msvc` and `Explorer preview aarch64-pc-windows-msvc`.
+- Source: branch commit `42ef2894`. The run's commit `d216c62e` adds only `.github/workflows/preview-handler-probe.yml` and `scripts/probe_preview_handler_scale.ps1` on top of it. Neither is part of the branch: the workflow runs the same check script as the native CI job, once at 100% and once at 125%, and the scale script changes the display scale between the two runs and restores it afterward.
 - Toolchain: Rust 1.100.1, the pinned `Cargo.lock`.
-- Each job first ran `cargo test --locked --target <target> -p arcforge-preview-windows`, 45 tests passed, including the registry tests. It then built `cargo build --locked --release --target <target> -p arcforge-preview-windows` and ran [`scripts/check_windows_preview_handler.ps1`](../../../scripts/check_windows_preview_handler.ps1) against the DLL.
+- Each job first ran `cargo test --locked --target <target> -p arcforge-preview-windows`: 45 tests passed, including the registry tests. It then built `cargo build --locked --release --target <target> -p arcforge-preview-windows` and ran [`scripts/check_windows_preview_handler.ps1`](../../../scripts/check_windows_preview_handler.ps1) against the DLL at both scales.
 
 | | x64 | ARM64 |
 | --- | --- | --- |
 | System | Windows Server 2025 Datacenter 24H2, build 26100.33828 | Windows 11 Enterprise 25H2, build 26200.9974. The registry's `ProductName` reads "Windows 10 Enterprise", as on every Windows 11 |
 | Runner image | `win25-vs2026 20261129.326.1` | `win11-vs2026-arm64 20261127.230.1` |
-| `arcforge_preview.dll` | 12,539,392 bytes, SHA-256 `43bd63cdd9affd51f0e481bf93ec0b76b19595dd935b1dc3db67e96daff5c054` | 10,917,888 bytes, SHA-256 `0f60bff6253b6bbfef077d92feee58cb63ca24a75be971506d66cb647878fcac` |
+| `arcforge_preview.dll` | 12,562,432 bytes, SHA-256 `e1af9deb5682caff7bf70e5711a45acae2c156d4295bf275927d1eba1702d4ca` | 10,937,344 bytes, SHA-256 `f9a18da2c824e1a240fd0d1ef03e040e5d43463942721aeb788328d1476eacc0` |
 | Time zone | UTC | Pacific (UTC−8) |
-| Report | [preview-handler.json](windows-server-2025-x64/preview-handler.json) | [preview-handler.json](windows-11-arm64/preview-handler.json) |
+| Report at 100% | [preview-handler.json](windows-server-2025-x64/preview-handler.json) | [preview-handler.json](windows-11-arm64/preview-handler.json) |
+| Report at 125% | [preview-handler.json](windows-server-2025-x64-125/preview-handler.json), [scale-125.json](windows-server-2025-x64-125/scale-125.json) | [preview-handler.json](windows-11-arm64-125/preview-handler.json), [scale-125.json](windows-11-arm64-125/scale-125.json) |
 
-On both systems the display is 1024 × 768 at 96 DPI (100%), with a work area of 1024 × 720. The script places the Explorer window at 16, 16 with 992 × 688 pixels, and the DWM frame is 978 × 681. The preview window is 299 × 520 at screen position 701, 152, and it is per-monitor DPI aware (v2). Apps use the light theme except in scenes 21 and 22. Explorer shows the folder in Details view, and the preview pane is turned on with Alt+P.
+On both systems the display is 1024 × 768. At 100% the work area is 1024 × 720; the script places the Explorer window at 16, 16 with 992 × 688 pixels, the DWM frame is 978 × 681, and the preview window is 274 × 520 at screen position 726, 152. At 125% the work area is 1024 × 708, the window is 992 × 676, and the preview window is 342 × 466 at 657, 186. The preview window is per-monitor DPI aware (v2) and reports 96 and 120 DPI. Apps use the light theme except in scenes 21 and 22. Explorer shows the folder in Details view with file name extensions on. The preview pane is on from the start: the script writes Explorer's `DetailsContainer` setting before the window opens, with the value Explorer saves when the pane is shown, and puts the old value back at the end. Alt+P, and then a new window, remain as fallbacks; no run below needed them. Explorer opens the pane from the setting at 274 px at 100%. In earlier runs, where Alt+P opened it, it was 299 px.
+
+The 125% scale was set through the display configuration's scale step, which is what Settings > Display changes: the display offered 100% and 125%, and a new per-monitor-aware window got 120 DPI before the second run started (`scale-125.json`). The scale was set back to 100% after it. Explorer's own process was already running when the scale changed.
 
 ## Fixtures
 
@@ -40,7 +43,7 @@ Every scene has two PNGs from one capture:
 - `NN-scene.png` is the Explorer window with its DWM chrome: title bar, command bar, navigation pane, the items view and the preview pane. The script captures it with `PrintWindow` and `PW_RENDERFULLCONTENT`, cut to the DWM frame bounds. It is not a screen grab: on the ARM64 runner a topmost `Shell_OOBEProxy` window covers the screen, and the x64 run uses the same method.
 - `NN-scene-pane.png` is the preview window's client area, cut from the same image. It contains no system chrome.
 
-The PNGs are the run's artifact files, unchanged. The JSON reports were written with CRLF line endings, and the repository's attributes store them with LF.
+The folders without a suffix hold the 100% run and those ending in `-125` the 125% run. The PNGs are the run's artifact files, unchanged. The JSON reports were written with CRLF line endings, and the repository's attributes store them with LF.
 
 ## Readiness
 
@@ -51,40 +54,83 @@ The script selects each file through Explorer's Shell view: `SelectItem` with se
 - it shows an outline with rows, or a message other than "Reading the archive…";
 - the scene's own condition, an outline or a message.
 
-After that it waits another 400 ms and captures. Every scene below settled this way on both systems. The rows, summary and message text it read matched between the two systems for every scene.
+After that it waits another 400 ms and captures. Each scene records the names of Explorer's selected items, and the check fails unless the selection is exactly the scene's file; with file name extensions on, every window capture shows the selected file by its full name, such as `Field Notes.rar`. Every scene below settled this way on both systems at both scales. The rows, summary and message text it read matched between the two systems for every scene.
 
-## Scenes
+## Scenes at 100%
 
 | | Scene | x64 | ARM64 | Shown |
 | --- | --- | --- | --- | --- |
 | 01 | First selection after Alt+P | [window](windows-server-2025-x64/01-first-selection.png) · [pane](windows-server-2025-x64/01-first-selection-pane.png) | [window](windows-11-arm64/01-first-selection.png) · [pane](windows-11-arm64/01-first-selection-pane.png) | `Vacation Photos.zip` outline |
-| 02 | ZIP read in place | [window](windows-server-2025-x64/02-zip-read-in-place.png) · [pane](windows-server-2025-x64/02-zip-read-in-place-pane.png) | [window](windows-11-arm64/02-zip-read-in-place.png) · [pane](windows-11-arm64/02-zip-read-in-place-pane.png) | empty, Trip Photos, Readme.txt; "7 items, 26 bytes, 4 hidden" |
-| 03 | TAR through the copy | [window](windows-server-2025-x64/03-tar-copy.png) · [pane](windows-server-2025-x64/03-tar-copy-pane.png) | [window](windows-11-arm64/03-tar-copy.png) · [pane](windows-11-arm64/03-tar-copy-pane.png) | Same folders; "6 items, 16 bytes, 2 hidden" |
-| 04 | .tar.gz through the copy | [window](windows-server-2025-x64/04-tar-gz-copy.png) · [pane](windows-server-2025-x64/04-tar-gz-copy-pane.png) | [window](windows-11-arm64/04-tar-gz-copy.png) · [pane](windows-11-arm64/04-tar-gz-copy-pane.png) | "6 items, at least 16 bytes, 2 hidden", cut short (see Design review) |
-| 05 | 7z through the copy | [window](windows-server-2025-x64/05-7z-copy.png) · [pane](windows-server-2025-x64/05-7z-copy-pane.png) | [window](windows-11-arm64/05-7z-copy.png) · [pane](windows-11-arm64/05-7z-copy-pane.png) | Docs, Empty, Blank.txt, README.txt; "5 items, at least 60 bytes" |
-| 06 | RAR through the copy | [window](windows-server-2025-x64/06-rar-copy.png) · [pane](windows-server-2025-x64/06-rar-copy-pane.png) | [window](windows-11-arm64/06-rar-copy.png) · [pane](windows-11-arm64/06-rar-copy-pane.png) | Field Notes; "7 items, 2.24 KB" |
-| 07 | TAR over the 256 MiB copy limit | [window](windows-server-2025-x64/07-tar-over-copy-limit.png) · [pane](windows-server-2025-x64/07-tar-over-copy-limit-pane.png) | [window](windows-11-arm64/07-tar-over-copy-limit.png) · [pane](windows-11-arm64/07-tar-over-copy-limit-pane.png) | "This archive is too large to preview.", with 268,435,457 and 268,435,456 bytes |
-| 08 | RAR with encrypted headers | [window](windows-server-2025-x64/08-rar-password.png) · [pane](windows-server-2025-x64/08-rar-password-pane.png) | [window](windows-11-arm64/08-rar-password.png) · [pane](windows-11-arm64/08-rar-password-pane.png) | "This archive is protected by a password." |
-| 09 | ZIP with an encrypted entry | [window](windows-server-2025-x64/09-zip-encrypted-entry.png) · [pane](windows-server-2025-x64/09-zip-encrypted-entry-pane.png) | [window](windows-11-arm64/09-zip-encrypted-entry.png) · [pane](windows-11-arm64/09-zip-encrypted-entry-pane.png) | "2 items, 27 bytes, 1 encrypted" |
-| 10 | Empty ZIP | [window](windows-server-2025-x64/10-empty.png) · [pane](windows-server-2025-x64/10-empty-pane.png) | [window](windows-11-arm64/10-empty.png) · [pane](windows-11-arm64/10-empty-pane.png) | "This archive is empty." |
-| 11 | Damaged ZIP | [window](windows-server-2025-x64/11-damaged.png) · [pane](windows-server-2025-x64/11-damaged-pane.png) | [window](windows-11-arm64/11-damaged.png) · [pane](windows-11-arm64/11-damaged-pane.png) | "This archive is damaged and can't be read." |
-| 12 | Not an archive | [window](windows-server-2025-x64/12-not-an-archive.png) · [pane](windows-server-2025-x64/12-not-an-archive-pane.png) | [window](windows-11-arm64/12-not-an-archive.png) · [pane](windows-11-arm64/12-not-an-archive-pane.png) | "ArcForge can't preview this file." |
-| 13 | Over the entry limit | [window](windows-server-2025-x64/13-too-many-entries.png) · [pane](windows-server-2025-x64/13-too-many-entries-pane.png) | [window](windows-11-arm64/13-too-many-entries.png) · [pane](windows-11-arm64/13-too-many-entries-pane.png) | "This archive is too large to preview." |
+| 02 | ZIP read in place | [window](windows-server-2025-x64/02-zip-read-in-place.png) · [pane](windows-server-2025-x64/02-zip-read-in-place-pane.png) | [window](windows-11-arm64/02-zip-read-in-place.png) · [pane](windows-11-arm64/02-zip-read-in-place-pane.png) | empty, Trip Photos, Readme.txt; "7 items, 26 bytes, 4 hidden", the check box under it |
+| 03 | TAR through the copy | [window](windows-server-2025-x64/03-tar-copy.png) · [pane](windows-server-2025-x64/03-tar-copy-pane.png) | [window](windows-11-arm64/03-tar-copy.png) · [pane](windows-11-arm64/03-tar-copy-pane.png) | Same folders; "6 items, 16 bytes, 2 hidden", the check box under it |
+| 04 | .tar.gz through the copy | [window](windows-server-2025-x64/04-tar-gz-copy.png) · [pane](windows-server-2025-x64/04-tar-gz-copy-pane.png) | [window](windows-11-arm64/04-tar-gz-copy.png) · [pane](windows-11-arm64/04-tar-gz-copy-pane.png) | "6 items, at least 16 bytes, 2 hidden" on its own line, the check box under it |
+| 05 | 7z through the copy | [window](windows-server-2025-x64/05-7z-copy.png) · [pane](windows-server-2025-x64/05-7z-copy-pane.png) | [window](windows-11-arm64/05-7z-copy.png) · [pane](windows-11-arm64/05-7z-copy-pane.png) | Docs, Empty, Blank.txt, README.txt; "5 items, at least 60 bytes", the check box under it |
+| 06 | RAR through the copy | [window](windows-server-2025-x64/06-rar-copy.png) · [pane](windows-server-2025-x64/06-rar-copy-pane.png) | [window](windows-11-arm64/06-rar-copy.png) · [pane](windows-11-arm64/06-rar-copy-pane.png) | Field Notes; "7 items, 2.24 KB" and the check box on one line |
+| 07 | TAR over the 256 MiB copy limit | [window](windows-server-2025-x64/07-tar-over-copy-limit.png) · [pane](windows-server-2025-x64/07-tar-over-copy-limit-pane.png) | [window](windows-11-arm64/07-tar-over-copy-limit.png) · [pane](windows-11-arm64/07-tar-over-copy-limit-pane.png) | "This archive is too large to preview"; "Explorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes). Open it in ArcForge to browse it." |
+| 08 | RAR with encrypted headers | [window](windows-server-2025-x64/08-rar-password.png) · [pane](windows-server-2025-x64/08-rar-password-pane.png) | [window](windows-11-arm64/08-rar-password.png) · [pane](windows-11-arm64/08-rar-password-pane.png) | "This archive is protected by a password"; how to enter one in ArcForge |
+| 09 | ZIP with an encrypted entry | [window](windows-server-2025-x64/09-zip-encrypted-entry.png) · [pane](windows-server-2025-x64/09-zip-encrypted-entry-pane.png) | [window](windows-11-arm64/09-zip-encrypted-entry.png) · [pane](windows-11-arm64/09-zip-encrypted-entry-pane.png) | "2 items, 27 bytes, 1 encrypted", the check box under it |
+| 10 | Empty ZIP | [window](windows-server-2025-x64/10-empty.png) · [pane](windows-server-2025-x64/10-empty-pane.png) | [window](windows-11-arm64/10-empty.png) · [pane](windows-11-arm64/10-empty-pane.png) | "This archive is empty"; "0 items, 0 bytes" |
+| 11 | Damaged ZIP | [window](windows-server-2025-x64/11-damaged.png) · [pane](windows-server-2025-x64/11-damaged-pane.png) | [window](windows-11-arm64/11-damaged.png) · [pane](windows-11-arm64/11-damaged-pane.png) | "This archive is damaged and can't be read"; "Invalid archive: invalid Zip archive: No CDFH found." |
+| 12 | Not an archive | [window](windows-server-2025-x64/12-not-an-archive.png) · [pane](windows-server-2025-x64/12-not-an-archive-pane.png) | [window](windows-11-arm64/12-not-an-archive.png) · [pane](windows-11-arm64/12-not-an-archive-pane.png) | "ArcForge can't preview this file"; "Unsupported archive operation: no registered provider recognized this archive." |
+| 13 | Over the entry limit | [window](windows-server-2025-x64/13-too-many-entries.png) · [pane](windows-server-2025-x64/13-too-many-entries-pane.png) | [window](windows-11-arm64/13-too-many-entries.png) · [pane](windows-11-arm64/13-too-many-entries-pane.png) | "This archive is too large to preview"; "It has more entries or data than a preview reads. Open it in ArcForge to browse it." |
 | 14 | 50,010 entries | [window](windows-server-2025-x64/14-many-entries.png) · [pane](windows-server-2025-x64/14-many-entries-pane.png) | [window](windows-11-arm64/14-many-entries.png) · [pane](windows-11-arm64/14-many-entries-pane.png) | Folder 00 to Folder 09; "50,010 items, 0 bytes" |
 | 15 | Before the keyboard steps | [window](windows-server-2025-x64/15-keyboard-start.png) · [pane](windows-server-2025-x64/15-keyboard-start-pane.png) | [window](windows-11-arm64/15-keyboard-start.png) · [pane](windows-11-arm64/15-keyboard-start-pane.png) | The ZIP outline |
 | 16 | After Home, Down, Right | [window](windows-server-2025-x64/16-keyboard-expanded.png) · [pane](windows-server-2025-x64/16-keyboard-expanded-pane.png) | [window](windows-11-arm64/16-keyboard-expanded.png) · [pane](windows-11-arm64/16-keyboard-expanded-pane.png) | Trip Photos expanded and focused |
 | 17 | Show hidden items | [window](windows-server-2025-x64/17-hidden-items-shown.png) · [pane](windows-server-2025-x64/17-hidden-items-shown-pane.png) | [window](windows-11-arm64/17-hidden-items-shown.png) · [pane](windows-11-arm64/17-hidden-items-shown-pane.png) | .private and \_\_MACOSX shown; "11 items, 43 bytes" |
-| 18 | Window at 900 × 560 | [window](windows-server-2025-x64/18-resized-900x560.png) · [pane](windows-server-2025-x64/18-resized-900x560-pane.png) | [window](windows-11-arm64/18-resized-900x560.png) · [pane](windows-11-arm64/18-resized-900x560-pane.png) | Pane 299 × 392 |
-| 19 | Window back at 992 × 688 | [window](windows-server-2025-x64/19-resized-992x688.png) · [pane](windows-server-2025-x64/19-resized-992x688-pane.png) | [window](windows-11-arm64/19-resized-992x688.png) · [pane](windows-11-arm64/19-resized-992x688-pane.png) | Pane 299 × 520 |
+| 18 | Window at 900 × 560 | [window](windows-server-2025-x64/18-resized-900x560.png) · [pane](windows-server-2025-x64/18-resized-900x560-pane.png) | [window](windows-11-arm64/18-resized-900x560.png) · [pane](windows-11-arm64/18-resized-900x560-pane.png) | Pane 274 × 392 |
+| 19 | Window back at 992 × 688 | [window](windows-server-2025-x64/19-resized-992x688.png) · [pane](windows-server-2025-x64/19-resized-992x688-pane.png) | [window](windows-11-arm64/19-resized-992x688.png) · [pane](windows-11-arm64/19-resized-992x688-pane.png) | Pane 274 × 520 |
 | 20 | After 37 quick selections | [window](windows-server-2025-x64/20-after-quick-selection.png) · [pane](windows-server-2025-x64/20-after-quick-selection-pane.png) | [window](windows-11-arm64/20-after-quick-selection.png) · [pane](windows-11-arm64/20-after-quick-selection-pane.png) | The RAR selected last, its outline shown |
 | 21 | Dark mode for apps | [window](windows-server-2025-x64/21-dark.png) · [pane](windows-server-2025-x64/21-dark-pane.png) | [window](windows-11-arm64/21-dark.png) · [pane](windows-11-arm64/21-dark-pane.png) | Dark list colors |
 | 22 | High contrast | [window](windows-server-2025-x64/22-high-contrast.png) · [pane](windows-server-2025-x64/22-high-contrast-pane.png) | [window](windows-11-arm64/22-high-contrast.png) · [pane](windows-11-arm64/22-high-contrast-pane.png) | System contrast colors |
 
-Scene 18's window capture is 886 × 553 and scene 19's is 992 × 688. The DWM frame bounds after a resize are what the script cut to.
+
+Scene 18's window capture is 886 × 553 and scene 19's is 978 × 681: the DWM frame bounds after each resize, which the script cut to.
+
+## Scenes at 125%
+
+The same scenes at 120 DPI. The DWM frame is 976 × 668. Scene 18's window capture is 884 × 552, and scene 19 restores the window to 992 × 676, the size the script chose for the smaller work area.
+
+| | Scene | x64 | ARM64 | Shown |
+| --- | --- | --- | --- | --- |
+| 01 | First selection after Alt+P | [window](windows-server-2025-x64-125/01-first-selection.png) · [pane](windows-server-2025-x64-125/01-first-selection-pane.png) | [window](windows-11-arm64-125/01-first-selection.png) · [pane](windows-11-arm64-125/01-first-selection-pane.png) | `Vacation Photos.zip` outline |
+| 02 | ZIP read in place | [window](windows-server-2025-x64-125/02-zip-read-in-place.png) · [pane](windows-server-2025-x64-125/02-zip-read-in-place-pane.png) | [window](windows-11-arm64-125/02-zip-read-in-place.png) · [pane](windows-11-arm64-125/02-zip-read-in-place-pane.png) | empty, Trip Photos, Readme.txt; "7 items, 26 bytes, 4 hidden", the check box under it |
+| 03 | TAR through the copy | [window](windows-server-2025-x64-125/03-tar-copy.png) · [pane](windows-server-2025-x64-125/03-tar-copy-pane.png) | [window](windows-11-arm64-125/03-tar-copy.png) · [pane](windows-11-arm64-125/03-tar-copy-pane.png) | Same folders; "6 items, 16 bytes, 2 hidden", the check box under it |
+| 04 | .tar.gz through the copy | [window](windows-server-2025-x64-125/04-tar-gz-copy.png) · [pane](windows-server-2025-x64-125/04-tar-gz-copy-pane.png) | [window](windows-11-arm64-125/04-tar-gz-copy.png) · [pane](windows-11-arm64-125/04-tar-gz-copy-pane.png) | "6 items, at least 16 bytes, 2 hidden" on its own line, the check box under it |
+| 05 | 7z through the copy | [window](windows-server-2025-x64-125/05-7z-copy.png) · [pane](windows-server-2025-x64-125/05-7z-copy-pane.png) | [window](windows-11-arm64-125/05-7z-copy.png) · [pane](windows-11-arm64-125/05-7z-copy-pane.png) | Docs, Empty, Blank.txt, README.txt; "5 items, at least 60 bytes", the check box under it |
+| 06 | RAR through the copy | [window](windows-server-2025-x64-125/06-rar-copy.png) · [pane](windows-server-2025-x64-125/06-rar-copy-pane.png) | [window](windows-11-arm64-125/06-rar-copy.png) · [pane](windows-11-arm64-125/06-rar-copy-pane.png) | Field Notes; "7 items, 2.24 KB" and the check box on one line |
+| 07 | TAR over the 256 MiB copy limit | [window](windows-server-2025-x64-125/07-tar-over-copy-limit.png) · [pane](windows-server-2025-x64-125/07-tar-over-copy-limit-pane.png) | [window](windows-11-arm64-125/07-tar-over-copy-limit.png) · [pane](windows-11-arm64-125/07-tar-over-copy-limit-pane.png) | "This archive is too large to preview"; "Explorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes). Open it in ArcForge to browse it." |
+| 08 | RAR with encrypted headers | [window](windows-server-2025-x64-125/08-rar-password.png) · [pane](windows-server-2025-x64-125/08-rar-password-pane.png) | [window](windows-11-arm64-125/08-rar-password.png) · [pane](windows-11-arm64-125/08-rar-password-pane.png) | "This archive is protected by a password"; how to enter one in ArcForge |
+| 09 | ZIP with an encrypted entry | [window](windows-server-2025-x64-125/09-zip-encrypted-entry.png) · [pane](windows-server-2025-x64-125/09-zip-encrypted-entry-pane.png) | [window](windows-11-arm64-125/09-zip-encrypted-entry.png) · [pane](windows-11-arm64-125/09-zip-encrypted-entry-pane.png) | "2 items, 27 bytes, 1 encrypted", the check box under it |
+| 10 | Empty ZIP | [window](windows-server-2025-x64-125/10-empty.png) · [pane](windows-server-2025-x64-125/10-empty-pane.png) | [window](windows-11-arm64-125/10-empty.png) · [pane](windows-11-arm64-125/10-empty-pane.png) | "This archive is empty"; "0 items, 0 bytes" |
+| 11 | Damaged ZIP | [window](windows-server-2025-x64-125/11-damaged.png) · [pane](windows-server-2025-x64-125/11-damaged-pane.png) | [window](windows-11-arm64-125/11-damaged.png) · [pane](windows-11-arm64-125/11-damaged-pane.png) | "This archive is damaged and can't be read"; "Invalid archive: invalid Zip archive: No CDFH found." |
+| 12 | Not an archive | [window](windows-server-2025-x64-125/12-not-an-archive.png) · [pane](windows-server-2025-x64-125/12-not-an-archive-pane.png) | [window](windows-11-arm64-125/12-not-an-archive.png) · [pane](windows-11-arm64-125/12-not-an-archive-pane.png) | "ArcForge can't preview this file"; "Unsupported archive operation: no registered provider recognized this archive." |
+| 13 | Over the entry limit | [window](windows-server-2025-x64-125/13-too-many-entries.png) · [pane](windows-server-2025-x64-125/13-too-many-entries-pane.png) | [window](windows-11-arm64-125/13-too-many-entries.png) · [pane](windows-11-arm64-125/13-too-many-entries-pane.png) | "This archive is too large to preview"; "It has more entries or data than a preview reads. Open it in ArcForge to browse it." |
+| 14 | 50,010 entries | [window](windows-server-2025-x64-125/14-many-entries.png) · [pane](windows-server-2025-x64-125/14-many-entries-pane.png) | [window](windows-11-arm64-125/14-many-entries.png) · [pane](windows-11-arm64-125/14-many-entries-pane.png) | Folder 00 to Folder 09; "50,010 items, 0 bytes" |
+| 15 | Before the keyboard steps | [window](windows-server-2025-x64-125/15-keyboard-start.png) · [pane](windows-server-2025-x64-125/15-keyboard-start-pane.png) | [window](windows-11-arm64-125/15-keyboard-start.png) · [pane](windows-11-arm64-125/15-keyboard-start-pane.png) | The ZIP outline |
+| 16 | After Home, Down, Right | [window](windows-server-2025-x64-125/16-keyboard-expanded.png) · [pane](windows-server-2025-x64-125/16-keyboard-expanded-pane.png) | [window](windows-11-arm64-125/16-keyboard-expanded.png) · [pane](windows-11-arm64-125/16-keyboard-expanded-pane.png) | Trip Photos expanded and focused |
+| 17 | Show hidden items | [window](windows-server-2025-x64-125/17-hidden-items-shown.png) · [pane](windows-server-2025-x64-125/17-hidden-items-shown-pane.png) | [window](windows-11-arm64-125/17-hidden-items-shown.png) · [pane](windows-11-arm64-125/17-hidden-items-shown-pane.png) | .private and \_\_MACOSX shown; "11 items, 43 bytes" |
+| 18 | Window at 900 × 560 | [window](windows-server-2025-x64-125/18-resized-900x560.png) · [pane](windows-server-2025-x64-125/18-resized-900x560-pane.png) | [window](windows-11-arm64-125/18-resized-900x560.png) · [pane](windows-11-arm64-125/18-resized-900x560-pane.png) | Pane 342 × 350 |
+| 19 | Window back at 992 × 676 | [window](windows-server-2025-x64-125/19-resized-992x676.png) · [pane](windows-server-2025-x64-125/19-resized-992x676-pane.png) | [window](windows-11-arm64-125/19-resized-992x676.png) · [pane](windows-11-arm64-125/19-resized-992x676-pane.png) | Pane 342 × 466 |
+| 20 | After 37 quick selections | [window](windows-server-2025-x64-125/20-after-quick-selection.png) · [pane](windows-server-2025-x64-125/20-after-quick-selection-pane.png) | [window](windows-11-arm64-125/20-after-quick-selection.png) · [pane](windows-11-arm64-125/20-after-quick-selection-pane.png) | The RAR selected last, its outline shown |
+| 21 | Dark mode for apps | [window](windows-server-2025-x64-125/21-dark.png) · [pane](windows-server-2025-x64-125/21-dark-pane.png) | [window](windows-11-arm64-125/21-dark.png) · [pane](windows-11-arm64-125/21-dark-pane.png) | Dark list colors |
+| 22 | High contrast | [window](windows-server-2025-x64-125/22-high-contrast.png) · [pane](windows-server-2025-x64-125/22-high-contrast-pane.png) | [window](windows-11-arm64-125/22-high-contrast.png) · [pane](windows-11-arm64-125/22-high-contrast-pane.png) | System contrast colors |
+
+
+## Measurements
+
+| | 100% | 125% |
+| --- | --- | --- |
+| Row pitch, Explorer's details view | 28 px | 37 px |
+| Row pitch, preview | 28 px | 37 px |
+| Message font (Segoe UI) | `lfHeight` −12, text height 15 px | `lfHeight` −15, text height 20 px |
+| Columns in the default pane | Name 113, Date modified 123, Size 38: 274 px in a 274 px list | Name 134, Date modified 158, Size 50: 342 px in a 342 px list |
+| Summary and check box | one line when both fit; otherwise the check box under the summary | the same |
+
+Both pitches come from UI Automation: the distance between the first two rows of Explorer's `UIItemsView` and of the preview's list (`rowPitch` in each report). The check fails when they differ. Explorer's row is not 28 px scaled: at 125% it is 37 px, not 35. Both measured heights equal the message font's height plus 6 and 7 px, each scaled and rounded, which is the rule the handler uses. Other scales were not measured: the 1024 × 768 runner display offers only 100% and 125%.
 
 ## Other checks in the reports
 
-Both reports record the following:
+Both reports at each scale record the following:
 
 - `prevhost.exe` ran at low integrity in the native architecture and loaded the DLL from the registered path.
 - The handler also works in process: `Vacation Photos.zip` and `Solid.7z` were read through `IInitializeWithStream`.
@@ -96,18 +142,19 @@ Both reports record the following:
 - The `LocalLow\ArcForge\preview-sessions` folder was empty while the copies ran and at the end, and the user's temporary sessions did not change.
 - No crash events.
 - `regsvr32` register, register again, unregister and unregister again all exited 0, and no ArcForge registry value remained.
+- In every scene with an outline, the columns fit the list (`columnsFit`), and the summary does not overlap the check box (`summaryClearOfCheckBox`).
 
 Explorer's lookup records `.zip` under the ProgID `CompressedFolder` and `.7z`, `.rar`, `.tar` and `.gz` under `ArchiveFolder`, neither with a preview handler. The per-user `SystemFileAssociations` key is the one Explorer used.
 
 ## Design review
 
-- **Typography:** Segoe UI at 9 pt, the system message font, the same face and size as Explorer's items view. Text is crisp at 96 DPI.
+- **Typography:** Segoe UI at 9 pt, the system message font, the same face and size as Explorer's items view, at both scales. Text is crisp at 96 and 120 DPI.
 - **Header:** Explorer's ItemsView header style, with the sort arrow above the Name label as in Explorer.
-- **Icons:** the Shell's own small icons for folders and files, the same artwork as the items view.
-- **Rows:** 19 px apart, against 28 px in Explorer's details view beside the pane (both measured through UI Automation and recorded in `rowPitch`). This is an open gap; the [handler's README](../../../crates/preview-windows/README.md#limitations) explains why it stays and what closing it needs. An attempt with taller glyph images ([run 48052481082](https://github.com/stokaro/arcforge/actions/runs/48052481082)) matched the pitch, but it drew parts of neighboring system icons and was not kept.
-- **Proportions:** in the 299 px pane, Name (120 px) and Date modified (135 px) fill the width. The right-aligned Size column starts at 255 px, so only the first pixel of "1 KB" shows at the right edge: the colored dot on file rows in the pane captures. The list scrolls horizontally. This is an open gap.
-- **Status line:** the summary is on the left and the check box on the right. With the .tar.gz the summary "6 items, at least 16 bytes, 2 hidden" is cut to "6 items, at least 16 bytes, 2 …" beside the check box (scene 04). This is an open gap.
-- **Messages:** centered, wrapped in the system font, with the diagnostic as a sentence below the title (scenes 07, 08, 11 to 13).
+- **Icons:** the Shell's own small icons for folders and files, the same artwork and size as in Explorer's list beside the pane: the folder art is 16 × 13 px at 100% and 18 × 14 px at 125% in both. Each icon is centered in its row, with no part of a neighboring icon.
+- **Rows:** as tall as Explorer's details view beside the pane, 28 px at 100% and 37 px at 125%, measured through UI Automation on both systems. The expand glyphs are centered in the same row height.
+- **Proportions:** in the 274 px pane, Name, Date modified and Size all show: Size and Date modified are as wide as their text and header, and Name takes the rest, 113 px (134 px of 342 at 125%). Below Name's minimum of 96 px (120 px at 125%) the list would scroll sideways; the default pane does not reach it. When a column is sized by the user the fit stops following the pane.
+- **Status line:** the summary on the left and the check box on the right when both fit, as "7 items, 2.24 KB" (scene 06) and "50,010 items, 0 bytes" (scene 14). A longer summary, such as "7 items, 26 bytes, 4 hidden" (scene 02) or "6 items, at least 16 bytes, 2 hidden" (scene 04), keeps its full text on its own line with the check box under it. Nothing is cut.
+- **Messages:** a semibold title and a plain body in the secondary text color, centered and wrapped, as Explorer's own empty states. The limit (scene 07) reads in plain words with the copy limit and the archive's size, "Explorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes)." The core's diagnostic is shown only for the damaged ZIP and the file that is not an archive (scenes 11 and 12), not for the limits (07, 13) or the password (08).
 - **Dark mode:** background #191919, white text, and Explorer's dark list, header and scroll bar styles. The view draws the check box label because Common Controls draws it black.
 - **High contrast:** system colors throughout, with the system's scroll bars and selection.
 - The preview pane has no toolbar or inspector. Explorer's command bar belongs to the host.
@@ -115,7 +162,7 @@ Explorer's lookup records `.zip` under the ProgID `CompressedFolder` and `.7z`, 
 ## Not verified
 
 - On the ARM64 runner the OOBE window keeps the foreground, so the keyboard steps there are `WM_KEYDOWN` messages posted to the list. Real keyboard focus and input were exercised on x64 only.
-- Consumer Windows 11 x64 and Windows 10 were not tested. Neither were DPI other than 96, Explorer's Compact view, or several monitors.
+- Consumer Windows 11 x64 and Windows 10 were not tested. Neither were scales above 125%, a scale set before sign-in (here Explorer was already running when it changed), Explorer's Compact view, or several monitors with different scales.
 - macOS and Linux do not apply: this is a Windows Explorer extension. The macOS Quick Look extension has its own evidence under #96.
 
-Earlier run [48049861288](https://github.com/stokaro/arcforge/actions/runs/48049861288) captured the same scenes before the review fixes in `bd34547a`, `ffcd6f1e` and `9877b784`.
+Earlier runs [48054246119](https://github.com/stokaro/arcforge/actions/runs/48054246119) and [48049861288](https://github.com/stokaro/arcforge/actions/runs/48049861288) captured the same scenes before the row, column, summary and message changes, with 19 px rows and the Size column off the pane's right edge. Run [48060980021](https://github.com/stokaro/arcforge/actions/runs/48060980021) had the new layout in a 299 px pane, with 35 px rows at 125% beside Explorer's 37 px; the row rule above fixed that.

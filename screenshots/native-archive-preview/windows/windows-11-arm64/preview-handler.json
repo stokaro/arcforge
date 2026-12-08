@@ -1,10 +1,8 @@
 {
   "status": "captured",
-  "started": "2026-12-08T12:00:10.8792846Z",
+  "started": "2026-12-08T13:41:29.3605954Z",
   "errors": [],
-  "notes": [
-    "No preview after selecting the first archive with the preview pane setting; pressing Alt+P."
-  ],
+  "notes": [],
   "os": {
     "productName": "Windows 10 Enterprise",
     "displayVersion": "25H2",
@@ -17,8 +15,8 @@
   "dll": {
     "path": "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\release\\arcforge_preview.dll",
     "machine": "ARM64",
-    "bytes": 10917888,
-    "sha256": "0f60bff6253b6bbfef077d92feee58cb63ca24a75be971506d66cb647878fcac"
+    "bytes": 10937344,
+    "sha256": "f9a18da2c824e1a240fd0d1ef03e040e5d43463942721aeb788328d1476eacc0"
   },
   "target": "aarch64-pc-windows-msvc",
   "workArea": {
@@ -29,8 +27,8 @@
   },
   "visibleWindowsAtStart": [
     "Shell_TrayWnd |  | explorer | 0,720,1024x48",
-    "ConsoleWindowClass | C:\\Windows\\system32\\wsl.exe | wsl | 31,78,993x519",
-    "ConsoleWindowClass | C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent | hosted-compute-agent | 31,130,993x519",
+    "ConsoleWindowClass | C:\\Windows\\system32\\wsl.exe | wsl | 31,52,993x519",
+    "ConsoleWindowClass | C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent | hosted-compute-agent | 31,156,993x519",
     "Shell_OOBEProxy | Microsoft account | explorer | 0,0,1024x768",
     "#32770 | System Properties | SystemPropertiesPerformance | 311,319,420x192",
     "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
@@ -211,12 +209,13 @@
       "summary": "7 items, 26 bytes, 4 hidden",
       "readError": "",
       "descendants": [
-        "4027E parent=50018 ArcForgeArchivePreview id=0 visible=True pid=10552 48,71,600x360",
-        "60276 parent=4027E SysListView32 id=100 visible=True pid=10552 48,71,600x331",
-        "601C0 parent=60276 SysHeader32 id=0 visible=True pid=10552 48,71,600x24",
-        "801F0 parent=4027E Button id=101 visible=True pid=10552 521,408,119x17",
-        "40246 parent=4027E Static id=102 visible=True pid=10552 56,409,457x15",
-        "3028E parent=4027E Static id=103 visible=False pid=10552 48,71,0x0"
+        "9023E parent=A01EC ArcForgeArchivePreview id=0 visible=True pid=6884 48,71,600x360",
+        "6027C parent=9023E SysListView32 id=100 visible=True pid=6884 48,71,600x331",
+        "30240 parent=6027C SysHeader32 id=0 visible=True pid=6884 48,71,600x24",
+        "702AE parent=9023E Button id=101 visible=True pid=6884 521,408,119x17",
+        "3009C parent=9023E Static id=102 visible=True pid=6884 56,409,453x15",
+        "30276 parent=9023E Static id=104 visible=False pid=6884 48,71,0x0",
+        "501C6 parent=9023E Static id=103 visible=False pid=6884 48,71,0x0"
       ],
       "unload": "S_OK"
     },
@@ -241,12 +240,13 @@
       "summary": "5 items, at least 60 bytes",
       "readError": "",
       "descendants": [
-        "5027E parent=60018 ArcForgeArchivePreview id=0 visible=True pid=10552 48,71,600x360",
-        "4028E parent=5027E SysListView32 id=100 visible=True pid=10552 48,71,600x331",
-        "50246 parent=4028E SysHeader32 id=0 visible=True pid=10552 48,71,600x24",
-        "70276 parent=5027E Button id=101 visible=True pid=10552 521,408,119x17",
-        "701C0 parent=5027E Static id=102 visible=True pid=10552 56,409,457x15",
-        "7028A parent=5027E Static id=103 visible=False pid=10552 48,71,0x0"
+        "A023E parent=B01EC ArcForgeArchivePreview id=0 visible=True pid=6884 48,71,600x360",
+        "601C6 parent=A023E SysListView32 id=100 visible=True pid=6884 48,71,600x331",
+        "40276 parent=601C6 SysHeader32 id=0 visible=True pid=6884 48,71,600x24",
+        "802AE parent=A023E Button id=101 visible=True pid=6884 521,408,119x17",
+        "7027C parent=A023E Static id=102 visible=True pid=6884 56,409,453x15",
+        "40240 parent=A023E Static id=104 visible=False pid=6884 48,71,0x0",
+        "60274 parent=A023E Static id=103 visible=False pid=6884 48,71,0x0"
       ],
       "unload": "S_OK"
     }
@@ -300,68 +300,67 @@
     }
   },
   "detailsContainerBefore": null,
+  "hideFileExtBefore": 1,
+  "extensionsShownBefore": false,
+  "hideFileExt": 0,
   "explorer": {
-    "frame": "0x6028E",
+    "frame": "0xA02AE",
     "class": "CabinetWClass",
     "title": "ArcForge Preview Check - File Explorer",
     "process": {
-      "id": 7932,
+      "id": 7896,
       "path": "C:\\Windows\\explorer.exe",
       "machine": "ARM64",
       "integrity": "high",
-      "moduleCount": 199,
+      "moduleCount": 195,
       "matchingModules": []
     },
     "foreground": true
   },
   "frameDescendantsAfterFirstSelection": [
-    "102F8 parent=6028E TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=7932 311,16,689x35",
-    "10300 parent=6028E InputNonClientPointerSource id=0 visible=True pid=7932 24,16,0x0",
-    "B0286 parent=6028E ShellTabWindowClass id=0 visible=True pid=7932 24,152,976x544",
-    "400FA parent=B0286 DUIViewWndClassName id=0 visible=True pid=7932 24,152,976x544",
-    "30152 parent=400FA DirectUIHWND id=0 visible=True pid=7932 24,152,976x544",
-    "30166 parent=30152 CtrlNotifySink id=0 visible=True pid=7932 26,152,154x520",
-    "20170 parent=30166 NamespaceTreeControl id=0 visible=True pid=7932 26,152,154x520",
-    "300F4 parent=20170 Static id=0 visible=False pid=7932 26,152,0x0",
-    "201D0 parent=20170 SysTreeView32 id=100 visible=True pid=7932 26,152,154x520",
-    "301E2 parent=30152 CtrlNotifySink id=0 visible=False pid=7932 196,164,0x0",
-    "30024 parent=301E2 Button id=0 visible=False pid=7932 196,164,0x0",
-    "2020E parent=30152 CtrlNotifySink id=0 visible=False pid=7932 196,164,0x0",
-    "2026C parent=2020E Button id=0 visible=False pid=7932 196,164,0x0",
-    "2026E parent=30152 CtrlNotifySink id=0 visible=True pid=7932 701,152,299x520",
-    "2020C parent=2026E Shell Preview Extension Host id=0 visible=True pid=7932 701,152,299x520",
-    "30324 parent=2020C Shell Preview Extension Host Previewer id=0 visible=True pid=3416 701,152,299x520",
-    "30332 parent=30324 ArcForgeArchivePreview id=0 visible=True pid=3416 701,152,299x520",
-    "30342 parent=30332 SysListView32 id=100 visible=True pid=3416 701,152,299x491",
-    "4033C parent=30342 SysHeader32 id=0 visible=True pid=3416 701,152,299x24",
-    "30334 parent=30332 Button id=101 visible=True pid=3416 873,649,119x17",
-    "30340 parent=30332 Static id=102 visible=True pid=3416 709,650,156x15",
-    "4033E parent=30332 Static id=103 visible=False pid=3416 701,152,0x0",
-    "3014E parent=30152 CtrlNotifySink id=0 visible=True pid=7932 184,152,514x520",
-    "601D6 parent=3014E SHELLDLL_DefView id=0 visible=True pid=7932 184,152,514x520",
-    "201EA parent=601D6 DirectUIHWND id=0 visible=True pid=7932 184,152,514x520",
-    "20098 parent=201EA CtrlNotifySink id=0 visible=True pid=7932 184,655,514x17",
-    "20082 parent=20098 ScrollBar id=0 visible=True pid=7932 184,655,514x17",
-    "5001A parent=201EA CtrlNotifySink id=0 visible=False pid=7932 184,152,0x0",
-    "300EE parent=5001A ScrollBar id=0 visible=False pid=7932 184,152,0x0",
-    "30148 parent=30152 CtrlNotifySink id=0 visible=False pid=7932 701,152,299x520",
-    "30010 parent=30148 DetailsPaneHwndHostClass id=0 visible=False pid=7932 701,152,299x520",
-    "300A2 parent=30010 Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=False pid=7932 701,152,299x520",
-    "4004C parent=300A2 InputSiteWindowClass id=0 visible=False pid=7932 701,152,0x0",
-    "801C6 parent=30010 InputNonClientPointerSource id=0 visible=False pid=7932 701,152,0x0",
-    "902C0 parent=B0286 msctls_statusbar32 id=40961 visible=False pid=7932 24,129,0x23",
-    "102FC parent=6028E Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=7932 24,18,976x134",
-    "102FA parent=102FC InputSiteWindowClass id=0 visible=False pid=7932 24,18,0x0"
+    "102E4 parent=A02AE TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=7896 311,16,689x35",
+    "102F4 parent=A02AE InputNonClientPointerSource id=0 visible=True pid=7896 24,16,0x0",
+    "2019C parent=A02AE ShellTabWindowClass id=0 visible=True pid=7896 24,152,976x544",
+    "301D8 parent=2019C DUIViewWndClassName id=0 visible=True pid=7896 24,152,976x544",
+    "20146 parent=301D8 DirectUIHWND id=0 visible=True pid=7896 24,152,976x544",
+    "20150 parent=20146 CtrlNotifySink id=0 visible=True pid=7896 26,152,154x520",
+    "30128 parent=20150 NamespaceTreeControl id=0 visible=True pid=7896 26,152,154x520",
+    "501DA parent=30128 Static id=0 visible=False pid=7896 26,152,0x0",
+    "301DC parent=30128 SysTreeView32 id=100 visible=True pid=7896 26,152,154x520",
+    "5006C parent=20146 CtrlNotifySink id=0 visible=False pid=7896 196,164,0x0",
+    "30034 parent=5006C Button id=0 visible=False pid=7896 196,164,0x0",
+    "200FA parent=20146 CtrlNotifySink id=0 visible=False pid=7896 196,164,0x0",
+    "4011E parent=200FA Button id=0 visible=False pid=7896 196,164,0x0",
+    "30126 parent=20146 CtrlNotifySink id=0 visible=True pid=7896 726,152,274x520",
+    "4002E parent=30126 Shell Preview Extension Host id=0 visible=True pid=7896 726,152,274x520",
+    "10310 parent=4002E Shell Preview Extension Host Previewer id=0 visible=True pid=720 726,152,274x520",
+    "20322 parent=10310 ArcForgeArchivePreview id=0 visible=True pid=720 726,152,274x520",
+    "10324 parent=20322 SysListView32 id=100 visible=True pid=720 726,152,274x472",
+    "10326 parent=10324 SysHeader32 id=0 visible=True pid=720 726,152,274x24",
+    "2031C parent=20322 Button id=101 visible=True pid=720 734,649,119x17",
+    "2031E parent=20322 Static id=102 visible=True pid=720 734,630,258x15",
+    "20328 parent=20322 Static id=104 visible=False pid=720 726,152,0x0",
+    "1032A parent=20322 Static id=103 visible=False pid=720 726,152,0x0",
+    "30014 parent=20146 CtrlNotifySink id=0 visible=True pid=7896 184,152,539x520",
+    "30156 parent=30014 SHELLDLL_DefView id=0 visible=True pid=7896 184,152,539x520",
+    "201C2 parent=30156 DirectUIHWND id=0 visible=True pid=7896 184,152,539x520",
+    "301D4 parent=201C2 CtrlNotifySink id=0 visible=True pid=7896 184,655,539x17",
+    "30252 parent=301D4 ScrollBar id=0 visible=True pid=7896 184,655,539x17",
+    "300F4 parent=201C2 CtrlNotifySink id=0 visible=False pid=7896 184,152,0x0",
+    "3020A parent=300F4 ScrollBar id=0 visible=False pid=7896 184,152,0x0",
+    "3016A parent=2019C msctls_statusbar32 id=40961 visible=False pid=7896 24,129,0x23",
+    "102F0 parent=A02AE Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=7896 24,18,976x134",
+    "102EE parent=102F0 InputSiteWindowClass id=0 visible=False pid=7896 24,18,0x0"
   ],
   "firstPreview": {
     "settled": true,
     "state": {
-      "window": "0x30332",
+      "window": "0x20322",
       "visible": true,
       "bounds": [
-        701,
+        726,
         152,
-        299,
+        274,
         520
       ],
       "dpi": 96,
@@ -382,8 +381,28 @@
       ],
       "statusVisible": false,
       "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        113,
+        123,
+        38
+      ],
+      "listClientWidth": 274,
       "summaryVisible": true,
       "summary": "7 items, 26 bytes, 4 hidden",
+      "summaryRect": [
+        734,
+        630,
+        992,
+        645
+      ],
+      "hiddenRect": [
+        734,
+        649,
+        853,
+        666
+      ],
       "hiddenVisible": true,
       "hiddenChecked": false,
       "readError": ""
@@ -395,7 +414,7 @@
     "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
   },
   "prevhost": {
-    "id": 3416,
+    "id": 720,
     "path": "C:\\Windows\\System32\\prevhost.exe",
     "machine": "ARM64",
     "integrity": "low",
@@ -413,14 +432,17 @@
   "scenes": {
     "zip-read-in-place": {
       "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x30332",
+        "window": "0x20322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -441,12 +463,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "02-zip-read-in-place.png",
         "pane": "02-zip-read-in-place-pane.png",
@@ -457,18 +501,21 @@
         "Trip Photos",
         "Readme.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "tar-copy": {
       "file": "Vacation Photos.tar",
+      "selection": [
+        "Vacation Photos.tar"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x40332",
+        "window": "0x30322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -489,12 +536,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "6 items, 16 bytes, 2 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "03-tar-copy.png",
         "pane": "03-tar-copy-pane.png",
@@ -505,18 +574,21 @@
         "Trip Photos",
         "Readme.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "tar-gz-copy": {
       "file": "Vacation Photos.tar.gz",
+      "selection": [
+        "Vacation Photos.tar.gz"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x50332",
+        "window": "0x40322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -537,12 +609,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "6 items, at least 16 bytes, 2 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "04-tar-gz-copy.png",
         "pane": "04-tar-gz-copy-pane.png",
@@ -553,18 +647,21 @@
         "Trip Photos",
         "Readme.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "7z-copy": {
       "file": "Solid.7z",
+      "selection": [
+        "Solid.7z"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x60332",
+        "window": "0x50322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -587,12 +684,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "5 items, at least 60 bytes",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "05-7z-copy.png",
         "pane": "05-7z-copy-pane.png",
@@ -604,18 +723,21 @@
         "Blank.txt",
         "README.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "rar-copy": {
       "file": "Field Notes.rar",
+      "selection": [
+        "Field Notes.rar"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x70332",
+        "window": "0x60322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -632,12 +754,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "7 items, 2.24 KB",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "06-rar-copy.png",
         "pane": "06-rar-copy-pane.png",
@@ -650,14 +794,17 @@
     },
     "tar-over-copy-limit": {
       "file": "Over the Copy Limit.tar",
+      "selection": [
+        "Over the Copy Limit.tar"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x80332",
+        "window": "0x70322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -669,9 +816,29 @@
         "names": [],
         "glyphs": [],
         "statusVisible": true,
-        "status": "This archive is too large to preview.\n\narchive limit exceeded: this TAR (USTAR) archive is 268,435,457 bytes; a preview reads at most 268,435,456 bytes of a TAR (USTAR) archive the preview host lends. Open it in ArcForge to browse it.",
+        "status": "This archive is too large to preview\n\nExplorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes). Open it in ArcForge to browse it.",
+        "title": "This archive is too large to preview",
+        "body": "Explorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes). Open it in ArcForge to browse it.",
+        "columnWidths": [
+          96,
+          123,
+          38
+        ],
+        "listClientWidth": 257,
         "summaryVisible": false,
         "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
         "hiddenVisible": false,
         "hiddenChecked": false,
         "readError": ""
@@ -684,14 +851,17 @@
     },
     "rar-password": {
       "file": "Locked Headers.rar",
+      "selection": [
+        "Locked Headers.rar"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x90332",
+        "window": "0x80322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -703,9 +873,29 @@
         "names": [],
         "glyphs": [],
         "statusVisible": true,
-        "status": "This archive is protected by a password.\n\nThe preview doesn't ask for passwords. Open the file in ArcForge to enter one.",
+        "status": "This archive is protected by a password\n\nThe preview doesn't ask for passwords. Open the file in ArcForge to enter one.",
+        "title": "This archive is protected by a password",
+        "body": "The preview doesn't ask for passwords. Open the file in ArcForge to enter one.",
+        "columnWidths": [
+          96,
+          123,
+          38
+        ],
+        "listClientWidth": 257,
         "summaryVisible": false,
         "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
         "hiddenVisible": false,
         "hiddenChecked": false,
         "readError": ""
@@ -718,14 +908,17 @@
     },
     "zip-encrypted-entry": {
       "file": "Encrypted.zip",
+      "selection": [
+        "Encrypted.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0xA0332",
+        "window": "0x90322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -744,12 +937,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "2 items, 27 bytes, 1 encrypted",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "09-zip-encrypted-entry.png",
         "pane": "09-zip-encrypted-entry-pane.png",
@@ -759,18 +974,21 @@
         "Contract.pdf",
         "Notes.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "empty": {
       "file": "Empty.zip",
+      "selection": [
+        "Empty.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0xB0332",
+        "window": "0xA0322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -782,9 +1000,29 @@
         "names": [],
         "glyphs": [],
         "statusVisible": true,
-        "status": "This archive is empty.",
+        "status": "This archive is empty",
+        "title": "This archive is empty",
+        "body": "",
+        "columnWidths": [
+          96,
+          123,
+          38
+        ],
+        "listClientWidth": 257,
         "summaryVisible": true,
         "summary": "0 items, 0 bytes",
+        "summaryRect": [
+          734,
+          651,
+          992,
+          666
+        ],
+        "hiddenRect": [
+          992,
+          658,
+          992,
+          658
+        ],
         "hiddenVisible": false,
         "hiddenChecked": false,
         "readError": ""
@@ -797,14 +1035,17 @@
     },
     "damaged": {
       "file": "Damaged.zip",
+      "selection": [
+        "Damaged.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0xC0332",
+        "window": "0xB0322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -816,9 +1057,29 @@
         "names": [],
         "glyphs": [],
         "statusVisible": true,
-        "status": "This archive is damaged and can't be read.\n\ninvalid archive: invalid Zip archive: No CDFH found.",
+        "status": "This archive is damaged and can't be read\n\nInvalid archive: invalid Zip archive: No CDFH found.",
+        "title": "This archive is damaged and can't be read",
+        "body": "Invalid archive: invalid Zip archive: No CDFH found.",
+        "columnWidths": [
+          96,
+          123,
+          38
+        ],
+        "listClientWidth": 257,
         "summaryVisible": false,
         "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
         "hiddenVisible": false,
         "hiddenChecked": false,
         "readError": ""
@@ -831,14 +1092,17 @@
     },
     "not-an-archive": {
       "file": "Not an Archive.7z",
+      "selection": [
+        "Not an Archive.7z"
+      ],
       "settled": true,
       "preview": {
-        "window": "0xD0332",
+        "window": "0xC0322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -850,9 +1114,29 @@
         "names": [],
         "glyphs": [],
         "statusVisible": true,
-        "status": "ArcForge can't preview this file.\n\nunsupported archive operation: no registered provider recognized this archive.",
+        "status": "ArcForge can't preview this file\n\nUnsupported archive operation: no registered provider recognized this archive.",
+        "title": "ArcForge can't preview this file",
+        "body": "Unsupported archive operation: no registered provider recognized this archive.",
+        "columnWidths": [
+          96,
+          123,
+          38
+        ],
+        "listClientWidth": 257,
         "summaryVisible": false,
         "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
         "hiddenVisible": false,
         "hiddenChecked": false,
         "readError": ""
@@ -865,14 +1149,17 @@
     },
     "too-many-entries": {
       "file": "Too Many Entries.zip",
+      "selection": [
+        "Too Many Entries.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0xE0332",
+        "window": "0xD0322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -884,9 +1171,29 @@
         "names": [],
         "glyphs": [],
         "statusVisible": true,
-        "status": "This archive is too large to preview.\n\narchive limit exceeded: central-directory entry count. Open it in ArcForge to browse it.",
+        "status": "This archive is too large to preview\n\nIt has more entries or data than a preview reads. Open it in ArcForge to browse it.",
+        "title": "This archive is too large to preview",
+        "body": "It has more entries or data than a preview reads. Open it in ArcForge to browse it.",
+        "columnWidths": [
+          96,
+          123,
+          38
+        ],
+        "listClientWidth": 257,
         "summaryVisible": false,
         "summary": "",
+        "summaryRect": [
+          726,
+          152,
+          726,
+          152
+        ],
+        "hiddenRect": [
+          726,
+          152,
+          726,
+          152
+        ],
         "hiddenVisible": false,
         "hiddenChecked": false,
         "readError": ""
@@ -899,14 +1206,17 @@
     },
     "many-entries": {
       "file": "Many Entries.zip",
+      "selection": [
+        "Many Entries.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0xF0332",
+        "window": "0xE0322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -941,12 +1251,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "50,010 items, 0 bytes",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "14-many-entries.png",
         "pane": "14-many-entries-pane.png",
@@ -964,18 +1296,21 @@
         "Folder 08",
         "Folder 09"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "keyboard-start": {
       "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x100332",
+        "window": "0xF0322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -996,12 +1331,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "15-keyboard-start.png",
         "pane": "15-keyboard-start-pane.png",
@@ -1012,18 +1369,21 @@
         "Trip Photos",
         "Readme.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "dark": {
       "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x140332",
+        "window": "0x130322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -1044,12 +1404,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "21-dark.png",
         "pane": "21-dark-pane.png",
@@ -1060,18 +1442,21 @@
         "Trip Photos",
         "Readme.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     },
     "high-contrast": {
       "file": "Vacation Photos.zip",
+      "selection": [
+        "Vacation Photos.zip"
+      ],
       "settled": true,
       "preview": {
-        "window": "0x160332",
+        "window": "0x150322",
         "visible": true,
         "bounds": [
-          701,
+          726,
           152,
-          299,
+          274,
           520
         ],
         "dpi": 96,
@@ -1092,12 +1477,34 @@
         ],
         "statusVisible": false,
         "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          113,
+          123,
+          38
+        ],
+        "listClientWidth": 274,
         "summaryVisible": true,
         "summary": "7 items, 26 bytes, 4 hidden",
+        "summaryRect": [
+          734,
+          630,
+          992,
+          645
+        ],
+        "hiddenRect": [
+          734,
+          649,
+          853,
+          666
+        ],
         "hiddenVisible": true,
         "hiddenChecked": false,
         "readError": ""
       },
+      "columnsFit": true,
+      "summaryClearOfCheckBox": true,
       "capture": {
         "file": "22-high-contrast.png",
         "pane": "22-high-contrast-pane.png",
@@ -1108,13 +1515,21 @@
         "Trip Photos",
         "Readme.txt"
       ],
-      "rowPitch": 19.0
+      "rowPitch": 28.0
     }
   },
   "rowPitch": {
     "useCompactMode": null,
     "explorer": 28.0,
-    "preview": 19.0
+    "preview": 28.0,
+    "messageFont": {
+      "dpi": 96,
+      "face": "Segoe UI",
+      "logfontHeight": -12,
+      "textHeight": 15,
+      "ascent": 12,
+      "descent": 3
+    }
   },
   "keyboard": {
     "steps": [
@@ -1261,14 +1676,14 @@
     ],
     "input": "WM_KEYDOWN posted to the list (no foreground focus)",
     "foreground": "0x10204",
-    "focus": "0x10210",
+    "focus": "0x10214",
     "expanded": {
-      "window": "0x100332",
+      "window": "0xF0322",
       "visible": true,
       "bounds": [
-        701,
+        726,
         152,
-        299,
+        274,
         520
       ],
       "dpi": 96,
@@ -1297,8 +1712,28 @@
       ],
       "statusVisible": false,
       "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        113,
+        123,
+        38
+      ],
+      "listClientWidth": 274,
       "summaryVisible": true,
       "summary": "7 items, 26 bytes, 4 hidden",
+      "summaryRect": [
+        734,
+        630,
+        992,
+        645
+      ],
+      "hiddenRect": [
+        734,
+        649,
+        853,
+        666
+      ],
       "hiddenVisible": true,
       "hiddenChecked": false,
       "readError": ""
@@ -1351,9 +1786,9 @@
         560
       ],
       "pane": [
-        609,
+        634,
         152,
-        299,
+        274,
         392
       ],
       "rows": 7,
@@ -1369,9 +1804,9 @@
         688
       ],
       "pane": [
-        701,
+        726,
         152,
-        299,
+        274,
         520
       ],
       "rows": 7,
@@ -1384,14 +1819,14 @@
   ],
   "rapidSelection": {
     "selections": 37,
-    "milliseconds": 4267,
+    "milliseconds": 4260,
     "final": {
-      "window": "0x120332",
+      "window": "0x110322",
       "visible": true,
       "bounds": [
-        701,
+        726,
         152,
-        299,
+        274,
         520
       ],
       "dpi": 96,
@@ -1408,8 +1843,28 @@
       ],
       "statusVisible": false,
       "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        113,
+        123,
+        38
+      ],
+      "listClientWidth": 274,
       "summaryVisible": true,
       "summary": "7 items, 2.24 KB",
+      "summaryRect": [
+        734,
+        650,
+        861,
+        665
+      ],
+      "hiddenRect": [
+        873,
+        649,
+        992,
+        666
+      ],
       "hiddenVisible": true,
       "hiddenChecked": false,
       "readError": ""
@@ -1431,7 +1886,7 @@
     "after": false
   },
   "prevhostAtEnd": {
-    "id": 3416,
+    "id": 720,
     "path": "C:\\Windows\\System32\\prevhost.exe",
     "machine": "ARM64",
     "integrity": "low",
@@ -1444,5 +1899,5 @@
   "userSessionsAtEnd": null,
   "userSessionsUnchanged": true,
   "crashEvents": [],
-  "finished": "2026-12-08T12:01:21.9590452Z"
+  "finished": "2026-12-08T13:42:29.8920720Z"
 }
