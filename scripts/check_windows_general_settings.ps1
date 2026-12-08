@@ -34,6 +34,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Automation;
@@ -75,13 +76,6 @@ public static class ArchiveMenuDesktop
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
-
-    public static bool Minimize(IntPtr hwnd)
-    {
-        const int swMinimize = 6;
-        return ShowWindowAsync(hwnd, swMinimize);
-    }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -466,6 +460,27 @@ public static class ArchiveMenuDesktop
         bitmap.Save(file, ImageFormat.Png);
     }
 
+    static string DarkTextMask(Bitmap capture, Rectangle area)
+    {
+        var mask = new byte[area.Width * area.Height];
+        for (int y = 0; y < area.Height; y++)
+            for (int x = 0; x < area.Width; x++)
+                mask[y * area.Width + x] = capture.GetPixel(area.X + x, area.Y + y).G <= 101
+                    ? (byte)0 : (byte)255;
+        return Convert.ToHexString(SHA256.HashData(mask)).ToLowerInvariant();
+    }
+
+    public static bool IsRunnerPrivacyStart(string screenshot)
+    {
+        using var bitmap = new Bitmap(screenshot);
+        return bitmap.Width == 1024 && bitmap.Height == 768
+            && DarkTextMask(bitmap, new Rectangle(545, 107, 370, 55))
+                == "10979e63b00ed4502a9de6e4539c59636fe630dace2678336a2e3304e329b75e"
+            && DarkTextMask(bitmap, new Rectangle(545, 506, 110, 21))
+                == "e98401ca5be513bc6602ac136187982fe7bf5c9dcf41701dd9e59c8e3cc79632"
+            && bitmap.GetPixel(814, 645).ToArgb() == Color.FromArgb(0, 103, 192).ToArgb();
+    }
+
     public static void CaptureSettledPopup(IntPtr hwnd, int pid, Rectangle item, string file)
     {
         using var sample = new Bitmap(3, 1);
@@ -608,33 +623,35 @@ function Dismiss-HostedRunnerSetup {
     return $observation
 }
 
-function Minimize-HostedRunnerSetup {
+function Inspect-HostedPrivacyNext {
     $setup = 'Windows.UI.Core.CoreWindow / WWAHost / Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
     $window = [ArchiveMenuDesktop]::GetForegroundWindow()
-    $before = [ArcForgeCaptureDesktop]::Foreground()
-    $observation = [ordered]@{ before = $before; outcome = 'setup-not-foreground' }
-    if ($window -eq [IntPtr]::Zero -or $before -ine $setup -or
+    $observation = [ordered]@{ before = [ArcForgeCaptureDesktop]::Foreground(); outcome = 'setup-not-foreground' }
+    if ($window -eq [IntPtr]::Zero -or $observation.before -ine $setup -or
         [ArchiveMenuDesktop]::GetForegroundWindow() -ne $window) {
         return $observation
     }
-
-    # Minimize only the identified runner setup window. Keep this replay on
-    # Default and leave the fixture folder unopened for the first Reveal.
-    $observation.requested = [ArchiveMenuDesktop]::Minimize($window)
-    if (-not $observation.requested) {
-        $observation.outcome = 'minimize-request-failed'
+    $start = Join-Path $Output 'runner-setup-before-next.png'
+    Capture-Window $window 'runner-setup-before-next'
+    if (-not [ArchiveMenuDesktop]::IsRunnerPrivacyStart($start)) {
+        $observation.outcome = 'different-privacy-page'
         return $observation
     }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        Start-Sleep -Milliseconds 125
-        $observation.after = [ArcForgeCaptureDesktop]::Foreground()
-    } while ($observation.after -in @($setup, 'none') -and $clock.Elapsed.TotalSeconds -lt 6)
-    $observation.outcome = if ($observation.after -in @($setup, 'none')) {
-        'minimize-did-not-return-to-the-desktop'
-    } else {
-        'minimize-changed-foreground'
+
+    # Inspect the following setup page. Next is navigation and does not
+    # accept the offered privacy settings.
+    $frame = [ArchiveMenuDesktop]::Frame($window)
+    if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $window -or [ArcForgeCaptureDesktop]::Foreground() -ine $setup) {
+        $observation.outcome = 'setup-lost-foreground-before-next'
+        return $observation
     }
+    [ArchiveMenuDesktop]::ClickWorkspace($window, ($frame.Left + 867), ($frame.Top + 657), $false)
+    Start-Sleep -Seconds 2
+    $observation.after = [ArcForgeCaptureDesktop]::Foreground()
+    if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $window -and $observation.after -ieq $setup) {
+        Capture-Window $window 'runner-setup-after-next'
+    }
+    $observation.outcome = 'next-invoked'
     return $observation
 }
 
@@ -741,7 +758,7 @@ try {
     if ($ExpectedDesktop -ceq 'Default') {
         $report.stage = 'check runner setup'
         $report.runner_setup = Dismiss-HostedRunnerSetup
-        $report.runner_setup_minimize = Minimize-HostedRunnerSetup
+        $report.runner_setup_next = Inspect-HostedPrivacyNext
         $report.stage = 'launch'
     }
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
