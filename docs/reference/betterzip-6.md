@@ -1385,6 +1385,11 @@ approximately 18% / 49% / 33% of the client width.
   replays](../../screenshots/scoped-listing/README.md) cover the visible
   matching rows and output on the named Windows and Wayland desktops.
 
+The [matched native state frames](../../screenshots/workspace-native-states/README.md)
+extend this review through Close, a staged rename, a read-only archive, an
+incomplete archive alert, Add cancellation, and Save As completion. Their
+source reports distinguish client-area and composed-window evidence.
+
 This review covers each named presentation dimension for the sampled loaded
 workspace. A matched current set of interaction replays across all of the
 startup, filtered, password, and recovery variants for [#40](https://github.com/stokaro/arcforge/issues/40)

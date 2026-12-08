@@ -1,0 +1,50 @@
+# Native workspace states
+
+Seven matched states from the passing native GUI jobs on clean main
+42890c6e. Each original PNG matches its capture report's SHA-256. The
+[provenance record](record.json) preserves the scene, original file, capture
+API, frame size, and exact commit. The tests use Light at 1× app zoom and
+1× display scale with a generated workspace-demo.zip and the registered
+Info-ZIP split set. [Workspace fixture](../../scripts/generate_ui_fixture.py) ·
+[Split ZIP fixture](../../tests/fixtures/split-zip-sets.hex) ·
+[Scene and readiness procedure](../../docs/native-captures.md)
+
+| State | macOS 26 ARM64 | Windows 11 ARM64 | Ubuntu 24.04 X11 | Recorded interaction |
+| --- | --- | --- | --- | --- |
+| Empty after close | [Workspace](macos-arm64/empty-after-close.png) | [Workspace](windows-arm64/empty-after-close.png) | [Workspace](linux-x11/empty-after-close.png) | Close the archive and confirm that the drop target and Open and New Archive buttons are present. |
+| Loaded | [Text preview](macos-arm64/loaded-preview.png) | [Text preview](windows-arm64/loaded-preview.png) | [Text preview](linux-x11/loaded-preview.png) | Select Documents/Guide.txt and wait for the full 170-byte CRC32-verified preview. |
+| Dirty | [Staged rename](macos-arm64/staged-rename.png) | [Staged rename](windows-arm64/staged-rename.png) | [Staged rename](linux-x11/staged-rename.png) | Rename Guide.txt to Handbook.txt. The selection retains its identity and the pending-change count is one. |
+| Read-only | [Volume information](macos-arm64/read-only-zip.png) | [Volume information](windows-arm64/read-only-zip.png) | [Volume information](linux-x11/read-only-zip.png) | Open Field.z01 and select Info. The Inspector names all three volumes and reports Save Copy as unavailable. |
+| Error | [AppKit alert](macos-arm64/incomplete-zip-alert.png) | [Task dialog](windows-arm64/incomplete-zip-alert.png) | [GTK alert](linux-x11/incomplete-zip-alert.png) | Open the truncated Download.zip. The alert identifies an incomplete archive and offers to scan or reveal it. Dismiss it before resuming the sequence. |
+| Cancel | [Returned outline](macos-arm64/add-canceled.png) | [Returned outline](windows-arm64/add-canceled.png) | [Returned outline](linux-x11/add-canceled.png) | Cancel adding a file. The original workspace-demo.zip outline returns with its five top-level rows and no staged disk input. |
+| Completion | [Saved copy](macos-arm64/saved-copy.png) | [Saved copy](windows-arm64/saved-copy.png) | [Saved copy](linux-x11/saved-copy.png) | The edited copy opens with zero pending renames or removals. An independent ZIP reader checks the saved payload and CRC. |
+
+The macOS frames show the AppKit window at 1280 × 800 pt. The toolbar
+groups and archive title remain readable when the selection changes. The
+selected row spans the central list, whose stripes continue below it.
+The Inspector shows the text payload above the properties and closed
+metadata disclosure. The Windows window captures include the system
+caption and menu. Its staged, canceled, and saved images show the 960 × 640
+client area. The 1280 × 800 Linux workspace images show the X11 client
+area. The GTK alert is a separate composed-window image. The compact
+Windows Ratio column meets the right edge, so the visual sample retains
+the [separate horizontal-access replay](../desktop-workspace/windows-11-layout-125/README.md).
+
+The native GUI traces preserve the original ZIP and the split set. The
+complete captures contain earlier and later states around each frame.
+[macOS artifact](https://github.com/stokaro/arcforge/actions/runs/48057816292/artifacts/16167786093) ·
+[Windows artifact](https://github.com/stokaro/arcforge/actions/runs/48057816292/artifacts/16168379111) ·
+[Linux X11 artifact](https://github.com/stokaro/arcforge/actions/runs/48057816292/artifacts/16167873177)
+
+## Remaining coverage
+
+- The matched empty state follows Close. The [fresh-start replays](../compact-startup-workspace/README.md)
+  separately exercise both appearances at compact widths and elevated zoom.
+- The [system Open and Save As replays](../native-archive-workflow/README.md)
+  record native pickers, Preview, cancellation, and original-byte
+  preservation on macOS, Windows, GNOME Wayland, and Plasma Wayland.
+  Their provenance and viewport dimensions are in the individual reports.
+- The [filtered-listing replays](../scoped-listing/README.md) cover Windows,
+  GNOME, and Plasma. The matching macOS filtered workspace, the matched
+  current Wayland state set, and the remaining password and recovery
+  variations are open for [#40](https://github.com/stokaro/arcforge/issues/40).

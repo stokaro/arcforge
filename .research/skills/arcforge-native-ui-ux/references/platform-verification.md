@@ -168,8 +168,12 @@ had never moved and with an archive restored from the Recycle Bin. The
 [ready-view comparison](https://github.com/stokaro/arcforge/actions/runs/47955646981)
 selected both files through the registered Explorer view. The
 [x64 application fix](../../../../screenshots/archive-file-relocation/README.md#first-open-explorer-selection-with-the-fix)
-passed the same first-open and restored-file cases. #473 retains the native
-ARM64 replay on the ordinary Explorer desktop.
+passed the same first-open and restored-file cases. The hosted ARM64
+runner kept its Windows setup screen in the foreground on Default in
+both archive cases. The standard window-close shortcut left that screen
+visible, and the replay stopped at application launch. #473 still needs
+the native first-open and restored-file checks on an interactive ARM64
+desktop with Explorer ready. [Default desktop attempts](https://github.com/stokaro/arcforge/actions/runs/48084555709)
 The [guarded Close Save replay](../../../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland)
 on Plasma and GNOME Wayland in both appearances confirms that Escape
 preserves the draft and source, and that approval publishes the edit and

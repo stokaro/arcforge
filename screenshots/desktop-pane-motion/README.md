@@ -283,9 +283,12 @@ In the loaded 994 × 676 pt window, both held drags moved the visible
 divider through a reversal in each run. Files traveled 103–104 pt.
 Inspector traveled 123.5 pt in each run. Both edges returned to their
 initial positions and the observer reported zero dropped samples.
-The largest changed-frame interval above is from the hosted composition.
-Cursor-to-divider cadence and both corrected runs on physical Retina
-remain open for [#478](https://github.com/stokaro/arcforge/issues/478).
+During Inspector close, the first visible width change arrived 379.4 ms
+after the shortcut. During the 296.47 ms gap, 15 captured frames held the
+divider at 94 pt. The longest pixel-buffer acquisition among those
+frames was 17.67 ms. The repeated width locates the hold in the observed
+composition. Cursor-to-divider cadence and both corrected runs on physical
+Retina remain open for [#478](https://github.com/stokaro/arcforge/issues/478).
 
 | Reduce Motion | Empty-window toggles | Loaded-window drags |
 | --- | --- | --- |
