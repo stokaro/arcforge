@@ -148,6 +148,10 @@ def run(options):
         try:
             report["last_stage"] = "initial archive"
             wait("both initial archive rows", lambda: table_row(original_name) and table_row(KEEP))
+            if report["desktop"] == "GNOME" and not workspace_focus():
+                # Shell may start in Activities. Click the ArcForge thumbnail,
+                # or the same empty archive-list area if the overview just closed.
+                click((545, 340))
             wait("the focused archive", workspace_focus)
             keys("Down")
             wait("the selected Guide.txt row", lambda: table_row(original_name).getState().contains(pyatspi.STATE_SELECTED))
