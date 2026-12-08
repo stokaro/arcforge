@@ -13,8 +13,8 @@ and the Explorer preview handler (#97) of epic #13. Contracts:
    an archive as a folder in Finder's or Explorer's own navigation is a
    different extension point: a File Provider extension on macOS, a Shell
    namespace extension on Windows. Each has its own lifecycle, interfaces
-   and risks, and neither is delivered by this epic. If one is wanted it
-   gets its own issue.
+   and risks, and neither is delivered by this epic. #644 researches
+   them.
 2. **Each host's own source type is read through the shared
    [`ReadSource`](../../crates/core/src/archive/source.rs) contract of #53.**
    There is no second source abstraction. Quick Look hands an extension a
@@ -154,5 +154,6 @@ Production packaging, signing and upgrade are #98 and the release work
 
 - Payload previews of a selected member inside the preview.
 - A Spotlight importer that indexes member names, which BetterZip offers
-  as a separate extension.
-- File Provider and Shell namespace navigation (see decision 1).
+  as a separate extension (#104).
+- File Provider and Shell namespace navigation (see decision 1, #644).
+- A Share extension that creates an archive from shared files (#645).
