@@ -1,6 +1,6 @@
 {
   "status": "captured",
-  "started": "2026-12-08T14:18:25.2534040Z",
+  "started": "2026-12-08T17:17:22.9057049Z",
   "errors": [],
   "notes": [],
   "os": {
@@ -16,7 +16,7 @@
     "path": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\release\\arcforge_preview.dll",
     "machine": "x64",
     "bytes": 12563456,
-    "sha256": "bb703aa68e10659556bdbdfe2fea555c8fc5ecee940f90859461214e10e3b3a8"
+    "sha256": "0b08a48faeb70108c97ef9307b414c1a566339e1361816216b34d261a66c50ff"
   },
   "target": "x86_64-pc-windows-msvc",
   "workArea": {
@@ -28,7 +28,7 @@
   "visibleWindowsAtStart": [
     "Shell_TrayWnd |  | explorer | 0,720,1024x48",
     "CASCADIA_HOSTING_WINDOW_CLASS | C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent | WindowsTerminal | 18,26,1044x635",
-    "PseudoConsoleWindow |  | hosted-compute-agent | 0,0,0x0",
+    "PseudoConsoleWindow |  | OpenConsole | 0,0,0x0",
     "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
     "EdgeUiInputTopWndClass |  | explorer | 15,0,1009x4",
     "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
@@ -207,13 +207,13 @@
       "summary": "7 items, 26 bytes, 4 hidden",
       "readError": "",
       "descendants": [
-        "4012C parent=400A6 ArcForgeArchivePreview id=0 visible=True pid=1076 48,71,600x360",
-        "20194 parent=4012C SysListView32 id=100 visible=True pid=1076 48,71,600x331",
-        "40072 parent=20194 SysHeader32 id=0 visible=True pid=1076 48,71,600x24",
-        "501D0 parent=4012C Button id=101 visible=True pid=1076 521,408,119x17",
-        "A01CC parent=4012C Static id=102 visible=True pid=1076 56,409,453x15",
-        "3016C parent=4012C Static id=104 visible=False pid=1076 48,71,0x0",
-        "801CA parent=4012C Static id=103 visible=False pid=1076 48,71,0x0"
+        "301FA parent=50054 ArcForgeArchivePreview id=0 visible=True pid=1696 48,71,600x360",
+        "40160 parent=301FA SysListView32 id=100 visible=True pid=1696 48,71,600x331",
+        "20094 parent=40160 SysHeader32 id=0 visible=True pid=1696 48,71,600x24",
+        "20176 parent=301FA Button id=101 visible=True pid=1696 521,408,119x17",
+        "5015E parent=301FA Static id=102 visible=True pid=1696 56,409,453x15",
+        "2015C parent=301FA Static id=104 visible=False pid=1696 48,71,0x0",
+        "30162 parent=301FA Static id=103 visible=False pid=1696 48,71,0x0"
       ],
       "unload": "S_OK"
     },
@@ -238,13 +238,13 @@
       "summary": "5 items, at least 60 bytes",
       "readError": "",
       "descendants": [
-        "A01D2 parent=80012 ArcForgeArchivePreview id=0 visible=True pid=1076 48,71,600x360",
-        "5012C parent=A01D2 SysListView32 id=100 visible=True pid=1076 48,71,600x331",
-        "901CA parent=5012C SysHeader32 id=0 visible=True pid=1076 48,71,600x24",
-        "B01CC parent=A01D2 Button id=101 visible=True pid=1076 521,408,119x17",
-        "601D0 parent=A01D2 Static id=102 visible=True pid=1076 56,409,453x15",
-        "30194 parent=A01D2 Static id=104 visible=False pid=1076 48,71,0x0",
-        "50072 parent=A01D2 Static id=103 visible=False pid=1076 48,71,0x0"
+        "30132 parent=500B6 ArcForgeArchivePreview id=0 visible=True pid=1696 48,71,600x360",
+        "401FA parent=30132 SysListView32 id=100 visible=True pid=1696 48,71,600x331",
+        "40162 parent=401FA SysHeader32 id=0 visible=True pid=1696 48,71,600x24",
+        "6015E parent=30132 Button id=101 visible=True pid=1696 521,408,119x17",
+        "30176 parent=30132 Static id=102 visible=True pid=1696 56,409,453x15",
+        "50160 parent=30132 Static id=104 visible=False pid=1696 48,71,0x0",
+        "30094 parent=30132 Static id=103 visible=False pid=1696 48,71,0x0"
       ],
       "unload": "S_OK"
     }
@@ -302,11 +302,11 @@
   "extensionsShownBefore": false,
   "hideFileExt": 0,
   "explorer": {
-    "frame": "0xC01CC",
+    "frame": "0xA0018",
     "class": "CabinetWClass",
     "title": "ArcForge Preview Check - File Explorer",
     "process": {
-      "id": 2832,
+      "id": 3540,
       "path": "C:\\Windows\\explorer.exe",
       "machine": "x64",
       "integrity": "high",
@@ -316,47 +316,47 @@
     "foreground": true
   },
   "frameDescendantsAfterFirstSelection": [
-    "10232 parent=C01CC TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=2832 311,16,689x35",
-    "10244 parent=C01CC InputNonClientPointerSource id=0 visible=True pid=2832 24,16,0x0",
-    "D014C parent=C01CC ShellTabWindowClass id=0 visible=True pid=2832 24,152,976x544",
-    "2020A parent=D014C DUIViewWndClassName id=0 visible=True pid=2832 24,152,976x544",
-    "1020E parent=2020A DirectUIHWND id=0 visible=True pid=2832 24,152,976x544",
-    "10222 parent=1020E CtrlNotifySink id=0 visible=True pid=2832 726,152,274x520",
-    "10224 parent=10222 Shell Preview Extension Host id=0 visible=True pid=2832 726,152,274x520",
-    "10280 parent=10224 Shell Preview Extension Host Previewer id=0 visible=True pid=5584 726,152,274x520",
-    "10288 parent=10280 ArcForgeArchivePreview id=0 visible=True pid=5584 726,152,274x520",
-    "1028C parent=10288 SysListView32 id=100 visible=True pid=5584 726,152,274x472",
-    "1028E parent=1028C SysHeader32 id=0 visible=True pid=5584 726,152,274x24",
-    "10292 parent=10288 Button id=101 visible=True pid=5584 734,649,119x17",
-    "10294 parent=10288 Static id=102 visible=True pid=5584 734,630,258x15",
-    "10296 parent=10288 Static id=104 visible=False pid=5584 726,152,0x0",
-    "10298 parent=10288 Static id=103 visible=False pid=5584 726,152,0x0",
-    "1021E parent=1020E CtrlNotifySink id=0 visible=False pid=2832 196,164,0x0",
-    "10220 parent=1021E Button id=0 visible=False pid=2832 196,164,0x0",
-    "1021A parent=1020E CtrlNotifySink id=0 visible=False pid=2832 196,164,0x0",
-    "1021C parent=1021A Button id=0 visible=False pid=2832 196,164,0x0",
-    "10210 parent=1020E CtrlNotifySink id=0 visible=True pid=2832 26,152,154x520",
-    "10212 parent=10210 NamespaceTreeControl id=0 visible=True pid=2832 26,152,154x520",
-    "10214 parent=10212 Static id=0 visible=False pid=2832 26,152,0x0",
-    "10216 parent=10212 SysTreeView32 id=100 visible=True pid=2832 26,152,154x520",
-    "30230 parent=1020E CtrlNotifySink id=0 visible=True pid=2832 184,152,539x520",
-    "301D8 parent=30230 SHELLDLL_DefView id=0 visible=True pid=2832 184,152,539x520",
-    "20170 parent=301D8 DirectUIHWND id=0 visible=True pid=2832 184,152,539x520",
-    "10270 parent=20170 CtrlNotifySink id=0 visible=True pid=2832 184,655,539x17",
-    "10272 parent=10270 ScrollBar id=0 visible=True pid=2832 184,655,539x17",
-    "10274 parent=20170 CtrlNotifySink id=0 visible=False pid=2832 184,152,0x0",
-    "10276 parent=10274 ScrollBar id=0 visible=False pid=2832 184,152,0x0",
-    "20172 parent=D014C WorkerW id=40965 visible=False pid=2832 24,152,0x0",
-    "20168 parent=20172 ReBarWindow32 id=40965 visible=False pid=2832 24,152,100x0",
-    "201D6 parent=20168 ToolbarWindow32 id=0 visible=False pid=2832 24,152,0x0",
-    "20166 parent=D014C msctls_statusbar32 id=40961 visible=False pid=2832 24,129,0x23",
-    "10240 parent=C01CC Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=2832 24,18,976x134",
-    "1023E parent=10240 InputSiteWindowClass id=0 visible=False pid=2832 24,18,0x0"
+    "20228 parent=A0018 TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=3540 311,16,689x35",
+    "1024A parent=A0018 InputNonClientPointerSource id=0 visible=True pid=3540 24,16,0x0",
+    "B0166 parent=A0018 ShellTabWindowClass id=0 visible=True pid=3540 24,152,976x544",
+    "401EE parent=B0166 DUIViewWndClassName id=0 visible=True pid=3540 24,152,976x544",
+    "3010C parent=401EE DirectUIHWND id=0 visible=True pid=3540 24,152,976x544",
+    "10210 parent=3010C CtrlNotifySink id=0 visible=True pid=3540 726,152,274x520",
+    "10212 parent=10210 Shell Preview Extension Host id=0 visible=True pid=3540 726,152,274x520",
+    "10278 parent=10212 Shell Preview Extension Host Previewer id=0 visible=True pid=8208 726,152,274x520",
+    "10280 parent=10278 ArcForgeArchivePreview id=0 visible=True pid=8208 726,152,274x520",
+    "10284 parent=10280 SysListView32 id=100 visible=True pid=8208 726,152,274x472",
+    "10286 parent=10284 SysHeader32 id=0 visible=True pid=8208 726,152,274x24",
+    "1028A parent=10280 Button id=101 visible=True pid=8208 734,649,119x17",
+    "1028C parent=10280 Static id=102 visible=True pid=8208 734,630,258x15",
+    "1028E parent=10280 Static id=104 visible=False pid=8208 726,152,0x0",
+    "10290 parent=10280 Static id=103 visible=False pid=8208 726,152,0x0",
+    "1020C parent=3010C CtrlNotifySink id=0 visible=False pid=3540 196,164,0x0",
+    "1020E parent=1020C Button id=0 visible=False pid=3540 196,164,0x0",
+    "400AE parent=3010C CtrlNotifySink id=0 visible=False pid=3540 196,164,0x0",
+    "1020A parent=400AE Button id=0 visible=False pid=3540 196,164,0x0",
+    "20178 parent=3010C CtrlNotifySink id=0 visible=True pid=3540 26,152,154x520",
+    "201D8 parent=20178 NamespaceTreeControl id=0 visible=True pid=3540 26,152,154x520",
+    "601E4 parent=201D8 Static id=0 visible=False pid=3540 26,152,0x0",
+    "20154 parent=201D8 SysTreeView32 id=100 visible=True pid=3540 26,152,154x520",
+    "2022E parent=3010C CtrlNotifySink id=0 visible=True pid=3540 184,152,539x520",
+    "6001A parent=2022E SHELLDLL_DefView id=0 visible=True pid=3540 184,152,539x520",
+    "601D4 parent=6001A DirectUIHWND id=0 visible=True pid=3540 184,152,539x520",
+    "20232 parent=601D4 CtrlNotifySink id=0 visible=True pid=3540 184,655,539x17",
+    "10270 parent=20232 ScrollBar id=0 visible=True pid=3540 184,655,539x17",
+    "10272 parent=601D4 CtrlNotifySink id=0 visible=False pid=3540 184,152,0x0",
+    "10274 parent=10272 ScrollBar id=0 visible=False pid=3540 184,152,0x0",
+    "40044 parent=B0166 WorkerW id=40965 visible=False pid=3540 24,152,0x0",
+    "40070 parent=40044 ReBarWindow32 id=40965 visible=False pid=3540 24,152,100x0",
+    "40078 parent=40070 ToolbarWindow32 id=0 visible=False pid=3540 24,152,0x0",
+    "30068 parent=B0166 msctls_statusbar32 id=40961 visible=False pid=3540 24,129,0x23",
+    "10246 parent=A0018 Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=3540 24,18,976x134",
+    "10244 parent=10246 InputSiteWindowClass id=0 visible=False pid=3540 24,18,0x0"
   ],
   "firstPreview": {
     "settled": true,
     "state": {
-      "window": "0x10288",
+      "window": "0x10280",
       "visible": true,
       "bounds": [
         726,
@@ -415,7 +415,7 @@
     "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
   },
   "prevhost": {
-    "id": 5584,
+    "id": 8208,
     "path": "C:\\Windows\\System32\\prevhost.exe",
     "machine": "x64",
     "integrity": "low",
@@ -438,7 +438,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x10288",
+        "window": "0x10280",
         "visible": true,
         "bounds": [
           726,
@@ -517,7 +517,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x20288",
+        "window": "0x20280",
         "visible": true,
         "bounds": [
           726,
@@ -596,7 +596,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x30288",
+        "window": "0x30280",
         "visible": true,
         "bounds": [
           726,
@@ -675,7 +675,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x40288",
+        "window": "0x40280",
         "visible": true,
         "bounds": [
           726,
@@ -757,7 +757,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x50288",
+        "window": "0x50280",
         "visible": true,
         "bounds": [
           726,
@@ -830,7 +830,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x60288",
+        "window": "0x60280",
         "visible": true,
         "bounds": [
           726,
@@ -887,7 +887,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x70288",
+        "window": "0x70280",
         "visible": true,
         "bounds": [
           726,
@@ -944,7 +944,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x80288",
+        "window": "0x80280",
         "visible": true,
         "bounds": [
           726,
@@ -1020,7 +1020,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x90288",
+        "window": "0x90280",
         "visible": true,
         "bounds": [
           726,
@@ -1077,7 +1077,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0xA0288",
+        "window": "0xA0280",
         "visible": true,
         "bounds": [
           726,
@@ -1134,7 +1134,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0xB0288",
+        "window": "0xB0280",
         "visible": true,
         "bounds": [
           726,
@@ -1191,7 +1191,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0xC0288",
+        "window": "0xC0280",
         "visible": true,
         "bounds": [
           726,
@@ -1248,7 +1248,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0xD0288",
+        "window": "0xD0280",
         "visible": true,
         "bounds": [
           726,
@@ -1348,7 +1348,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0xE0288",
+        "window": "0xE0280",
         "visible": true,
         "bounds": [
           726,
@@ -1427,7 +1427,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x120288",
+        "window": "0x120280",
         "visible": true,
         "bounds": [
           726,
@@ -1506,7 +1506,7 @@
       ],
       "settled": true,
       "preview": {
-        "window": "0x140288",
+        "window": "0x140280",
         "visible": true,
         "bounds": [
           726,
@@ -1577,6 +1577,262 @@
         "Readme.txt"
       ],
       "rowPitch": 28.0
+    },
+    "changed-while-copying": {
+      "file": "Changing.tar",
+      "selection": [
+        "Changing.tar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xC0270",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 12,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Version 2 - part 01.bin",
+          "Version 2 - part 02.bin",
+          "Version 2 - part 03.bin",
+          "Version 2 - part 04.bin",
+          "Version 2 - part 05.bin",
+          "Version 2 - part 06.bin",
+          "Version 2 - part 07.bin",
+          "Version 2 - part 08.bin",
+          "Version 2 - part 09.bin",
+          "Version 2 - part 10.bin",
+          "Version 2 - part 11.bin",
+          "Version 2 - part 12.bin"
+        ],
+        "glyphs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          104,
+          106,
+          64
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "12 items, 120 MB",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 24,
+      "widestCells": [
+        92,
+        50
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "23-changed-while-copying.png",
+        "pane": "23-changed-while-copying-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Version 2 - part 01.bin",
+        "Version 2 - part 02.bin",
+        "Version 2 - part 03.bin",
+        "Version 2 - part 04.bin",
+        "Version 2 - part 05.bin",
+        "Version 2 - part 06.bin",
+        "Version 2 - part 07.bin",
+        "Version 2 - part 08.bin",
+        "Version 2 - part 09.bin",
+        "Version 2 - part 10.bin",
+        "Version 2 - part 11.bin",
+        "Version 2 - part 12.bin"
+      ],
+      "rowPitch": 28.0
+    },
+    "changed-file-again": {
+      "file": "Changing.tar",
+      "selection": [
+        "Changing.tar"
+      ],
+      "settled": true,
+      "preview": {
+        "window": "0xE0270",
+        "visible": true,
+        "bounds": [
+          726,
+          152,
+          274,
+          520
+        ],
+        "dpi": 96,
+        "dpiAwareness": "per-monitor v2",
+        "listVisible": true,
+        "rows": 12,
+        "focused": 0,
+        "columns": 3,
+        "names": [
+          "Version 2 - part 01.bin",
+          "Version 2 - part 02.bin",
+          "Version 2 - part 03.bin",
+          "Version 2 - part 04.bin",
+          "Version 2 - part 05.bin",
+          "Version 2 - part 06.bin",
+          "Version 2 - part 07.bin",
+          "Version 2 - part 08.bin",
+          "Version 2 - part 09.bin",
+          "Version 2 - part 10.bin",
+          "Version 2 - part 11.bin",
+          "Version 2 - part 12.bin"
+        ],
+        "glyphs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "statusVisible": false,
+        "status": "",
+        "title": "",
+        "body": "",
+        "columnWidths": [
+          104,
+          106,
+          64
+        ],
+        "listClientWidth": 274,
+        "summaryVisible": true,
+        "summary": "12 items, 120 MB",
+        "summaryRect": [
+          734,
+          650,
+          861,
+          665
+        ],
+        "hiddenRect": [
+          873,
+          649,
+          992,
+          666
+        ],
+        "hiddenVisible": true,
+        "hiddenChecked": false,
+        "readError": ""
+      },
+      "columnsFit": true,
+      "cellsMeasured": 24,
+      "widestCells": [
+        92,
+        50
+      ],
+      "cutCells": [],
+      "summaryClearOfCheckBox": true,
+      "capture": {
+        "file": "24-changed-file-again.png",
+        "pane": "24-changed-file-again-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "automationNames": [
+        "Version 2 - part 01.bin",
+        "Version 2 - part 02.bin",
+        "Version 2 - part 03.bin",
+        "Version 2 - part 04.bin",
+        "Version 2 - part 05.bin",
+        "Version 2 - part 06.bin",
+        "Version 2 - part 07.bin",
+        "Version 2 - part 08.bin",
+        "Version 2 - part 09.bin",
+        "Version 2 - part 10.bin",
+        "Version 2 - part 11.bin",
+        "Version 2 - part 12.bin"
+      ],
+      "rowPitch": 28.0
+    },
+    "changed-with-writer-open": {
+      "file": "Changing.tar",
+      "selection": [
+        "Changing.tar"
+      ],
+      "settled": false,
+      "preview": null,
+      "capture": {
+        "file": "25-changed-with-writer-open-no-preview.png",
+        "pane": null,
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "frameDescendants": [
+        "20228 parent=A0018 TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=3540 311,16,689x35",
+        "1024A parent=A0018 InputNonClientPointerSource id=0 visible=True pid=3540 24,16,0x0",
+        "B0166 parent=A0018 ShellTabWindowClass id=0 visible=True pid=3540 24,152,976x544",
+        "401EE parent=B0166 DUIViewWndClassName id=0 visible=True pid=3540 24,152,976x544",
+        "3010C parent=401EE DirectUIHWND id=0 visible=True pid=3540 24,152,976x544",
+        "10210 parent=3010C CtrlNotifySink id=0 visible=True pid=3540 726,152,274x520",
+        "10212 parent=10210 Shell Preview Extension Host id=0 visible=True pid=3540 726,152,274x520",
+        "10278 parent=10212 Shell Preview Extension Host Previewer id=0 visible=False pid=8208 726,152,274x520",
+        "1020C parent=3010C CtrlNotifySink id=0 visible=False pid=3540 196,164,0x0",
+        "1020E parent=1020C Button id=0 visible=False pid=3540 196,164,0x0",
+        "400AE parent=3010C CtrlNotifySink id=0 visible=False pid=3540 196,164,0x0",
+        "1020A parent=400AE Button id=0 visible=False pid=3540 196,164,0x0",
+        "20178 parent=3010C CtrlNotifySink id=0 visible=True pid=3540 26,152,154x520",
+        "201D8 parent=20178 NamespaceTreeControl id=0 visible=True pid=3540 26,152,154x520",
+        "601E4 parent=201D8 Static id=0 visible=False pid=3540 26,152,0x0",
+        "20154 parent=201D8 SysTreeView32 id=100 visible=True pid=3540 26,152,154x520",
+        "2022E parent=3010C CtrlNotifySink id=0 visible=True pid=3540 184,152,539x520",
+        "6001A parent=2022E SHELLDLL_DefView id=0 visible=True pid=3540 184,152,539x520",
+        "601D4 parent=6001A DirectUIHWND id=0 visible=True pid=3540 184,152,539x520",
+        "802B2 parent=601D4 CtrlNotifySink id=0 visible=True pid=3540 184,655,539x17",
+        "602CA parent=802B2 ScrollBar id=0 visible=True pid=3540 184,655,539x17",
+        "702BE parent=601D4 CtrlNotifySink id=0 visible=False pid=3540 184,152,0x0",
+        "602C6 parent=702BE ScrollBar id=0 visible=False pid=3540 184,152,0x0",
+        "40044 parent=B0166 WorkerW id=40965 visible=False pid=3540 24,152,0x0",
+        "40070 parent=40044 ReBarWindow32 id=40965 visible=False pid=3540 24,152,100x0",
+        "40078 parent=40070 ToolbarWindow32 id=0 visible=False pid=3540 26,152,98x0",
+        "30068 parent=B0166 msctls_statusbar32 id=40961 visible=False pid=3540 24,129,0x23",
+        "10246 parent=A0018 Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=3540 24,18,976x134",
+        "10244 parent=10246 InputSiteWindowClass id=0 visible=False pid=3540 24,18,0x0"
+      ]
     }
   },
   "rowPitch": {
@@ -1736,10 +1992,10 @@
       }
     ],
     "input": "SendInput to the focused list after a click",
-    "foreground": "0xC01CC",
-    "focus": "0x110290",
+    "foreground": "0xA0018",
+    "focus": "0x110288",
     "expanded": {
-      "window": "0xE0288",
+      "window": "0xE0280",
       "visible": true,
       "bounds": [
         726,
@@ -1892,9 +2148,9 @@
   ],
   "rapidSelection": {
     "selections": 37,
-    "milliseconds": 4222,
+    "milliseconds": 4218,
     "final": {
-      "window": "0x100288",
+      "window": "0x100280",
       "visible": true,
       "bounds": [
         726,
@@ -1958,8 +2214,171 @@
     "on": true,
     "after": false
   },
+  "changedFile": {
+    "file": "Changing.tar",
+    "bytes": 125836288,
+    "copyFolderBefore": "\\preview-sessions\\",
+    "copyBytesBeforeWriting": 33161216,
+    "copyReachedThreshold": true,
+    "viewBeforeWriting": "0x150280",
+    "modifiedBefore": "2026-12-08T17:18:20.7682002Z",
+    "write": {
+      "firstError": "The process cannot access the file 'D:\\a\\_temp\\ArcForge Preview Check\\Changing.tar' because it is being used by another process.",
+      "writeMilliseconds": 149,
+      "openedAfterMilliseconds": 38,
+      "written": true,
+      "attempts": 2
+    },
+    "overwritten": true,
+    "modifiedAfter": "2026-12-08T17:18:23.0327565Z",
+    "copyBytesAfterWriting": -1,
+    "viewAfterWriting": null,
+    "explorerText": [],
+    "final": {
+      "window": "0xC0270",
+      "visible": true,
+      "bounds": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "dpi": 96,
+      "dpiAwareness": "per-monitor v2",
+      "listVisible": true,
+      "rows": 12,
+      "focused": 0,
+      "columns": 3,
+      "names": [
+        "Version 2 - part 01.bin",
+        "Version 2 - part 02.bin",
+        "Version 2 - part 03.bin",
+        "Version 2 - part 04.bin",
+        "Version 2 - part 05.bin",
+        "Version 2 - part 06.bin",
+        "Version 2 - part 07.bin",
+        "Version 2 - part 08.bin",
+        "Version 2 - part 09.bin",
+        "Version 2 - part 10.bin",
+        "Version 2 - part 11.bin",
+        "Version 2 - part 12.bin"
+      ],
+      "glyphs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "statusVisible": false,
+      "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        104,
+        106,
+        64
+      ],
+      "listClientWidth": 274,
+      "summaryVisible": true,
+      "summary": "12 items, 120 MB",
+      "summaryRect": [
+        734,
+        650,
+        861,
+        665
+      ],
+      "hiddenRect": [
+        873,
+        649,
+        992,
+        666
+      ],
+      "hiddenVisible": true,
+      "hiddenChecked": false,
+      "readError": ""
+    },
+    "shown": "version 2",
+    "copyFolderAfter": "\\preview-sessions\\",
+    "copyFolderEmptied": true,
+    "again": "version 2",
+    "writerOpen": {
+      "copyBytesBeforeWriting": -1,
+      "copyReachedThreshold": false,
+      "explorerText": [
+        "This file can't be previewed."
+      ],
+      "final": null,
+      "shown": "Explorer: This file can't be previewed.",
+      "written": false,
+      "copyFolderEmptied": true
+    },
+    "inProcess": {
+      "captures": [
+        "26-changed-in-process.png",
+        "27-changed-in-process-again.png"
+      ],
+      "changed": {
+        "copyBytesBeforeWriting": 31588352,
+        "copyReachedThreshold": true,
+        "viewSettledAt": 1964,
+        "write": {
+          "modifiedBefore": "2026-12-08T17:19:11.0457591Z",
+          "startedAt": 681,
+          "modifiedAfterFirstMiB": "2026-12-08T17:19:12.3423923Z",
+          "endedAt": 1541,
+          "modifiedAfterWriting": "2026-12-08T17:19:12.5558660Z",
+          "closedAt": 1541,
+          "modifiedAfterClose": "2026-12-08T17:19:12.5558660Z"
+        },
+        "listVisible": false,
+        "rows": 0,
+        "names": [],
+        "statusVisible": true,
+        "title": "The file changed while it was being read",
+        "body": "Select it again to see its current contents.",
+        "readError": "",
+        "capture": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image",
+        "copyFolderEmptied": true
+      },
+      "again": {
+        "viewSettledAt": 955,
+        "listVisible": true,
+        "rows": 12,
+        "names": [
+          "Version 2 - part 01.bin",
+          "Version 2 - part 02.bin",
+          "Version 2 - part 03.bin",
+          "Version 2 - part 04.bin",
+          "Version 2 - part 05.bin",
+          "Version 2 - part 06.bin",
+          "Version 2 - part 07.bin",
+          "Version 2 - part 08.bin",
+          "Version 2 - part 09.bin",
+          "Version 2 - part 10.bin",
+          "Version 2 - part 11.bin",
+          "Version 2 - part 12.bin"
+        ],
+        "statusVisible": false,
+        "title": "",
+        "body": "",
+        "readError": "",
+        "capture": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image",
+        "copyFolderEmptied": true
+      },
+      "shown": "message: The file changed while it was being read"
+    },
+    "removed": true
+  },
   "prevhostAtEnd": {
-    "id": 5584,
+    "id": 8208,
     "path": "C:\\Windows\\System32\\prevhost.exe",
     "machine": "x64",
     "integrity": "low",
@@ -1972,5 +2391,5 @@
   "userSessionsAtEnd": null,
   "userSessionsUnchanged": true,
   "crashEvents": [],
-  "finished": "2026-12-08T14:19:25.3965027Z"
+  "finished": "2026-12-08T17:19:16.7640486Z"
 }

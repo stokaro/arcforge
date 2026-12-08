@@ -87,9 +87,10 @@ cancels the read, and the core removes the partial copy. In the check the
 writer's next attempt, 20 ms later, succeeded. When the write is done,
 Explorer previews the file again and the pane lists the new contents. If
 no write follows, Explorer shows its own "This file can't be previewed
-because it is in use." until the file is selected again. A file that
-another program already holds open for writing is not previewed: Explorer
-shows "This file can't be previewed." and does not call the handler.
+because it is in use." instead; the check saw it for the 30 s it waited. A
+file that another program already holds open for writing is not previewed:
+Explorer shows "This file can't be previewed." and does not call the
+handler.
 
 A host whose stream lets writers in can change the file under the handler.
 The handler stamps the stream with `IStream::Stat`, its length and last
