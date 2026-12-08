@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  PRODUCT_SOURCE: 21f07ccd3055e8aa7760a85e784909efd897761b
+  PRODUCT_SOURCE: 1daac7f25d0c65b74d42696fb8dec32b2c23ca48
   TARGET: x86_64-unknown-linux-gnu
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: 48113558128
+          run-id: 48132077855
           name: arcforge-x86_64-unknown-linux-gnu
           path: ${{ runner.temp }}/workspace-package
       - name: Install native Wayland session and observation dependencies

@@ -84,14 +84,14 @@ def run(application, output, source):
         entry = row(name)
         return bool(entry and entry.getState().contains(pyatspi.STATE_SELECTED))
 
-    def chooser(title):
+    def chooser(title, *, whole_app=False):
         for app in desktop:
             if ("kde" if is_plasma else "gtk") not in app.name.casefold():
                 continue
             for node in walk(app):
                 if (node.getRoleName() in ("file chooser", "dialog", "frame") and node.name
                         and title(node.name.casefold()) and node.getState().contains(pyatspi.STATE_SHOWING)):
-                    return node
+                    return app if whole_app else node
         return None
 
     def focused_names(root):
@@ -174,19 +174,21 @@ def run(application, output, source):
         if title is folder_title:
             # KDE's folder-only portal presents an expandable directory tree,
             # while the file-open dialog exposes a separate Name entry.
-            dialog = lambda: chooser(title)
+            # Qt exposes the current tree row outside the dialog's AT-SPI
+            # subtree. Keep observing the portal application that owns it.
+            portal = lambda: chooser(title, whole_app=True)
             wait("the archive's parent focused in the KDE directory tree",
-                 lambda: fixture_parent.name in focused_names(dialog()))
+                 lambda: fixture_parent.name in focused_names(portal()))
             press("Right")
             wait("the destination appears under the expanded directory",
-                 lambda: dialog() and find(dialog(), path.name))
+                 lambda: portal() and find(portal(), path.name))
             for _ in range(8):
-                if path.name in focused_names(dialog()):
+                if path.name in focused_names(portal()):
                     break
                 press("Down")
                 time.sleep(0.10)
-            assert path.name in focused_names(dialog()), f"KDE did not focus {label}"
-            activate(dialog, {"ok"})
+            assert path.name in focused_names(portal()), f"KDE did not focus {label}"
+            activate(portal, {"ok"})
             return
 
         press("alt+n")
@@ -295,7 +297,11 @@ def run(application, output, source):
             ))
             screen.wait("Extraction report", ("extraction complete", "done"))
             mark("10-extraction-complete")
-            activate(workspace, {"done"})
+            if active_helper(process, "arcforge-alert-gtk"):
+                # The owned native report uses Done as its default action.
+                press("Return")
+            else:
+                activate(workspace, {"done"})
             wait("same archive focused after closing the extraction report", lambda: state(target.name))
             press("ctrl+w")
             closed = wait("empty workspace with the archive closed", lambda: (
@@ -310,7 +316,12 @@ def run(application, output, source):
                           extracted_verified_bytes=len(CONTENTS[GUIDE]), archive_closed=True)
         except Exception as error:
             report["reason"] = str(error)
-            report["focused"] = [name for app in desktop for name in focused_names(app)]
+            report["focus_by_application"] = {
+                app.name: names for app in desktop if (names := focused_names(app))
+            }
+            report["focused"] = [
+                name for names in report["focus_by_application"].values() for name in names
+            ]
             report["visible_windows"] = window_state(trace)
             mark("failure")
             raise
