@@ -1,9 +1,11 @@
 """Verify that Orca presents native chooser errors and archive close."""
 
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -54,10 +56,30 @@ def observe(app_path, out, report):
     orca_debug.touch()
     diagnostics = out / "orca-python"
     diagnostics.mkdir()
-    (diagnostics / "sitecustomize.py").write_text(
-        "import faulthandler\nfaulthandler.dump_traceback_later(10, repeat=True)\n"
-    )
-    reader_env = {**os.environ, "PYTHONPATH": str(diagnostics)}
+    speech_record = out / "speech-dispatcher.jsonl"
+    speech_record.touch()
+    (diagnostics / "sitecustomize.py").write_text("""\
+import faulthandler
+import json
+import os
+import speechd
+
+faulthandler.dump_traceback_later(10, repeat=True)
+send = speechd.SSIPClient.speak
+
+
+def observe_speak(client, text, *args, **kwargs):
+    message_id = send(client, text, *args, **kwargs)
+    with open(os.environ["ARCFORGE_SPEECH_RECORD"], "a") as log:
+        print(json.dumps({"text": text, "message_id": message_id}), file=log, flush=True)
+    return message_id
+
+
+speechd.SSIPClient.speak = observe_speak
+""")
+    reader_env = {
+        **os.environ, "PYTHONPATH": str(diagnostics), "ARCFORGE_SPEECH_RECORD": str(speech_record),
+    }
     with (out / "orca-process.log").open("w") as orca_log, (out / "application.log").open("w") as app_log:
         reader = subprocess.Popen(
             ["orca", "--debug", f"--debug-file={orca_debug}", "-e", "speech", "-d", "braille"],
@@ -71,7 +93,7 @@ def observe(app_path, out, report):
             env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(out / "portable"), "PATH": str(tools)}
             app = subprocess.Popen([app_path, str(fixture)], env=env, stdout=app_log, stderr=subprocess.STDOUT)
             try:
-                replay_archive(app, fixture.name, reader, orca_debug, report, out)
+                replay_archive(app, fixture.name, reader, orca_debug, speech_record, report, out)
             finally:
                 stop(app)
                 report["fixture_unchanged"] = hashlib.sha256(fixture.read_bytes()).digest() == expected
@@ -81,7 +103,7 @@ def observe(app_path, out, report):
         raise RuntimeError("The archive changed during the replay")
 
 
-def replay_archive(app, fixture_name, reader, orca_debug, report, out):
+def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report, out):
     def archive_window():
         try:
             window = run_xdotool("search", "--onlyvisible", "--all", "--pid", str(app.pid), "--name", fixture_name)
@@ -100,7 +122,7 @@ def replay_archive(app, fixture_name, reader, orca_debug, report, out):
     for name, shortcut, phrase, priority in cases:
         observation = {"input": shortcut, "events": []}
         report["observations"][name] = observation
-        observe_command(window, shortcut, phrase, priority, orca_debug, observation,
+        observe_command(window, shortcut, phrase, priority, orca_debug, speech_record, observation,
                         out / f"orca-after-{name}.log")
         observation["title_after"] = run_xdotool("getwindowname", window)
         if reader.poll() is not None:
@@ -115,12 +137,7 @@ def replay_archive(app, fixture_name, reader, orca_debug, report, out):
         raise RuntimeError("The two native chooser attempts did not announce the same backend failure")
 
 
-def speech_matches(line, message):
-    # Orca must send the AT-SPI message to its real speech backend.
-    return ("SPEECH DISPATCHER: Speaking" in line and message in line)
-
-
-def observe_command(window, shortcut, phrase, priority, orca_debug, observation, log_path):
+def observe_command(window, shortcut, phrase, priority, orca_debug, speech_record, observation, log_path):
     focus = run_xdotool("getactivewindow")
     observation["focused_window"] = focus
     if focus != window:
@@ -149,12 +166,22 @@ def observe_command(window, shortcut, phrase, priority, orca_debug, observation,
         events = [event for event in observation["events"] if confirm(event)]
         lines = orca_debug.read_text(errors="replace")[orca_offset:].splitlines()
         for event in events:
-            speech = [line.strip() for line in lines if speech_matches(line, event["message"])]
+            speech = [line.strip() for line in lines
+                      if "SPEECH OUTPUT:" in line and event["message"] in line]
             if speech:
                 observation["announcement"] = event["message"]
                 observation["speech"] = speech
-                loop.quit()
-                break
+                backend = speech_record.read_text(errors="replace")[speech_offset:]
+                accepted = [json.loads(line) for line in backend.splitlines(keepends=True)
+                            if line.endswith("\n")]
+                observation["accepted_by_speech_dispatcher"] = accepted
+                # Orca may insert SSML between words before sending the utterance.
+                for item in accepted:
+                    text = html.unescape(re.sub(r"<[^>]*>", "", item["text"]))
+                    if text.startswith(phrase):
+                        observation["matched_backend_message"] = text
+                        loop.quit()
+                        break
         return GLib.SOURCE_CONTINUE
 
     def stop_observer():
@@ -162,6 +189,7 @@ def observe_command(window, shortcut, phrase, priority, orca_debug, observation,
         return GLib.SOURCE_CONTINUE
 
     orca_offset = len(orca_debug.read_text(errors="replace"))
+    speech_offset = len(speech_record.read_text(errors="replace"))
     pyatspi.Registry.registerEventListener(announcement, "object:announcement")
     GLib.timeout_add(200, press)
     polling = GLib.timeout_add(100, poll)
@@ -173,7 +201,7 @@ def observe_command(window, shortcut, phrase, priority, orca_debug, observation,
         GLib.source_remove(deadline)
         pyatspi.Registry.deregisterEventListener(announcement, "object:announcement")
         log_path.write_text(orca_debug.read_text(errors="replace")[orca_offset:])
-    if "speech" not in observation:
+    if "matched_backend_message" not in observation:
         raise RuntimeError(f"Missing ArcForge announcement or matching Orca speech for {shortcut}: {phrase}")
     print(f"ArcForge AT-SPI and Orca both observed: {observation['announcement']}")
 

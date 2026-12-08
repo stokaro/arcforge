@@ -84,5 +84,6 @@ jobs:
             ${{ runner.temp }}/arcforge-orca/*.txt
             ${{ runner.temp }}/arcforge-orca/*.log
             ${{ runner.temp }}/arcforge-orca/*.json
+            ${{ runner.temp }}/arcforge-orca/*.jsonl
           if-no-files-found: warn
           retention-days: 14
