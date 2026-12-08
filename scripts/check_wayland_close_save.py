@@ -50,18 +50,21 @@ def archive_output(path):
         assert 0x7075 not in extra_tags(payload[extra_offset:extra_offset + extra_size])
 
 
-def save_button(screen, lines):
+def save_button(screen, lines, guarded=False):
     """Recognize the highlighted Save independently of the rest of the window."""
-    _, cancel_y = screen.label("cancel", lines, (290, 225, 1250, 800))
-    left, top = 490, cancel_y - 11
+    if guarded:
+        left, top, width, height, page_mode = 475, 541, 490, 60, "11"
+    else:
+        _, cancel_y = screen.label("cancel", lines, (290, 225, 1250, 800))
+        left, top, width, height, page_mode = 490, cancel_y - 11, 470, 22, "7"
     for threshold in (45, 63, 32, 81):
         strip = subprocess.check_output([
-            "convert", str(screen.image), "-crop", f"470x22+{left}+{top}", "+repage",
+            "convert", str(screen.image), "-crop", f"{width}x{height}+{left}+{top}", "+repage",
             "-colorspace", "gray", "-auto-level", "-scale", "300%",
             "-threshold", f"{threshold}%", "png:-",
         ], timeout=5)
         words = subprocess.run(
-            ["tesseract", "stdin", "stdout", "--psm", "7", "tsv"], input=strip,
+            ["tesseract", "stdin", "stdout", "--psm", page_mode, "tsv"], input=strip,
             capture_output=True, check=True, timeout=5,
         ).stdout.decode()
         tokens = [row for row in csv.DictReader(words.splitlines(), delimiter="\t")
@@ -79,6 +82,7 @@ def save_button(screen, lines):
 
 
 def run(options):
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     output = options.output.resolve()
     settings = output / "portable"
     settings.mkdir(parents=True)
@@ -112,7 +116,7 @@ def run(options):
         original_name = OLD.decode()
         renamed_row = f"{NEW}, Renamed from {original_name}"
         close_prompt = ("save the changes", "don't save", "cancel")
-        guard_prompt = ("save these archive changes", "cancel")
+        guard_prompt = ("save these archive changes", "0x7075")
 
         def archive_tree():
             return next((application for application in desktop if find(application, KEEP, "table row")), None)
@@ -172,7 +176,7 @@ def run(options):
             report["cancel_restored_archive_focus"] = True
 
             approval = open_review("05-retried-close-prompt", "06-retried-save-review")
-            click(save_button(screen, approval))
+            click(save_button(screen, approval, guarded=True))
             screen.wait("07-saved-and-closed", ("open archive",), (NEW, KEEP) + guard_prompt[:1], capture=True)
             assert fixture.read_bytes() != original
             archive_output(fixture)
