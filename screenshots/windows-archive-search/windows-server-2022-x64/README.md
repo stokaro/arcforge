@@ -22,9 +22,11 @@ readback. The second added 750 ms after the Hiragana switch. The images
 above show the first trial. The first Search key followed the start of the
 Hiragana shortcut by 295 ms and 1045 ms, respectively. The earlier Server
 2022 replay produced `ihのん` in Search from the same package and keyboard
-layout. The cause of that intermittent result remains open. The Server
-2025 replay timed out during language capability installation before
-running ArcForge.
+layout. Three further trials on one Server 2022 runner passed, including
+the original protocol without intermediate accessibility reads. The earlier
+mixed text did not recur, and its cause remains open. The separate
+[Server 2025 replay](../windows-server-2025-x64/README.md) passed after the
+language capability became available.
 
 [Verified report and key timing](replay.json) ·
 [Original captures and reports](https://github.com/stokaro/arcforge/actions/runs/48171494642/artifacts/16222397159) ·
