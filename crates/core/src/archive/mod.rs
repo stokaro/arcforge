@@ -396,7 +396,16 @@ impl ArchiveSnapshot {
         }
     }
 
+    /// Whether this archive was read from a stream a native preview host
+    /// lent (#94), which has no path to open again.
+    pub fn is_lent(&self) -> bool {
+        self.origin
+            .as_ref()
+            .is_some_and(|origin| origin.source.lent())
+    }
+
     /// Original native path; the display/JSON path is never reopened instead.
+    /// Empty for an archive a preview host lent ([`Self::is_lent`]).
     pub fn path(&self) -> &Path {
         &self.path
     }

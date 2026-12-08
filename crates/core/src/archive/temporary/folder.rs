@@ -29,6 +29,19 @@ pub(super) struct FolderRecord {
 
 static PROCESS: Mutex<Weak<Session>> = Mutex::new(Weak::new());
 
+/// The root [`process_session`] starts in, when not the user's recovery
+/// root.
+static PROCESS_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Start this process's session in `root` instead of the user's recovery
+/// root, for a process that cannot write there: Explorer's preview host
+/// runs at low integrity and writes only below `LocalAppData\Low`. Call it
+/// before the first private folder. It changes nothing for a session that
+/// is already running. `root`'s parent must exist.
+pub fn use_process_root(root: PathBuf) {
+    *PROCESS_ROOT.lock().unwrap_or_else(PoisonError::into_inner) = Some(root);
+}
+
 /// The session of this process in the user's recovery root, started on
 /// first use and shared by every component that needs a private folder:
 /// the desktop's copies for other apps and core's spool copies alike. It
@@ -38,7 +51,14 @@ pub fn process_session() -> Result<Arc<Session>, SessionError> {
     if let Some(session) = slot.upgrade().filter(|session| !session.has_ended()) {
         return Ok(session);
     }
-    let session = Session::start_default()?;
+    let root = PROCESS_ROOT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let session = match root {
+        Some(root) => Session::start(&root)?,
+        None => Session::start_default()?,
+    };
     *slot = Arc::downgrade(&session);
     Ok(session)
 }

@@ -8,7 +8,7 @@
 //! saving it back through the enclosing archive is #54.
 
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,6 +61,11 @@ pub struct OpenRequest<'a> {
     /// a file, such as joining a split's parts, is held to limits the
     /// caller set, and not to defaults.
     pub(in crate::archive) default_limits: bool,
+    /// The most a private copy of a stream a preview host lent may hold,
+    /// for a format whose provider reads only files (#94); 0 refuses any
+    /// copy. The copy has a budget of its own: this size, as much temporary
+    /// disk, and the time the open has left.
+    pub(in crate::archive) lent_copy: u64,
 }
 
 impl<'a> OpenRequest<'a> {
@@ -79,6 +84,7 @@ impl<'a> OpenRequest<'a> {
             progress: OpenProgressSink::default(),
             sidecars: None,
             default_limits: false,
+            lent_copy: 0,
         }
     }
 
@@ -505,9 +511,10 @@ pub(in crate::archive) fn open_detected(
     // A file no format claims may belong to a layout ArcForge recognizes
     // and does not read, such as a split ZIP: say so, rather than that it
     // is not an archive. The selected file, or the parts of a split joined,
-    // has the selected file's folder beside it; an entry has none.
+    // has the selected file's folder beside it; an entry has none, and
+    // neither has a stream a preview host lent: its name is never opened.
     if detection.interpretations.is_empty() {
-        let folder = parent.is_none().then(|| {
+        let folder = (parent.is_none() && !source.lent()).then(|| {
             request
                 .sidecars
                 .cloned()
@@ -670,12 +677,17 @@ fn open_interpretation(
                     open_lent(provider, source, request)?
                 }
                 None if source.lent() => {
-                    // A stream a preview host lends is read in place or not
-                    // at all: copying it is not a preview's to decide.
-                    return Err(ArchiveError::Unsupported(format!(
-                        "ArcForge reads {} archives from a file, not from a stream a preview host lends",
-                        chosen.label
-                    )));
+                    // A provider that reads only files gets a private copy
+                    // of a lent stream only within the request's own copy
+                    // limit, never implicitly.
+                    let spool = copy_lent(source, chosen, name, request)?;
+                    uncharged = spool.1;
+                    let spool = spool.0;
+                    let host = spool.host_window().ok_or_else(unrecognized)??;
+                    let opened =
+                        open_whole(provider, (host.path, host.file, spool.len()), None, request)?;
+                    origin = Some(spool);
+                    opened
                 }
                 Some(host)
                     if host.window.start() == 0
@@ -796,6 +808,9 @@ fn open_interpretation(
     };
     if let Some(reason) = &read_only {
         capabilities = capabilities.read_only(reason.clone());
+        if source.lent() {
+            capabilities = capabilities.metadata_only();
+        }
     } else if joined > 1 {
         capabilities = capabilities.save_as_only(format!(
             "This {} archive is joined from {joined} parts of a split. Saving writes one file, which cannot take the place of the parts; Save As writes the archive to a new file.",
@@ -826,6 +841,9 @@ fn open_interpretation(
                 |location| location.file.clone(),
             ),
         ),
+        // A lent stream has no native path: its name is shown, never
+        // opened again.
+        None if source.lent() => (PathBuf::new(), name.to_owned()),
         None => (selected.to_owned(), selected.to_string_lossy().into_owned()),
     };
     layers.push(SourceLayerInfo {
@@ -908,9 +926,56 @@ fn open_window(
     attempt
 }
 
-/// Open a set of files read where they are, such as a split ZIP's, with a
-/// provider that reads sets, metering its reads.
+/// Copy the interpretation's bytes of a stream a preview host lent into a
+/// private file, within the request's copy limit, for a provider that reads
+/// only files. Returns the copy and the bytes it read, which its own budget
+/// charged rather than the open's.
+fn copy_lent(
+    source: &Arc<dyn ReadSource>,
+    chosen: &Interpretation,
+    name: &str,
+    request: &OpenRequest<'_>,
+) -> Result<(Arc<dyn ReadSource>, u64), ArchiveError> {
+    if request.lent_copy == 0 {
+        return Err(ArchiveError::Unsupported(format!(
+            "ArcForge reads {} archives from a file, not from a stream a preview host lends",
+            chosen.label
+        )));
+    }
+    if chosen.length > request.lent_copy {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "this {} archive is {} bytes; a preview reads at most {} bytes of a {} archive the preview host lends",
+            chosen.label,
+            super::group_digits(chosen.length),
+            super::group_digits(request.lent_copy),
+            chosen.label
+        )));
+    }
+    let copying = TraversalBudget::new(
+        TraversalLimits {
+            max_depth: 0,
+            max_read_bytes: request.lent_copy,
+            max_temp_bytes: request.lent_copy,
+            time_limit: request.budget.remaining_time(),
+            ..TraversalLimits::default()
+        },
+        request.budget.cancellation(),
+    );
+    let spool = spool_window(
+        source,
+        chosen,
+        name,
+        &copying,
+        request.lent_copy,
+        &request.progress,
+        None,
+    )?;
+    Ok((spool, copying.usage().read_bytes))
+}
+
 /// Open the archive in bytes a preview host lends, read where they are.
+/// The snapshot lists them; its request ends when the preview's load
+/// returns, so no payload operation is offered on it.
 fn open_lent(
     provider: &RegisteredProvider,
     source: &Arc<dyn ReadSource>,
@@ -938,6 +1003,8 @@ fn open_lent(
     attempt
 }
 
+/// Open a set of files read where they are, such as a split ZIP's, with a
+/// provider that reads sets, metering its reads.
 fn open_set(
     provider: &RegisteredProvider,
     source: &Arc<dyn ReadSource>,
