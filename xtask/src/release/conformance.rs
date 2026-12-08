@@ -116,6 +116,61 @@ fn validate_zip(checks: &Value, split_fixture: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn validate_materialized_zip64(checks: &Value, required: bool) -> Result<()> {
+    if !required && checks.get("zip64_offsets").is_none() && checks.get("zip64_count").is_none() {
+        return Ok(());
+    }
+
+    let offsets = &checks["zip64_offsets"];
+    let created: [u64; 3] = serde_json::from_value(offsets["created_local_offsets"].clone())
+        .map_err(|_| "missing or invalid materialized ZIP64 offsets")?;
+    let sentinel = u64::from(u32::MAX);
+    const LOCAL_HEADER_BYTES: u64 = 30;
+    const CENTRAL_HEADER_BYTES: u64 = 46;
+    const ZIP64_FOOTER_BYTES: u64 = 56 + 20 + 22;
+    // The creation fixture has three central records and ends with c-tail.txt.
+    // These are lower bounds before extra fields and descriptors.
+    const MINIMUM_TAIL: u64 = LOCAL_HEADER_BYTES
+        + "c-tail.txt".len() as u64
+        + b"Entry after the reserved offset\n".len() as u64
+        + 3 * CENTRAL_HEADER_BYTES
+        + "a-large.binb-boundary.txtc-tail.txt".len() as u64
+        + ZIP64_FOOTER_BYTES;
+    if created[0] != 0
+        || created[1] != sentinel
+        || created[2] <= sentinel + 1
+        || offsets["source_archive_bytes"]
+            .as_u64()
+            .and_then(|size| size.checked_sub(created[2]))
+            .is_none_or(|tail_bytes| tail_bytes < MINIMUM_TAIL)
+        || offsets["save_as_local_offsets"] != json!(created)
+        || offsets["in_place_local_offsets"] != json!([0, sentinel - 1, created[2] - 1])
+        || offsets["retained_payload_and_raw_metadata"] != "verified"
+        || offsets["read_limit_failure"] != "original bytes preserved and staging removed"
+        || !is_sha256(&offsets["source_sha256"])
+    {
+        return Err("invalid materialized ZIP64 offset or source-preservation evidence".into());
+    }
+
+    let count = &checks["zip64_count"];
+    const RECORD_HEADERS_BYTES: u64 = LOCAL_HEADER_BYTES + CENTRAL_HEADER_BYTES;
+    const MINIMUM_COUNT_ARCHIVE: u64 = 65_536
+        * (RECORD_HEADERS_BYTES + 2 * "many/item-00000.txt".len() as u64)
+        + RECORD_HEADERS_BYTES
+        + 2 * "many/".len() as u64
+        + ZIP64_FOOTER_BYTES;
+    if count["exact_sentinel_entries"] != 65_535
+        || count["files"] != 65_536
+        || count["entries"] != 65_537
+        || count["archive_bytes"]
+            .as_u64()
+            .is_none_or(|size| size < MINIMUM_COUNT_ARCHIVE)
+    {
+        return Err("missing or invalid materialized ZIP64 entry-count evidence".into());
+    }
+    Ok(())
+}
+
 fn validate_sevenz(report: &Value) -> Result<()> {
     let checks = &report["checks"];
     let reader = &report["reader_command"];

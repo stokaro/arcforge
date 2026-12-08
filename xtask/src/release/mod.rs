@@ -178,6 +178,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
             zip64_checks,
             &package,
         )?;
+        conformance::validate_materialized_zip64(&report["checks"], options.large_zip64)?;
         conformance.insert("zip".to_owned(), report);
     }
     if let Some(output) = &options.sevenz_write_evidence {
@@ -483,6 +484,11 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
             256 * 1024,
         )?)?;
         validate_evidence(&evidence, target, &expected_build, &digest)?;
+        conformance::validate_materialized_zip64(
+            &evidence["conformance"]["zip"]["checks"],
+            options.large_zip64,
+        )
+        .map_err(|error| format!("{}: {error}", target.target))?;
     }
     println!(
         "Verified complete release: {} native bundles, {} exact assets, source {commit}",

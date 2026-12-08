@@ -395,6 +395,102 @@ fn release_requires_passing_conformance_reports_for_the_same_package() -> Result
 }
 
 #[test]
+fn materialized_zip64_release_requires_boundaries_from_every_native_target() -> Result<()> {
+    let workspace = crate::workspace_root()?;
+    let manifest = Manifest::load(&workspace)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    fixture_root(&root)?;
+    fs::create_dir_all(root.join("release"))?;
+    fs::copy(
+        workspace.join("release/targets.json"),
+        root.join("release/targets.json"),
+    )?;
+    for target in &manifest.targets {
+        let build = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &build)?;
+    }
+    let options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        large_zip64: true,
+        ..Options::default()
+    };
+    assert!(
+        verify_release(&root, &options)
+            .expect_err("the materialized run accepted ordinary smoke evidence")
+            .to_string()
+            .contains("materialized ZIP64")
+    );
+
+    for target in &manifest.targets {
+        let path = dist.join(target.evidence_filename());
+        let mut evidence: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let checks = &mut evidence["conformance"]["zip"]["checks"];
+        checks["zip64_offsets"] = json!({
+            "source_archive_bytes": 4_294_967_812u64,
+            "created_local_offsets": [0u64, 4_294_967_295u64, 4_294_967_393u64],
+            "save_as_local_offsets": [0u64, 4_294_967_295u64, 4_294_967_393u64],
+            "in_place_local_offsets": [0u64, 4_294_967_294u64, 4_294_967_392u64],
+            "retained_payload_and_raw_metadata": "verified",
+            "source_sha256": "a".repeat(64),
+            "read_limit_failure": "original bytes preserved and staging removed",
+        });
+        checks["zip64_count"] = json!({
+            "exact_sentinel_entries": 65_535,
+            "files": 65_536,
+            "entries": 65_537,
+            "archive_bytes": 9_699_530,
+        });
+        fs::write(&path, serde_json::to_vec(&evidence)?)?;
+    }
+    verify_release(&root, &options)?;
+
+    let target = manifest.targets.last().expect("native targets");
+    let path = dist.join(target.evidence_filename());
+    let original: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    for (field, replacement) in [
+        ("zip64_offsets", Value::Null),
+        ("zip64_offsets/created_local_offsets/1", json!(65_535)),
+        ("zip64_offsets/in_place_local_offsets/2", json!(65_536)),
+        ("zip64_offsets/read_limit_failure", json!("unchecked")),
+        (
+            "zip64_offsets/source_archive_bytes",
+            json!(4_294_967_394u64),
+        ),
+        ("zip64_count/exact_sentinel_entries", json!(65_536)),
+        ("zip64_count/archive_bytes", json!(7_471_287)),
+    ] {
+        let mut invalid = original.clone();
+        let pointer = format!("/conformance/zip/checks/{field}");
+        *invalid.pointer_mut(&pointer).unwrap() = replacement;
+        fs::write(&path, serde_json::to_vec(&invalid)?)?;
+        let error = verify_release(&root, &options)
+            .expect_err("the materialized run accepted an incorrect boundary")
+            .to_string();
+        assert!(
+            error.contains("materialized ZIP64") && error.contains(&target.target),
+            "{error}"
+        );
+    }
+
+    let mut invalid = original;
+    let offsets = &mut invalid["conformance"]["zip"]["checks"]["zip64_offsets"];
+    offsets["created_local_offsets"][2] = json!(4_294_967_296u64);
+    offsets["save_as_local_offsets"][2] = json!(4_294_967_296u64);
+    offsets["in_place_local_offsets"][2] = json!(4_294_967_295u64);
+    fs::write(&path, serde_json::to_vec(&invalid)?)?;
+    assert!(
+        verify_release(&root, &options)
+            .expect_err("the post-edit tail must stay above the reserved offset")
+            .to_string()
+            .contains("materialized ZIP64")
+    );
+    Ok(())
+}
+
+#[test]
 fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     let manifest = Manifest::load(&crate::workspace_root()?)?;
     let directory = Directory::new()?;

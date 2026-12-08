@@ -292,7 +292,10 @@ report's package digest, target, source, and required results against the
 same delivered archive. A local `verify-package` run can omit the three
 conformance options. Include all three when producing evidence for
 `verify-release`. The verifier checks other operating systems' packages
-without running their executables.
+without running their executables. Passing `--large-zip64` to
+`verify-release` also requires the materialized offset and entry-count
+checks from all six targets. CI forwards that option to both verification
+stages for the large ZIP64 workflow input.
 
 ```sh
 cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA

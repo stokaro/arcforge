@@ -569,10 +569,14 @@ jobs:
           merge-multiple: true
       - name: Verify all targets, checksums, source revisions and native evidence
         env:
+          ARCFORGE_LARGE_ZIP64: ${{ inputs.large_zip64 || false }}
           ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
         run: |
           options=(--directory dist --commit "$(git rev-parse HEAD)")
           if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then
             options+=(--sign-macos)
+          fi
+          if [[ "$ARCFORGE_LARGE_ZIP64" == true ]]; then
+            options+=(--large-zip64)
           fi
           cargo xtask verify-release "${options[@]}"
