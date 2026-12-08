@@ -559,17 +559,32 @@ function Dismiss-HostedRunnerSetup {
     if ($before -ine $setup) { return $observation }
 
     $window = [ArchiveMenuDesktop]::GetForegroundWindow()
+    if ([ArcForgeCaptureDesktop]::Foreground() -ine $setup -or
+        [ArchiveMenuDesktop]::GetForegroundWindow() -ne $window) {
+        $observation.outcome = 'setup-lost-foreground-before-observation'
+        return $observation
+    }
+    try {
+        Capture-Window $window 'runner-setup-before'
+    } catch {
+        $observation.capture_error_type = $_.Exception.GetType().Name
+    }
+
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $safeLabels = @('Skip for now', 'Remind me later', 'Maybe later', 'Not now')
     $types = @([System.Windows.Automation.ControlType]::Button, [System.Windows.Automation.ControlType]::Hyperlink)
-    $choices = @(foreach ($control in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+    $visibleActions = @(foreach ($control in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition)) {
         $current = $control.Current
         if ($current.ProcessId -eq $root.Current.ProcessId -and $current.ControlType -in $types -and
-            $current.IsEnabled -and -not $current.IsOffscreen -and $current.Name.Trim() -iin $safeLabels) {
+            $current.IsEnabled -and -not $current.IsOffscreen) {
             $control
         }
     })
+    $observation.visible_actions = @($visibleActions | ForEach-Object {
+        @{ name = $_.Current.Name; role = $_.Current.ControlType.ProgrammaticName }
+    })
+    $choices = @($visibleActions | Where-Object { $_.Current.Name.Trim() -iin $safeLabels })
     $observation.skip_controls = $choices.Count
     $observation.outcome = 'no-unique-safe-dismissal'
     if ($choices.Count -ne 1 -or [ArchiveMenuDesktop]::GetForegroundWindow() -ne $window -or
