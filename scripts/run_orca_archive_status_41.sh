@@ -12,6 +12,10 @@ install -d -m 700 "$XDG_RUNTIME_DIR"
 dbus-update-activation-environment DISPLAY XAUTHORITY HOME XDG_RUNTIME_DIR XDG_CONFIG_HOME \
     XDG_DATA_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GDK_BACKEND
 
+gdbus call --session --timeout 5 --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.ListActivatableNames > "$output/session-services.txt"
+[[ "$(cat "$output/session-services.txt")" != *org.freedesktop.portal.Desktop* ]]
+
 atspi_status() {
     gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
         --method "org.freedesktop.DBus.Properties.$1" org.a11y.Status "${@:2}"

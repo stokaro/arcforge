@@ -54,10 +54,28 @@ jobs:
           chmod u+x "$app"
           printf '%s\n' "$source" >> "$RUNNER_TEMP/arcforge-orca/source.txt"
           printf 'ARCFORGE_PROBE_APP=%s\n' "$app" >> "$GITHUB_ENV"
-      - name: Replay the native close command with Orca listening
+      - name: Replay native chooser errors and archive close with Orca listening
         run: |
-          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- \
-            scripts/run_orca_archive_status_41.sh "$ARCFORGE_PROBE_APP" "$RUNNER_TEMP/arcforge-orca"
+          out="$RUNNER_TEMP/arcforge-orca"
+          services="$out/session-services"
+          mkdir "$services"
+          # Keep AT-SPI and settings active without making a file chooser
+          # portal available to the unpackaged development executable.
+          cp /usr/share/dbus-1/services/{org.a11y.Bus,ca.desrt.dconf}.service "$services/"
+          cat > "$out/session.conf" <<DBUS
+          <busconfig>
+            <type>session</type>
+            <listen>unix:tmpdir=/tmp</listen>
+            <servicedir>$services</servicedir>
+            <policy context="default">
+              <allow send_destination="*"/>
+              <allow receive_sender="*"/>
+              <allow own="*"/>
+            </policy>
+          </busconfig>
+          DBUS
+          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session --config-file="$out/session.conf" -- \
+            scripts/run_orca_archive_status_41.sh "$ARCFORGE_PROBE_APP" "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

@@ -1,4 +1,4 @@
-"""Verify what Orca presents after a real desktop archive close."""
+"""Verify that Orca presents native chooser errors and archive close."""
 
 import hashlib
 import json
@@ -15,7 +15,7 @@ import pyatspi
 
 ANNOUNCEMENT = "Archive closed."
 ORCA_READY = "ORCA: Starting Atspi main event loop"
-SPOKEN = f"SPEECH OUTPUT: '{ANNOUNCEMENT}'"
+PICKER_FAILURE = "Could not open the file chooser:"
 
 
 def run_xdotool(*args):
@@ -66,20 +66,22 @@ def observe(app_path, out, report):
         try:
             wait_for(lambda: ORCA_READY in orca_debug.read_text(errors="replace"), reader, "Orca readiness")
             report["orca_ready"] = True
-            env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(out / "portable")}
+            tools = out / "empty-path"
+            tools.mkdir()
+            env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(out / "portable"), "PATH": str(tools)}
             app = subprocess.Popen([app_path, str(fixture)], env=env, stdout=app_log, stderr=subprocess.STDOUT)
             try:
-                replay_close(app, fixture.name, reader, orca_debug, report, out)
+                replay_archive(app, fixture.name, reader, orca_debug, report, out)
             finally:
                 stop(app)
                 report["fixture_unchanged"] = hashlib.sha256(fixture.read_bytes()).digest() == expected
         finally:
             stop(reader)
     if not report["fixture_unchanged"]:
-        raise RuntimeError("The archive changed during the close replay")
+        raise RuntimeError("The archive changed during the replay")
 
 
-def replay_close(app, fixture_name, reader, orca_debug, report, out):
+def replay_archive(app, fixture_name, reader, orca_debug, report, out):
     def archive_window():
         try:
             window = run_xdotool("search", "--onlyvisible", "--all", "--pid", str(app.pid), "--name", fixture_name)
@@ -90,64 +92,96 @@ def replay_close(app, fixture_name, reader, orca_debug, report, out):
     window = wait_for(archive_window, app, "the native archive window")
     run_xdotool("windowactivate", "--sync", window)
     report["loaded_title"] = run_xdotool("getwindowname", window)
+    cases = (
+        ("picker-unavailable", "ctrl+o", PICKER_FAILURE, 2),
+        ("picker-retry", "ctrl+o", PICKER_FAILURE, 2),
+        ("close", "ctrl+w", ANNOUNCEMENT, 1),
+    )
+    for name, shortcut, phrase, priority in cases:
+        observation = {"input": shortcut, "events": []}
+        report["observations"][name] = observation
+        observe_command(window, shortcut, phrase, priority, orca_debug, observation,
+                        out / f"orca-after-{name}.log")
+        observation["title_after"] = run_xdotool("getwindowname", window)
+        if reader.poll() is not None:
+            raise RuntimeError(f"Orca exited during {name}")
+        if (fixture_name in observation["title_after"]) != (name != "close"):
+            raise RuntimeError(f"The archive window was in an unexpected state after {name}")
+        if run_xdotool("getactivewindow") != window:
+            raise RuntimeError(f"The archive window did not retain focus after {name}")
+    first, retry = (report["observations"][name]["announcement"] for name in
+                    ("picker-unavailable", "picker-retry"))
+    if first != retry or "arcforge-alert-gtk executable is missing" not in first:
+        raise RuntimeError("The two native chooser attempts did not announce the same backend failure")
+
+
+def speech_matches(line, message):
+    # Orca must send the AT-SPI message to its real speech backend.
+    return ("SPEECH DISPATCHER: Speaking" in line and message in line)
+
+
+def observe_command(window, shortcut, phrase, priority, orca_debug, observation, log_path):
+    focus = run_xdotool("getactivewindow")
+    observation["focused_window"] = focus
+    if focus != window:
+        raise RuntimeError(f"The archive window was unfocused before {shortcut}")
+    loop = GLib.MainLoop()
 
     def announcement(event):
         source_app = event.source.getApplication()
-        report["events"].append({
+        observation["events"].append({
             "type": str(event.type),
             "message": str(event.any_data),
             "priority": event.detail1,
             "source": source_app.name if source_app is not None else None,
         })
 
-    def press_close():
-        report["focus_before_close"] = run_xdotool("getactivewindow")
-        if report["focus_before_close"] == window:
-            report["input"] = "Ctrl+W"
-            run_xdotool("key", "--clearmodifiers", "ctrl+w")
-        return GLib.SOURCE_REMOVE
-
-    def close_observed():
-        speech_log = orca_debug.read_text(errors="replace")[orca_offset:]
-        if any(confirm(event) for event in report["events"]) and SPOKEN in speech_log:
-            pyatspi.Registry.stop()
-            return GLib.SOURCE_REMOVE
-        return GLib.SOURCE_CONTINUE
-
-    def stop_observer():
-        pyatspi.Registry.stop()
+    def press():
+        run_xdotool("key", "--clearmodifiers", shortcut)
         return GLib.SOURCE_REMOVE
 
     def confirm(event):
         source = (event["source"] or "").casefold()
-        return event["message"] == ANNOUNCEMENT and source == "arcforge"
+        return (event["message"].startswith(phrase) and event["priority"] == priority
+                and source == "arcforge")
+
+    def poll():
+        events = [event for event in observation["events"] if confirm(event)]
+        lines = orca_debug.read_text(errors="replace")[orca_offset:].splitlines()
+        for event in events:
+            speech = [line.strip() for line in lines if speech_matches(line, event["message"])]
+            if speech:
+                observation["announcement"] = event["message"]
+                observation["speech"] = speech
+                loop.quit()
+                break
+        return GLib.SOURCE_CONTINUE
+
+    def stop_observer():
+        loop.quit()
+        return GLib.SOURCE_CONTINUE
 
     orca_offset = len(orca_debug.read_text(errors="replace"))
     pyatspi.Registry.registerEventListener(announcement, "object:announcement")
-    GLib.timeout_add(200, press_close)
-    GLib.timeout_add(100, close_observed)
-    GLib.timeout_add_seconds(35, stop_observer)
-    pyatspi.Registry.start()
-    pyatspi.Registry.deregisterEventListener(announcement, "object:announcement")
-
-    report["orca_alive_after_close"] = reader.poll() is None
-    report["title_after_close"] = run_xdotool("getwindowname", window)
-    post_input = orca_debug.read_text(errors="replace")[orca_offset:]
-    report["speech"] = [line.strip() for line in post_input.splitlines() if SPOKEN in line]
-    (out / "orca-after-close.log").write_text(post_input)
-    if report.get("input") != "Ctrl+W" or fixture_name in report["title_after_close"]:
-        raise RuntimeError("The focused ArcForge window did not close the archive")
-    if not any(confirm(event) for event in report["events"]):
-        raise RuntimeError("AT-SPI did not observe the archive close announcement from ArcForge")
-    if not report["orca_alive_after_close"] or not report["speech"]:
-        raise RuntimeError("Orca did not present the archive close announcement as speech")
-    print(f"ArcForge AT-SPI and Orca both observed: {ANNOUNCEMENT}")
+    GLib.timeout_add(200, press)
+    polling = GLib.timeout_add(100, poll)
+    deadline = GLib.timeout_add_seconds(20, stop_observer)
+    try:
+        loop.run()
+    finally:
+        GLib.source_remove(polling)
+        GLib.source_remove(deadline)
+        pyatspi.Registry.deregisterEventListener(announcement, "object:announcement")
+        log_path.write_text(orca_debug.read_text(errors="replace")[orca_offset:])
+    if "speech" not in observation:
+        raise RuntimeError(f"Missing ArcForge announcement or matching Orca speech for {shortcut}: {phrase}")
+    print(f"ArcForge AT-SPI and Orca both observed: {observation['announcement']}")
 
 
 def main():
     app_path, output = sys.argv[1:]
     out = Path(output)
-    report = {"result": "failed", "session": os.environ["XDG_SESSION_TYPE"], "events": []}
+    report = {"result": "failed", "session": os.environ["XDG_SESSION_TYPE"], "observations": {}}
     try:
         observe(app_path, out, report)
         report["result"] = "passed"
