@@ -606,6 +606,19 @@ function Find-RecycledFixture($Shell, [string]$Path) {
     }
 }
 
+function Get-ExactExplorerView($Shell, [IntPtr] $Explorer, [string] $Folder) {
+    $shellWindows = $Shell.Windows()
+    foreach ($shellWindow in $shellWindows) {
+        try {
+            if ([long]$shellWindow.HWND -ne $Explorer.ToInt64()) { continue }
+            $view = $shellWindow.Document
+            if ($view.Folder.Self.Path -ieq $Folder) { return $view }
+        } catch [Runtime.InteropServices.COMException] {
+            # Registration can precede creation of the folder view.
+        }
+    }
+}
+
 try {
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
@@ -739,46 +752,51 @@ try {
     $siblingStem = [IO.Path]::GetFileNameWithoutExtension($siblingName)
     $report.explorer_controls = [ordered]@{}
     $explorer = [IntPtr]::Zero
-    foreach ($method in @('app', 'native_full_path', 'native_explicit_child')) {
-        if ($method -eq 'app') {
-            # No Explorer command has opened this fixture folder yet.
-            Invoke-FilesRowCommand $revealName 'Show in File Explorer' '10-native-reveal-menu'
-            $result = $null
-        } else {
-            $result = [ArchiveMenuDesktop]::NativeRevealControl($revealPath, $method -eq 'native_explicit_child')
-        }
-        $report.explorer_controls[$method] = @{ result = $result }
-        $explorer = Wait-For 'the correct Explorer folder and archive list' {
-            foreach ($handle in @([ArchiveMenuDesktop]::GetForegroundWindow(), $explorer)) {
-                $items = @([ArchiveMenuDesktop]::ExplorerSelection($handle, $fixtureLabel, $folderLabel))
-                $itemNames = @($items | ForEach-Object { ($_ -split '\|', 2)[0] })
-                if (($itemNames -contains $revealStem -or $itemNames -contains $revealName) -and
-                    ($itemNames -contains $siblingStem -or $itemNames -contains $siblingName)) { return $handle }
-            }
-        }
-        # The list can become accessible before Explorer processes selection.
-        $observed = @()
-        for ($i = 0; $i -lt 25; $i++) {
-            $observed = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
-            if ($observed -contains "$revealStem|True" -or $observed -contains "$revealName|True") { break }
-            Start-Sleep -Milliseconds 120
-        }
-        $selected = $observed -contains "$revealStem|True" -or $observed -contains "$revealName|True"
-        $report.explorer_controls[$method] = @{ selected = $selected; result = $result; items = $observed }
-        if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
-            Capture-Window $explorer "11-file-explorer-$method"
-        }
+    Invoke-FilesRowCommand $revealName 'Show in File Explorer' '10-native-reveal-menu'
+    $explorer = Wait-For 'the correct Explorer folder and archive list' {
+        $handle = [ArchiveMenuDesktop]::GetForegroundWindow()
+        $items = @([ArchiveMenuDesktop]::ExplorerSelection($handle, $fixtureLabel, $folderLabel))
+        $itemNames = @($items | ForEach-Object { ($_ -split '\|', 2)[0] })
+        if (($itemNames -contains $revealStem -or $itemNames -contains $revealName) -and
+            ($itemNames -contains $siblingStem -or $itemNames -contains $siblingName)) { $handle }
     }
-    if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
-        [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
+    # The first shell request can return before the folder finishes presenting.
+    $before = @()
+    for ($i = 0; $i -lt 20; $i++) {
+        $before = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
+        if ($before -contains "$revealStem|True" -or $before -contains "$revealName|True") { break }
+        Start-Sleep -Milliseconds 120
     }
+    $report.explorer_controls.app = @{
+        items = $before
+        selected = $before -contains "$revealStem|True" -or $before -contains "$revealName|True"
+    }
+    Capture-Window $explorer '11-first-shell-open'
+    if ($report.explorer_controls.app.selected) {
+        throw 'Reveal already selected the archive before trying a ready shell view.'
+    }
+    $shell = New-Object -ComObject Shell.Application
+    $report.stage = 'registered-shell-view'
+    $view = Wait-For 'the registered Explorer view for the exact fixture path' {
+        Get-ExactExplorerView $shell $explorer $folder
+    }
+    $item = Wait-For 'the exact file exposed by that registered Explorer view' {
+        $candidate = $view.Folder.ParseName($revealName)
+        if ($candidate -and $candidate.Path -ieq $revealPath) { $candidate }
+    }
+    # Select, deselect other files, ensure visibility, and give the item focus.
+    $view.SelectItem($item, 0x1d)
+    $null = Wait-For 'the expected archive selected through the ready Shell folder view' {
+        $items = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
+        $report.explorer_controls.ready_view = @{ items = $items }
+        $items -contains "$revealStem|True" -or $items -contains "$revealName|True"
+    }
+    $report.steps.ready_shell_view_selected_the_exact_revealed_path = $true
+    Capture-Window $explorer '12-ready-shell-view-selection'
+    [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
     if ((Get-FileHash -LiteralPath $revealPath).Hash -cne $fixtureHash -or
         (Get-FileHash -LiteralPath (Join-Path $folder $siblingName)).Hash -cne $fixtureHash) {
         throw 'Reveal changed the bytes of a synthetic ZIP.'
-    }
-    $report.steps.explorer_selected_the_exact_revealed_path = $report.explorer_controls.app.selected
-    if (-not $report.steps.explorer_selected_the_exact_revealed_path) {
-        throw 'ArcForge opened the correct Explorer folder without selecting the archive; see the native controls.'
     }
     $report.status = 'passed'
 } catch {

@@ -1,8 +1,8 @@
-name: Compare the first ArcForge Reveal for stable and restored ZIPs
+name: Verify selection through the ready Windows Explorer folder view
 
 on:
   push:
-    branches: [probe/windows-files-reveal-desktop-473]
+    branches: [probe/windows-explorer-ready-view-473]
 
 permissions:
   contents: read
@@ -89,7 +89,7 @@ jobs:
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
           if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or $report.desktop -ne 'Default' -or
               $report.reveal_case -ne $env:ARCFORGE_REVEAL_CASE -or
-              -not $report.steps.explorer_selected_the_exact_revealed_path -or
+              -not $report.steps.ready_shell_view_selected_the_exact_revealed_path -or
               -not $report.steps.native_row_refresh_observed_new_archive) {
               throw 'Native Files row action evidence is incomplete.'
           }
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-x64-default-explorer-${{ matrix.file }}
+          name: windows-x64-ready-explorer-view-${{ matrix.file }}
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/replay.json
