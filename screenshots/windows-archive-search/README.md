@@ -24,3 +24,4 @@ Escape kept the exact query and the only matching file,
 [Driver and fixture](https://github.com/stokaro/arcforge/blob/d4dd9f59a4a06341b1cf34487423feb3630f2ab2/scripts/probe_windows_ime_search.ps1)
 
 [Search and Rename trials on Windows Server 2022 x64](windows-server-2022-x64/README.md).
+[Search and Rename on Windows Server 2025 x64](windows-server-2025-x64/README.md).

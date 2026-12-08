@@ -295,5 +295,44 @@
       "file": "05-rename-staged.png",
       "sha256": "098ccaf08bb83c47555d271f86e57440784e9fdc7733c7990f4f89d4df6774f5"
     }
-  ]
+  ],
+  "followup": {
+    "driver_commit": "8a0851c7c33fd7684e03db3809bcb6f124cb9ca4",
+    "artifact": "https://github.com/stokaro/arcforge/actions/runs/48172737284/artifacts/16224220102",
+    "cases": [
+      {
+        "additional_pause_ms": 0,
+        "per_key_reads": 0,
+        "original_report_sha256": "9d4b0c6e59f91b7206fefe7d170af92a40f3e30340525eb5f27eb8ded3b90385",
+        "search_preedit": "にほん",
+        "search_committed": "日本",
+        "rename_preedit": "にほん",
+        "rename_committed": "日本",
+        "application_unchanged": true,
+        "archive_unchanged": true
+      },
+      {
+        "additional_pause_ms": 0,
+        "per_key_reads": 6,
+        "original_report_sha256": "2c7ae7c2436ef0be850d677deb370467dac7a8d21a64cf8a35348cbd3faf4755",
+        "search_preedit": "にほん",
+        "search_committed": "日本",
+        "rename_preedit": "にほん",
+        "rename_committed": "日本",
+        "application_unchanged": true,
+        "archive_unchanged": true
+      },
+      {
+        "additional_pause_ms": 750,
+        "per_key_reads": 6,
+        "original_report_sha256": "c95f3a4d4f95f3ac1e556d4be877234320e9ab180894aaad657bbd752673c43e",
+        "search_preedit": "にほん",
+        "search_committed": "日本",
+        "rename_preedit": "にほん",
+        "rename_committed": "日本",
+        "application_unchanged": true,
+        "archive_unchanged": true
+      }
+    ]
+  }
 }
