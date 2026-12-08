@@ -15,8 +15,8 @@ func pause(_ seconds: TimeInterval) {
     RunLoop.current.run(until: Date().addingTimeInterval(seconds))
 }
 
-func wait<T>(_ message: String, for value: () -> T?) throws -> T {
-    let deadline = Date().addingTimeInterval(6)
+func wait<T>(_ message: String, seconds: TimeInterval = 6, for value: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(seconds)
     repeat {
         if let result = value() { return result }
         pause(0.1)
@@ -117,13 +117,22 @@ func openWorkspace(_ executable: URL, fixture: URL, settings: URL) throws -> (Pr
     application.environment = ProcessInfo.processInfo.environment.merging([
         "ARCFORGE_PORTABLE_HOME": settings.path,
     ]) { _, current in current }
+    let log = output.appendingPathComponent("application-\(UUID().uuidString).log")
+    try Data().write(to: log)
+    let stream = try FileHandle(forWritingTo: log)
+    defer { try? stream.close() }
+    application.standardOutput = stream
+    application.standardError = stream
     try application.run()
     do {
         let app = AXUIElementCreateApplication(application.processIdentifier)
         _ = AXUIElementSetMessagingTimeout(app, 0.5)
-        let window = try wait("ArcForge did not expose a native main window") {
+        let window = try wait("ArcForge did not expose the native archive window", seconds: 25) {
+            guard application.isRunning else { return nil as AXUIElement? }
             _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-            return element(app, "AXMainWindow")
+            let windows = attribute(app, "AXWindows") as? [AXUIElement] ?? []
+            return windows.first { string($0, "AXRole") == "AXWindow" &&
+                string($0, "AXTitle")?.contains(fixture.lastPathComponent) == true }
         }
         if let frame = bounds(window), !display.contains(frame) {
             var origin = CGPoint(x: display.midX - frame.width / 2, y: display.midY - frame.height / 2)
@@ -140,8 +149,11 @@ func openWorkspace(_ executable: URL, fixture: URL, settings: URL) throws -> (Pr
         }
         return (application, app, window)
     } catch {
-        if application.isRunning { application.terminate() }
-        throw error
+        if application.isRunning {
+            application.terminate()
+            throw error
+        }
+        throw ReplayFailure(description: "ArcForge exited during launch with status \(application.terminationStatus)")
     }
 }
 
@@ -391,6 +403,7 @@ func finishPalette(_ window: AXUIElement) throws {
 }
 
 func run() throws {
+    let settingsOnly = environment["ARCFORGE_PROBE_SETTINGS_ONLY"] == "1"
     let (app, target, window) = try openWorkspace(executable, fixture: fixture, settings: settings)
     defer { if app.isRunning { app.terminate() } }
     try waitForSearch(window, visible: true)
@@ -398,6 +411,13 @@ func run() throws {
     try click(viewItem(target, "Folders First"), name: "Folders First")
     _ = try wait("Folders First was not saved through View") {
         readProfile()?["folders_first"] as? Bool == true ? true : nil
+    }
+    if settingsOnly {
+        try save(window, "07-reset-relaunched")
+        try checkWorkspaceReset(app: target, window: window)
+        try quit(app)
+        try publishReport(toolbarReplayed: false)
+        return
     }
     try save(window, "01-default")
     try verifyDisplayMode("Toolbar Icons Only", app: target, saveTo: output.appendingPathComponent("01-default-mode.json"))
@@ -460,6 +480,10 @@ func run() throws {
     try verifyFoldersFirst(true, app: finalTarget)
     try checkWorkspaceReset(app: finalTarget, window: finalWindow)
     try quit(final)
+    try publishReport(toolbarReplayed: true)
+}
+
+func publishReport(toolbarReplayed: Bool) throws {
     let archiveUnchanged = try Data(contentsOf: fixture) == originalArchive
     try require(archiveUnchanged, "The archive changed during toolbar customization")
     let workspaceLuma = try surfaceLuma("07-reset-relaunched", x: 0.90, y: 0.42)
@@ -476,8 +500,8 @@ func run() throws {
         "system_workspace_luma": systemWorkspace, "system_settings_luma": systemPanel,
         "source_commit": environment["PRODUCT_SOURCE"] ?? "unknown",
         "appearance": appearance, "backing_scale": backingScale,
-        "toolbar_layout_and_mode_persisted": true, "toolbar_defaults_persisted": true,
-        "workspace_preference_persisted": true, "cancel_preserved_workspace_preference": true,
+        "toolbar_layout_and_mode_persisted": toolbarReplayed, "toolbar_defaults_persisted": toolbarReplayed,
+        "workspace_preference_persisted": toolbarReplayed, "cancel_preserved_workspace_preference": true,
         "reset_preserved_future_key_and_restored_archive_focus": true, "archive_unchanged": true,
     ]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
