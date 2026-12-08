@@ -46,12 +46,20 @@ struct State {
     visuals: Visuals,
 }
 
+/// The handler is bound to the apartment that created it: its state is in a
+/// `RefCell`, and its window belongs to that thread, which runs the message
+/// loop. `Agile = false` keeps windows-rs from adding `IAgileObject` and the
+/// free-threaded marshaler. With them, the preview host's COM stub called
+/// the handler directly on RPC worker threads, so the window was created on
+/// a thread with no message loop and never received its timer or the
+/// worker's posted result.
 #[implement(
     IPreviewHandler,
     IInitializeWithStream,
     IObjectWithSite,
     IOleWindow,
-    IPreviewHandlerVisuals
+    IPreviewHandlerVisuals,
+    Agile = false
 )]
 pub(super) struct PreviewHandler {
     state: RefCell<State>,

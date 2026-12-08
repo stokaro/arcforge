@@ -33,7 +33,9 @@ pub(super) fn can_unload() -> bool {
     OBJECTS.load(Ordering::SeqCst) == 0 && LOCKS.load(Ordering::SeqCst) == 0
 }
 
-#[implement(IClassFactory)]
+/// Not agile either, so COM creates each handler in the apartment that
+/// asked for the factory.
+#[implement(IClassFactory, Agile = false)]
 struct Factory {
     _live: Live,
 }
@@ -96,4 +98,49 @@ pub(super) unsafe fn class_object(
     // SAFETY: As in CreateInstance: the caller's interface ID and out
     // pointer, which QueryInterface fills with a new reference.
     unsafe { factory.query(interface, object) }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows_api::Win32::System::Com::IClassFactory;
+    use windows_api::core::{GUID, IUnknown, Interface};
+
+    use super::super::CLSID_PREVIEW;
+    use super::{PreviewHandler, class_object};
+
+    /// `IMarshal` and `IAgileObject`, which would let COM call an object on
+    /// any thread.
+    const FREE_THREADED: [GUID; 2] = [
+        GUID::from_u128(0x00000003_0000_0000_c000_000000000046),
+        GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90),
+    ];
+
+    fn answers(object: &IUnknown, interface: &GUID) -> bool {
+        let mut found = std::ptr::null_mut();
+        // SAFETY: A live object, an interface ID and a writable out
+        // pointer; a returned reference is released at once.
+        let result = unsafe { object.query(interface, &mut found) };
+        if result.is_ok() && !found.is_null() {
+            // SAFETY: QueryInterface returned one reference to `found`.
+            drop(unsafe { IUnknown::from_raw(found) });
+            return true;
+        }
+        false
+    }
+
+    #[test]
+    fn the_handler_and_its_factory_stay_in_their_apartment() {
+        let handler: IUnknown = PreviewHandler::new().into();
+        let mut factory = std::ptr::null_mut();
+        // SAFETY: Our class ID, an interface ID and a writable out pointer.
+        unsafe { class_object(&CLSID_PREVIEW, &IClassFactory::IID, &mut factory) }
+            .ok()
+            .expect("the class factory");
+        // SAFETY: class_object returned one reference to the factory.
+        let factory = unsafe { IUnknown::from_raw(factory) };
+        for interface in &FREE_THREADED {
+            assert!(!answers(&handler, interface), "handler {interface:?}");
+            assert!(!answers(&factory, interface), "factory {interface:?}");
+        }
+    }
 }
