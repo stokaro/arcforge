@@ -198,10 +198,18 @@ fn info_size(text: &str) -> bool {
     }
 }
 
-/// Scene 95: Info lists each file of the set on its own line, with its size
-/// in the form of Size of all volumes, and gives the reason saving is off
-/// once, among the unavailable operations.
+/// Scene 95: the compact Info card lists the volumes and their exact sizes,
+/// then names the reason saving is unavailable once.
 pub(super) fn validate_split_zip_info(value: &Value) -> Result<()> {
+    let width = &value["pane_widths_points"][2];
+    if !width
+        .as_f64()
+        .is_some_and(|width| (299.0..=301.0).contains(&width))
+    {
+        return Err(
+            format!("split ZIP capture requires a 300-point Inspector, measured {width}").into(),
+        );
+    }
     let state = &value["split_zip"];
     let rows = state["rows"].as_array();
     let row = |label: &str| rows?.iter().find(|row| row[0] == label)?[1].as_str();
@@ -668,6 +676,7 @@ mod tests {
         let ready = |files: &str, reasons: Value| {
             json!({
                 "snapshot_id": "set",
+                "pane_widths_points": [180.0, 480.0, 300.0],
                 "split_zip": {
                     "format": "zip",
                     "entries": 28,
@@ -683,6 +692,15 @@ mod tests {
         };
         let lines = "1. Field.z01, 64 KiB (65,536 bytes)\n2. Field.z02, 64.0 KiB (65,512 bytes)\n3. Field.zip, 910 bytes";
         assert!(validate_split_zip_info(&ready(lines, json!([reason]))).is_ok());
+        let mut wide = ready(lines, json!([reason]));
+        wide["pane_widths_points"][2] = json!(422.40625);
+        assert!(validate_split_zip_info(&wide).is_err());
+        let mut without_measurement = ready(lines, json!([reason]));
+        without_measurement
+            .as_object_mut()
+            .unwrap()
+            .remove("pane_widths_points");
+        assert!(validate_split_zip_info(&without_measurement).is_err());
         // The sizes in two forms, as the first build listed them.
         let mixed = "1. Field.z01 (64 KiB)\n2. Field.z02 (65512 bytes)\n3. Field.zip (910 bytes)";
         assert!(validate_split_zip_info(&ready(mixed, json!([reason]))).is_err());

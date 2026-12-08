@@ -1885,6 +1885,11 @@ impl ArchiveWorkspace {
                 );
             }
             Scene::SplitZipMissing | Scene::SplitZipDamaged => {
+                if let Some(width) = self.capture_wide_inspector.take() {
+                    let width_id = crate::side_pane::capture_width_id();
+                    context.data_mut(|data| data.insert_temp(width_id, width));
+                    return Ok(None);
+                }
                 let folder = if scene == Scene::SplitZipMissing {
                     storage::SPLIT_MISSING
                 } else {
