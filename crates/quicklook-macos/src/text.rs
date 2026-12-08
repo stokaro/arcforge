@@ -197,20 +197,52 @@ pub fn state_detail(state: PreviewState, detail: &str, diagnostic: Option<&str>)
     );
     let reason = diagnostic.filter(|reason| explains && !reason.trim().is_empty());
     match reason {
-        Some(reason) => {
-            let mut characters = reason.trim().chars();
-            let reason: String = characters
-                .next()
-                .map(|first| first.to_uppercase().chain(characters).collect())
-                .unwrap_or_default();
-            if detail.is_empty() {
-                reason
-            } else {
-                format!("{detail}\n{reason}")
-            }
-        }
+        Some(reason) if detail.is_empty() => sentence(reason),
+        Some(reason) => format!("{detail}\n{}", sentence(reason)),
         None => detail.to_owned(),
     }
+}
+
+/// `text` as a sentence, as Finder and macOS alerts write their messages:
+/// a capital first letter and a closing period. The core's reasons are
+/// error fragments such as "the end of the ZIP archive is missing".
+pub fn sentence(text: &str) -> String {
+    let text = text.trim().trim_end_matches([',', ';', ':']).trim_end();
+    let mut characters = text.chars();
+    let mut sentence: String = characters
+        .next()
+        .map(|first| first.to_uppercase().chain(characters).collect())
+        .unwrap_or_default();
+    if !sentence.is_empty() && !sentence.ends_with(['.', '!', '?', '…']) {
+        sentence.push('.');
+    }
+    sentence
+}
+
+/// The date styles of the Date Modified column, longest first. Finder's
+/// list view steps down through them as the column narrows: "December 8,
+/// 2026 at 12:14 PM", "Dec 8, 2026 at 12:14 PM", "12/8/26, 12:14 PM" in US
+/// English, and the user's own locale elsewhere.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DateStyle {
+    Long,
+    Medium,
+    Short,
+}
+
+impl DateStyle {
+    pub const ALL: [Self; 3] = [Self::Long, Self::Medium, Self::Short];
+}
+
+/// The longest style whose widest date fits in `available` points, given
+/// the widest date of each style in [`DateStyle::ALL`] order. Below the
+/// short style's width the short style stays, and the cell truncates.
+pub fn date_style_for_width(available: f64, widest: [f64; 3]) -> DateStyle {
+    DateStyle::ALL
+        .into_iter()
+        .zip(widest)
+        .find(|&(_, width)| width <= available)
+        .map_or(DateStyle::Short, |(style, _)| style)
 }
 
 /// The Size column: a file's original size, or `--` for folders and for
@@ -380,7 +412,7 @@ mod tests {
                 "Damaged.",
                 Some("the central directory ends early")
             ),
-            "Damaged.\nThe central directory ends early"
+            "Damaged.\nThe central directory ends early."
         );
         assert_eq!(state_detail(damaged, "Damaged.", None), "Damaged.");
         let encrypted = PreviewState::Unavailable(PreviewFailure::PasswordRequired);
@@ -399,6 +431,66 @@ mod tests {
         assert_eq!(
             state_detail(volumes, "Open it.", Some("Field.z02 is missing")),
             "Open it."
+        );
+    }
+
+    #[test]
+    fn every_message_and_reason_is_a_full_sentence() {
+        let mut states = vec![PreviewState::Empty];
+        states.extend(
+            [
+                PreviewFailure::Unsupported,
+                PreviewFailure::PasswordRequired,
+                PreviewFailure::Corrupt,
+                PreviewFailure::SourceChanged,
+                PreviewFailure::Limit(PreviewLimit::Source),
+                PreviewFailure::Cancelled,
+                PreviewFailure::Unreadable,
+                PreviewFailure::VolumesUnavailable,
+            ]
+            .map(PreviewState::Unavailable),
+        );
+        let mut details: Vec<&str> = states
+            .into_iter()
+            .map(|state| state_message(state).expect("a message").detail)
+            .collect();
+        details.push(ALL_HIDDEN.detail);
+        for detail in details {
+            assert!(detail.starts_with(char::is_uppercase), "{detail}");
+            assert!(detail.ends_with('.'), "{detail}");
+        }
+        // A core reason the extension passes through becomes one too.
+        let corrupt = PreviewState::Unavailable(PreviewFailure::Corrupt);
+        assert_eq!(
+            state_detail(corrupt, "", Some("the end of the ZIP archive is missing")),
+            "The end of the ZIP archive is missing."
+        );
+        assert_eq!(sentence("  done.  "), "Done.");
+        assert_eq!(sentence("stopped at entry 3:"), "Stopped at entry 3.");
+        assert_eq!(
+            sentence("a long reason that was cut…"),
+            "A long reason that was cut…"
+        );
+        assert_eq!(sentence("Is it there?"), "Is it there?");
+        assert_eq!(sentence(" "), "");
+    }
+
+    #[test]
+    fn the_date_column_steps_down_from_long_to_short_as_it_narrows() {
+        // Widest long, medium and short dates, as measured in US English.
+        let widest = [204.0, 162.0, 121.0];
+        assert_eq!(date_style_for_width(250.0, widest), DateStyle::Long);
+        assert_eq!(date_style_for_width(204.0, widest), DateStyle::Long);
+        assert_eq!(date_style_for_width(203.5, widest), DateStyle::Medium);
+        assert_eq!(date_style_for_width(162.0, widest), DateStyle::Medium);
+        assert_eq!(date_style_for_width(161.0, widest), DateStyle::Short);
+        assert_eq!(date_style_for_width(121.0, widest), DateStyle::Short);
+        // Narrower than any style: the short one, truncated by the cell.
+        assert_eq!(date_style_for_width(40.0, widest), DateStyle::Short);
+        // A locale whose medium style is as wide as its short one.
+        assert_eq!(
+            date_style_for_width(120.0, [144.0, 116.0, 116.0]),
+            DateStyle::Medium
         );
     }
 

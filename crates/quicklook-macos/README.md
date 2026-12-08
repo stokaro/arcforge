@@ -105,6 +105,13 @@ The view is native AppKit:
   gives back the panel's width, down to its minimum, after which the
   outline scrolls sideways; a truncated name, date or kind shows in full in
   an expansion tooltip;
+- Date Modified in the longest date style that fits the column, as
+  Finder's list view does: long ("December 8, 2026 at 12:14 PM" in US
+  English), then medium ("Dec 8, 2026 at 12:14 PM"), then short ("12/8/26,
+  12:14 PM"), each in the user's locale through `NSDateFormatter` styles.
+  The style is chosen again whenever a column resizes, which a panel resize
+  causes too. The column starts wide enough for the medium style in US
+  English;
 - Kind as Finder writes it: LaunchServices' kind string for the extension
   ("Plain Text Document", "ZIP archive"), "Folder" and "Alias" for folders
   and links, then the content type's description, then "Document";
@@ -126,8 +133,12 @@ The view is native AppKit:
   the way on.
 
 Dates are the recorded wall-clock values, formatted in UTC so they are not
-shifted: ZIP stores local time without a zone. A damaged, unsupported,
-unreadable or changed file shows the core's reason under the explanation;
+shifted: ZIP stores local time without a zone. For the same reason the
+column never says "Today" or "Yesterday", as Finder can for files on disk:
+without the time zone a recorded time fell in, the day could be wrong.
+Every message is written in full sentences that end with a period, as
+Finder and macOS alerts write theirs. A damaged, unsupported, unreadable or
+changed file shows the core's reason under the explanation, as a sentence;
 an encrypted list, a limit or missing volumes does not, because the
 explanation already says what to do. Quick Look lets the extension read the
 previewed file only, so a multi-volume RAR or split ZIP shows Other Volumes

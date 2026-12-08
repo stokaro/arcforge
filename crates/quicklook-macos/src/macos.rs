@@ -47,7 +47,7 @@ use objc2_uniform_type_identifiers::UTType;
 use crate::columns::{Column, ItemKind, Settings, item_kind};
 use crate::load::{load, shown_diagnostic};
 use crate::outline::{Expansion, VisibleTree, is_folder};
-use crate::text::{self, CivilTime, Formats, StateMessage};
+use crate::text::{self, CivilTime, DateStyle, Formats, StateMessage};
 
 #[cfg(feature = "render-scenes")]
 pub(crate) mod render;
@@ -238,6 +238,8 @@ struct ControllerIvars {
     settings: RefCell<Settings>,
     views: OnceCell<Views>,
     formats: NativeFormats,
+    /// The widest date of each style, measured once with the cell font.
+    date_widths: OnceCell<[f64; 3]>,
     icons: RefCell<HashMap<String, Retained<NSImage>>>,
 }
 
@@ -257,6 +259,7 @@ impl ControllerIvars {
             settings: RefCell::new(settings),
             views: OnceCell::new(),
             formats: NativeFormats::new(),
+            date_widths: OnceCell::new(),
             icons: RefCell::default(),
         }
     }
@@ -403,6 +406,13 @@ define_class!(
             if let Some(index) = notified_index(notification) {
                 self.expanded(index);
             }
+        }
+
+        /// Name takes up a panel resize and the user drags the others;
+        /// either way the date style may have to change.
+        #[unsafe(method(outlineViewColumnDidResize:))]
+        fn column_did_resize(&self, _notification: &NSNotification) {
+            self.update_date_style();
         }
 
         #[unsafe(method(outlineViewItemDidCollapse:))]
@@ -811,6 +821,7 @@ impl PreviewController {
         // Fit the shown columns to the width by resizing Name, down to its
         // minimum; past that the outline scrolls sideways.
         views.outline.sizeToFit();
+        self.update_date_style();
         for item in views.header_menu.itemArray() {
             let shown = usize::try_from(item.tag())
                 .ok()
@@ -822,6 +833,51 @@ impl PreviewController {
                 NSControlStateValueOff
             });
         }
+    }
+
+    /// Use the longest date style that fits the Date Modified column, as
+    /// Finder's list view does, and redraw the column when it changes.
+    fn update_date_style(&self) {
+        let Some(views) = self.ivars().views.get() else {
+            return;
+        };
+        let Some(column) = views
+            .columns
+            .iter()
+            .find(|(column, _)| *column == Column::Modified)
+            .map(|(_, column)| column)
+        else {
+            return;
+        };
+        if column.isHidden() {
+            return;
+        }
+        let formats = &self.ivars().formats;
+        let widest = *self.ivars().date_widths.get_or_init(|| {
+            let field = NSTextField::labelWithString(&NSString::new(), self.mtm());
+            field.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
+            formats.widest_dates(&field)
+        });
+        // The cell is the column less the outline's cell spacing, and the
+        // field sits 2 points inside the cell on each side (see new_cell).
+        let available = column.width() - views.outline.intercellSpacing().width - 4.0;
+        let style = text::date_style_for_width(available, widest);
+        if formats.date_style.replace(style) == style {
+            return;
+        }
+        let identifier = NSString::from_str(Column::Modified.key());
+        let Ok(index) = usize::try_from(views.outline.columnWithIdentifier(&identifier)) else {
+            return;
+        };
+        let rows = NSMutableIndexSet::new();
+        for row in 0..usize::try_from(views.outline.numberOfRows()).unwrap_or(0) {
+            rows.addIndex(row);
+        }
+        let columns = NSMutableIndexSet::new();
+        columns.addIndex(index);
+        views
+            .outline
+            .reloadDataForRowIndexes_columnIndexes(&rows, &columns);
     }
 
     fn open_in_app(&self) {
@@ -876,7 +932,8 @@ impl PreviewController {
     fn report_open_failure(&self, reason: &str) {
         if let Some(views) = self.ivars().views.get() {
             views.summary.setStringValue(&NSString::from_str(&format!(
-                "ArcForge couldn’t open the archive: {reason}"
+                "ArcForge couldn’t open the archive. {}",
+                text::sentence(reason)
             )));
         }
     }
@@ -1354,7 +1411,9 @@ struct NativeFormats {
     /// "Zero bytes", as Finder writes an empty file's size, where the File
     /// style alone writes "Zero KB".
     zero_bytes: String,
-    dates: Retained<NSDateFormatter>,
+    /// One formatter per [`DateStyle`], in [`DateStyle::ALL`] order.
+    dates: [Retained<NSDateFormatter>; 3],
+    date_style: Cell<DateStyle>,
     kinds: RefCell<HashMap<String, String>>,
 }
 
@@ -1368,18 +1427,64 @@ impl NativeFormats {
         zero.setCountStyle(NSByteCountFormatterCountStyle::File);
         zero.setAllowedUnits(NSByteCountFormatterUnits::UseBytes);
         let zero_bytes = zero.stringFromByteCount(0).to_string();
-        let dates = NSDateFormatter::new();
-        dates.setDateStyle(NSDateFormatterStyle::MediumStyle);
-        dates.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-        // Recorded wall-clock times are shown unchanged; see CivilTime.
-        dates.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
+        // The user's locale through the formatter styles, never a fixed
+        // format. No relative "Today": the archive does not say in which
+        // time zone a recorded time fell, so the day could be wrong.
+        let dates = DateStyle::ALL.map(|style| {
+            let dates = NSDateFormatter::new();
+            dates.setDateStyle(match style {
+                DateStyle::Long => NSDateFormatterStyle::LongStyle,
+                DateStyle::Medium => NSDateFormatterStyle::MediumStyle,
+                DateStyle::Short => NSDateFormatterStyle::ShortStyle,
+            });
+            dates.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+            // Recorded wall-clock times are shown unchanged; see CivilTime.
+            dates.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
+            dates
+        });
         Self {
             numbers,
             bytes,
             zero_bytes,
             dates,
+            date_style: Cell::new(DateStyle::Medium),
             kinds: RefCell::default(),
         }
+    }
+
+    fn formatter(&self, style: DateStyle) -> &NSDateFormatter {
+        let index = DateStyle::ALL
+            .iter()
+            .position(|&candidate| candidate == style)
+            .unwrap_or(1);
+        &self.dates[index]
+    }
+
+    /// The widest date of each style in points, as `field` draws it: the
+    /// 28th of every month at 22:58, so long month names, two-digit days
+    /// and hours count.
+    fn widest_dates(&self, field: &NSTextField) -> [f64; 3] {
+        DateStyle::ALL.map(|style| {
+            (1..=12)
+                .map(|month| {
+                    let time = CivilTime {
+                        year: 2026,
+                        month,
+                        day: 28,
+                        hour: 22,
+                        minute: 58,
+                        second: 0,
+                    };
+                    field.setStringValue(&NSString::from_str(&self.format_date(style, &time)));
+                    field.fittingSize().width
+                })
+                .fold(0.0, f64::max)
+        })
+    }
+
+    fn format_date(&self, style: DateStyle, time: &CivilTime) -> String {
+        let date = NSDate::dateWithTimeIntervalSince1970(time.seconds_as_utc() as f64);
+        self.formatter(style).stringFromDate(&date).to_string()
     }
 }
 
@@ -1400,8 +1505,7 @@ impl Formats for NativeFormats {
     }
 
     fn date(&self, time: &CivilTime) -> String {
-        let date = NSDate::dateWithTimeIntervalSince1970(time.seconds_as_utc() as f64);
-        self.dates.stringFromDate(&date).to_string()
+        self.format_date(self.date_style.get(), time)
     }
 
     fn kind(&self, kind: ItemKind<'_>) -> String {

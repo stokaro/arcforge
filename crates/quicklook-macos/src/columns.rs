@@ -64,10 +64,12 @@ impl Column {
     pub fn widths(self) -> (f64, f64) {
         match self {
             // With every column shown, the default 760-point panel leaves
-            // Name about 185 points and Kind room for "Plain Text Document";
+            // Name about 150 points and Kind room for "Plain Text Document";
             // Name gives way first, and a longer kind truncates.
             Self::Name => (300.0, 120.0),
-            Self::Modified => (150.0, 90.0),
+            // Room for the widest medium-style date in US English, "May 28,
+            // 2026 at 10:58 PM", after the outline's 17-point cell spacing.
+            Self::Modified => (184.0, 90.0),
             Self::Size | Self::Packed => (72.0, 50.0),
             Self::Ratio => (50.0, 40.0),
             Self::Kind => (150.0, 60.0),
