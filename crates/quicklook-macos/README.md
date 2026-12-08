@@ -201,18 +201,29 @@ installs the app in `~/Applications`, registers it with LaunchServices and
 pluginkit, lists the preview providers of each declared type, writes one
 small archive of every format with the bundled CLI, records the content
 type macOS assigns it, opens it with `qlmanage -p`, captures the panel,
-reads the state the extension logged, writes `report.json` and removes
-what it installed. With `--automation` it also presses Space on each
-fixture in Finder and Escape to close the panel, and requires the
-expected state and the extension's "preview closed" line for each; it
-moves to the next file inside one qlmanage panel and counts the move only
-when the panel's title names that file. A qlmanage panel ends when the
+reads the state the extension logged and how many seconds after the
+launch it logged it, writes `report.json` and removes what it installed.
+Before the judged previews it previews a copy of one fixture that is not
+judged: the first preview after registration starts Quick Look in the
+host and the extension for the first time and is the slowest, in Finder
+too. It keeps the system log of that preview and of any preview that
+does not show. When qlmanage showed nothing and RunningBoard never
+launched the extension for it, it starts qlmanage once more; an extension
+that started and showed nothing fails the check. With `--automation` it
+also presses Space on each fixture in Finder and Escape to close the
+panel, and requires the expected state and the extension's "preview
+closed" line for each; it moves to the next file inside one qlmanage
+panel with the right arrow key and reads the panel's title through the
+accessibility interface, because the panel leaves its window-server name
+empty. The move fails when the title named the first file and not the
+next one after the key. A qlmanage panel ends when the
 script terminates qlmanage, which often removes the extension without the
 close step, so there the close is recorded but not required. A capture
 needs an unlocked console session; a refused capture is reported as
 unavailable, and the logged state is still checked.
 `python3 -B -m unittest discover -s scripts -p
-test_check_macos_quicklook.py` tests its log and provider parsing.
+test_check_macos_quicklook.py` tests its log and provider parsing, the
+timings, the retry rule and the move decision.
 
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
 render_scenes -- <fixtures> <output>` draws the real controller into PNG
