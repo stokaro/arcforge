@@ -135,14 +135,19 @@ view, another open and a drop wait, and a command that reaches the window
 anyway says to wait or press Stop. Closing the window stops the copy. Stop,
 a failure or a parent that changed on disk leaves the parent as it was,
 and the copy goes with the job. The copy reads the entry with the parent's
-decoders, so it may take the memory the user agreed to for the parent. A
+decoders, so it may take the memory the user agreed to for the parent.
+The child's own open is a file's open: it takes only what the user agreed
+to for the child, so a child that needs more than is available asks,
+whatever the parent was given. A
 child that does not open gets the alert a file gets, naming the entry and
 its parent ("“fake.zip” in “outer.zip” is not an archive."), with **Open
 in Default App**, the Open As choices for an archive inside other content,
 and **Open Anyway** when a decoder needs more memory than is available:
 the parent's to copy the entry, or the child's to open it. The amount
 goes with that document, so after a copy that needed it the parent's
-extraction and Forward take it too without asking. An empty entry, a folder and an entry the archive
+extraction and Forward take it too without asking. An amount agreed for
+the child goes with the child's level: Forward opens a new copy and asks
+again. An empty entry, a folder and an entry the archive
 cannot read are not opened, with the reason in the status bar. A password
 the enclosing entry needs is asked first with the parent's prompt; a
 child whose list of files is encrypted asks for its own, naming

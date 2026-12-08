@@ -20,9 +20,9 @@ use super::super::registry::{
     RegisteredProvider, snapshot_id, unrecognized, validate_entry_ids,
 };
 use super::super::{
-    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, EntryId,
-    EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, StreamProgress,
-    UnsupportedLayout,
+    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
+    DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
+    StreamProgress, UnsupportedLayout,
 };
 use super::detect::{Confidence, Route};
 use super::{
@@ -48,6 +48,12 @@ pub struct OpenRequest<'a> {
     /// The most one private copy may hold; the traversal's remaining
     /// temporary disk when `None`.
     pub spool_limit: Option<u64>,
+    /// What the parent's decoders may take to copy the entry for
+    /// [`open_nested`], when it differs from what the child's own open may
+    /// take (`limits`): the desktop copies with the memory the user agreed
+    /// to for the parent and opens the child with the child's own. The
+    /// same as `limits` when `None`.
+    pub copy_memory: Option<DecoderMemory>,
     /// Where the provider reports how far the open of the chosen
     /// interpretation has come.
     pub progress: OpenProgressSink,
@@ -81,6 +87,7 @@ impl<'a> OpenRequest<'a> {
             open_as: None,
             password: None,
             spool_limit: None,
+            copy_memory: None,
             progress: OpenProgressSink::default(),
             sidecars: None,
             default_limits: false,
@@ -1213,7 +1220,10 @@ fn open_nested_with(
     let limit = request.spool_limit();
     let expected = record.container.size;
     let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
-    let limits = budget.stream_limits(limit, request.limits.decoder_memory);
+    // The parent's decoders copy the entry, with the memory the request
+    // gives them; the child's own open below takes `request.limits`.
+    let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
+    let limits = budget.stream_limits(limit, copy_memory);
     let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
     let warning = keep_download_mark(stream.as_ref(), &writer);
     // The stream reports the bytes written of the declared size, and apart

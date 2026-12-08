@@ -825,6 +825,80 @@ fn an_entry_past_the_memory_available_asks_and_open_anyway_keeps_the_parent_s_ag
     assert!(workspace.open_failure.is_none());
 }
 
+/// The memory the user agreed to for the parent is for the parent's
+/// decoders, which copy the entry. A child whose own open needs more than
+/// is available asks with the memory alert, as a file does, and Open
+/// Anyway agrees to the amount for the child alone (#54). The
+/// capture-only memory source stands in for a machine short of memory.
+#[cfg(feature = "native-capture")]
+#[test]
+fn a_child_that_needs_memory_to_open_asks_whatever_the_parent_was_given() {
+    use crate::open_failure::{FailureAction, Pending};
+    use arcforge_core::archive::memory::capture_memory;
+    const AGREED: u64 = 1 << 30;
+    let _memory = super::hold_capture_memory();
+    // One raw block in a frame with a 512 MiB window and no content size:
+    // its decoder needs the whole window.
+    let text = b"Field notes.\n";
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(text);
+    let fixture = outer_fixture(&[(b"Field Notes.zst", &frame)]);
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    let parent = workspace.document.clone().unwrap();
+    parent.agree_memory(Some(AGREED));
+    let id = entry_id(&workspace, "Field Notes.zst");
+
+    capture_memory::set(Some(64 << 20));
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    let asked = workspace.open_failure.take();
+    let Some(Pending::Ask(failed)) = asked else {
+        capture_memory::set(None);
+        panic!(
+            "the child's open asks: depth {}, {} {:?}",
+            workspace.levels.depth(),
+            workspace.status,
+            workspace.error
+        );
+    };
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(!failed.nested.as_ref().unwrap().from_copy);
+    let needed = failed.memory_needed().expect("the amount the child needs");
+    assert!(needed > 512 << 20 && needed < AGREED, "{needed}");
+    assert!(
+        workspace
+            .failure_actions(&failed)
+            .iter()
+            .any(|action| matches!(action, FailureAction::OpenAnyway))
+    );
+    assert!(
+        workspace
+            .status
+            .starts_with("“Field Notes.zst” in “fixture.zip” needs "),
+        "{}",
+        workspace.status
+    );
+
+    workspace.answer_open_failure(&failed, Some(FailureAction::OpenAnyway), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    let child = workspace.document.clone().unwrap();
+    assert_eq!(child.agreed_memory(), Some(needed));
+    assert_eq!(parent.agreed_memory(), Some(AGREED));
+
+    // The amount went with the child's level: Forward opens a new copy,
+    // which asks again.
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    capture_memory::set(None);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(matches!(workspace.open_failure, Some(Pending::Ask(_))));
+    assert_eq!(parent.agreed_memory(), Some(AGREED));
+}
+
 #[test]
 fn an_entry_that_is_not_an_archive_says_why_and_keeps_the_parent() {
     let context = egui::Context::default();

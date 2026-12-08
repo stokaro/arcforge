@@ -1222,8 +1222,10 @@ pub(super) enum Task {
         folder: Option<String>,
         /// A password typed for the child; otherwise the parent's is tried.
         password: Option<ArchivePassword>,
-        /// The memory the user agreed the child's decoders may take.
-        memory: Option<u64>,
+        /// The memory the user agreed the child's decoders may take, after
+        /// its open stopped and named it. The copy takes what the user
+        /// agreed to for the parent.
+        child_memory: Option<u64>,
     },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
@@ -1838,7 +1840,7 @@ struct NestedOpen<'a> {
     mode: ViewMode,
     folder: Option<&'a str>,
     password: Option<&'a ArchivePassword>,
-    memory: Option<u64>,
+    child_memory: Option<u64>,
 }
 
 /// Open an entry of the parent as an archive (#54). The user started it
@@ -1852,13 +1854,12 @@ fn open_nested(
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
     // The copy reads the entry with the parent's decoders, so the memory
-    // the user agreed to for the parent holds, as for its extraction; an
-    // amount agreed for this open's child comes on top.
+    // the user agreed to for the parent holds for it, as for its
+    // extraction. The child's own open is a file's open: it takes only
+    // what the user agreed to for the child, and otherwise asks.
     let mut limits = ArchiveLimits::user_started();
     limits.decoder_memory = open
-        .parent
-        .agreed_memory()
-        .max(open.memory)
+        .child_memory
         .map_or(DecoderMemory::Available, DecoderMemory::Agreed);
     // One traversal for this open, with the chain's cancellation; a retry
     // after a password or a choice is a job of its own, as for a file.
@@ -1878,6 +1879,7 @@ fn open_nested(
     let mut request = arcforge_core::archive::source::OpenRequest::new(&policy, &limits, &budget);
     request.open_as = open.entry.open_as.as_deref();
     request.password = open.password.or(inherited.as_ref());
+    request.copy_memory = Some(open.parent.decoder_memory());
     request.progress = sink.clone();
     let opened = arcforge_core::archive::builtin_registry().open_nested_diagnosed(
         &open.parent.source,
@@ -1910,7 +1912,7 @@ fn open_nested(
     sink.report_now(preparation_sample(0, snapshot.entries.len()));
     let document =
         super::filename_review::load_preferences(snapshot, open.preferences, cancel, &sink)?;
-    document.agree_memory(open.memory);
+    document.agree_memory(open.child_memory);
     let document = Arc::new(document);
     // A folder Forward left that the reopened child no longer has shows
     // its root.
@@ -2196,7 +2198,7 @@ pub(super) fn execute(
             mode,
             folder,
             password,
-            memory,
+            child_memory,
         } => open_nested(
             &NestedOpen {
                 parent,
@@ -2205,7 +2207,7 @@ pub(super) fn execute(
                 mode: *mode,
                 folder: folder.as_deref(),
                 password: password.as_ref(),
-                memory: *memory,
+                child_memory: *child_memory,
             },
             &request.cancel,
             progress,

@@ -3264,6 +3264,63 @@ fn an_entry_is_offered_as_an_archive_by_name_and_tried_by_content_otherwise() {
     assert!(!nested_offer(&parent, 99).available());
 }
 
+/// One raw block of `data` in a Zstandard frame with a 512 MiB window and
+/// no content size: its decoder needs the whole window.
+fn zstd_with_large_window(data: &[u8]) -> Vec<u8> {
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1 | (data.len() as u32) << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(data);
+    frame
+}
+
+/// The parent's decoders copy the entry with the memory the request gives
+/// the copy, and the child opens with its own: an amount agreed for the
+/// parent does not cover the child's open, and the reverse (#54).
+#[test]
+fn a_nested_copy_and_the_child_s_open_take_their_own_memory() {
+    use crate::archive::DecoderMemory;
+    const SCARCE: DecoderMemory = DecoderMemory::Allowed(64 << 20);
+    const AGREED: DecoderMemory = DecoderMemory::Allowed(1 << 30);
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let policy = FilenamePolicy::default();
+    let open_entry = |parent: &ArchiveSnapshot, copy: DecoderMemory, child: DecoderMemory| {
+        let budget = budget();
+        let mut limits = ArchiveLimits::user_started();
+        limits.decoder_memory = child;
+        let mut request = OpenRequest::new(&policy, &limits, &budget);
+        request.copy_memory = Some(copy);
+        builtin_registry().open_nested(parent, 0, &request)
+    };
+    let needs_memory = |result: Result<ArchiveSnapshot, ArchiveError>| match result {
+        Err(ArchiveError::MemoryNeeded { needed, .. }) => needed > 512 << 20,
+        Err(error) => panic!("{error:?}"),
+        Ok(_) => false,
+    };
+
+    // A stored entry that needs nothing to copy, whose own open needs the
+    // window.
+    let stored = folder.write(
+        "stored.zip",
+        &zip(&[("notes.zst", &zstd_with_large_window(b"notes"))]),
+    );
+    let parent = open(&stored, &budget(), None).unwrap();
+    assert!(needs_memory(open_entry(&parent, AGREED, SCARCE)));
+    assert!(open_entry(&parent, SCARCE, AGREED).is_ok());
+
+    // An entry whose copy needs the window, of a child that needs nothing.
+    let compressed = folder.write("inner.zip.zst", &zstd_with_large_window(&inner));
+    let budget = budget();
+    let mut limits = ArchiveLimits::user_started();
+    limits.decoder_memory = AGREED;
+    let parent = builtin_registry()
+        .open_request(&compressed, &OpenRequest::new(&policy, &limits, &budget))
+        .unwrap();
+    assert!(needs_memory(open_entry(&parent, SCARCE, AGREED)));
+    let child = open_entry(&parent, AGREED, SCARCE).unwrap();
+    assert_eq!(child.entries[0].name.display, "deep.txt");
+}
+
 /// Forward finds an entry again in a parent read with other metadata, as
 /// after Reopen, by its ID and name, and for one of several entries with
 /// that name, by its place among them and their number. A ZIP entry's ID

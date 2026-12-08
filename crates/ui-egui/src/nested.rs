@@ -287,13 +287,15 @@ impl ArchiveWorkspace {
     }
 
     /// Copy and open `entry` of `parent` on the worker. The parent stays on
-    /// screen, its rows held still, until the child opens or does not.
+    /// screen, its rows held still, until the child opens or does not. The
+    /// copy takes the memory agreed for the parent; the child's open takes
+    /// `child_memory`, what the user agreed to for the child.
     pub(super) fn submit_nested_open(
         &mut self,
         parent: Arc<PreparedDocument>,
         entry: NestedEntry,
         password: Option<ArchivePassword>,
-        memory: Option<u64>,
+        child_memory: Option<u64>,
         context: &egui::Context,
     ) {
         // Forward opens a child where it was left.
@@ -312,7 +314,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
                 folder,
                 password,
-                memory,
+                child_memory,
             },
             true,
             &status,

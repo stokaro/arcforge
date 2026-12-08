@@ -464,7 +464,11 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   parent, as its extraction does. A copy that needs more than is
   available gets the memory alert with Open Anyway, which agrees to the
   amount for the parent; one the child's own open needs is agreed for the
-  child.
+  child. The parent's agreement covers only the copy: the child's open is
+  a file's open and starts with no agreement, so a child that needs more
+  than is available to open, such as a solid 7z header, asks however much
+  was agreed for the parent. The child's agreement goes with its level,
+  as a document's does, and Forward asks again.
 - **An encrypted layer stays secret below.** An entry encrypted in its
   parent, or a parent whose list of files is encrypted, marks the child
   and every level inside it: a file opened from any of them in another app
