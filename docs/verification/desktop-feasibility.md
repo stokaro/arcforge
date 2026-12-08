@@ -21,6 +21,11 @@ from the keyboard and include Extract and Close before qualifying that
 criterion. [Focus and keyboard-menu captures](../../screenshots/desktop-menu-keyboard/README.md)
 cover additional parts of that sequence.
 
+The [Wayland keyboard replay](../../screenshots/wayland-keyboard-workflow/README.md)
+verifies Open, browse, selection, search, a staged deletion and the
+canceled and confirmed Save As on the packaged main build. The current
+evidence reaches extraction setup on both desktops.
+
 The independent accessibility clients verify event delivery. Speech Dispatcher
 acknowledgments and Narrator Speech recap separately record the reader's
 output. Linux X11 and Wayland have separate observations. For file selection,
