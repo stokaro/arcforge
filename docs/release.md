@@ -133,7 +133,7 @@ tested source `47c36ccb4d76a97a560bf8c55324cf6ac1fe637d`. It passed
 36 CLI checks, including 24 cases where the independent reader rejected
 the changed payload. [Corpus report](https://github.com/stokaro/arcforge/actions/runs/48122928350/artifacts/16196001789)
 
-The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
+The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. The [reference 7z manifest](../release/sevenz-fixtures.json) records the producing command, archive digest, expected entry IDs, paths and payload digests, and verification level for each packaged command. The packaged verifier checks the fixture against that manifest without installing 7-Zip. Native release evidence embeds the manifest. The release gate rejects a missing or mismatched manifest and a command that claims payload verification for a structural listing. [Provider fixture procedure](sevenz.md#reference-fixtures)
 
 The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-seven successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
 
@@ -174,6 +174,13 @@ extracts the named Unicode member to standard output. Verification checks its
 exact bytes and confirms that the reader did not modify the archive. The
 `bundle-evidence.json` records the reader version and command, named member,
 content and created-archive digests, and the delivered package's provenance.
+A native macOS ARM64 replay ran the registered 7z checks against the
+unchanged package built from clean source `add829cd`. The four reference
+commands ran with an empty PATH. The report marks listing as structural
+verification and preview, test, and extraction as payload verification.
+Official 7-Zip 26.06 independently read the ArcForge-written member and
+the reference volume set. [Original package](https://github.com/stokaro/arcforge/actions/runs/48094846779/artifacts/16184652673)
+
 The same verifier splits the committed reference 7z into three volumes.
 The independent reader reads a known file from the set. ArcForge lists
 the same entries from each volume, names a missing middle volume, refuses

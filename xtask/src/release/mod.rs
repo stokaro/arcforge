@@ -158,7 +158,8 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         }
     }
     let zip_fixtures = reference_zip_catalog()?;
-    let checks = smoke(&directory.0, target, &zip_fixtures)?;
+    let sevenz_fixture = reference_sevenz_catalog()?;
+    let checks = smoke(&directory.0, target, &zip_fixtures, &sevenz_fixture)?;
     check_helpers(&directory.0, target)?;
     let package = conformance::package_identity(target, &expected_build, &digest);
     let mut conformance = serde_json::Map::new();
@@ -213,6 +214,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         "build": expected_build,
         "host_target": host,
         "zip_fixtures": zip_fixtures,
+        "sevenz_fixture": sevenz_fixture,
         "checks": checks,
         "conformance": conformance,
     });
@@ -889,17 +891,22 @@ fn decode_smoke_fixture(hex: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-fn smoke(directory: &Path, target: &Target, zip_fixtures: &Value) -> Result<Vec<Value>> {
+fn smoke(
+    directory: &Path,
+    target: &Target,
+    zip_fixtures: &Value,
+    sevenz_fixture: &Value,
+) -> Result<Vec<Value>> {
     let commands = smoke_commands(target);
     validate_reference_zip_operations(zip_fixtures, &commands)?;
+    validate_reference_sevenz_catalog(sevenz_fixture, &commands)?;
     // Materialize the independently authored fixtures after inventory validation.
     let fixture = reference_zip_fixture(
         zip_fixtures,
         "zip",
         include_str!("../../../tests/fixtures/python-zipfile.hex"),
     )?;
-    let reference_sevenz =
-        decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
+    let reference_sevenz = reference_sevenz_bytes(sevenz_fixture)?;
     let reference_zip64 = reference_zip_fixture(
         zip_fixtures,
         "zip64",
@@ -978,6 +985,7 @@ fn smoke(directory: &Path, target: &Target, zip_fixtures: &Value) -> Result<Vec<
             "empty_path": empty_path,
             "reference_zip_variant": source_variant,
             "reference_zip_verification": reference_zip_verification(arguments),
+            "reference_sevenz_verification": reference_sevenz_verification(arguments),
             "stdout_sha256": format!("{:x}", Sha256::digest(&stdout)),
         }));
     }
@@ -1203,6 +1211,92 @@ fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
     } else {
         Err("unpacked CLI changed the source ZIP fixture".into())
     }
+}
+
+fn reference_sevenz_catalog() -> Result<Value> {
+    let catalog = serde_json::from_str(include_str!("../../../release/sevenz-fixtures.json"))?;
+    validate_reference_sevenz_provenance(&catalog)?;
+    Ok(catalog)
+}
+
+fn validate_reference_sevenz_provenance(catalog: &Value) -> Result<()> {
+    let producer = &catalog["producer"];
+    let command = producer["arguments"].as_array();
+    if catalog["schema_version"] != 1
+        || catalog["provider"] != "sevenz-rust2"
+        || catalog["variant"] != "solid-lzma2"
+        || producer["implementation"] != "7-Zip"
+        || producer["version"] != "26.06"
+        || producer["platform"] != "macOS ARM64"
+        || command.is_none_or(|arguments| {
+            arguments.first() != Some(&json!("a"))
+                || arguments
+                    .iter()
+                    .any(|arg| arg.as_str().is_none_or(str::is_empty))
+                || !["-m0=LZMA2", "-ms=on", "../solid.7z"]
+                    .into_iter()
+                    .all(|flag| arguments.iter().any(|arg| arg == flag))
+        })
+    {
+        return Err("invalid independent producer provenance for the solid 7z fixture".into());
+    }
+    Ok(())
+}
+
+fn reference_sevenz_verification(arguments: &[&str]) -> Option<&'static str> {
+    if !arguments.contains(&SMOKE_REFERENCE_SEVENZ) {
+        return None;
+    }
+    match arguments.first().copied()? {
+        "list" => Some("structure"),
+        "extract" | "preview" | "test" => Some("verified-payload"),
+        _ => None,
+    }
+}
+
+fn validate_reference_sevenz_catalog(
+    catalog: &Value,
+    commands: &[(&str, Vec<&str>)],
+) -> Result<()> {
+    let operations = commands
+        .iter()
+        .filter(|(_, arguments)| arguments.contains(&SMOKE_REFERENCE_SEVENZ))
+        .map(|(_, arguments)| {
+            let level = reference_sevenz_verification(arguments)
+                .ok_or("a reference 7z command has no verification level")?;
+            Ok((arguments[0], level))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let entries = SMOKE_REFERENCE_SEVENZ_ENTRIES
+        .iter()
+        .enumerate()
+        .map(|(id, (path, kind, contents))| {
+            let digest =
+                (*kind == "file").then(|| format!("{:x}", Sha256::digest(contents.as_bytes())));
+            json!({"id": id, "path": path, "kind": kind, "size": contents.len(), "sha256": digest})
+        })
+        .collect::<Vec<_>>();
+    if catalog["archive"] != SMOKE_REFERENCE_SEVENZ
+        || catalog["fixture"] != "tests/fixtures/7zip-26.06-solid.hex"
+        || catalog["operations"] != json!(operations)
+        || catalog["preview_entry"] != 4
+        || catalog["entries"] != json!(entries)
+    {
+        return Err("the solid 7z fixture inventory differs from the native smoke checks".into());
+    }
+    Ok(())
+}
+
+fn reference_sevenz_bytes(catalog: &Value) -> Result<Vec<u8>> {
+    let bytes = decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
+    if catalog["archive_size"] != bytes.len()
+        || catalog["archive_sha256"] != format!("{:x}", Sha256::digest(&bytes))
+    {
+        return Err(
+            "the independent 7z fixture does not match its registered size and SHA-256".into(),
+        );
+    }
+    Ok(bytes)
 }
 
 fn reference_zip_catalog() -> Result<Value> {
@@ -1750,6 +1844,7 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
         || &evidence["build"] != build
         || evidence["host_target"] != target.target
         || evidence["zip_fixtures"] != reference_zip_catalog()?
+        || evidence["sevenz_fixture"] != reference_sevenz_catalog()?
     {
         return Err(format!("stale/mismatched native evidence for {}", target.target).into());
     }
@@ -1769,6 +1864,8 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
             || check.get("reference_zip_variant") != Some(&json!(reference_zip_variant(&arguments)))
             || check.get("reference_zip_verification")
                 != Some(&json!(reference_zip_verification(&arguments)))
+            || check.get("reference_sevenz_verification")
+                != Some(&json!(reference_sevenz_verification(&arguments)))
             || hash.len() != 64
             || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
