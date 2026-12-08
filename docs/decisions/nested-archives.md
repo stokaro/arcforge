@@ -1,9 +1,12 @@
 # Decision: open an archive stored inside another
 
-Status: proposed, 2026-12-05. Issue: #331, research for #53 (source handling)
-and #54 (navigation and saving). Contracts:
+Status: accepted (owner, 2026-12-08); proposed 2026-12-05. Issue: #331,
+research for #53 (source handling) and #54 (navigation and saving). The
+first read-only slice is implemented; [what it decided](#decisions-made-for-the-first-slice)
+where this record left a detail open is at the end. Contracts:
 [sources, detection and nesting](../architecture.md#sources-detection-and-nesting),
-[archives inside files](../zip-browser.md#archives-inside-files).
+[archives inside files](../zip-browser.md#archives-inside-files),
+[archives inside the archive](../zip-browser.md#archives-inside-the-archive).
 
 ## Recommendation
 
@@ -366,21 +369,84 @@ start offers to delete without naming them, as for every spool today.
 ## Acceptance criteria for the first read-only slice
 
 These can be copied into #54. They cover reading only; saving through the
-parent stays in #54's other criteria.
+parent stays in #54's other criteria. A checked item is implemented and
+covered by the tests named in the first slice's change; an open one says
+what is left.
 
-- [ ] Double-click, Command-Down on macOS, Enter on Windows and Linux, or Go > Open on a file entry whose content is an archive ArcForge reads opens it in the same window; the row menu offers **Open Archive** and keeps **Open in Default App** and **Open With**. An entry that is not an archive keeps today's default-app behavior.
-- [ ] The open runs off the UI thread with the open progress (Copying, then the provider's phases) and Cancel. Cancel or a failure leaves the parent document, folder and selection as they were and no copy in the session folder.
-- [ ] The path bar (AppKit on macOS, the breadcrumb on Windows and Linux) shows the selected file, the folders, the inner archive and its folders; a click on an outer level returns there.
-- [ ] Enclosing Folder at the child's root and Back return to the parent's folder with the entry selected and in view, and the parent's selection and inspector tab restored; Forward opens the child again.
-- [ ] The window title (and on macOS the subtitle) names the innermost archive and the chain. The Info tab shows **Inside** with the nesting path and the read-only reason; every edit command is disabled with that reason.
-- [ ] Content decides: a ZIP under another name opens; a name that is not an archive gets the open-failure alert naming the entry and its parent, classified as for a file (empty, not an archive, incomplete, damaged); an archive after other content asks with the Open As alert.
-- [ ] Two entries with the same name open their own children; history, jobs and the Info tab keep the entry ID.
-- [ ] A password needed by the enclosing entry or by the child is asked with the native prompt that names the layer, wrong passwords are retried as for a file, and the password the parent took is tried first, as the CLI does. ZIP-encrypted entries keep the existing unsupported reason until #77.
-- [ ] Changing or replacing the selected file while a child is open makes every read of the child fail with source changed; the window says so and offers to open the chain again from the file. A change during the copy is reported once the copy is checked, without publishing a child.
-- [ ] Preview, Test, hash and Extract work inside a child and name the chain in their reports; extraction keeps the download mark.
-- [ ] Two and three levels, mixing ZIP, RAR, 7z, TAR and compressed TAR, open with no depth limit; a cycle is refused.
-- [ ] Leaving a level releases its copy, handles and caches; closing the window or opening another file releases every level.
-- [ ] Native captures on macOS, Windows and Linux show a child with its path, the return to the parent with the entry selected, and the open progress.
+- [x] Double-click, Command-Down on macOS, Enter on Windows and Linux, or Go > Open on a file entry whose content is an archive ArcForge reads opens it in the same window; the row menu offers **Open Archive** and keeps **Open in Default App** and **Open With**. An entry that is not an archive keeps today's default-app behavior.
+- [x] The open runs off the UI thread with the open progress (Copying, then the provider's phases) and Cancel. Cancel or a failure leaves the parent document, folder and selection as they were and no copy in the session folder.
+- [x] The path bar (AppKit on macOS, the breadcrumb on Windows and Linux) shows the selected file, the folders, the inner archive and its folders; a click on an outer level returns there.
+- [x] Enclosing Folder at the child's root and Back return to the parent's folder with the entry selected and in view, and the parent's selection and inspector tab restored; Forward opens the child again.
+- [x] The window title (and on macOS the subtitle) names the innermost archive and the chain. The Info tab shows **Inside** with the nesting path and the read-only reason; every edit command is disabled with that reason.
+- [x] Content decides: a ZIP under another name opens; a name that is not an archive gets the open-failure alert naming the entry and its parent, classified as for a file (empty, not an archive, incomplete, damaged); an archive after other content asks with the Open As alert.
+- [x] Two entries with the same name open their own children; history, jobs and the Info tab keep the entry ID.
+- [x] A password needed by the enclosing entry or by the child is asked with the native prompt that names the layer, wrong passwords are retried as for a file, and the password the parent took is tried first, as the CLI does. ZIP-encrypted entries keep the existing unsupported reason until #77.
+- [x] Changing or replacing the selected file while a child is open makes every read of the child fail with source changed; the window says so and offers to open the chain again from the file. A change during the copy is reported once the copy is checked, without publishing a child.
+- [ ] Preview, Test, hash and Extract work inside a child and name the chain in their reports; extraction keeps the download mark. They work, and Test names the chain; the extraction report names the destination only, as for a file, and the download mark comes from the core (#53) without a desktop test.
+- [ ] Two and three levels, mixing ZIP, RAR, 7z, TAR and compressed TAR, open with no depth limit; a cycle is refused. The desktop tests cover three levels of ZIP and a RAR inside a ZIP; mixing the other formats and the cycle are covered by the core's `open_nested` tests only.
+- [x] Leaving a level releases its copy, handles and caches; closing the window or opening another file releases every level.
+- [ ] Native captures on macOS, Windows and Linux show a child with its path, the return to the parent with the entry selected, and the open progress. See [the captures](../../screenshots/nested-archives/README.md).
+
+## Decisions made for the first slice
+
+Made on 2026-12-08 while implementing, where this record left the detail
+open, after the platforms' guidelines and ArcForge's existing navigation.
+
+- **Offer by name; no peek yet.** A file whose extension belongs to a
+  format this build opens is offered as an archive: Open Archive first in
+  its row menu, and its double-click and Go > Open open it. Every other
+  file gets **Open as Archive** after Open With, which tries its content.
+  The first-bytes peek of "Telling an archive from a name" is not in this
+  slice: the name costs nothing, the open decides by content anyway, and
+  Open as Archive reaches `zip-named.txt` and an archive after other
+  content. A peek can still promote such a file to the double-click later.
+  An entry named as an archive that cannot be read, such as an encrypted
+  ZIP entry before #77, keeps Open Archive in its row menu, turned off,
+  rather than losing it; an entry that needs the archive's password
+  stays on, and the password is asked first.
+- **Open as Archive, not Open As.** File > Open As… already means another
+  reading of the open file, so the row menu's command names what it does.
+  It is off in a child: a child's reading comes from its open, and the
+  Open As alert offers the others when its content needs a choice.
+- **A preferred editor keeps the double-click.** An editor chosen for an
+  archive's extension is the user's own choice for that kind; Open Archive
+  then moves below Open in Default App, and Windows' bold default item
+  follows the double-click.
+- **The parent must be saved.** The child is copied from the saved file,
+  and a staged change may replace or move the very entry. With staged
+  changes Open Archive is off, Go > Open is off, and a double-click says
+  "Save or revert the staged changes first".
+- **One budget per open.** The desktop sets no traversal limits, so a
+  retry after a password or an Open As choice is a job of its own with
+  its own budget and Stop, as the architecture already says for files.
+  The CLI keeps one per invocation.
+- **History.** Each level has its own folder history, kept with the level.
+  Leaving restores the parent's position rather than adding a step. A
+  click on a different folder of a parent in the path bar is a new step
+  and drops what Forward would open; a click on the folder that holds the
+  entry keeps it. Leaving several levels at once keeps the chain, so
+  Forward goes back down it level by level, each where it was left.
+- **The title.** The macOS subtitle is the chain with the folders, "in
+  outer.zip › docs", and "Edited" still replaces it while edits are
+  unsaved (a child has none). The status bar adds "Read-only" when a child
+  opens.
+- **Info names duplicates by position.** "Entry: 2 of 2 named
+  “dup.zip”", counted in the parent's order, rather than an ordinal word.
+- **Commands that act on the file are off in a child**: the archive's
+  Move, Rename and Trash, Repair, Rebuild Volumes and Forget Password.
+  Extraction proposes a folder named after the child, beside the file.
+- **A child's password is never remembered**: the store names files, and
+  the prompt offers no Remember choice for it.
+- **Reopen inside a child** opens the file again, since the change is the
+  file's, and leaves every level; Forward then opens the chain again while
+  the file still holds each entry under the same ID and name. A change
+  found in a child also marks the parent's file as changed when the child
+  is left.
+- **Test checks the file.** A test inside a child read its private copy,
+  which stays intact when the file changes, and reported it intact; it
+  now checks the backing source first, as streams and previews do.
+- **Go > Open** replaces Open Folder on macOS, Windows and Linux, as
+  recorded above.
 
 ## Not checked
 
