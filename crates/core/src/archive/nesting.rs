@@ -121,16 +121,58 @@ impl FolderHistory {
     }
 }
 
+/// Which of a parent's entries with one name an entry is, in the parent's
+/// order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NameOrdinal {
+    /// Its place among them, counted from 1.
+    pub position: usize,
+    /// How many entries have the name: 1 when no other entry has it.
+    pub count: usize,
+}
+
+impl NameOrdinal {
+    /// Where `entry` is among the entries of `snapshot` with the name
+    /// `snapshot` shows for it. `None` when `snapshot` does not hold it.
+    pub fn of(snapshot: &ArchiveSnapshot, entry: EntryId) -> Option<Self> {
+        let name = &snapshot.entry(entry)?.name.display;
+        let mut position = None;
+        let mut count = 0;
+        for candidate in snapshot
+            .entries
+            .iter()
+            .filter(|candidate| candidate.name.display == *name)
+        {
+            count += 1;
+            if candidate.id == entry {
+                position = Some(count);
+            }
+        }
+        Some(Self {
+            position: position?,
+            count,
+        })
+    }
+
+    /// Whether other entries have the same name.
+    pub fn shared(&self) -> bool {
+        self.count > 1
+    }
+}
+
 /// An entry of one level that the window opened as the next level. It
 /// names the entry by its ID in the parent's metadata revision, as the
-/// child's `LayerEntry` does; the name is for titles and the path bar, and
-/// tells whether a parent read again with other metadata, as after Reopen,
-/// still holds the same entry under that ID.
+/// child's `LayerEntry` does; the name is for titles and the path bar.
+/// The name, and its place among entries with the same name, tell whether
+/// a parent read again with other metadata, as after Reopen, still holds
+/// the same entry under that ID.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NestedEntry {
     pub entry_id: EntryId,
     /// The entry's path in its archive, as the window shows it.
     pub name: String,
+    /// Which of the parent's entries with this name it is.
+    pub ordinal: NameOrdinal,
     /// The interpretation the user chose for it with Open As, if any.
     pub open_as: Option<String>,
     /// The metadata revision of the parent it was opened from. One
@@ -140,6 +182,23 @@ pub struct NestedEntry {
 }
 
 impl NestedEntry {
+    /// Entry `entry_id` of `parent`, under the name `parent` shows now,
+    /// to be opened as `open_as`. `None` when `parent` does not hold it.
+    pub fn new(
+        parent: &ArchiveSnapshot,
+        entry_id: EntryId,
+        open_as: Option<String>,
+    ) -> Option<Self> {
+        let record = parent.entry(entry_id)?;
+        Some(Self {
+            entry_id,
+            name: record.name.display.clone(),
+            ordinal: NameOrdinal::of(parent, entry_id)?,
+            open_as,
+            parent_revision: parent.metadata_revision.clone(),
+        })
+    }
+
     /// The entry's own name, without its folders.
     pub fn file_name(&self) -> &str {
         let name = self.name.trim_end_matches('/');
@@ -159,24 +218,27 @@ impl NestedEntry {
     /// `parent` shows now: the same ID in the same revision, whatever its
     /// name reads as after a reinterpretation of the filenames; in a
     /// parent read again with other metadata, the same ID only while it
-    /// keeps its name. `None` when `parent` no longer holds it.
+    /// keeps its name and its place among the entries with that name.
+    /// `None` when `parent` no longer holds it.
     pub fn found_in(&self, parent: &ArchiveSnapshot) -> Option<Self> {
-        let record = parent.entry(self.entry_id)?;
-        let same =
-            parent.metadata_revision == self.parent_revision || record.name.display == self.name;
-        same.then(|| Self {
-            entry_id: self.entry_id,
-            name: record.name.display.clone(),
-            open_as: self.open_as.clone(),
-            parent_revision: parent.metadata_revision.clone(),
-        })
+        let found = Self::new(parent, self.entry_id, self.open_as.clone())?;
+        (parent.metadata_revision == self.parent_revision || found.named_alike(self))
+            .then_some(found)
     }
 
     /// Whether `other` names the same entry of the same parent: the same
-    /// ID, in the same revision or under the same name.
+    /// ID, in the same revision or under the same name in the same place
+    /// among the entries with that name.
     pub fn same_entry(&self, other: &Self) -> bool {
         self.entry_id == other.entry_id
-            && (self.parent_revision == other.parent_revision || self.name == other.name)
+            && (self.parent_revision == other.parent_revision || self.named_alike(other))
+    }
+
+    /// The same name, as the same one of as many entries with it. A ZIP
+    /// entry's ID is its record's index, so after a change before them
+    /// another entry with the name can have the ID.
+    fn named_alike(&self, other: &Self) -> bool {
+        self.name == other.name && self.ordinal == other.ordinal
     }
 }
 

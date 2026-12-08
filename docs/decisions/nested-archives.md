@@ -447,6 +447,14 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   names the entry, so after a new reading of the parent's filenames
   Forward opens it under its new name; a parent read again with other
   metadata, as after Reopen, must also show the same name under that ID.
+  For one of several entries with the name, it must also be the same one
+  of as many, counted in the parent's order: a ZIP entry's ID is its
+  record's index, so once an entry before two `inner.zip` is removed, the
+  first one's ID names the second. Forward then says the entry is no
+  longer in the archive, rather than open the other one and the chain
+  below it. Refusing whenever a name repeats would also be safe, but it
+  would end Forward after any Reopen of such a file, even one that only
+  added an entry after them.
 - **The parent holds still** while an entry copies, as for any file
   operation: Back, Forward, the path bar, search, the view, another open
   and a drop wait until the copy ends or Stop ends it, since a new job

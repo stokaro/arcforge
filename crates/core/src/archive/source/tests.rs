@@ -3264,6 +3264,82 @@ fn an_entry_is_offered_as_an_archive_by_name_and_tried_by_content_otherwise() {
     assert!(!nested_offer(&parent, 99).available());
 }
 
+/// Forward finds an entry again in a parent read with other metadata, as
+/// after Reopen, by its ID and name, and for one of several entries with
+/// that name, by its place among them and their number. A ZIP entry's ID
+/// is its record's index, so an entry removed before two `inner.zip`
+/// moves the second one into the first one's ID (#54).
+#[test]
+fn an_entry_of_several_with_its_name_is_found_again_only_in_its_place() {
+    use crate::archive::nesting::NestedEntry;
+    let folder = Folder::new();
+    let first = zip(&[("first.txt", b"1")]);
+    let second = zip(&[("second.txt", b"2")]);
+    let opened = |name: &str, entries: &[(&str, &[u8])]| {
+        open(&folder.write(name, &zip(entries)), &budget(), None).unwrap()
+    };
+    let entered = |parent: &ArchiveSnapshot, id: EntryId| {
+        NestedEntry::new(parent, id, None).expect("the parent holds the entry")
+    };
+    let before = opened(
+        "before.zip",
+        &[
+            ("a.txt", b"a"),
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &first),
+            ("inner.zip", &second),
+        ],
+    );
+    let entry = entered(&before, 3);
+    assert_eq!(entry.name, "inner.zip");
+
+    // An entry added after both: the same ID is still the first of two.
+    let appended = opened(
+        "appended.zip",
+        &[
+            ("a.txt", b"a"),
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &first),
+            ("inner.zip", &second),
+            ("d.txt", b"d"),
+        ],
+    );
+    assert_ne!(appended.metadata_revision, before.metadata_revision);
+    let found = entry.found_in(&appended).expect("the same entry");
+    assert_eq!(found.entry_id, 3);
+    assert_eq!(found.parent_revision, appended.metadata_revision);
+    assert!(entry.same_entry(&found));
+
+    // a.txt removed: ID 3 is now the second inner.zip.
+    let shifted = opened(
+        "shifted.zip",
+        &[
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &first),
+            ("inner.zip", &second),
+        ],
+    );
+    assert_eq!(shifted.entry(3).unwrap().name.display, "inner.zip");
+    assert_eq!(entry.found_in(&shifted), None);
+    assert!(!entry.same_entry(&entered(&shifted, 3)));
+
+    // The entry itself removed: the next one by its name takes its ID.
+    let removed = opened(
+        "removed.zip",
+        &[
+            ("a.txt", b"a"),
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &second),
+        ],
+    );
+    assert_eq!(entry.found_in(&removed), None);
+    assert!(!entry.same_entry(&entered(&removed, 3)));
+}
+
 /// A child that does not open is classified from its private copy as the
 /// same bytes in a file are (#54): empty, not an archive, incomplete, or
 /// an archive inside other content that needs a choice. A ZIP under another

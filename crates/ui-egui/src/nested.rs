@@ -52,9 +52,6 @@ pub(super) struct KeptLevel {
     document_token: u64,
     source_changed: bool,
     show_search: bool,
-    /// Which of the entries with its name the child came from, and how
-    /// many there are, when there are several.
-    child_ordinal: Option<(usize, usize)>,
 }
 
 /// The name the window shows for a snapshot: the file's, or for an
@@ -256,21 +253,14 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
-        let Some(record) = document.entry(entry) else {
+        let Some(entry) = NestedEntry::new(&document.snapshot, entry, None) else {
             return;
         };
-        let name = record.name.display.clone();
-        if let NestedOffer::Unavailable(reason) = self.archive_offer(entry) {
-            self.status = format!("“{}” was not opened.", bounded_display(file_name(&name)));
+        if let NestedOffer::Unavailable(reason) = self.archive_offer(entry.entry_id) {
+            self.status = format!("“{}” was not opened.", bounded_display(entry.file_name()));
             self.error = Some(bounded_display(&reason));
             return;
         }
-        let entry = NestedEntry {
-            entry_id: entry,
-            name,
-            open_as: None,
-            parent_revision: document.snapshot.metadata_revision.clone(),
-        };
         self.open_child(document, entry, context);
     }
 
@@ -387,7 +377,6 @@ impl ArchiveWorkspace {
             return;
         };
         let _ = self.take_inline_rename();
-        let child_ordinal = ordinal(&parent.snapshot, &entry);
         let kept = KeptLevel {
             document: parent,
             rows: std::mem::take(&mut self.rows),
@@ -410,7 +399,6 @@ impl ArchiveWorkspace {
             document_token: self.document_token,
             source_changed: self.source_changed,
             show_search: self.show_search,
-            child_ordinal,
         };
         let history = std::mem::take(&mut self.history);
         let mut history = self.levels.enter(history, kept, entry);
@@ -695,15 +683,19 @@ impl ArchiveWorkspace {
     /// Info's line for an archive opened from one of several entries with
     /// the same name: which one it is.
     pub(super) fn entry_ordinal_row(&self) -> Option<(&'static str, String)> {
-        let outer = self.levels.outer().last()?;
-        let (position, count) = outer.kept.child_ordinal?;
-        Some((
-            "Entry",
-            format!(
-                "{position} of {count} named “{}”",
-                bounded_display(outer.child.file_name())
-            ),
-        ))
+        let entry = self.levels.current_entry()?;
+        let ordinal = entry.ordinal;
+        ordinal.shared().then(|| {
+            (
+                "Entry",
+                format!(
+                    "{} of {} named “{}”",
+                    ordinal.position,
+                    ordinal.count,
+                    bounded_display(entry.file_name())
+                ),
+            )
+        })
     }
 
     /// Enclosing Folder at the root of an archive inside another returns to
@@ -835,19 +827,6 @@ impl ArchiveWorkspace {
             _ => {}
         }
     }
-}
-
-/// Which of `snapshot`'s entries named as `entry` it is, counted from 1,
-/// and how many there are, when there are several.
-fn ordinal(snapshot: &ArchiveSnapshot, entry: &NestedEntry) -> Option<(usize, usize)> {
-    let same: Vec<EntryId> = snapshot
-        .entries
-        .iter()
-        .filter(|candidate| candidate.name.display == entry.name)
-        .map(|candidate| candidate.id)
-        .collect();
-    let position = same.iter().position(|id| *id == entry.entry_id)?;
-    (same.len() > 1).then_some((position + 1, same.len()))
 }
 
 fn file_name(path: &str) -> &str {

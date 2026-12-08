@@ -192,7 +192,9 @@ parent's filenames it opens the same entry under its new name. If the
 file changes on disk while a child is open, reads inside the child fail
 with "changed on disk" and leaving the child shows the parent as changed;
 **Reopen** opens the file again, and Forward opens the chain again while
-the file still holds each entry under the same ID and name. Saving a child
+the file still holds each entry under the same ID and name, and, for one
+of several entries with that name, as the same one of as many. Otherwise
+Forward says "“inner.zip” is no longer in this archive." Saving a child
 back into its parent is later #54 work.
 
 ### Open a file with another application

@@ -1065,6 +1065,82 @@ fn a_changed_file_under_a_child_reopens_the_file_and_forward_opens_the_chain_aga
     assert!(workspace.source_changed, "{}", workspace.status);
 }
 
+/// Another program replaces `fixture`'s file with a ZIP of `entries`.
+fn replace_entries(fixture: &Fixture, entries: &[(&[u8], &[u8])]) {
+    let staged = fixture.path.with_extension("replacement");
+    fs::write(&staged, stored_zip_entries(entries)).unwrap();
+    fs::rename(&staged, &fixture.path).unwrap();
+}
+
+/// After Reopen, Forward opens the first of two `inner.zip` again only
+/// while the file holds it under the same ID as the first of two. A ZIP
+/// entry's ID is its record's index: once an entry before them is removed,
+/// the ID is the second `inner.zip`, and Forward says the entry is gone
+/// rather than open the other archive and its chain (#54).
+#[test]
+fn forward_after_reopen_does_not_open_the_other_entry_with_the_same_name() {
+    let context = egui::Context::default();
+    let first = stored_zip_entries(&[
+        (b"g.zip", &stored_zip(b"deep.txt", b"deep")),
+        (b"first.txt", b"1"),
+    ]);
+    let second = stored_zip_entries(&[
+        (b"g.zip", &stored_zip(b"other.txt", b"other")),
+        (b"second.txt", b"2"),
+    ]);
+    let before: [(&[u8], &[u8]); 5] = [
+        (b"a.txt", b"a"),
+        (b"b", b"b"),
+        (b"c", b"c"),
+        (b"inner.zip", &first),
+        (b"inner.zip", &second),
+    ];
+    let fixture = outer_fixture(&before);
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(entry_ids(&workspace, "inner.zip"), [3, 4]);
+    let enter_chain = |workspace: &mut ArchiveWorkspace| {
+        workspace.open_entry_as_archive(3, &context);
+        finish_job(workspace);
+        assert_eq!(names(workspace), ["g.zip", "first.txt"]);
+        let g = entry_id(workspace, "g.zip");
+        workspace.open_entry_as_archive(g, &context);
+        finish_job(workspace);
+        assert_eq!(names(workspace), ["deep.txt"]);
+        go(workspace, WorkspaceCommand::GoBack, &context);
+        go(workspace, WorkspaceCommand::GoBack, &context);
+        assert_eq!(workspace.levels.depth(), 0);
+    };
+    enter_chain(&mut workspace);
+
+    // An entry added after both: Forward opens the same chain again.
+    let mut appended = before.to_vec();
+    appended.push((b"d.txt", b"d"));
+    replace_entries(&fixture, &appended);
+    workspace.reopen(&context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace).len(), 6, "{}", workspace.status);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(names(&workspace), ["g.zip", "first.txt"]);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(names(&workspace), ["deep.txt"]);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+
+    // a.txt removed: ID 3 is the second inner.zip now.
+    replace_entries(&fixture, &before[1..]);
+    workspace.reopen(&context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace).len(), 4, "{}", workspace.status);
+    assert!(workspace.toolbar_state().can_go_forward);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(
+        workspace.status,
+        "“inner.zip” is no longer in this archive."
+    );
+    assert!(!workspace.toolbar_state().can_go_forward);
+}
+
 #[test]
 fn info_tells_entries_with_the_same_name_apart() {
     let context = egui::Context::default();

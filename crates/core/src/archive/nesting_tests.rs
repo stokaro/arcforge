@@ -1,11 +1,20 @@
 //! Tests for the levels of nested archives a window shows (#54).
 
-use super::nesting::{FolderHistory, HISTORY_STEPS, Levels, NestedEntry, Step, named_as_archive};
+use super::nesting::{
+    FolderHistory, HISTORY_STEPS, Levels, NameOrdinal, NestedEntry, Step, named_as_archive,
+};
+
+/// The only entry with its name.
+const UNIQUE: NameOrdinal = NameOrdinal {
+    position: 1,
+    count: 1,
+};
 
 fn entry(id: u64, name: &str) -> NestedEntry {
     NestedEntry {
         entry_id: id,
         name: name.into(),
+        ordinal: UNIQUE,
         open_as: None,
         parent_revision: "revision-1".into(),
     }
@@ -237,4 +246,55 @@ fn an_entry_is_the_same_by_its_id_in_one_revision_whatever_its_name_reads_as() {
     );
     let restored = levels.enter(outer.history, outer.kept, read_again);
     assert_eq!(restored, child);
+}
+
+#[test]
+fn after_a_new_reading_an_id_names_the_same_entry_only_in_its_place_among_its_namesakes() {
+    let first_of_two = NestedEntry {
+        ordinal: NameOrdinal {
+            position: 1,
+            count: 2,
+        },
+        ..entry(3, "inner.zip")
+    };
+    // The same revision: the ID alone names the entry.
+    let counted_again = NestedEntry {
+        ordinal: UNIQUE,
+        ..first_of_two.clone()
+    };
+    assert!(first_of_two.same_entry(&counted_again));
+    // Another revision: the same name in the same place.
+    let reopened = NestedEntry {
+        parent_revision: "revision-2".into(),
+        ..first_of_two.clone()
+    };
+    assert!(first_of_two.same_entry(&reopened));
+    // An entry removed before both: the ID is the second inner.zip now.
+    let shifted = NestedEntry {
+        ordinal: NameOrdinal {
+            position: 2,
+            count: 2,
+        },
+        ..reopened.clone()
+    };
+    assert!(!first_of_two.same_entry(&shifted));
+    // The entry itself removed: the next one by its name took its ID.
+    let replaced = NestedEntry {
+        ordinal: UNIQUE,
+        ..reopened
+    };
+    assert!(!first_of_two.same_entry(&replaced));
+
+    // The other entry starts at its root and drops the chain below the
+    // one that was left.
+    let mut levels = Levels::<Kept>::default();
+    let mut child = levels.enter(FolderHistory::default(), "outer.zip", first_of_two);
+    child.visit(folder("deep/"));
+    let grandchild = levels.enter(child, "inner.zip", entry(0, "deep/g.zip"));
+    let child = levels.leave(grandchild).unwrap();
+    let outer = levels.leave(child.history).unwrap();
+    assert!(levels.ahead().is_some());
+    let opened = levels.enter(outer.history, outer.kept, shifted);
+    assert_eq!(opened, FolderHistory::default());
+    assert!(levels.ahead().is_none());
 }
