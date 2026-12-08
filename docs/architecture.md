@@ -385,6 +385,13 @@ a 2 GiB logical Deflate entry and kept the original ZIP byte-identical.
 [X11 progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16173981641) ·
 [Wayland progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16174190350)
 
+On hosted Windows x64 and ARM64, Ctrl+W delivered exactly one UI
+Automation live-region event named `Archive closed.` with polite
+priority. The same ArcForge window kept keyboard focus while the status
+element never took it. The original ZIP stayed byte-identical.
+[X64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16175110173) ·
+[ARM64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16174795855)
+
 OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
 
 The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.
