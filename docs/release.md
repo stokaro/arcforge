@@ -336,7 +336,9 @@ the operations exercised by their release checks. It records the
 integrity and rewrite limits for TAR and whether the materialized ZIP64
 checks were required. Give it a new path outside the bundle directory.
 The complete-set CI job publishes the same summary in the job view and
-the `release-conformance-summary` artifact. The
+the `release-conformance-summary` artifact.
+A [retained report for six published development bundles](verification/packaged-conformance-94f0a7b5.md)
+shows the checked operations and the separate large ZIP64 gate. The
 [format inventory](formats.md) remains the full capability registry.
 
 The source commit is required and must identify the checkout used to produce all six bundles. PR builds may use GitHub's merge commit rather than the PR branch head; record both when reporting CI results. A version string or a passing check for an older commit is insufficient. Evidence is a consistency record from trusted native CI, not a signature or independent supply-chain attestation.
