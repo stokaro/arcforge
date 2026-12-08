@@ -1,0 +1,75 @@
+name: Verify Linux chooser failure with no portal or helper
+
+on:
+  push:
+    branches: [probe/linux-file-picker-no-backend-41]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PRODUCT_SOURCE: 94e81b59c0b9798db8151c046ac747c303d18907
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/package
+          github-token: ${{ github.token }}
+          run-id: 48035214413
+      - name: Install native X11 observation and GTK runtime dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth openbox xdotool x11-utils libxkbcommon-x11-0 libgl1-mesa-dri libgtk-4-1 libadwaita-1-0 imagemagick tesseract-ocr tesseract-ocr-eng
+      - name: Run the same archive with and without the shipped chooser
+        run: |
+          out="$RUNNER_TEMP/picker-replay"
+          package="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out/no-helper"
+          (
+            cd "$package"
+            sha256sum -c "$bundle.tar.gz.sha256"
+            tar -xzf "$bundle.tar.gz"
+          )
+          app="$package/$bundle"
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" '
+            .source_commit == $sha and .target == $target and .source_dirty == false
+          ' "$app/BUILD-INFO.json"
+          cp "$app/BUILD-INFO.json" "$out/"
+          cp "$app/arcforge" "$out/no-helper/arcforge"
+          cmp "$app/arcforge" "$out/no-helper/arcforge"
+          export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=OPENBOX LC_ALL=C.UTF-8
+          export LIBGL_ALWAYS_SOFTWARE=1 OMP_THREAD_LIMIT=1
+          # The child shell receives the two paths as positional parameters.
+          # shellcheck disable=SC2016
+          xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' sh -ec '
+            openbox &
+            wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            for attempt in $(seq 1 50); do
+              if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; then break; fi
+              sleep .1
+            done
+            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
+            python3 scripts/check_x11_picker_no_backend.py "$1" "$2/gtk-fallback" --source "$PRODUCT_SOURCE" --mode gtk-fallback
+            python3 scripts/check_x11_picker_no_backend.py "$2/no-helper/arcforge" "$2/no-backend" --source "$PRODUCT_SOURCE" --mode no-backend
+          ' sh "$app/arcforge" "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: linux-file-picker-no-backend
+          path: |
+            ${{ runner.temp }}/picker-replay/**/*.png
+            ${{ runner.temp }}/picker-replay/**/*.json
+            ${{ runner.temp }}/picker-replay/**/*.log
+          retention-days: 7
