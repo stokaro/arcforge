@@ -377,6 +377,58 @@ Extraction commits each output as it completes. Requested metadata restoration u
 
 The desktop uses egui/eframe as the initial Rust UI implementation and follows the [BetterZip 6 design contract](reference/betterzip-6.md), with OpenZip as the approved fallback for unresolved details. It accepts one startup path, a path entered in the Open window, or a native file drop. A native file picker, drag-out, menus, accessibility, input methods, multiple windows, and HiDPI behavior still require implementation or verification on the supported desktops, including native Wayland and X11. Headless rendering tests do not complete toolkit feasibility work.
 
+The archive workspace exposes operation status in a stable AccessKit live region, including when macOS hides the visual status bar. Running work samples the latest status at most once every two seconds for the same job. A new job, completion, or an actionable error updates the region immediately, and errors use assertive priority. Retrying a failed native file chooser produces a fresh announcement if the same failure recurs. The visual status also remains available while the user is reading an error. AccessKit tree tests cover the updates and focus. [The desktop feasibility record](verification/desktop-feasibility.md) tracks the tested operating systems, input methods, and screen reader scenarios for [#41](https://github.com/stokaro/arcforge/issues/41).
+
+On Ubuntu 24.04 with Openbox/X11, ArcForge announced the missing file chooser after each of two Ctrl+O presses. Both assertive announcements reached Orca 46.1, and Speech Dispatcher acknowledged each with a separate message ID. The archive window kept focus throughout. Ctrl+W then cleared the previous error and delivered the polite `Archive closed.` announcement through the same speech path. The original ZIP stayed byte-identical. The runner used an isolated PulseAudio null sink. [Native replay and reports](https://github.com/stokaro/arcforge/actions/runs/48065990858/artifacts/16168904324)
+
+The same keyboard replay passed on Ubuntu 24.04 with nested GNOME Shell
+46.0 and Orca 46.1 as native Wayland clients. The Wayland trace recorded
+the same ArcForge surface holding keyboard focus before each command.
+Orca passed both assertive chooser failures and the polite close result
+to Speech Dispatcher, which returned three different message IDs.
+ArcForge ran without an X11 display. The outer Xvfb drove input to the
+nested compositor and supplied Orca's keyboard map. The original ZIP
+stayed byte-identical. [Wayland replay and reports](https://github.com/stokaro/arcforge/actions/runs/48070301974/artifacts/16171874389)
+
+Orca also announced progress for a real archive test on both sessions.
+The replay opened the File menu with Alt+F and invoked Test Archive
+through AT-SPI. While ArcForge verified the two entries of a synthetic ZIP,
+the live region announced the first sampled progress about two seconds
+after the test started. Speech Dispatcher accepted the intermediate
+status and the completion result as separate messages. The test read
+a 2 GiB logical Deflate entry and kept the original ZIP byte-identical.
+[X11 progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16173981641) ·
+[Wayland progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16174190350)
+
+On hosted Windows x64 and ARM64, Ctrl+W delivered exactly one UI
+Automation live-region event named `Archive closed.` with polite
+priority. The same ArcForge window kept keyboard focus while the status
+element never took it. The original ZIP stayed byte-identical.
+[X64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16175110173) ·
+[ARM64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16174795855)
+
+On Windows 11 ARM64 build 26200, the follow-up replay calibrated Narrator
+by asking it to read the synthetic archive's window title. Narrator's
+Speech recap contained both that title and the automatic archive close
+announcement after Ctrl+W. The same replay observed one polite UI
+Automation live-region event, stable window ownership, and an unchanged
+source archive. In the first attempt, which omitted the title control,
+the observer found the Speech recap window and the UI Automation event.
+The automatic result was absent from the fields read in that attempt.
+[Calibrated Narrator report](https://github.com/stokaro/arcforge/actions/runs/48083010506/artifacts/16177323559) ·
+[First attempt](https://github.com/stokaro/arcforge/actions/runs/48077421862/artifacts/16176066560)
+
+The same ARM64 package built with the macOS 26 SDK passed on macOS
+15.8.2 (24H232) and 26.7.2 (25G332). On each desktop, an independent
+Accessibility client first found the synthetic ZIP's `notes.txt` entry.
+Command-W changed the window title to `Untitled` and posted one
+`AXAnnouncementRequested` notification with polite priority (50) and the
+text `Archive closed.` The ArcForge window kept focus and the ZIP stayed
+byte-identical. An AppKit reference app exercised the observer APIs
+before each ArcForge replay. VoiceOver speech remains open.
+[macOS 15 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16178736153) ·
+[macOS 26 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16177708902)
+
 OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
 
 The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.

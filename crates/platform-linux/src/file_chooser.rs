@@ -131,7 +131,7 @@ impl ChooserRequest {
 pub fn choose_files(
     request: ChooserRequest,
     parent: Option<WindowExport>,
-    helper: PathBuf,
+    helper: Option<PathBuf>,
 ) -> ChooserFuture {
     if let Some(formats) = &request.formats
         && (formats.selected >= formats.formats.len()
@@ -147,8 +147,11 @@ pub fn choose_files(
         .spawn(move || {
             let portal = async_io::block_on(pick_on_portal(&request, parent.as_ref()));
             let selection = finish(portal, || {
+                let helper = helper.as_deref().ok_or(
+                    "The bundled arcforge-alert-gtk executable is missing. Reinstall ArcForge or enable a desktop file chooser portal.",
+                )?;
                 let identifier = parent.as_ref().map(WindowExport::identifier);
-                pick_with_gtk(&request, identifier.as_deref(), &helper)
+                pick_with_gtk(&request, identifier.as_deref(), helper)
             });
             let _ = send.send(selection);
         });
@@ -850,16 +853,18 @@ mod tests {
         let refused = async_io::block_on(choose_files(
             request.clone(),
             None,
-            PathBuf::from("/nonexistent/helper"),
+            Some(PathBuf::from("/nonexistent/helper")),
         ));
-        assert!(refused.is_err());
+        assert_eq!(
+            refused.err().as_deref(),
+            Some("The save chooser has no valid file type.")
+        );
         request.formats = Some(archive_types(0));
         request.mode = ChooserMode::Folders { multiple: false };
-        let refused = async_io::block_on(choose_files(
-            request,
-            None,
-            PathBuf::from("/nonexistent/helper"),
-        ));
-        assert!(refused.is_err());
+        let refused = async_io::block_on(choose_files(request, None, None));
+        assert_eq!(
+            refused.err().as_deref(),
+            Some("The save chooser has no valid file type.")
+        );
     }
 }
