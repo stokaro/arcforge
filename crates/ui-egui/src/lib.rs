@@ -3972,6 +3972,7 @@ impl ArchiveWorkspace {
         self.applied_expanded_folders.clear();
         self.policy = FilenamePolicy::default();
         self.source_changed = false;
+        self.error = None;
         self.status = "Archive closed.".into();
     }
 
