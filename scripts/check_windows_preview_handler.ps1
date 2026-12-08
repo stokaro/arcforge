@@ -125,7 +125,7 @@ public static class ArcForgePreviewPane
     struct MetricsFont
     {
         public int Height, Width, Escapement, Orientation, Weight;
-        public byte Italic, Underline, StrikeOut, CharSet, OutPrecision, ClipPrecision, Quality, PitchAndFamily;
+        public byte Italic, Underline, StrikeOut, CharacterSet, OutPrecision, ClipPrecision, Quality, PitchAndFamily;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FaceName;
     }
 
@@ -147,7 +147,7 @@ public static class ArcForgePreviewPane
     {
         public int Height, Ascent, Descent, InternalLeading, ExternalLeading, AverageWidth, MaximumWidth, Weight, Overhang, AspectX, AspectY;
         public char FirstChar, LastChar, DefaultChar, BreakChar;
-        public byte Italic, Underlined, StruckOut, PitchAndFamily, CharSet;
+        public byte Italic, Underlined, StruckOut, PitchAndFamily, CharacterSet;
     }
 
     [StructLayout(LayoutKind.Sequential)]
