@@ -84,7 +84,9 @@ fn unavailable(reason: PreviewFailure) -> (&'static str, &'static str) {
             "Preview Canceled",
             "Loading the archive contents was canceled.",
         ),
-        PreviewFailure::Unreadable => ("Can’t Read Archive", "ArcForge couldn’t read this file."),
+        PreviewFailure::Unreadable | PreviewFailure::VolumesUnavailable => {
+            ("Can’t Read Archive", "ArcForge couldn’t read this file.")
+        }
     }
 }
 
@@ -105,7 +107,9 @@ fn partial_reason(reason: PreviewFailure) -> &'static str {
         PreviewFailure::Corrupt => "the rest of the archive is damaged",
         PreviewFailure::PasswordRequired => "the rest of the list is encrypted",
         PreviewFailure::Unsupported => "the rest of the archive is not supported",
-        PreviewFailure::Unreadable => "the rest of the archive couldn’t be read",
+        PreviewFailure::Unreadable | PreviewFailure::VolumesUnavailable => {
+            "the rest of the archive couldn’t be read"
+        }
     }
 }
 

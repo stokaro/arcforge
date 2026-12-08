@@ -18,6 +18,9 @@ copy of at most `PreviewLimits::lent_copy_bytes`. A model of a lent stream has
 [native preview hosts decision](decisions/native-preview-hosts.md) records the
 sources, budgets, threads and isolation of each host. `PreviewFailure` maps a
 password the archive needs to `PasswordRequired`; a preview never asks for one.
+It maps a volume, or another file the archive needs beside it, that is missing
+or may not be read to `VolumesUnavailable`: a sandboxed host such as Quick Look
+may read only the previewed file, and the application can ask for the others.
 
 ## Identity and hierarchy
 
@@ -82,7 +85,10 @@ inferred folders; `files`, `directory_records`, `symlinks` and `special` partiti
 those records. `inferred_directories` is separate from directory records.
 Original/compressed byte sums count each original record exactly once, including
 an unusual directory record that declares nonzero content. Inferred directories
-contribute no additional bytes. Per-folder totals contain the folder record and
+contribute no additional bytes. `unknown_original_sizes` and `unknown_packed_sizes`
+count the records that do not record that size, as a gzip stream records no
+original size and a compressed TAR no packed size per member; a byte sum with a
+nonzero count is a lower bound. Per-folder totals contain the folder record and
 its actual subtree; global totals are computed from original records, never by
 adding overlapping folder totals. Arithmetic overflow stops the model with an
 explicit limit state.
@@ -128,8 +134,8 @@ third-party implementation cannot be preempted by this model.
 `Loading`, `Empty` and `Complete` are distinct. A build interrupted after accepted
 records returns `Partial(reason)` and retains that complete prefix. Failure
 before accepting a record returns `Unavailable(reason)`. Reasons distinguish
-unsupported, password-required, corrupt, source-changed, limit, cancelled and
-unreadable states. Hosts can use `unavailable` before a snapshot exists and
+unsupported, password-required, corrupt, source-changed, limit, cancelled,
+unreadable and volumes-unavailable states. Hosts can use `unavailable` before a snapshot exists and
 `PreviewFailure::from_archive_error` for existing typed failures.
 
 Partial summaries never invent a complete item/byte total. Subtree totals remain
