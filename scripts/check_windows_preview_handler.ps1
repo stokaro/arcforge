@@ -1127,12 +1127,13 @@ function Test-CellFit([string]$Scene, $State, $Entry) {
     $margin = [int][Math]::Floor((12 * $State.Dpi + 48) / 96)
     $nameMin = [int][Math]::Floor((96 * $State.Dpi + 48) / 96)
     $widths = @($State.ColumnWidths)
-    $cut = @($cells | Where-Object { $_.Width + $margin -gt $widths[$_.Column] })
+    $cut = @($cells | Where-Object { $_.Column -lt $widths.Count -and $_.Width + $margin -gt $widths[$_.Column] })
     $Entry.cellsMeasured = $cells.Count
-    $Entry.widestCells = @(1..($widths.Count - 1) | ForEach-Object {
-            $column = $_
-            ($cells | Where-Object { $_.Column -eq $column } | Measure-Object -Property Width -Maximum).Maximum
-        })
+    $widest = @(0) * $widths.Count
+    foreach ($cell in $cells) {
+        if ($cell.Column -lt $widest.Count -and $cell.Width -gt $widest[$cell.Column]) { $widest[$cell.Column] = $cell.Width }
+    }
+    $Entry.widestCells = @($widest[1..($widths.Count - 1)])
     $Entry.cutCells = @($cut | ForEach-Object {
             [ordered]@{ row = $_.Row; column = $_.Column; text = $_.Text; width = $_.Width; columnWidth = $widths[$_.Column] }
         })
