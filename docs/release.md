@@ -128,18 +128,20 @@ exercise the materialized offsets and exact entry counts. See the [ZIP64 verific
 
 CI passes `--tar-write-evidence NEW_DIR` to check all eight TAR creation
 variants from the unpacked CLI. The reference verifier uses CPython 3.14
-or newer to produce ustar fixtures and read the archives ArcForge writes.
+or newer to produce TAR fixtures and read the archives ArcForge writes.
 Python supplies the gzip, bzip2, xz, Zstandard, and zlib codecs and the
 raw LZMA1 codec for a single lzip member. It uses Node.js for the
 independent Brotli codec. [Lzip format](https://datatracker.ietf.org/doc/draft-diaz-lzip/13/) ·
 [Node.js Brotli API](https://nodejs.org/api/zlib.html#zlibbrotlicompresssyncbuffer-options)
 
 The verifier compares text and binary previews, exact extracted and
-rewritten member bytes, directory inventories, and source hashes. It
-requires each truncated input to report damage. Test reports the
-payloads in plain TAR or Brotli TAR as unverified, and the verifier
-requires Brotli rename to report the read-only reason and leave no
-output. The CLI runs with an empty PATH. The `native-tar-conformance`
+rewritten member bytes, directory inventories, and source hashes. The
+PAX and GNU cases independently generate an extended header for a long
+Unicode name, verify that ArcForge lists and reads it, and read back
+both the new archive and the archive with that entry renamed. Truncated
+inputs must report damage. Test reports payloads in plain TAR or Brotli
+TAR as unverified. Brotli rename must report the read-only reason and
+leave no output. The CLI runs with an empty PATH. The `native-tar-conformance`
 report binds these checks to the package digest, source, and native
 target.
 

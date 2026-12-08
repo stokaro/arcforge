@@ -22,6 +22,9 @@ DIRECTORIES = ("Field Notes", "Field Notes/Empty")
 FILES = {"Field Notes/Report.txt": b"ArcForge synthetic TAR payload.\n",
          "Field Notes/Sample.bin": bytes(range(256))}
 TIMESTAMP = 1_768_473_000
+LONG_NAME = "Field Notes/" + "Résumé données " * 7 + "étude.txt"
+EXTENDED_FILES = {**FILES, LONG_NAME: "Extended header résumé.\n".encode()}
+HEADER_FORMATS = {"ustar": tarfile.USTAR_FORMAT, "pax": tarfile.PAX_FORMAT, "gnu": tarfile.GNU_FORMAT}
 
 
 def digest(data):
@@ -100,16 +103,16 @@ FORMATS = {
     "tar.zz": (zlib.compress, zlib.decompress),
 }
 
-def write_reference(path, encode):
+def write_reference(path, encode, layout, files):
     payloads = io.BytesIO()
-    with tarfile.open(fileobj=payloads, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+    with tarfile.open(fileobj=payloads, mode="w", format=HEADER_FORMATS[layout]) as archive:
         for name in DIRECTORIES:
             directory = tarfile.TarInfo(name)
             directory.type = tarfile.DIRTYPE
             directory.mode = 0o755
             directory.mtime = TIMESTAMP
             archive.addfile(directory)
-        for name, payload in FILES.items():
+        for name, payload in files.items():
             entry = tarfile.TarInfo(name)
             entry.mode = 0o644
             entry.size = len(payload)
@@ -131,15 +134,16 @@ def independent_read(path, decode, expected):
     return {name: digest(payload) for name, payload in files.items()}
 
 
-def verify_variant(cli, workspace, disk_source, variant, encode, decode):
+def verify_variant(cli, workspace, disk_source, variant, encode, decode, *, layout="ustar", files=FILES,
+                   rename_target="Field Notes/Report.txt"):
     workspace.mkdir()
     reference = workspace / f"reference.{variant}"
     created = workspace / f"created.{variant}"
     renamed = workspace / f"renamed.{variant}"
     extracted = workspace / "extracted"
-    write_reference(reference, encode)
+    write_reference(reference, encode, layout, files)
     original = digest(reference.read_bytes())
-    independent_read(reference, decode, FILES)
+    independent_read(reference, decode, files)
 
     def invoke(*args, expected_exit=0, error_response=False):
         process = subprocess.run([cli, *args], env={**os.environ, "PATH": ""},
@@ -151,15 +155,16 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
         return json.loads(response)["data"]
 
     listing = invoke("list", reference, "--json")
-    require(listing["capabilities"]["id"] == "tar-ustar", f"Wrong capability for {variant}")
+    capability = f"tar-{layout}"
+    require(listing["capabilities"]["id"] == capability, f"Wrong TAR capability for {workspace.name}")
     entries = listing["entries"]
     names = {entry["name"]["display"].rstrip("/"): entry for entry in entries}
-    require(len(entries) == len(names) == len(DIRECTORIES) + len(FILES)
-            and names.keys() == set(DIRECTORIES) | FILES.keys(), f"Wrong listing for {variant}")
-    for name, payload in FILES.items():
+    require(len(entries) == len(names) == len(DIRECTORIES) + len(files)
+            and names.keys() == set(DIRECTORIES) | files.keys(), f"Wrong listing for {variant}")
+    for name, payload in files.items():
         require(names[name]["size"] == len(payload), f"Wrong listed size: {name}")
     previewed = {}
-    for name, payload in FILES.items():
+    for name, payload in files.items():
         entry_id = names[name]["id"]
         preview = invoke("preview", reference, "--entry", str(entry_id), "--json")["preview"]
         expected_text = payload.decode("utf-8") if name.endswith(".txt") else None
@@ -193,20 +198,20 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
             f"Truncation did not fail cleanly for {variant}")
 
     report = invoke("extract", reference, "--output", extracted, "--json")["report"]
-    require(report["status"] == "completed" and report["files_written"] == len(FILES),
+    require(report["status"] == "completed" and report["files_written"] == len(files),
             f"Reference extraction failed for {variant}")
     require({item.relative_to(extracted).as_posix() for item in extracted.rglob("*")}
-            == set(DIRECTORIES) | FILES.keys(), f"Wrong extraction inventory for {variant}")
-    for name, payload in FILES.items():
+            == set(DIRECTORIES) | files.keys(), f"Wrong extraction inventory for {variant}")
+    for name, payload in files.items():
         require((extracted / name).read_bytes() == payload, f"Wrong extracted bytes: {name}")
 
-    report = invoke("create", "--format", variant, "--tar-format", "ustar", "--output", created,
+    report = invoke("create", "--format", variant, "--tar-format", layout, "--output", created,
                     "--json", "--", disk_source)["report"]
-    require(report["format"] == "tar-ustar" and report["files"] == len(FILES),
-            f"Creation did not use ustar for {variant}")
-    created_hashes = independent_read(created, decode, FILES)
+    require(report["format"] == capability and report["files"] == len(files),
+            f"Creation did not use {layout} for {variant}")
+    created_hashes = independent_read(created, decode, files)
 
-    entry_id = names["Field Notes/Report.txt"]["id"]
+    entry_id = names[rename_target]["id"]
     rename_args = ("rename", reference, "--entry", str(entry_id), "--name", "Renamed.txt",
                    "--output", renamed, "--json")
     if variant == "tar.br":
@@ -218,16 +223,29 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
     else:
         report = invoke(*rename_args)
         require(report["entries_renamed"] == 1, f"Rename did not publish a new {variant}")
-        renamed_files = FILES.copy()
-        renamed_files["Field Notes/Renamed.txt"] = renamed_files.pop("Field Notes/Report.txt")
+        renamed_files = files.copy()
+        renamed_files["Field Notes/Renamed.txt"] = renamed_files.pop(rename_target)
         renamed_hashes = independent_read(renamed, decode, renamed_files)
         rename_outcome = "verified"
     require(digest(reference.read_bytes()) == original, f"Modified the original {variant}")
-    return {"reference_sha256": original, "preserved_source": True,
+    return {"reference_sha256": original, "preserved_source": True, "capability": capability,
             "entries": sorted(names), "previewed": previewed, "test": tested["outcome"],
             "truncated_input": damaged["outcome"],
-            "extracted": {name: digest(payload) for name, payload in FILES.items()},
+            "extracted": {name: digest(payload) for name, payload in files.items()},
             "created": created_hashes, "rename": rename_outcome, "renamed": renamed_hashes}
+
+
+def disk_fixture(directory, files):
+    for name in DIRECTORIES:
+        (directory / name).mkdir(parents=True)
+    for name, data in files.items():
+        (directory / name).write_bytes(data)
+    return directory / DIRECTORIES[0]
+
+
+def check_disk_fixture(directory, files):
+    require(all((directory / name).read_bytes() == data for name, data in files.items()),
+            "Creating the archive changed its input files")
 
 
 def main():
@@ -238,15 +256,17 @@ def main():
     cli = args.cli.resolve(strict=True)
     out = args.directory.resolve()
     out.mkdir()
-    inputs = out / "input"
-    for name in DIRECTORIES:
-        (inputs / name).mkdir(parents=True)
-    for name, data in FILES.items():
-        (inputs / name).write_bytes(data)
-    checks = {variant: verify_variant(cli, out / variant, inputs / DIRECTORIES[0], variant, encode, decode)
+    source = disk_fixture(out / "input", FILES)
+    extended_source = disk_fixture(out / "extended-input", EXTENDED_FILES)
+    checks = {variant: verify_variant(cli, out / variant, source, variant, encode, decode)
               for variant, (encode, decode) in FORMATS.items()}
-    require(all((inputs / name).read_bytes() == data for name, data in FILES.items()),
-            "Creating the archive changed its input files")
+    headers = {
+        layout: verify_variant(cli, out / layout, extended_source, "tar", bytes, bytes,
+                               layout=layout, files=EXTENDED_FILES, rename_target=LONG_NAME)
+        for layout in ("pax", "gnu")
+    }
+    check_disk_fixture(source.parent, FILES)
+    check_disk_fixture(extended_source.parent, EXTENDED_FILES)
     node_version, brotli_version = subprocess.check_output(
         ["node", "-p", "[process.versions.node, process.versions.brotli].join(' ')"],
         text=True, timeout=30,
@@ -254,7 +274,8 @@ def main():
     report = {"independent_implementation": "CPython tarfile", "version": sys.version.split()[0],
               "node_version": node_version, "brotli_version": brotli_version,
               "zstandard_version": zstd.zstd_version, "zlib_version": zlib.ZLIB_RUNTIME_VERSION,
-              "empty_cli_path": True, "preserved_create_inputs": True, "variants": checks}
+              "empty_cli_path": True, "preserved_create_inputs": True, "variants": checks,
+              "extended_headers": headers}
     (out / "evidence.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("Verified packaged TAR reads and writes for " + ", ".join(FORMATS))
 
