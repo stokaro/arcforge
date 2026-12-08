@@ -264,14 +264,27 @@ def run():
                 for frame in walk(program):
                     if (frame.getRoleName() == "frame" and TARGET in frame.name
                             and frame.getState().contains(pyatspi.STATE_SHOWING)):
-                        return next(((program.name, node.name) for node in walk(frame)
-                                     if node.name == SIBLING
-                                     and node.getState().contains(pyatspi.STATE_SELECTED)), None)
+                        selected = next((node for node in walk(frame) if node.name == SIBLING
+                                         and node.getState().contains(pyatspi.STATE_SELECTED)), None)
+                        if selected:
+                            capture(OUTPUT, "11-revealed-archive-selected")
+                            return {"app": program.name, "name": selected.name, "observation": "AT-SPI"}
+                        if "nautilus" in program.name.casefold():
+                            # Nautilus shows the selection in its overlay status
+                            # even when the icon grid is absent from AT-SPI.
+                            capture_picker("11-revealed-archive-selected")
+                            pixels = OUTPUT / "11-revealed-archive-selected.png"
+                            status = subprocess.run(
+                                ["tesseract", str(pixels), "stdout", "--psm", "11"],
+                                capture_output=True, check=True, text=True, timeout=8,
+                            ).stdout
+                            expected = f"{SIBLING} selected ({len(original_bytes)} bytes)"
+                            if expected in " ".join(status.translate(str.maketrans("", "", '“”"')).split()):
+                                return {"app": program.name, "name": SIBLING, "observation": "visible selection status"}
             return None
 
         report["file_manager_selection"] = wait("the exact sibling selected in the system file manager",
                                                 selected_in_manager)
-        capture(OUTPUT, "11-revealed-archive-selected")
         assert sibling.read_bytes() == original_bytes
         report.update(status="verified", file_manager_selected_archive=True)
     except Exception as error:
