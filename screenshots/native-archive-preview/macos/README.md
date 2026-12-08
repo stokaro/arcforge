@@ -74,7 +74,8 @@ How each capture was made, as `report.json` records it:
   the title read "[DEBUG] Trip Photos.zip" before the key and
   "[DEBUG] Sample.7z" after it; `report.json` keeps every text read.
 
-The committed set, unaltered from the artifacts of runner 1, pass 1, is in
+The committed set, unaltered from the artifacts of runner 1, pass 1,
+apart from the two files per target described next, is in
 [`aarch64-apple-darwin/panel/`](aarch64-apple-darwin/panel/) and
 [`x86_64-apple-darwin/panel/`](x86_64-apple-darwin/panel/): the 29
 Finder frames, the four reselect frames, and the check's `report.json`,
@@ -88,6 +89,26 @@ reason ends with a period. The `qlmanage-<fixture>.png` captures of the
 same 29 previews, the warm-up frames and the other passes are left out,
 because a Finder frame covers every state; they stay in the run's
 artifacts while GitHub keeps them.
+
+`finder-partial-zip.png` and `report.json` come instead from CI run
+[48128966783](https://github.com/stokaro/arcforge/actions/runs/48128966783),
+the pull request run for `4e155506`, which writes a size inside a
+sentence as a number. It built `2be0408`, GitHub's merge of `4e155506`
+into `21f07ccd` from `main`, whose two extra commits (#648 and #649)
+change the format support inventory, screenshots and documents, not the
+extension or the check. The runners, images and SDK are the ones in the
+table above, and the step exited 0 on both. Partial.zip's summary now
+reads "110,000 items, 0 bytes. Incomplete: 55,000 of 60,000 entries
+loaded because the previe…", cut at the controls. A size standing alone
+keeps Finder's form: probe run
+[48125828312](https://github.com/stokaro/arcforge/actions/runs/48125828312)
+read "Zero bytes" for an empty file in Finder's list view on both
+runners, and the Size column writes it the same way. Empty.zip's summary,
+"0 items", shows no size; its frame in the CI run shows the same panel,
+so it stays from the probe run. That `report.json` describes the whole
+CI run, so its timings differ from the probe run's below: its first
+warm-up preview showed after 1.68 s on Apple silicon and 10.0 s on Intel,
+and the move inside the panel read the same titles.
 
 What the panel evidence now covers for #96, on both architectures:
 
@@ -142,7 +163,10 @@ to 1.7 s on Intel, except 7.6 s in the first pass on one fresh Intel
 runner. The check waits up to 60 s for each preview. Finder times are
 measured from the moment `osascript` returns after pressing Space, so a
 few are slightly negative; the highest was 2.18 s, again Partial.zip in
-that first Intel pass.
+that first Intel pass. The single pass of CI run 48128966783 took 1.68 s
+and 10.0 s for the first warm-up preview, and at most 0.62 s and 1.09 s
+to "preparing request" for the judged previews, on Apple silicon and
+Intel.
 
 ### The stalled qlmanage preview
 
@@ -163,7 +187,7 @@ both processes logged only idle housekeeping until the check ended
 qlmanage a minute later. The extension's main thread kept running its
 event loop, so it was waiting for Quick Look, not busy in ArcForge's
 code; Quick Look never asked it to prepare the preview. A slow cold start does not explain
-either miss, since the slowest cold start measured is 7.3 s, and neither
+either miss, since the slowest cold start measured is 10.0 s, and neither
 does a cached or thumbnail path, since no panel window existed. No Finder
 preview stalled.
 
@@ -203,6 +227,14 @@ accepted by `verify-package`). Its controller differs from `d2371dab` only
 in how columns resize. Rendered from it, the other frames are
 byte-identical, except for the recorded times in the fixtures the CLI
 writes for each run (frames 09 and 15 to 26).
+
+Frame 13 comes from `4e155506`, packaged the same way (SHA-256
+`bbb5cd6d74f399895a998268540cb3394fae393f632a44a4d8a4b4cb9f2519d8`, also
+accepted by `verify-package`) and drawn on the same Mac from a temporary
+copy of the extension, removed afterward. That commit changes only how
+the summary writes a size. Rendered from it, every other frame is
+byte-identical to the committed one, again except frames 09 and 15 to 26,
+so they stay as they were.
 
 The host is a Mac with Apple silicon (arm64) and macOS 27.2.1 (26B131),
 reached over ssh. Its region formats dates as `2. 1. 2024` and groups
@@ -328,7 +360,7 @@ English styles are in the
 | [10 Damaged](aarch64-apple-darwin/10-damaged.png) | Damaged Archive for the truncated ZIP, with the core's reason as a sentence: "The end of the ZIP archive is missing." |
 | [11 Empty](aarch64-apple-darwin/11-empty.png) | Empty Archive; "0 items" |
 | [12 Not an archive](aarch64-apple-darwin/12-not-an-archive-dark.png) | notes.txt: Can't Preview This Archive with the core's reason, ending with a period, dark |
-| [13 Partial](aarch64-apple-darwin/13-partial.png) | The first folders and "110 000 items, Zero bytes. Incomplete: 55 000 of 60 000 entries loaded because the preview limit was reached", truncated at the controls; the full line is the summary's expansion tooltip |
+| [13 Partial](aarch64-apple-darwin/13-partial.png) | The first folders and "110 000 items, 0 bytes. Incomplete: 55 000 of 60 000 entries loaded because the preview limit was reached", truncated at the controls; the full line is the summary's expansion tooltip |
 | [14 Too many](aarch64-apple-darwin/14-too-many-entries.png) | Archive Too Large to Preview with Open in ArcForge under the message, without the core's reason |
 | [15 7z](aarch64-apple-darwin/15-7z.png) | Trip expanded recursively: Docs, Photos and four files; "7 items, 6 KB, 1 hidden" |
 | [16 RAR 5](aarch64-apple-darwin/16-rar5.png) | 900 × 480 points with all columns: packed sizes and ratios from RAR, JPEG image and Plain Text Document kinds |
@@ -376,9 +408,6 @@ does by default.
   run shows the archive's window after `open -a`, the handoff is
   unverified.
 - Increase Contrast is unverified, as above.
-- Partial.zip's summary reads "110,000 items, Zero bytes. Incomplete: …":
-  Foundation's "Zero bytes", which the extension writes for an empty size
-  as Finder does, keeps its capital in the middle of the sentence.
 - The qlmanage stall is in Quick Look, not in ArcForge, and is started
   again rather than fixed. It was seen twice on Intel runners, never on
   Apple silicon and never in Finder; a second stall of the same preview
