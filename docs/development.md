@@ -208,10 +208,21 @@ python3 scripts/check_macos_open_documents.py --target aarch64-apple-darwin \
 ```
 
 The first event launches ArcForge (cold); the next ones reach the running
-process (warm): a name with spaces, a leading hyphen, a precomposed non-ASCII
-name in a folder with one, sent with `open -g` while ArcForge is hidden, when
-eframe runs only the application's logic pass, and two files at once, of
-which the first opens.
+process (warm): a name with a leading hyphen with another application in
+front, which a plain `open -a` must bring ArcForge in front of; a
+precomposed non-ASCII name in a folder with one, sent with `open -g`, which
+must leave the other application in front; another `open -g` while
+ArcForge is hidden, when eframe runs only the application's logic pass and
+ArcForge must stay hidden; and two files at once, of which the first opens
+and which shows ArcForge again. The other application is the one in front
+when the check starts, or Finder, and gets the front back at the end.
+Restoring a minimized window is covered by unit tests only, since
+minimizing another application's window needs accessibility permission.
+`--protected-folders` adds a file in a new folder in `~/Downloads`, which
+macOS protects; ArcForge may read it only because Launch Services opened it
+on the user's behalf. Pass it on a CI runner, never on a desktop where a
+consent prompt would appear.
+
 An open document keeps its archive open, so the check reads the
 application's state with `lsof`: the expected file, matched by device and
 inode, must stay open for two seconds, and the file it replaced must be

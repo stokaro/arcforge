@@ -6,10 +6,21 @@ macOS passes files opened from Finder, the Dock, `open -a` or NSWorkspace
 as an open-documents Apple event, not on the command line. This script
 sends them with `open -a`: once while ArcForge is not running (a cold
 launch, when the event arrives before the first frame) and then while it
-runs (warm), once while it is hidden and not drawn. An open document keeps its archive file open, so the check
+runs (warm). A plain `open -a` must bring ArcForge to the front from
+another application; `open -g` must leave that application in front,
+with ArcForge's window visible and with it hidden and not drawn. An open
+document keeps its archive file open, so the check
 reads the application's own state with `lsof`: the descriptor of the
 expected file, matched by device and inode, held for two seconds, and none
 of the file it replaced.
+
+With --protected-folders, one file is opened from a new folder in
+~/Downloads, which macOS protects: an application may read it there only
+because the user opened it through Launch Services. Run that only where a
+consent prompt cannot interrupt anyone, such as a CI runner.
+
+Restoring a minimized window is not checked: minimizing another
+application's window needs accessibility permission.
 
 The application runs with its own settings folder (ARCFORGE_PORTABLE_HOME)
 and temporary folder (TMPDIR) inside the evidence directory. It is asked to
@@ -160,6 +171,41 @@ def running_application(pid, expression):
     return run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script]).stdout.strip()
 
 
+def frontmost():
+    """(pid, bundle identifier) of the frontmost application, or None."""
+    script = (
+        "ObjC.import('AppKit');"
+        "var a = $.NSWorkspace.sharedWorkspace.frontmostApplication;"
+        "a.isNil() ? '' : a.processIdentifier + ' ' + ObjC.unwrap(a.bundleIdentifier);"
+    )
+    answer = run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script]).stdout.strip()
+    pid, _, identifier = answer.partition(" ")
+    return (int(pid), identifier) if pid else None
+
+
+def finder_pid():
+    script = (
+        "ObjC.import('AppKit');"
+        "var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.finder');"
+        "apps.count ? String(apps.objectAtIndex(0).processIdentifier) : '';"
+    )
+    answer = run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script]).stdout.strip()
+    return int(answer) if answer else None
+
+
+def bring_to_front(pid, timeout):
+    """Activate another application, as clicking it would; True once it
+    is frontmost."""
+    running_application(pid, "app.activateWithOptions(0)")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        front = frontmost()
+        if front and front[0] == pid:
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def hide_application(pid, timeout):
     """Hide the application, as Command-H does, so eframe stops drawing its
     window and runs only the logic pass."""
@@ -247,6 +293,11 @@ def main():
     parser.add_argument("--directory", type=Path, required=True, help="a new directory for fixtures and evidence")
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for each step")
     parser.add_argument("--keep-registration", action="store_true", help="leave the bundle registered with Launch Services")
+    parser.add_argument(
+        "--protected-folders",
+        action="store_true",
+        help="also open a file from ~/Downloads; may show a consent prompt, so use it on CI only",
+    )
     args = parser.parse_args()
 
     if sys.platform != "darwin":
@@ -292,6 +343,7 @@ def main():
         "build_info": json.loads(build_info.read_text()) if build_info.is_file() else None,
         "fixture": str(FIXTURE_HEX.relative_to(ROOT)),
         "files": [os.fsencode(path).hex() for path in archives],
+        "protected_folders": args.protected_folders,
         "steps": [],
         "result": "failed",
     }
@@ -301,6 +353,8 @@ def main():
         print(json.dumps(step, ensure_ascii=False), flush=True)
 
     pid = None
+    original_front = frontmost()
+    protected = None
     try:
         if executable_processes(executable):
             raise CheckFailed(f"{executable} is already running; quit it first")
@@ -329,7 +383,10 @@ def main():
                 raise CheckFailed(f"open returned {result.returncode}: {result.stderr.strip()}")
             return command, started
 
-        def expect_open(step, paths, expected, replaced, cold=False, background=False):
+        def expect_open(step, paths, expected, replaced, cold=False, background=False, front=None):
+            """Open `paths` and wait until ArcForge holds `expected` and has
+            let go of `replaced`. `front` is the application that must stay
+            frontmost for a background open."""
             nonlocal pid
             command, started = open_with_app(paths, cold, background)
             if cold:
@@ -347,33 +404,84 @@ def main():
             if executable_processes(executable) != [pid]:
                 raise CheckFailed("a second ArcForge process started")
             others_held = sorted(
-                path.name for path in archives
+                path.name for path in archives + ([protected] if protected else [])
                 if path != expected and identity(path) in open_files(pid)
             )
             if others_held:
                 raise CheckFailed(f"files that should not be open are open: {others_held}")
             seconds = round(time.monotonic() - started - HOLD_SECONDS, 2)
+            active = running_application(pid, "app.active")
+            hidden = running_application(pid, "app.hidden")
+            front_now = frontmost()
             record({
                 "step": step,
                 "launch": "cold" if cold else "warm",
                 "command": command,
                 "pid": pid,
                 "opened": expected.name,
-                "hidden": running_application(pid, "app.hidden"),
+                "hidden": hidden,
+                "active": active,
+                "frontmost": front_now[1] if front_now else None,
                 "seconds_to_open": seconds,
             })
+            if background:
+                # The sender asked to stay where it was.
+                if active != "false":
+                    raise CheckFailed(f"{step}: a background open activated ArcForge")
+                if front is not None and (front_now is None or front_now[0] != front):
+                    raise CheckFailed(f"{step}: a background open took the front from pid {front}")
+            elif active != "true":
+                raise CheckFailed(f"{step}: ArcForge is not frontmost after a plain open -a")
+            return hidden
+
+        def another_application_in_front():
+            """Put an application other than ArcForge in front: the one that
+            was in front when the check started, or else Finder."""
+            candidates = []
+            if original_front and original_front[1] != identifier:
+                candidates.append(original_front[0])
+            finder = finder_pid()
+            if finder is not None and finder not in candidates:
+                candidates.append(finder)
+            for candidate in candidates:
+                if bring_to_front(candidate, 10.0):
+                    return candidate
+            raise CheckFailed(f"no other application came to the front (tried pids {candidates})")
 
         expect_open("cold launch with a name containing spaces", [archives[0]], archives[0], [], cold=True)
-        expect_open("warm open of a name with a leading hyphen", [archives[1]], archives[1], [archives[0]])
-        # A hidden window is not drawn: the request is served by eframe's
-        # logic pass alone.
-        hide_application(pid, args.timeout)
+        other = another_application_in_front()
         expect_open(
-            "warm open of a precomposed non-ASCII name while hidden",
-            [archives[2]], archives[2], [archives[1]], background=True,
+            "warm open of a name with a leading hyphen from behind another application",
+            [archives[1]], archives[1], [archives[0]],
         )
-        # Of several files the first opens; the window holds one archive.
-        expect_open("warm open of several files", [archives[0], archives[1]], archives[0], [archives[2]])
+        other = another_application_in_front()
+        expect_open(
+            "background open of a precomposed non-ASCII name with the window visible",
+            [archives[2]], archives[2], [archives[1]], background=True, front=other,
+        )
+        # A hidden window is not drawn: the request is served by eframe's
+        # logic pass alone, and a background open keeps it hidden.
+        hide_application(pid, args.timeout)
+        if expect_open(
+            "background open while hidden", [archives[0]], archives[0], [archives[2]], background=True,
+        ) != "true":
+            raise CheckFailed("a background open showed the hidden ArcForge")
+        # Of several files the first opens; the window holds one archive. A
+        # plain open shows the hidden application again.
+        if expect_open(
+            "warm open of several files", [archives[2], archives[0]], archives[2], [archives[0]],
+        ) != "false":
+            raise CheckFailed("a plain open -a left ArcForge hidden")
+        if args.protected_folders:
+            protected_folder = Path.home() / "Downloads" / f"arcforge-open-documents-check-{os.getpid()}"
+            protected_folder.mkdir(parents=True)
+            protected = protected_folder / "in Downloads.zip"
+            protected.write_bytes(data)
+            other = another_application_in_front()
+            expect_open(
+                "warm open of a file in the protected Downloads folder",
+                [protected], protected, [archives[2]],
+            )
 
         outcome = quit_application(pid, args.timeout)
         record({"step": "quit through NSRunningApplication", "outcome": outcome})
@@ -400,6 +508,11 @@ def main():
         )
         # The settings and temporary folders belong to this run only.
         shutil.rmtree(temporary, ignore_errors=True)
+        if protected is not None:
+            shutil.rmtree(protected.parent, ignore_errors=True)
+        # Give the front back to the application that had it.
+        if original_front and process_exists(original_front[0]):
+            bring_to_front(original_front[0], 5.0)
     return 0 if evidence["result"] == "passed" else 1
 
 
