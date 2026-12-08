@@ -1942,6 +1942,66 @@ fn native_state(
     }
 }
 
+/// Receives the files the system asks ArcForge to open. On macOS these are
+/// open-documents Apple events, which must be listened for before the event
+/// loop starts: the one that launched the application arrives while AppKit
+/// finishes launching, before the first frame. Windows and Linux pass the
+/// startup path on the command line and deliver nothing here.
+#[derive(Default)]
+pub(crate) struct OpenRequestListener {
+    #[cfg(target_os = "macos")]
+    requests: Option<arcforge_platform_macos::OpenRequests>,
+}
+
+impl OpenRequestListener {
+    pub(crate) fn start() -> Self {
+        #[cfg(target_os = "macos")]
+        match arcforge_platform_macos::OpenRequests::listen() {
+            Ok(requests) => Self {
+                requests: Some(requests),
+            },
+            Err(error) => {
+                eprintln!("arcforge: files opened from Finder will not reach ArcForge: {error}");
+                Self::default()
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        Self::default()
+    }
+
+    /// Route requests to the window drawn by `context`, waking it when one
+    /// arrives while the application is idle or in the background.
+    pub(crate) fn connect(
+        self,
+        context: &eframe::egui::Context,
+    ) -> crate::open_requests::OpenRequestRouter {
+        #[cfg(target_os = "macos")]
+        if let Some(requests) = self.requests {
+            let repaint = context.clone();
+            requests.set_waker(move || repaint.request_repaint());
+            return crate::open_requests::OpenRequestRouter::new(Some(Box::new(MacOpenRequests(
+                requests,
+            ))));
+        }
+        let _ = context;
+        crate::open_requests::OpenRequestRouter::new(None)
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct MacOpenRequests(arcforge_platform_macos::OpenRequests);
+
+#[cfg(target_os = "macos")]
+impl crate::open_requests::OpenRequestSource for MacOpenRequests {
+    fn take(&mut self) -> Vec<Vec<std::path::PathBuf>> {
+        self.0
+            .take()
+            .into_iter()
+            .map(|request| request.paths)
+            .collect()
+    }
+}
+
 /// The window ArcForge opens, at `restored` size when one was saved
 /// (Windows and Linux; AppKit restores the frame on macOS).
 pub(crate) fn native_options(

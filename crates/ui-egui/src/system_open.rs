@@ -1,0 +1,115 @@
+//! Files the operating system asks this window to open, such as a macOS
+//! open-documents event from Finder, the Dock or a Quick Look extension.
+//!
+//! The window holds one archive. A request takes the same path as a file
+//! chosen in the Open panel: staged edits are asked about first, and a
+//! failure is reported as Open reports it. While Open is unavailable (a job,
+//! an alert or a sheet, an Open panel, a password prompt), the request
+//! waits, and the newest request replaces one that is still waiting. Of
+//! several files, the first opens, and the others are named in the window's
+//! message line once it has.
+
+use std::path::{Path, PathBuf};
+
+use super::{ArchiveWorkspace, archive_label};
+
+/// How many of the files that were not opened the message names.
+const NAMED_FILES: usize = 3;
+
+/// A request the window has not acted on yet.
+pub(super) struct SystemOpen {
+    paths: Vec<PathBuf>,
+}
+
+/// The files of a request that were left out, shown once its first opens.
+pub(super) struct NotOpened {
+    opened: PathBuf,
+    message: String,
+}
+
+impl ArchiveWorkspace {
+    /// Open files the operating system asked for, in this window, as if the
+    /// first had been chosen in the Open panel. See the module documentation
+    /// for the policy. It draws nothing, so it may be called while the
+    /// window is hidden; an alert it needs waits for the next `show`.
+    pub fn open_files_from_system(&mut self, paths: Vec<PathBuf>, context: &egui::Context) {
+        if paths.is_empty() {
+            return;
+        }
+        self.system_open = Some(SystemOpen { paths });
+        self.not_opened = None;
+        // Now, also for a window that is minimized or covered: the desktop
+        // calls this from eframe's logic pass, which runs without `show`.
+        self.service_system_open(context);
+        context.request_repaint();
+    }
+
+    /// Act on a waiting request once Open is available.
+    pub(super) fn service_system_open(&mut self, context: &egui::Context) {
+        if self.system_open.is_none()
+            || !self.workspace_idle()
+            // A transition that is saving leaves the workspace idle, but its
+            // own Open or Close comes next.
+            || self.transition.is_some()
+            || self.password_pending()
+        {
+            return;
+        }
+        let Some(SystemOpen { mut paths }) = self.system_open.take() else {
+            return;
+        };
+        let first = paths.remove(0);
+        if !paths.is_empty() {
+            self.not_opened = Some(NotOpened {
+                opened: first.clone(),
+                message: not_opened_message(&paths),
+            });
+        }
+        self.show_open_path = false;
+        self.open(first, context);
+    }
+
+    /// The document at `path` has opened; name the files its request left
+    /// out.
+    pub(super) fn report_not_opened(&mut self, path: &Path) {
+        if let Some(note) = self.not_opened.take()
+            && note.opened == path
+        {
+            self.error = Some(note.message);
+        }
+    }
+
+    /// The open of `path` was refused or failed; its request is over.
+    pub(super) fn forget_not_opened(&mut self, path: Option<&Path>) {
+        if path.is_none_or(|path| {
+            self.not_opened
+                .as_ref()
+                .is_some_and(|note| note.opened == path)
+        }) {
+            self.not_opened = None;
+        }
+    }
+}
+
+fn not_opened_message(paths: &[PathBuf]) -> String {
+    let mut names: Vec<String> = paths
+        .iter()
+        .take(NAMED_FILES)
+        .map(|path| format!("“{}”", archive_label(path)))
+        .collect();
+    let more = paths.len().saturating_sub(NAMED_FILES);
+    if more > 0 {
+        names.push(format!("and {more} more"));
+    }
+    match paths {
+        [_] => format!(
+            "Did not open {}. This window shows one archive at a time.",
+            names.join("")
+        ),
+        _ => format!(
+            "Did not open {} more files: {}. This window shows one archive at a time.",
+            paths.len(),
+            names.join(", ")
+        ),
+    }
+}

@@ -53,6 +53,7 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod side_pane;
+mod system_open;
 mod temporary_copies;
 mod testing;
 pub mod typography;
@@ -517,6 +518,10 @@ struct ColumnResize {
 
 pub struct ArchiveWorkspace {
     initial_path: Option<PathBuf>,
+    /// Files the operating system asked to open, waiting for Open.
+    system_open: Option<system_open::SystemOpen>,
+    /// The files a system request left out, named once its first opens.
+    not_opened: Option<system_open::NotOpened>,
     worker: Option<Worker>,
     document: Option<Arc<PreparedDocument>>,
     rows: Vec<ViewRow>,
@@ -937,6 +942,8 @@ impl ArchiveWorkspace {
     pub fn new(initial_path: Option<PathBuf>) -> Self {
         Self {
             initial_path,
+            system_open: None,
+            not_opened: None,
             worker: None,
             document: None,
             rows: Vec::new(),
@@ -2706,6 +2713,7 @@ impl ArchiveWorkspace {
         if let Some(path) = self.initial_path.take() {
             self.open(path, ui.ctx());
         }
+        self.service_system_open(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
             self.handle_disk_drop(
@@ -3365,11 +3373,17 @@ impl ArchiveWorkspace {
                     if let Some(status) = self.relocated_status.take() {
                         self.status = status;
                     }
+                    if let Some(document) = self.document.clone() {
+                        self.report_not_opened(document.snapshot.path());
+                    }
                     self.describe_recovered();
                     self.opened_with_password();
                 }
             },
-            Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
+            Ok(Completed::OpenFailed(failed)) => {
+                self.forget_not_opened(None);
+                self.report_open_failure(*failed);
+            }
             Ok(Completed::EditorFileChanged) => {
                 self.status =
                     "The editor file changed during review. Watching for the next settled save."

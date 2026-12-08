@@ -4,7 +4,7 @@ ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in r
 
 ## Desktop use
 
-Run `cargo run --locked -p arcforge -- archive.zip`, choose a file through native **Open** (`Ctrl+O` / `Cmd+O`), or drop one archive into the workspace. The normal Open flow is a system file panel parented to the application window. **Open by Path** remains a deliberate advanced fallback. Native panel selections, startup paths and dropped paths retain OS path bytes independently of display text. Cancelling the picker leaves the current document, selection and preview intact; stale results after another open/close are discarded.
+Run `cargo run --locked -p arcforge -- archive.zip`, choose a file through native **Open** (`Ctrl+O` / `Cmd+O`), drop one archive into the workspace, or, on macOS, open it from Finder or the Dock ([below](#opening-files-from-the-system)). The normal Open flow is a system file panel parented to the application window. **Open by Path** remains a deliberate advanced fallback. Native panel selections, startup paths and dropped paths retain OS path bytes independently of display text. Cancelling the picker leaves the current document, selection and preview intact; stale results after another open/close are discarded.
 
 Dropping one recognized archive while an editable archive is open asks whether to **Open Archive** in this window or **Add to Archive** as a file in the open folder. Open uses the usual save prompt for staged edits. Add uses the input review before staging anything. **Cancel** or Escape leaves the current document open. Dropping a folder, a regular file, or several items keeps the normal input review.
 
@@ -180,6 +180,17 @@ When the archive has staged edits, ArcForge first asks Save, Don't Save or Cance
 A move on one volume is a rename. Across volumes the file is copied to a hidden name beside the destination, compared with the original by SHA-256, given its modification time, and then put in place; only then is the original removed. If the original changed during the copy, or anything fails or is cancelled (**Stop**) before that point, the copy is removed and the original stays where it was. If the copy is in place but the original cannot be removed, the status bar says so and the archive opens from the new place. A file of the same name in a chosen folder opens the save panel there, which asks before replacing it; a folder is never replaced.
 
 After a move the window opens the archive from its new path, and Open Recent points there. After Move to Trash the window closes the archive and Open Recent forgets it. The Trash is the system's: macOS `NSFileManager.trashItemAtURL`, so Finder's Put Back works; on Windows the shell's Recycle Bin with Undo, which asks before deleting for good on a volume without one; on Linux `gio trash`, which follows the freedesktop Trash specification and fails rather than delete on a volume without a Trash. The move runs on its own thread, and the rest of the window waits for it. Editing which places the menu offers (BetterZip's Edit Places…) follows with the shared places model in #67.
+
+### Opening files from the system
+
+On macOS, Finder's Open With, a drop on ArcForge's Dock icon, `open -a ArcForge archive.zip`, and other apps through `NSWorkspace` (the Quick Look extension's Open button among them) send files as an open-documents event, both to launch ArcForge and while it runs. The window opens such a file as if it had been chosen in the Open panel, and comes forward, out of the Dock if it was minimized:
+
+- Staged edits are asked about first, with the usual Save, Don't Save and Cancel. Cancel keeps the open archive.
+- A file that does not open is reported as for Open ([below](#when-a-file-does-not-open)).
+- While Open is unavailable (a job runs, an alert, a sheet or the Open panel is up, or a password is asked for), the request waits and the file opens once the window is free. A newer request replaces one that is still waiting.
+- The window shows one archive. Of several files, the first opens, and the message line then names the others, as in *Did not open 2 more files: “b.zip”, “c.zip”. This window shows one archive at a time.* A window for each file is [#50](https://github.com/stokaro/arcforge/issues/50).
+
+The path is the file's own: a name with spaces, a leading hyphen or non-ASCII characters needs no quoting or `--`, and a precomposed name is not turned into the decomposed spelling Foundation uses for a resolved bookmark. Finder offers an app under Open With only for the document types it declares, and ArcForge's bundle declares none yet ([#56](https://github.com/stokaro/arcforge/issues/56)): choose ArcForge with Open With > Other…, or hold Option-Command while dropping on its Dock icon.
 
 ### When a file does not open
 

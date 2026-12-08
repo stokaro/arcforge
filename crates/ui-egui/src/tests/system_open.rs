@@ -1,0 +1,255 @@
+use super::*;
+
+/// One frame of the workspace, as the desktop draws it after routing.
+fn frame(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1050.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |ui| workspace.show(ui),
+    );
+    output.textures_delta.clear();
+}
+
+/// An archive beside the fixture, with a name that needs care on a
+/// command line.
+fn archive_named(fixture: &Fixture, name: &str) -> PathBuf {
+    let path = fixture.directory.join(name);
+    fs::write(&path, stored_zip(b"inside.txt", b"system open\n")).unwrap();
+    path
+}
+
+fn open_path(workspace: &ArchiveWorkspace) -> Option<PathBuf> {
+    workspace
+        .document
+        .as_ref()
+        .map(|document| document.snapshot.path().to_path_buf())
+}
+
+#[test]
+fn a_system_request_opens_the_file_in_this_window() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "-Zwölf Ärger 日本 archive.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+
+    workspace.open_files_from_system(vec![path.clone()], &context);
+    frame(&mut workspace, &context);
+    finish_job(&mut workspace);
+
+    assert_eq!(open_path(&workspace), Some(path));
+    assert_eq!(workspace.error, None);
+    assert!(
+        workspace
+            .portable_window_title()
+            .starts_with("-Zwölf Ärger 日本 archive.zip")
+    );
+}
+
+#[test]
+fn a_system_request_starts_without_a_frame_while_the_window_is_hidden() {
+    // eframe runs only the desktop's logic pass for a minimized window.
+    let fixture = Fixture::new(b"guide.txt");
+    let incoming = archive_named(&fixture, "with space.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+
+    workspace.open_files_from_system(vec![incoming.clone()], &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(incoming));
+
+    // The question about staged edits waits for the window to be drawn.
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
+    finish_job(&mut workspace);
+    let other = archive_named(&fixture, "other.zip");
+    workspace.open_files_from_system(vec![other.clone()], &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::Open(other), Prompt::SaveChanges))
+    );
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+}
+
+#[test]
+fn a_system_request_asks_before_replacing_staged_edits() {
+    let fixture = Fixture::new(b"guide.txt");
+    let incoming = archive_named(&fixture, "incoming archive.zip");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
+    finish_job(&mut workspace);
+
+    workspace.open_files_from_system(vec![incoming.clone()], &context);
+    frame(&mut workspace, &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::Open(incoming.clone()), Prompt::SaveChanges))
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
+    frame(&mut workspace, &context);
+    assert_eq!(asked(&workspace), None);
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+    assert!(workspace.has_staged_edits());
+
+    // Asked again, the user discards the edits and the file opens.
+    workspace.open_files_from_system(vec![incoming.clone()], &context);
+    frame(&mut workspace, &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(incoming));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn a_system_request_waits_while_open_is_unavailable_and_the_newest_wins() {
+    let fixture = Fixture::new(b"guide.txt");
+    let older = archive_named(&fixture, "older.zip");
+    let newer = archive_named(&fixture, "newer.zip");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
+    finish_job(&mut workspace);
+    // Close Archive's alert is up, so File > Open is unavailable.
+    workspace.close(&context);
+    assert!(!workspace.toolbar_state().can_open);
+
+    workspace.open_files_from_system(vec![older], &context);
+    frame(&mut workspace, &context);
+    workspace.open_files_from_system(vec![newer.clone()], &context);
+    frame(&mut workspace, &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::CloseArchive, Prompt::SaveChanges)),
+        "the waiting request must not replace the alert on screen"
+    );
+
+    workspace.answer_transition(Decision::Cancel, &context);
+    frame(&mut workspace, &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::Open(newer.clone()), Prompt::SaveChanges))
+    );
+    workspace.answer_transition(Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(newer));
+}
+
+#[test]
+fn of_several_files_the_first_opens_and_the_others_are_named_once_it_has() {
+    let fixture = Fixture::new(b"unused.txt");
+    let first = archive_named(&fixture, "first.zip");
+    let second = archive_named(&fixture, "second.zip");
+    let third = archive_named(&fixture, "third.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+
+    workspace.open_files_from_system(vec![first.clone(), second, third], &context);
+    frame(&mut workspace, &context);
+    assert_eq!(workspace.error, None, "nothing is reported before it opens");
+    finish_job(&mut workspace);
+
+    assert_eq!(open_path(&workspace), Some(first));
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some(
+            "Did not open 2 more files: “second.zip”, “third.zip”. This window shows one archive at a time."
+        )
+    );
+}
+
+#[test]
+fn the_message_names_three_files_and_counts_the_rest() {
+    let fixture = Fixture::new(b"unused.txt");
+    let paths: Vec<_> = ["a.zip", "b.zip", "c.zip", "d.zip", "e.zip", "f.zip"]
+        .iter()
+        .map(|name| archive_named(&fixture, name))
+        .collect();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+
+    workspace.open_files_from_system(paths[..2].to_vec(), &context);
+    frame(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("Did not open “b.zip”. This window shows one archive at a time.")
+    );
+
+    workspace.open_files_from_system(paths, &context);
+    frame(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some(
+            "Did not open 5 more files: “b.zip”, “c.zip”, “d.zip”, and 2 more. This window shows one archive at a time."
+        )
+    );
+}
+
+#[test]
+fn files_left_out_are_not_reported_after_the_first_was_refused() {
+    let fixture = Fixture::new(b"guide.txt");
+    let first = archive_named(&fixture, "first.zip");
+    let second = archive_named(&fixture, "second.zip");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
+    finish_job(&mut workspace);
+
+    workspace.open_files_from_system(vec![first.clone(), second], &context);
+    frame(&mut workspace, &context);
+    workspace.answer_transition(Decision::Cancel, &context);
+
+    // A later Open of the same file is not part of that request.
+    workspace.open(first.clone(), &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(first));
+    assert_eq!(workspace.error, None);
+}
+
+#[test]
+fn a_failed_first_file_reports_the_failure_and_not_the_others() {
+    let fixture = Fixture::new(b"unused.txt");
+    let damaged = fixture.directory.join("damaged.zip");
+    fs::write(&damaged, b"not an archive").unwrap();
+    let second = archive_named(&fixture, "second.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+
+    workspace.open_files_from_system(vec![damaged, second.clone()], &context);
+    frame(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), None);
+    assert!(workspace.not_opened.is_none());
+
+    // The next document is unrelated to that request.
+    workspace.open(second.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(second));
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_none_or(|error| !error.contains("Did not open")),
+        "{:?}",
+        workspace.error
+    );
+}
+
+#[test]
+fn an_empty_request_changes_nothing() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_files_from_system(Vec::new(), &context);
+    frame(&mut workspace, &context);
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+    assert!(workspace.system_open.is_none());
+}

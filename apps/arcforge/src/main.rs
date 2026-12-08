@@ -10,6 +10,7 @@ use arcforge_ui_egui::ArchiveWorkspace;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
+mod open_requests;
 mod platform;
 #[cfg(feature = "native-capture")]
 mod type_capture;
@@ -118,6 +119,9 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let restored = None;
     let options = platform::native_options(restored);
+    // Before the event loop: on macOS the files ArcForge was launched to open
+    // arrive while it finishes launching, not on the command line.
+    let open_requests = platform::OpenRequestListener::start();
     match eframe::run_native(
         "ArcForge",
         options,
@@ -137,6 +141,7 @@ fn main() -> ExitCode {
             Ok(Box::new(DesktopApp {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),
+                open_requests: open_requests.connect(&creation.egui_ctx),
                 ..Default::default()
             }))
         }),
@@ -173,6 +178,7 @@ struct DesktopApp {
     workspace: ArchiveWorkspace,
     native_shell: platform::NativeShell,
     window_size: window_size::WindowSizeKeeper,
+    open_requests: open_requests::OpenRequestRouter,
     #[cfg(feature = "native-capture")]
     capture: Option<capture::Session>,
     #[cfg(feature = "native-capture")]
@@ -214,10 +220,13 @@ impl eframe::App for DesktopApp {
         ArchiveWorkspace::prepare_macos_pointer_input(context, input);
     }
 
-    #[cfg(target_os = "macos")]
     fn logic(&mut self, context: &eframe::egui::Context, _frame: &mut eframe::Frame) {
+        // eframe calls only this while the window is minimized or covered,
+        // which is when Finder or the Dock usually sends a file.
+        self.open_requests.route(&mut self.workspace, context);
         // The root pass has consumed the input options. Restore them before
         // an immediate preview viewport can process its own pointer events.
+        #[cfg(target_os = "macos")]
         ArchiveWorkspace::finish_macos_pointer_input(context);
     }
 
