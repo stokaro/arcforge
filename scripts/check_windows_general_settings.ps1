@@ -586,6 +586,32 @@ function Dismiss-HostedRunnerSetup {
     return $observation
 }
 
+function Open-HostedExplorerHome {
+    $before = [ArcForgeCaptureDesktop]::Foreground()
+    $setup = 'Windows.UI.Core.CoreWindow / WWAHost / Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
+    $observation = [ordered]@{ before = $before; outcome = 'setup-not-foreground' }
+    if ($before -ine $setup) { return $observation }
+
+    $window = [ArchiveMenuDesktop]::GetForegroundWindow()
+    if ([ArcForgeCaptureDesktop]::Foreground() -ine $setup) {
+        $observation.outcome = 'foreground-changed-before-shortcut'
+        return $observation
+    }
+    # Request the usual Explorer Home window without opening a fixture folder.
+    [ArchiveMenuDesktop]::Key($window, 0x45, 0x5B)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 125
+        $observation.after = [ArcForgeCaptureDesktop]::Foreground()
+    } while ($observation.after -in @($setup, 'none') -and $clock.Elapsed.TotalSeconds -lt 6)
+    $observation.outcome = if ($observation.after -ieq 'CabinetWClass / explorer') {
+        'explorer-foreground'
+    } else {
+        'explorer-did-not-take-foreground'
+    }
+    return $observation
+}
+
 function Click-Visible([IntPtr]$Window, $Control, [switch]$Secondary) {
     $bounds = $Control.Current.BoundingRectangle
     if ($bounds.IsEmpty -or $bounds.Width -lt 2 -or $bounds.Height -lt 2) {
@@ -689,6 +715,7 @@ try {
     if ($ExpectedDesktop -ceq 'Default') {
         $report.stage = 'check runner setup'
         $report.runner_setup = Dismiss-HostedRunnerSetup
+        $report.explorer_home = Open-HostedExplorerHome
         $report.stage = 'launch'
     }
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
