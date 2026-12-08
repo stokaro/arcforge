@@ -20,6 +20,12 @@ mod source;
 mod util;
 mod write;
 
+/// ArcForge's RAR 5 levels, the table `crates/core` hands rars (#629), so
+/// the harness measures what ArcForge writes.
+#[allow(dead_code)]
+#[path = "../../../crates/core/src/archive/rar/levels.rs"]
+mod levels;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

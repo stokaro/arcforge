@@ -49,9 +49,9 @@ use std::sync::{Arc, PoisonError};
 use crc32fast::Hasher;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveMemberRef, ArchiveReadOptions, Builder, CompressionTuning, ExtractionDecision,
-    ExtractionErrorAction, ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp,
-    WriteOperation, WriteProgress, WriteProgressEvent, WriterResources,
+    ArchiveMemberRef, ArchiveReadOptions, Builder, ExtractionDecision, ExtractionErrorAction,
+    ReadCancellation, RewritePayload, RewriteStaging, StoredTimestamp, WriteOperation,
+    WriteProgress, WriteProgressEvent, WriterResources,
 };
 use same_file::Handle;
 
@@ -74,6 +74,7 @@ use super::super::{
     MAX_RAR15_COMMENT_BYTES, PasswordEvidence, Publication, ReviewRewrite, RewriteCommentChange,
     RewriteMetadataPreview, StreamLimits, WorkPhase, WorkProgressSink,
 };
+use super::rar5_settings;
 use super::{
     ArchiveFacts, COMMENT_MEMORY, CommentRead, DICTIONARY_MAX, MemberKind, RAR_DEFAULT_LEVEL,
     RarProvider, RarSession, codec_id, dictionary_bytes, map_error, member_crc32, member_kind,
@@ -713,11 +714,13 @@ impl Plan {
             ));
         }
         let level = source_level(members);
-        let mut builder = builder
-            .compression_level(Some(level))
-            .store(level == 0)
-            // RAR's own trade of size for time at each level (#399).
-            .compression_tuning(CompressionTuning::RarLike);
+        let mut builder = builder.compression_level(Some(level)).store(level == 0);
+        // ArcForge's own RAR 5 level, as a new archive at that level packs.
+        if !session.legacy()
+            && let Some(settings) = rar5_settings(level)?
+        {
+            builder = builder.rar50_settings(settings);
+        }
         // RAR encrypts the comment behind encrypted headers too, so a new
         // one must not be written in the clear; an encrypted comment behind
         // readable headers stays encrypted, and a plain one stays plain.
