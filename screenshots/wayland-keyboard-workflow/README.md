@@ -38,9 +38,15 @@ extracted payload and kept the source and saved ZIP bytes unchanged.
 [Completion report](gnome-extraction-complete.png) ·
 [Closed workspace](gnome-closed.png) · [Capture provenance](gnome-extraction-replay.json)
 
-Plasma on the same candidate reached the visible native Extract confirmation
-with Extract focused. The observer misread the Review Metadata label and
-stopped before applying the confirmation. Plasma extraction and close still
-need a passing replay.
+
+The same clean package completed the keyboard-only sequence under KDE
+Plasma 6.6.7 on Ubuntu 26.04.1. Return activated the focused Extract action
+in the owned native confirmation. The completion report showed one file
+and 36 bytes, and Return dismissed it. Ctrl+W cleared the document and
+returned focus to the same compositor workspace. The driver verified
+the exact 36-byte payload and all archive preservation checks.
+[Completion report](plasma-extraction-complete.png) ·
+[Closed workspace](plasma-closed.png) · [Capture provenance](plasma-extraction-replay.json)
+
 [GNOME trace and original frames](https://github.com/stokaro/arcforge/actions/runs/48138294939/artifacts/16200604984) ·
-[Plasma trace](https://github.com/stokaro/arcforge/actions/runs/48138294939/artifacts/16204025178)
+[Plasma trace and original frames](https://github.com/stokaro/arcforge/actions/runs/48140306715/artifacts/16205740795)
