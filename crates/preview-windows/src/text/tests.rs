@@ -169,7 +169,7 @@ fn each_state_has_a_truthful_message() {
         )
         .unwrap()
         .text(),
-        "The archive could not be read.\n\nthe host refused the read"
+        "The archive could not be read.\n\nthe host refused the read."
     );
 }
 
@@ -303,4 +303,10 @@ fn an_internal_error_names_where_it_stopped_within_bounds() {
     let long = internal_error(&"é".repeat(700)).detail.unwrap();
     assert_eq!(long.chars().count(), 601);
     assert!(long.ends_with('\u{2026}'));
+}
+
+#[test]
+fn a_failure_without_a_diagnostic_shows_only_its_title() {
+    let shown = message(PreviewState::Unavailable(PreviewFailure::Corrupt), None).unwrap();
+    assert_eq!(shown.text(), "This archive is damaged and can't be read.");
 }
