@@ -246,10 +246,15 @@ fn notify() {
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }
 
-/// Whether another handler holds `extension`'s association.
-fn held_by_another(roots: &Roots<'_>, extension: &str) -> windows_core::Result<bool> {
-    Ok(read(&roots.association_key(extension), None)?
-        .is_some_and(|current| !current.trim().is_empty() && !names_handler(&current)))
+/// Whether another handler holds `extension`'s association. A value that
+/// cannot be read as a string is not ArcForge's, so it counts as held.
+fn held_by_another(roots: &Roots<'_>, extension: &str) -> bool {
+    match read(&roots.association_key(extension), None) {
+        Ok(current) => {
+            current.is_some_and(|current| !current.trim().is_empty() && !names_handler(&current))
+        }
+        Err(_) => true,
+    }
 }
 
 /// Register the DLL at `dll` for the current user under `roots`, for every
@@ -266,7 +271,7 @@ pub(super) fn register_extensions(
             set(&create(&value.key)?, value.name, &value.data)?;
         }
         for extension in extensions {
-            if held_by_another(roots, extension)? {
+            if held_by_another(roots, extension) {
                 skipped.push(extension.clone());
             } else {
                 set(&create(&roots.association_key(extension))?, None, CLSID)?;
@@ -296,7 +301,10 @@ pub(super) fn unregister(roots: &Roots<'_>) -> windows_core::Result<()> {
     let associations = format!(r"{}\SystemFileAssociations", roots.classes);
     for extension in subkeys(&associations)? {
         let association = roots.association_key(&extension);
-        if read(&association, None)?.is_some_and(|current| names_handler(&current)) {
+        // Another program's key that cannot be read as a string is not
+        // ArcForge's: skip it rather than fail the whole removal.
+        let ours = matches!(read(&association, None), Ok(Some(current)) if names_handler(&current));
+        if ours {
             let path = wide(&association);
             // SAFETY: A NUL-terminated path of the association key.
             gone(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(path.as_ptr())) })?;
@@ -449,6 +457,33 @@ mod tests {
                 .as_deref(),
             Some(foreign)
         );
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_string_is_left_alone() {
+        let scratch = Scratch::new("dword");
+        let roots = scratch.roots();
+        let key = create(&roots.association_key(".rar")).unwrap();
+        // SAFETY: An open key and four bytes of DWORD data.
+        let status = unsafe {
+            RegSetValueExW(
+                key.0,
+                PCWSTR::null(),
+                None,
+                windows_api::Win32::System::Registry::REG_DWORD,
+                Some(&7_u32.to_le_bytes()),
+            )
+        };
+        check(status).unwrap();
+        drop(key);
+        let extensions = [".rar".to_owned(), ".zip".to_owned()];
+        let skipped =
+            register_extensions(&roots, r"C:\ArcForge\arcforge_preview.dll", &extensions).unwrap();
+        assert_eq!(skipped, [".rar"]);
+        unregister(&roots).unwrap();
+        assert!(!exists(&roots.association_key(".zip")));
+        assert!(!exists(&roots.class_key()));
+        assert!(exists(&roots.association_key(".rar")));
     }
 
     #[test]
