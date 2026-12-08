@@ -147,7 +147,8 @@ formats with large native decoders inside the preview.
   deployment target there. Tested systems are recorded by #96.
 - **Windows:** preview handlers exist since Windows Vista. ArcForge targets
   Windows 10 and 11, x64 and ARM64, with a native DLL for each
-  architecture. Tested systems are recorded by #97.
+  architecture. #97 tested Windows Server 2025 x64 and Windows 11 ARM64;
+  consumer Windows 11 x64 and Windows 10 are not tested yet.
 
 ## Activation and removal
 
@@ -164,11 +165,28 @@ formats with large native decoders inside the preview.
   - its CLSID under `HKCU\Software\Classes\CLSID`, run by the preview host's
     `AppID`;
   - its entry under `PreviewHandlers`;
-  - the preview-handler `shellex` key for `.zip` under
-    `SystemFileAssociations`.
+  - the preview-handler `shellex` key under `SystemFileAssociations` for
+    every extension of a format the build lists as readable
+    (`arcforge-cli formats`), except one whose key already names another
+    handler.
 
-  This changes neither the `.zip` ProgID nor the default app that opens
-  ZIP files. Removal deletes only keys that still name ArcForge's CLSID.
+  This changes neither an extension's ProgID nor the default app that opens
+  it. Removal walks the user's `SystemFileAssociations` and deletes only
+  keys that still name ArcForge's CLSID, so it also removes extensions an
+  earlier build listed. A handler under the extension's ProgID or the
+  extension key itself comes first in Explorer's lookup and wins over this
+  one. The [handler's README](../../crates/preview-windows/README.md)
+  records the keys and their checks.
+
+  Checked in File Explorer on Windows Server 2025 x64 (build 26100) and
+  Windows 11 ARM64 (build 26200) on GitHub-hosted runners: on both,
+  `.zip` has the ProgID `CompressedFolder` and `.7z`, `.rar`, `.tar` and
+  `.gz` have `ArchiveFolder`, neither carries a preview handler, and the
+  per-user `SystemFileAssociations` key is the one Explorer honors.
+  `prevhost.exe` ran at low integrity in the native architecture and
+  loaded the DLL from the registered path. The
+  [native evidence](../../screenshots/native-archive-preview/windows/README.md)
+  records the registry before and after, and that removal left no key.
 
 Production packaging, signing and upgrade are #98 and the release work
 (#58, #59, #61). They are not part of this decision.

@@ -183,7 +183,7 @@ pub(crate) fn development_bundle_text(version: &str, target: &str) -> String {
     );
     if target.contains("windows") {
         text.push_str(
-            "\narcforge_preview.dll is the Explorer preview pane handler for ZIP archives. It is not registered.\nTo add it for the current user, run: regsvr32 arcforge_preview.dll\nTo remove it, run: regsvr32 /u arcforge_preview.dll\nRegistration records the DLL's path; remove it before moving or deleting this folder.\n",
+            "\narcforge_preview.dll is the Explorer preview pane handler for the archive formats ArcForge lists. It is not registered.\nTo add it for the current user, run: regsvr32 arcforge_preview.dll\nTo remove it, run: regsvr32 /u arcforge_preview.dll\nRegistration records the DLL's path; remove it before moving or deleting this folder.\n",
         );
     }
     text
