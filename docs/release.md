@@ -327,8 +327,17 @@ checks from all six targets. CI forwards that option to both verification
 stages for the large ZIP64 workflow input.
 
 ```sh
-cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA
+cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA \
+  --conformance-summary ./release-conformance.md
 ```
+
+The optional summary names the six verified packages, their digests, and
+the operations exercised by their release checks. It records the
+integrity and rewrite limits for TAR and whether the materialized ZIP64
+checks were required. Give it a new path outside the bundle directory.
+The complete-set CI job publishes the same summary in the job view and
+the `release-conformance-summary` artifact. The
+[format inventory](formats.md) remains the full capability registry.
 
 The source commit is required and must identify the checkout used to produce all six bundles. PR builds may use GitHub's merge commit rather than the PR branch head; record both when reporting CI results. A version string or a passing check for an older commit is insufficient. Evidence is a consistency record from trusted native CI, not a signature or independent supply-chain attestation.
 

@@ -433,10 +433,12 @@ fn materialized_zip64_release_requires_boundaries_from_every_native_target() -> 
         let build = build_info(&manifest, target, Some(COMMIT), false);
         bundle_fixture(&root, &dist, target, &build)?;
     }
+    let summary_path = directory.0.join("materialized.md");
     let options = Options {
         directory: Some(dist.clone()),
         commit: Some(COMMIT.to_owned()),
         large_zip64: true,
+        conformance_summary: Some(summary_path.clone()),
         ..Options::default()
     };
     assert!(
@@ -445,6 +447,8 @@ fn materialized_zip64_release_requires_boundaries_from_every_native_target() -> 
             .to_string()
             .contains("materialized ZIP64")
     );
+
+    assert!(!summary_path.exists());
 
     for target in &manifest.targets {
         let path = dist.join(target.evidence_filename());
@@ -468,6 +472,10 @@ fn materialized_zip64_release_requires_boundaries_from_every_native_target() -> 
         fs::write(&path, serde_json::to_vec(&evidence)?)?;
     }
     verify_release(&root, &options)?;
+    let summary = fs::read_to_string(&summary_path)?;
+    assert!(summary.contains("Materialized ZIP64 offsets past 4 GiB"));
+    assert!(!summary.contains("were not required"));
+    fs::remove_file(&summary_path)?;
 
     let target = manifest.targets.last().expect("native targets");
     let path = dist.join(target.evidence_filename());
@@ -495,6 +503,7 @@ fn materialized_zip64_release_requires_boundaries_from_every_native_target() -> 
             error.contains("materialized ZIP64") && error.contains(&target.target),
             "{error}"
         );
+        assert!(!summary_path.exists());
     }
 
     let mut invalid = original;
@@ -528,12 +537,47 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
         let build = build_info(&manifest, target, Some(COMMIT), false);
         bundle_fixture(&root, &dist, target, &build)?;
     }
+    let summary_path = directory.0.join("coverage.md");
     let options = Options {
         directory: Some(dist.clone()),
         commit: Some(COMMIT.to_owned()),
+        conformance_summary: Some(summary_path.clone()),
         ..Options::default()
     };
     verify_release(&root, &options)?;
+    let summary = fs::read_to_string(&summary_path)?;
+    assert!(summary.contains(COMMIT));
+    assert!(
+        summary.contains("Plain TAR and Brotli-wrapped TAR report payload integrity as unverified")
+    );
+    assert!(
+        summary.contains("optional materialized ZIP64 offset and count checks were not required")
+    );
+    for target in &manifest.targets {
+        let digest = crate::package::hash_file(&dist.join(target.filename()))?;
+        assert!(summary.contains(&format!(
+            "| `{}` | `{}` | `{digest}` |",
+            target.target,
+            target.filename()
+        )));
+    }
+    assert!(verify_release(&root, &options).is_err());
+    assert_eq!(fs::read_to_string(&summary_path)?, summary);
+    fs::remove_file(&summary_path)?;
+    let inside_inventory = dist.join("../dist/coverage.md");
+    let inside = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        conformance_summary: Some(inside_inventory.clone()),
+        ..Options::default()
+    };
+    assert!(
+        verify_release(&root, &inside)
+            .unwrap_err()
+            .to_string()
+            .contains("must be outside the release directory")
+    );
+    assert!(!inside_inventory.exists());
     let signed = Options {
         directory: Some(dist.clone()),
         commit: Some(COMMIT.to_owned()),
@@ -556,6 +600,7 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
             .to_string()
             .contains("missing")
     );
+    assert!(!summary_path.exists());
     fs::write(&evidence_path, &original)?;
     fs::write(dist.join("unexpected.txt"), b"unexpected")?;
     assert!(
@@ -574,6 +619,7 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
             .to_string()
             .contains("evidence")
     );
+    assert!(!summary_path.exists());
     fs::write(&evidence_path, original)?;
     let other_commit = Options {
         commit: Some("f".repeat(40)),
