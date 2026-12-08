@@ -74,7 +74,7 @@ assets and required both materialized ZIP64 reports for every target.
 The six native jobs also passed the split ZIP fixture regressions. Each
 shipped CLI opened the reference set from every volume, verified preview
 and extraction payload bytes, diagnosed missing and refused sidecars, and
-kept the input set unchanged. The [format inventory](formats.md#zip) records
+kept the input set unchanged. The [format inventory](formats.md#zip-zip) records
 the six targets for split ZIP reads.
 
 Run the materialized offset and entry-count cases with the CI workflow's
