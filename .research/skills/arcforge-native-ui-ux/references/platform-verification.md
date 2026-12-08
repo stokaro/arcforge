@@ -168,12 +168,12 @@ had never moved and with an archive restored from the Recycle Bin. The
 [ready-view comparison](https://github.com/stokaro/arcforge/actions/runs/47955646981)
 selected both files through the registered Explorer view. The
 [x64 application fix](../../../../screenshots/archive-file-relocation/README.md#first-open-explorer-selection-with-the-fix)
-passed the same first-open and restored-file cases. The hosted ARM64
-runner kept its Windows setup screen in the foreground on Default in
-both archive cases. The standard window-close shortcut left that screen
-visible, and the replay stopped at application launch. #473 still needs
-the native first-open and restored-file checks on an interactive ARM64
-desktop with Explorer ready. [Default desktop attempts](https://github.com/stokaro/arcforge/actions/runs/48084555709)
+passed the same first-open and restored-file cases. The initial ARM64
+attempts stopped before the command because the hosted Windows setup
+covered the workspace. The [passing ARM64 replay](../../../../screenshots/archive-file-relocation/README.md#default-windows-arm64-first-open-selection)
+completed setup on the disposable runner and verified both cases on the
+Default desktop, including the exact selected archive and untouched sibling.
+[Initial setup blocker](https://github.com/stokaro/arcforge/actions/runs/48084555709)
 The [guarded Close Save replay](../../../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland)
 on Plasma and GNOME Wayland in both appearances confirms that Escape
 preserves the draft and source, and that approval publishes the edit and
@@ -193,7 +193,7 @@ remaining column keeps unfinished variants under their existing owners.
 | Windows Go menu | [#409](https://github.com/stokaro/arcforge/pull/409) added the folder actions. [Native keyboard and menu captures](../../../../screenshots/archive-folder-go/README.md) verify the command paths. | Additional mouse and trackpad variants are listed in the navigation rows. |
 | Windows large list icons and row spacing | The [large-icon captures](../../../../screenshots/archive-list-icon-size/README.md) exercise the explicit View setting on x64 and ARM64 at 120 DPI in both appearances. | Other display settings are listed in the presentation review. |
 | Windows Files pins and startup visibility | [#552](https://github.com/stokaro/arcforge/pull/552) records pin, reorder, unpin, and restart on Windows and Wayland. [#551](https://github.com/stokaro/arcforge/pull/551) covers the startup toggle. | Separate Files actions remain in their corresponding row. |
-| Windows Files row actions | [#597](https://github.com/stokaro/arcforge/pull/597) exposes Files actions from the keyboard. The shared [Files commands](../../../../crates/ui-egui/src/row_menu.rs) include platform reveal and conditional active-archive actions. The [native Files row replays](../../../../screenshots/archive-file-relocation/README.md#refresh-and-rename-from-the-files-row-menu) verify refresh and rename on Windows x64 and ARM64. The [Recycle Bin replay](../../../../screenshots/archive-file-relocation/README.md#windows-recycle-bin-and-reveal) verified that the archive closed and the byte-identical ZIP was recoverable. | #473 retains first-open and recently restored Explorer selection. The default x64 comparison selected the stable ZIP through ArcForge after the shell's first direct call left it unselected. #50 owns independent archive windows. |
+| Windows Files row actions | [#597](https://github.com/stokaro/arcforge/pull/597) exposes Files actions from the keyboard. The shared [Files commands](../../../../crates/ui-egui/src/row_menu.rs) include platform reveal and conditional active-archive actions. The [native Files row replays](../../../../screenshots/archive-file-relocation/README.md#refresh-and-rename-from-the-files-row-menu) verify refresh and rename on Windows x64 and ARM64. The [Recycle Bin replay](../../../../screenshots/archive-file-relocation/README.md#windows-recycle-bin-and-reveal) verified that the archive closed and the byte-identical ZIP was recoverable. | The first-open and recently restored Explorer paths passed on the ordinary x64 and ARM64 desktops. #50 owns independent archive windows. |
 | Windows Update from Disk route | [#518](https://github.com/stokaro/arcforge/pull/518) covers update, freshen and scoped synchronize. [#520](https://github.com/stokaro/arcforge/pull/520) adds the folder routes from File and the row menu. | Wider collision and cancellation variants remain in their workflow rows. |
 | Plasma owned dirty-document alerts | [#340](https://github.com/stokaro/arcforge/pull/340) selected the KDE helper on supported Wayland sessions. The [Breeze dialog sequence](../../../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland) records parent ownership and focus recovery. | #210 owns the broader installed-helper and dialog variants. |
 | Plasma extraction alert parity | [#582](https://github.com/stokaro/arcforge/pull/582) added system result dialogs, and [#587](https://github.com/stokaro/arcforge/pull/587) verified the native completion icon. | #210 and #334 retain the other extraction paths and recovery combinations. |
