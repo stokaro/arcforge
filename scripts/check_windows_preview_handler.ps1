@@ -420,6 +420,26 @@ public static class ArcForgePreviewPane
         return names;
     }
 
+    /// The distance between the tops of the first two rows UI Automation
+    /// reports in `window`, or in its first descendant of `className`;
+    /// -1 when there are fewer than two rows.
+    public static double RowPitch(long window, string className)
+    {
+        var element = AutomationElement.FromHandle(new IntPtr(window));
+        if (!string.IsNullOrEmpty(className))
+        {
+            element = element.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ClassNameProperty, className));
+            if (element == null) return -1;
+        }
+        var rows = new OrCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+        var items = element.FindAll(TreeScope.Children, rows);
+        if (items.Count < 2) return -1;
+        return items[1].Current.BoundingRectangle.Top - items[0].Current.BoundingRectangle.Top;
+    }
+
     public static string AutomationToggle(long button)
     {
         var element = AutomationElement.FromHandle(new IntPtr(button));
@@ -1040,6 +1060,7 @@ function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
         try {
             if ($state.ListVisible -and $state.List) {
                 $entry.automationNames = @([ArcForgePreviewPane]::AutomationNames($state.List, 12))
+                $entry.rowPitch = [ArcForgePreviewPane]::RowPitch($state.List, $null)
             }
         } catch { $entry.automationError = $_.Exception.Message }
     } else {
@@ -1196,6 +1217,15 @@ try {
     $null = Show-Scene 'Too Many Entries.zip' 'too-many-entries' { param($s) $s.StatusVisible }
     $null = Show-Scene 'Many Entries.zip' 'many-entries' { param($s) $s.ListVisible }
     $Report.scenes = $Scenes
+
+    # The preview's row pitch beside Explorer's own details view in the same
+    # window, recorded for the design review; they differ (see the crate
+    # README's limitations).
+    $Report.rowPitch = [ordered]@{
+        useCompactMode = Get-KeyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'UseCompactMode'
+        explorer = [ArcForgePreviewPane]::RowPitch($Frame, 'UIItemsView')
+        preview = $Scenes['zip-read-in-place'].rowPitch
+    }
 
     # Keyboard: expand and collapse the outline of the shared scene.
     $state = Show-Scene 'Vacation Photos.zip' 'keyboard-start' { param($s) $s.ListVisible }

@@ -143,6 +143,15 @@ key, comes before `SystemFileAssociations` in Explorer's lookup and wins.
   system DPI; on a monitor with another scale they are resampled.
 - A child window gets no `WM_SETTINGCHANGE`, so a theme or high contrast
   change applies to the next preview, not the one on screen.
+- Rows are the list view's own height, 19 px at 100%, where Explorer's
+  details view beside the pane uses 28 px on Windows 11 and Server 2025.
+  A report-view list takes its row height only from its font and images.
+  Taller expand glyph images made the rows 28 px, but Common Controls then
+  drew the system's 16 px small icons at the row height, which showed
+  parts of neighboring icons, and top-aligned them
+  ([probe run](https://github.com/stokaro/arcforge/actions/runs/48052481082)).
+  Matching Explorer needs a private icon list with each Shell icon
+  centered in a taller image, and owner drawing is ruled out.
 - No "Open in ArcForge" button: Explorer opens the file with a double-click
   or Enter, and the preview pane has no command area.
 - In dark mode the check box label is drawn by the view, because Common
