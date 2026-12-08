@@ -11,10 +11,12 @@ use arcforge_core::archive::PreviewState;
 use objc2::rc::Retained;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, msg_send};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSApplication, NSApplicationActivationPolicy, NSAutoresizingMaskOptions, NSBackingStoreType,
-    NSBitmapImageFileType, NSBitmapImageRep, NSBox, NSBoxType, NSColor, NSControlStateValueOff,
-    NSControlStateValueOn, NSDeviceRGBColorSpace, NSTitlePosition, NSWindow, NSWindowStyleMask,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAccessibilityHighContrastAqua,
+    NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBitmapImageFileType, NSBitmapImageRep, NSBox,
+    NSBoxType, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSDeviceRGBColorSpace,
+    NSTitlePosition, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSBundle, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRect, NSRunLoop,
@@ -32,6 +34,9 @@ pub struct RenderScene<'a> {
     pub size: (f64, f64),
     pub scale: f64,
     pub dark: bool,
+    /// Draw with the Increase Contrast appearance, as System Settings →
+    /// Accessibility → Display does.
+    pub high_contrast: bool,
     pub settings: Settings,
     /// Folder labels to expand, outermost first.
     pub expand: &'a [&'a str],
@@ -89,10 +94,11 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
     unsafe { window.setReleasedWhenClosed(false) };
     // SAFETY: Reading AppKit's appearance name constants.
     let name = unsafe {
-        if scene.dark {
-            NSAppearanceNameDarkAqua
-        } else {
-            NSAppearanceNameAqua
+        match (scene.dark, scene.high_contrast) {
+            (false, false) => NSAppearanceNameAqua,
+            (true, false) => NSAppearanceNameDarkAqua,
+            (false, true) => NSAppearanceNameAccessibilityHighContrastAqua,
+            (true, true) => NSAppearanceNameAccessibilityHighContrastDarkAqua,
         }
     };
     window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
