@@ -26,7 +26,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
-          sudo apt-get install -y xvfb xauth openbox xdotool python3-pyatspi at-spi2-core orca speech-dispatcher-espeak-ng
+          sudo apt-get install -y xvfb xauth x11-utils openbox xdotool libxkbcommon-x11-0 libgl1-mesa-dri python3-pyatspi at-spi2-core orca speech-dispatcher-espeak-ng
+          for command in xvfb-run dbus-run-session dbus-update-activation-environment gsettings gdbus xprop xdotool openbox orca; do
+            command -v "$command"
+          done
+          /usr/bin/python3 -B -c 'from gi.repository import GLib; import pyatspi'
           install -d "$RUNNER_TEMP/arcforge-orca"
           dpkg-query -W orca at-spi2-core speech-dispatcher speech-dispatcher-espeak-ng openbox \
             > "$RUNNER_TEMP/arcforge-orca/runtime.txt"
