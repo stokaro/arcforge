@@ -238,13 +238,16 @@ def run(application, output, source):
             open_path(output / "Field.z01")
             split = wait("the same workspace focused with the split ZIP", lambda: state("Field."))
             assert split["surface"] == loaded["surface"]
-            tabs = screen.wait("the Inspector tabs over the open split ZIP", ("archive info", "field notes"))
+            wait("the Field Notes folder in the archive outline", lambda: row("Field Notes"))
+            tabs = screen.wait("the Inspector tabs over the open split ZIP", ("archive info",))
             click(screen.label("info", tabs, (950, 175, 1120, 259)))
             screen.wait(
                 "10-split-zip-read-only",
-                ("volume files", "field.z01", "field.z02", "size of all volumes", "opened from", "read only"),
+                ("volume files", "size of all volumes", "opened from", "read only"),
                 capture=True,
             )
+            volume_labels = " ".join(node.name for node in walk(workspace()) if node.name)
+            assert all(name in volume_labels for name in volumes), "Missing a split-ZIP volume label"
             steps["split_zip_opened_from_first_volume"] = True
 
             keys("ctrl+o")
