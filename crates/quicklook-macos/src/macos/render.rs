@@ -22,7 +22,7 @@ use objc2_foundation::{
 };
 
 use super::{PreviewController, Views, node_index};
-use crate::columns::Settings;
+use crate::columns::{Column, Settings};
 
 /// One frame: an archive, a size in points, and what a person would do
 /// before looking.
@@ -40,6 +40,9 @@ pub struct RenderScene<'a> {
     /// Click Show Hidden Items after expanding.
     pub toggle_hidden: bool,
     pub select: Option<&'a str>,
+    /// Resize Date Modified to this many points, as dragging its header
+    /// divider does.
+    pub date_width: Option<f64>,
 }
 
 /// What the frame shows, as text.
@@ -156,6 +159,15 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
         });
         // SAFETY: The checkbox's own action, with the checkbox as sender.
         let _: () = unsafe { msg_send![&*controller, toggleHiddenItems: &*views.hidden] };
+    }
+    if let Some(width) = scene.date_width {
+        let column = views
+            .columns
+            .iter()
+            .find(|(column, _)| *column == Column::Modified)
+            .map(|(_, column)| column)
+            .ok_or("Date Modified is not shown")?;
+        column.setWidth(width);
     }
     if let Some(label) = scene.select {
         let row = row(&controller, views, label)?;

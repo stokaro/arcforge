@@ -407,8 +407,33 @@ fn main() {
             None,
         ),
     ];
+    // Date Modified dragged wider and narrower: the long and the short
+    // date style in the user's locale.
+    let date_widths = [
+        ("34-date-column-wide.png", 240.0),
+        ("35-date-column-narrow.png", 125.0),
+    ];
+    let scenes = scenes
+        .into_iter()
+        .map(|scene| (scene, None))
+        .chain(date_widths.map(|(file, width)| {
+            let scene: Scene = (
+                file,
+                "Trip Photos.zip",
+                (760.0, 480.0),
+                false,
+                &standard,
+                &[],
+                None,
+                false,
+                None,
+            );
+            (scene, Some(width))
+        }));
     let mut failed = false;
-    for (file, archive, size, dark, settings, expand, recursive, hidden, select) in scenes {
+    for ((file, archive, size, dark, settings, expand, recursive, hidden, select), date_width) in
+        scenes
+    {
         let archive = fixtures.join(archive);
         let png = output.join(file);
         let result = render_scene(&RenderScene {
@@ -422,6 +447,7 @@ fn main() {
             expand_recursively: recursive,
             toggle_hidden: hidden,
             select,
+            date_width,
         });
         match result {
             Ok(report) => println!(
