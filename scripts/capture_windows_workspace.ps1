@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][uint32]$AppProcessId,
     [Parameter(Mandatory)][string]$Title,
     [Parameter(Mandatory)][string]$Output,
-    [switch]$IntegratedTitleBar
+    [switch]$IntegratedTitleBar,
+    [switch]$Passive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,13 +57,13 @@ public static class ArcForgeWorkspaceCapture
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
-    static Rectangle Observe(IntPtr window, uint process, string title, bool integrated, out string reason)
+    static Rectangle Observe(IntPtr window, uint process, string title, bool integrated, bool passive, out string reason)
     {
         var name = new StringBuilder(1025);
         var className = new StringBuilder(128);
         uint owner;
-        reason = "foreground window does not belong to ArcForge";
-        if (window == IntPtr.Zero || window != GetForegroundWindow() ||
+        reason = "window ownership does not match ArcForge";
+        if (window == IntPtr.Zero || (!passive && window != GetForegroundWindow()) ||
             GetWindowThreadProcessId(window, out owner) == 0 || owner != process)
             return Rectangle.Empty;
         reason = "foreground ArcForge window did not match the scene title and menu mode";
@@ -72,8 +73,8 @@ public static class ArcForgeWorkspaceCapture
             return Rectangle.Empty;
         reason = "DWM did not report caption button bounds";
         NativeRect buttons;
-        if (DwmGetWindowAttribute(window, 5, out buttons, Marshal.SizeOf<NativeRect>()) != 0 ||
-            buttons.Right <= buttons.Left || buttons.Bottom <= buttons.Top)
+        if (!passive && (DwmGetWindowAttribute(window, 5, out buttons, Marshal.SizeOf<NativeRect>()) != 0 ||
+            buttons.Right <= buttons.Left || buttons.Bottom <= buttons.Top))
             return Rectangle.Empty;
         reason = "DWM did not report visible frame bounds";
         NativeRect rect;
@@ -138,7 +139,7 @@ public static class ArcForgeWorkspaceCapture
         return report;
     }
 
-    public static int[] Capture(uint process, string title, string output, bool integrated)
+    public static int[] Capture(uint process, string title, string output, bool integrated, bool passive)
     {
         if (!Environment.UserInteractive)
             throw new InvalidOperationException("An interactive Windows desktop is required.");
@@ -159,15 +160,16 @@ public static class ArcForgeWorkspaceCapture
                 var activationRequested = false;
                 while (!app.HasExited && deadline.ElapsedMilliseconds < 5000)
                 {
-                    var foreground = GetForegroundWindow();
-                    var bounds = Observe(foreground, process, title, integrated, out reason);
-                    if (!activationRequested && bounds.IsEmpty)
+                    app.Refresh();
+                    var observed = passive ? app.MainWindowHandle : GetForegroundWindow();
+                    var bounds = Observe(observed, process, title, integrated, passive, out reason);
+                    if (!passive && !activationRequested && bounds.IsEmpty)
                     {
                         app.Refresh();
                         var candidate = app.MainWindowHandle;
                         var candidateTitle = new StringBuilder(1025);
                         uint owner;
-                        if (candidate != IntPtr.Zero && candidate != foreground &&
+                        if (candidate != IntPtr.Zero && candidate != observed &&
                             GetWindowThreadProcessId(candidate, out owner) != 0 && owner == process &&
                             GetWindowText(candidate, candidateTitle, candidateTitle.Capacity) > 0 &&
                             candidateTitle.ToString() == title)
@@ -176,21 +178,23 @@ public static class ArcForgeWorkspaceCapture
                             SetForegroundWindow(candidate);
                         }
                     }
-                    if (!bounds.IsEmpty && previous == bounds && foreground == window &&
-                        DwmFlush() == 0 && Observe(window, process, title, integrated, out reason) == bounds)
+                    if (!bounds.IsEmpty && previous == bounds && observed == window &&
+                        DwmFlush() == 0 && Observe(window, process, title, integrated, passive, out reason) == bounds)
                     {
                         using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
                         using (var graphics = Graphics.FromImage(bitmap))
                         {
                             graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
-                            if (Observe(window, process, title, integrated, out reason) != bounds)
+                            if (Observe(window, process, title, integrated, passive, out reason) != bounds)
                                 throw new InvalidOperationException("The archive window moved or lost focus during capture.");
                             bitmap.Save(output, ImageFormat.Png);
-                            return InspectCaptionButtons(window, bounds, bitmap);
+                            return passive
+                                ? new [] { bounds.Width, bounds.Height, (int)GetDpiForWindow(window), 0, 0, 0, 0, 0, 0 }
+                                : InspectCaptionButtons(window, bounds, bitmap);
                         }
                     }
                     previous = bounds;
-                    window = foreground;
+                    window = observed;
                     Thread.Sleep(100);
                 }
             }
@@ -200,7 +204,7 @@ public static class ArcForgeWorkspaceCapture
     }
 }
 '@
-$Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent)
+$Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent, $Passive.IsPresent)
 @{
     status = 'captured'
     os = 'windows'
@@ -211,7 +215,8 @@ $Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $
     app_process_id = $AppProcessId
     window_title = $Title
     integrated_title_bar = $IntegratedTitleBar.IsPresent
-    native_caption_bounds_verified = $true
+    native_caption_bounds_verified = -not $Passive.IsPresent
+    focus_changed_by_capture = if ($Passive) { $false } else { $null }
     native_caption_hit_tests = @($Capture[3], $Capture[4], $Capture[5])
     native_caption_contrast = @($Capture[6], $Capture[7], $Capture[8])
     native_menu_present = -not $IntegratedTitleBar.IsPresent

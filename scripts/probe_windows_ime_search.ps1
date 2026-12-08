@@ -17,7 +17,7 @@ $build = Get-Content -LiteralPath $buildPath -Raw | ConvertFrom-Json
 New-Item -ItemType Directory -Path $Output | Out-Null
 $settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
 $env:ARCFORGE_PORTABLE_HOME = $settings
-[IO.File]::WriteAllText((Join-Path $settings 'settings.json'), '{"appearance":"light","window":{"width":1040,"height":700}}')
+[IO.File]::WriteAllText((Join-Path $settings 'settings.json'), '{"appearance":"light","window":{"width":900,"height":660}}')
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName UIAutomationClient
@@ -119,8 +119,15 @@ function Get-EditValue {
 function Capture-Workspace([string]$Name) {
     $outputPath = Join-Path $Output "$Name.png"
     & (Get-Command pwsh).Source -NoProfile -File "$PSScriptRoot/capture_windows_workspace.ps1" `
-        -AppProcessId $app.Id -Title $app.MainWindowTitle -Output $outputPath -IntegratedTitleBar *> (Join-Path $Output "$Name.log")
+        -AppProcessId $app.Id -Title $app.MainWindowTitle -Output $outputPath -IntegratedTitleBar -Passive *> (Join-Path $Output "$Name.log")
     if ($LASTEXITCODE -ne 0) { throw "The workspace capture failed for $Name." }
+}
+
+function Get-FixtureRows([System.Windows.Automation.AutomationElement]$Root) {
+    $condition = [System.Windows.Automation.Condition]::TrueCondition
+    @($Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) |
+        Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -cin @('日本-guide.txt', 'Canada.txt') } |
+        ForEach-Object { $_.Current.Name } | Sort-Object -Unique)
 }
 
 try {
@@ -135,6 +142,11 @@ try {
             if ([ArcForgeImeInput]::OwnsForeground($app.MainWindowHandle, $app.Id)) { $app.MainWindowHandle }
         }
     }
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+    $record.visible_before_search = @(Wait-For 'both original ZIP rows' {
+        $names = @(Get-FixtureRows $root)
+        if ($names.Count -eq 2) { $names }
+    })
     $record.stage = 'Focus Search'
     [ArcForgeImeInput]::Key($window, $app.Id, 0x46, 0x11)
     [void](Wait-For 'the focused Search edit' { Get-FocusedEdit })
@@ -160,6 +172,7 @@ try {
     [ArcForgeImeInput]::Key($window, $app.Id, 0x20, 0)
     [ArcForgeImeInput]::Key($window, $app.Id, 0x20, 0)
     $record.candidate_value = Get-EditValue
+    $record.visible_during_composition = @(Get-FixtureRows $root)
     Capture-Workspace '01-conversion-candidates'
 
     $record.stage = 'Confirm candidate and filter'
@@ -168,12 +181,9 @@ try {
         $value = Get-EditValue
         if ($value -ceq '日本') { $value }
     }
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
-    $condition = [System.Windows.Automation.Condition]::TrueCondition
     $record.visible_matches = @(Wait-For 'only the matching ZIP row' {
-        $names = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) |
-            Where-Object { -not $_.Current.IsOffscreen } | ForEach-Object { $_.Current.Name })
-        if ($names -contains '日本-guide.txt' -and $names -notcontains 'Canada.txt') { '日本-guide.txt' }
+        $names = @(Get-FixtureRows $root)
+        if ($names.Count -eq 1 -and $names[0] -ceq '日本-guide.txt') { $names }
     })
     Capture-Workspace '02-confirmed-search'
     $record.status = 'passed'
