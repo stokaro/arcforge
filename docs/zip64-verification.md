@@ -1,7 +1,8 @@
 # Large ZIP64 verification
 
-The tests below use ArcForge source `9855ce5a77bcd58a7eb4f0d4e34586df8d04a46a`
-and Rust 1.100.1. They cover headless ZIP creation and editing for [#93](https://github.com/stokaro/arcforge/issues/93).
+The initial boundary tests used ArcForge source
+`9855ce5a77bcd58a7eb4f0d4e34586df8d04a46a` and Rust 1.100.1. They cover
+headless ZIP creation and editing. [#93](https://github.com/stokaro/arcforge/issues/93)
 
 ## Boundary results
 
@@ -17,14 +18,19 @@ and Rust 1.100.1. They cover headless ZIP creation and editing for [#93](https:/
 
 ## Platform coverage
 
-| Supported target | Evidence for this source |
-| --- | --- |
-| macOS ARM64 | macOS 27.2.1 on APFS. All 889 tests in `cargo xtask check` passed. The large-offset, high-count, and large logical file cases ran locally. |
-| macOS x86-64 | Large writes pending on this architecture. |
-| Linux x86-64 | Debian 12 Linux container. The large-offset and high-count checks with Python’s ZIP reader passed, along with the real ENOSPC test. |
-| Linux ARM64 | Large writes pending on this architecture. |
-| Windows x86-64 | The GNU-target CLI ran the large-offset and high-count checks with Python 3.13.11 in a Windows Server Core 2022 Hyper-V container under ContainerUser. The CLI and its tests cross-check for MSVC. Large writes with the packaged MSVC binary are pending. |
-| Windows ARM64 | The CLI and its tests cross-check for MSVC. Large writes pending on this architecture. |
+The packaged columns show checks for the materialized offset, entry count,
+and read-budget failure at
+`c6b6f4297f78c4b01a54957ad26aa795e2944848`. The initial evidence column
+retains the additional environments and cases for the starting revision.
+
+| Target | Initial evidence | Packaged offset and entry count |
+| --- | --- | --- |
+| macOS ARM64 | macOS 27.2.1 on APFS. All 889 tests in `cargo xtask check` passed. The large-offset, high-count, and large logical file cases ran locally. | [Passed](https://github.com/stokaro/arcforge/actions/runs/48115141272/job/147650790931) |
+| macOS x86-64 | — | [Passed](https://github.com/stokaro/arcforge/actions/runs/48115141272/job/147650790837) |
+| Linux x86-64 | Debian 12 container. The Python reader passed the large-offset and high-count checks, and the staging probe reached ENOSPC. | [Passed](https://github.com/stokaro/arcforge/actions/runs/48115141272/job/147650790947) |
+| Linux ARM64 | — | [Passed](https://github.com/stokaro/arcforge/actions/runs/48115141272/job/147650790760) |
+| Windows x86-64 MSVC | The GNU CLI passed both materialized checks with Python 3.13.11 in Windows Server Core 2022 under ContainerUser. The CLI and tests cross-checked for MSVC. | [Passed](https://github.com/stokaro/arcforge/actions/runs/48115141272/job/147650790955) |
+| Windows ARM64 MSVC | The CLI and tests cross-checked for MSVC. | [Passed](https://github.com/stokaro/arcforge/actions/runs/48115141272/job/147650790965) |
 
 The workspace gate also passed cooperative cancellation before publication and
 a concurrent source change before commit. Those tests use small fixtures.
@@ -95,7 +101,7 @@ logical entry-size checks have separate evidence.
 
 The ARM64 macOS verifier at `f739a882117ca20826b07e022c78d2727498ee82`
 accepted the unmodified package against its clean source
-`add829cd0adaebf81b4c2ce42d963e7626836971`. Four copies with a freshly
+`add829cd0adaebf81b4c2ce42d963e7626836971`. Five copies with a freshly
 computed archive checksum each exited 1 when checked by the same verifier.
 Both downloaded packages kept their original bytes.
 [ARM64 package](https://github.com/stokaro/arcforge/actions/runs/48094846779/artifacts/16184652673) ·
@@ -107,6 +113,7 @@ Both downloaded packages kept their original bytes.
 | Replace the standalone CLI with the Intel executable from the same source | Executable architecture check rejects the Intel Mach-O. |
 | Set the top-level `BUILD-INFO.json` version to `0.0.0` | Source, version, and target metadata check rejects the new version. |
 | Append one line to the top-level `THIRD_PARTY_NOTICES.md` | The delivered notice differs from the original source. |
+| Replace both CLI copies with an ARM64 executable linked to a test library, and omit the library | The native CLI smoke check reports the loader error. |
 
 Each negative case began with a copy of the successful evidence JSON.
 The verifier removed that stale file and left no replacement when the check
@@ -115,7 +122,10 @@ failed. To replay, run `xtask verify-package --target aarch64-apple-darwin
 bundle and each variant a separate output directory. Preserve the archive
 name and per-file modes when repacking, regenerate the archive's SHA-256
 sidecar, and copy the successful evidence beside each variant before running
-the check.
+the check. For the runtime case, the ARM64 fixture first ran successfully
+beside its test library. The altered package kept both CLI copies identical,
+and the verifier reached `--version` before the macOS loader rejected the
+missing library.
 
 ## Reproduce
 
