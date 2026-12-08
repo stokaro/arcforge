@@ -458,7 +458,10 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
 - **The parent holds still** while an entry copies, as for any file
   operation: Back, Forward, the path bar, search, the view, another open
   and a drop wait until the copy ends or Stop ends it, since a new job
-  would silently stop the copy. Closing the window stops it.
+  would silently stop the copy. The controls that are dimmed meanwhile
+  stay silent; a drop, the Files sidebar and another open, which nothing
+  dims, say "Wait for “inner.zip” to open, or request cancellation."
+  Closing the window stops it.
 - **Memory follows the decoder.** The copy reads the entry with the
   parent's decoders and takes the memory the user agreed to for the
   parent, as its extraction does. A copy that needs more than is

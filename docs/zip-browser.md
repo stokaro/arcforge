@@ -130,9 +130,11 @@ The entry's content decides how it opens, as for a file: ArcForge copies
 the entry to a private copy in its session folder and detects the copy.
 The copy runs on the worker with the open's progress in the status bar
 and **Stop**; the parent stays on screen and holds still until the child
-opens, as for any file operation: Back, Forward, the path bar, search, the
-view, another open and a drop wait, and a command that reaches the window
-anyway says to wait or press Stop. Closing the window stops the copy. Stop,
+opens, as for any file operation. Back, Forward, the path bar, search, the
+view and File > Open are dimmed until then. A file dropped on the window,
+an archive chosen in the Files sidebar and any other open are refused with
+"Wait for “inner.zip” to open, or request cancellation." Closing the
+window stops the copy. Stop,
 a failure or a parent that changed on disk leaves the parent as it was,
 and the copy goes with the job. The copy reads the entry with the parent's
 decoders, so it may take the memory the user agreed to for the parent.

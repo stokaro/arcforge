@@ -325,6 +325,20 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// While an entry opens as an archive, a command the window refuses
+    /// says to wait or stop; the controls that are dimmed meanwhile stay
+    /// silent. False when no entry is opening.
+    pub(super) fn refuse_during_nested_open(&mut self) -> bool {
+        let Some((_, entry)) = &self.nested_opening else {
+            return false;
+        };
+        self.error = Some(format!(
+            "Wait for “{}” to open, or request cancellation.",
+            bounded_display(entry.file_name())
+        ));
+        true
+    }
+
     /// The nested open with this ticket ended: the entry it opened.
     pub(super) fn end_nested_open(&mut self, ticket: Ticket) -> Option<NestedEntry> {
         self.nested_opening

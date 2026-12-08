@@ -597,6 +597,36 @@ fn the_parent_holds_still_while_an_entry_opens_as_an_archive() {
     assert_eq!(names(&workspace), ["deep.txt"]);
 }
 
+/// A file dropped on the window, an archive chosen in the Files sidebar
+/// and any other open while an entry opens as an archive say to wait or
+/// stop; nothing replaces the copy (#54).
+#[test]
+fn a_drop_or_the_files_sidebar_during_a_nested_open_says_to_wait() {
+    let context = egui::Context::default();
+    let fixture = grandchild_fixture();
+    let (mut workspace, held) = opening_a_held_grandchild(&fixture, &context);
+    let other = fixture.directory.join("other.zip");
+    let wait = Some("Wait for “two.zip” to open, or request cancellation.".to_owned());
+    assert_eq!(workspace.error, None);
+
+    workspace.handle_disk_drop(vec![other.clone()], &context);
+    assert_eq!(workspace.error, wait, "a drop");
+    workspace.error = None;
+    workspace.open_files_archive(other.clone(), &context);
+    assert_eq!(workspace.error, wait, "the Files sidebar");
+    workspace.error = None;
+    workspace.open(other, &context);
+    assert_eq!(workspace.error, wait, "another open");
+
+    assert!(
+        held.requests.try_recv().is_err(),
+        "no job replaced the copy"
+    );
+    assert!(!held.request.cancel.is_cancelled());
+    assert!(workspace.nested_opening.is_some());
+    assert_eq!(workspace.levels.depth(), 1);
+}
+
 /// The controls above the list look as they act while the copy runs: Back
 /// and the level's name, which opens its root, are dimmed with the rest
 /// of the window, and lead elsewhere again once the copy has ended (#54).

@@ -4994,14 +4994,8 @@ impl ArchiveWorkspace {
         } else if self.testing.running.is_some() {
             self.error = Some("Wait for the test result, or request cancellation.".into());
             true
-        } else if let Some((_, entry)) = &self.nested_opening {
-            self.error = Some(format!(
-                "Wait for “{}” to open, or request cancellation.",
-                bounded_display(entry.file_name())
-            ));
-            true
         } else {
-            false
+            self.refuse_during_nested_open()
         }
     }
 
@@ -7517,6 +7511,8 @@ impl ArchiveWorkspace {
 
     fn open_files_archive(&mut self, path: PathBuf, context: &egui::Context) {
         if !self.workspace_idle() {
+            // The sidebar is not dimmed while an entry opens as an archive.
+            self.refuse_during_nested_open();
             return;
         }
         self.selected_place = path.parent().map(Path::to_path_buf);
