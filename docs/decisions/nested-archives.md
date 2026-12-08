@@ -473,7 +473,10 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   parent, or a parent whose list of files is encrypted, marks the child
   and every level inside it: a file opened from any of them in another app
   is a decrypted copy, with no name in its record, released when its
-  level is left, and Quick Look gets no image of it.
+  level is left, and Quick Look gets no image of it. Its filename choices
+  stay in the session, as an encrypted archive's do: Remember for this
+  archive is off, since the record would keep the child's metadata
+  revision and entry IDs on disk.
 - **Test checks the file.** A test inside a child read its private copy,
   which stays intact when the file changes, and reported it intact; it
   now checks the backing source first, as streams and previews do.

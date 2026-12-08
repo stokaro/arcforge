@@ -474,6 +474,92 @@ fn encrypted_archives_remain_session_only() {
     assert!(!fixture.store.exists());
 }
 
+/// Entry `name` of `parent` opened as an archive (#54).
+fn nested(parent: &ArchiveSnapshot, name: &str) -> ArchiveSnapshot {
+    use crate::archive::source::{OpenRequest, TraversalBudget, TraversalLimits};
+    let entry = parent
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == name)
+        .unwrap()
+        .id;
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    crate::archive::builtin_registry()
+        .open_nested(parent, entry, &OpenRequest::new(&policy, &limits, &budget))
+        .unwrap()
+}
+
+/// An archive inside an encrypted one was decrypted to be read, so its
+/// filename choices stay in the session as the encrypted archive's do,
+/// whether the entry or the list of files was encrypted, at every level
+/// below it: nothing is written for it, and nothing is read for it. A
+/// plain chain is remembered as before (#54).
+#[test]
+fn archives_inside_an_encrypted_one_remain_session_only() {
+    let fixture = Fixture::new();
+    let password = "profile-password";
+    let inner = fs::read(&fixture.source).unwrap();
+    let deeper = zip(&[(b"deeper.zip", &inner)]);
+    let cancel = CancellationToken::new();
+    let choice = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp437),
+            ..FilenameChoice::default()
+        },
+        entries: BTreeMap::new(),
+    };
+    for headers in [false, true] {
+        let archive = fixture.root.join(format!("locked-{headers}.rar"));
+        let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50)
+            .password(Some(password.as_bytes().to_vec()))
+            .header_encryption(headers)
+            .store(true);
+        builder
+            .add_bytes(b"inner.zip".to_vec(), inner.clone(), None, Some(0o644))
+            .unwrap();
+        builder
+            .add_bytes(b"outer.zip".to_vec(), deeper.clone(), None, Some(0o644))
+            .unwrap();
+        fs::write(&archive, builder.to_bytes().unwrap()).unwrap();
+        let outer = crate::archive::open_archive_with_password(
+            &archive,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+            Some(&crate::archive::ArchivePassword::new(password.into()).unwrap()),
+        )
+        .unwrap();
+        let child = nested(&outer, "inner.zip");
+        let grandchild = nested(&nested(&outer, "outer.zip"), "deeper.zip");
+        for (level, snapshot) in [("child", child), ("grandchild", grandchild)] {
+            assert!(snapshot.entries.iter().all(|entry| !entry.encrypted));
+            let chosen = reinterpret(&snapshot, &choice, &cancel).unwrap();
+            assert_eq!(
+                FilenameProfile::from_snapshot(&chosen, 100),
+                Err(FilenameProfileError::PrivateArchive),
+                "{level}, headers {headers}"
+            );
+            assert_eq!(
+                remember_filename_policy(&fixture.store, &chosen, 100, &cancel),
+                Err(FilenameProfileError::PrivateArchive),
+                "{level}, headers {headers}"
+            );
+            assert!(!fixture.store.exists(), "{level}, headers {headers}");
+            let remembered = load_remembered_filename_policy(&fixture.store, &chosen, 100, &cancel);
+            assert!(remembered.policy.is_none() && remembered.diagnostic.is_none());
+        }
+    }
+
+    // The same archive inside a plain one is remembered.
+    let plain = fixture.root.join("plain.zip");
+    fs::write(&plain, zip(&[(b"inner.zip", &inner)])).unwrap();
+    let chosen = reinterpret(&nested(&open(&plain), "inner.zip"), &choice, &cancel).unwrap();
+    remember_filename_policy(&fixture.store, &chosen, 100, &cancel).unwrap();
+    assert!(fixture.store.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn preference_files_are_private_and_symlinks_cannot_redirect_writes() {

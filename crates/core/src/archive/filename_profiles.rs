@@ -602,9 +602,13 @@ fn encode(value: &impl Serialize) -> Result<Vec<u8>, FilenameProfileError> {
     Ok(buffer.bytes)
 }
 
+/// Whether the archive's filename choices stay in the session: it has an
+/// encrypted entry or list of files, or it was read from inside an
+/// encrypted archive, which was decrypted to reach it (#54).
 fn private_snapshot(snapshot: &ArchiveSnapshot) -> bool {
     snapshot.entries.iter().any(|entry| entry.encrypted)
-        || snapshot.session.metadata_properties(None).header_encrypted == Some(true)
+        || snapshot.names_encrypted()
+        || snapshot.inside_encrypted_layer()
 }
 
 struct TemporaryProfile<'a> {
