@@ -66,9 +66,11 @@ the original and saved ZIPs, and closed the archive with Ctrl+W.
 [Capture provenance and original runs](arm64-extraction-shortcut-replay.json)
 
 The x64 package from the same clean source passed the same sequence on
-Plasma 6.6.7 Wayland at 1×. The composed frame shows keyboard focus on
-Continue after Ctrl+O. The replay verified the extracted 36 bytes, the
-saved copy, and source preservation, then closed the archive.
+GNOME Shell 46.0 and Plasma 6.6.7 Wayland at 1×. Both composed frames
+show keyboard focus on Continue after Ctrl+O. Both replays verified the
+extracted 36 bytes, the saved copy, and source preservation, then closed
+the archive.
 
+[GNOME x64 frame](gnome-x64-extraction-options.png) ·
 [Plasma x64 frame](plasma-x64-extraction-options.png) ·
 [x64 capture provenance](x64-extraction-shortcut-replay.json)
