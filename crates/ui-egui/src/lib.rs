@@ -10210,6 +10210,18 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        if std::mem::take(&mut self.extraction.recheck) {
+            self.run_extraction(true, context);
+        }
+        self.refresh_extraction_proposal();
+        if (self.native_extraction_form_attached
+            && matches!(self.extraction.state, ExtractionState::Editing))
+            || (self.native_extraction_conflicts_attached
+                && matches!(self.extraction.state, ExtractionState::Conflicts(_)))
+            || (self.native_extraction_progress_attached && self.extraction_active())
+        {
+            return;
+        }
         let layer = egui::LayerId::new(egui::Order::Foreground, id);
         let previous = context.memory_mut(|memory| {
             let entering = memory.top_modal_layer() != Some(layer);
@@ -10227,18 +10239,6 @@ impl ArchiveWorkspace {
             context.data_mut(|data| {
                 data.get_temp_mut_or_insert_with(return_focus, || previous);
             });
-        }
-        if std::mem::take(&mut self.extraction.recheck) {
-            self.run_extraction(true, context);
-        }
-        self.refresh_extraction_proposal();
-        if (self.native_extraction_form_attached
-            && matches!(self.extraction.state, ExtractionState::Editing))
-            || (self.native_extraction_conflicts_attached
-                && matches!(self.extraction.state, ExtractionState::Conflicts(_)))
-            || (self.native_extraction_progress_attached && self.extraction_active())
-        {
-            return;
         }
         let can_extract = self.can_run_extraction();
         let running = self.extraction_active();
