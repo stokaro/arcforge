@@ -177,7 +177,7 @@ def run(options):
                     keys("Return")
                 else:
                     click(save_button(screen, first))
-                second = screen.wait(second_name, guard_prompt, capture=True)
+                second = screen.wait(second_name, guard_prompt, capture=True, region="600x440+420+215")
                 assert active_helper(app, options.helper), "Unexpected guarded Save provider"
                 assert fixture.read_bytes() == original, "Before approval the source must be byte-identical"
                 return second

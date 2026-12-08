@@ -68,16 +68,21 @@ class Observation:
         self.report = report
         self.image = output / "last-frame.png"
 
-    def wait(self, name, require, exclude=(), capture=False):
+    def wait(self, name, require, exclude=(), capture=False, region=None):
         deadline = time.monotonic() + 22
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError(f"ArcForge exited {self.process.returncode}")
             subprocess.run(["import", "-window", "root", str(self.image)], check=True, timeout=6)
-            result = subprocess.check_output(
-                ["tesseract", str(self.image), "stdout", "--psm", "11", "tsv"],
-                text=True, stderr=subprocess.DEVNULL, timeout=6,
-            )
+            command = ["tesseract", str(self.image), "stdout", "--psm", "11", "tsv"]
+            if region:
+                crop = subprocess.check_output([
+                    "convert", str(self.image), "-crop", region, "+repage", "-resize", "200%", "png:-",
+                ], timeout=5)
+                command[1] = "stdin"
+                result = subprocess.check_output(command, input=crop, stderr=subprocess.DEVNULL, timeout=6).decode()
+            else:
+                result = subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL, timeout=6)
             lines = {}
             for row in csv.DictReader(result.splitlines(), delimiter="\t"):
                 if row["text"]:
