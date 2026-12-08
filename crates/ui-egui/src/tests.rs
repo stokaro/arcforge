@@ -5817,11 +5817,9 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
     };
     for (name, value) in [&rows[1], &rows[0]] {
         let (heading, _) = painted(name).unwrap();
-        let values = painted(value).map_or_else(
-            || value.lines().map(|line| painted(line).unwrap()).collect(),
-            |text| vec![text],
-        );
-        for (index, (text, clip)) in values.into_iter().enumerate() {
+        let mut previous_bottom = f32::NEG_INFINITY;
+        for (index, item) in value.split('\n').enumerate() {
+            let (text, clip) = painted(item).expect("each listed value has its own label");
             let rect = text.galley.rect.translate(text.pos.to_vec2());
             assert!(
                 !text.galley.elided,
@@ -5831,6 +5829,8 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
             if index == 0 {
                 assert!(rect.left() > heading.pos.x + heading.galley.size().x);
             }
+            assert!(rect.top() >= previous_bottom - 1.0);
+            previous_bottom = rect.bottom();
             assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
         }
     }
