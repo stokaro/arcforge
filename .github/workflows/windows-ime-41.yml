@@ -1,4 +1,4 @@
-name: Replay packaged ArcForge Search with Microsoft Japanese IME
+name: Replay packaged ArcForge Search and Rename with Microsoft Japanese IME
 
 on:
   push:
@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            artifact: 16202597237
-            package_sha256: 99d1b9861519a3dcd39ebaa528397907fc02086e5f82f8512b6175fbb694d7c4
-            application_sha256: 160776c702a7f09d891ee348ffb4c307789c5b854b2680c7bbef2e997a102493
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            artifact: 16202501267
+            package_sha256: d64cda48faac3f76ab540b8ca7f8aba2e332570838d96f1ff942f5694e814bb4
+            application_sha256: 2668c8e50278030e6fa11b16b867cfeda53f5b8f57f7fde4c5c637ae0668fae8
     env:
       TARGET: ${{ matrix.target }}
       SOURCE_COMMIT: 1daac7f25d0c65b74d42696fb8dec32b2c23ca48
