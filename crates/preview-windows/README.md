@@ -52,8 +52,9 @@ reads on a worker thread. The worker joins the multithreaded apartment,
 resolves its own proxy of the stream through an agile reference and calls
 `load_preview`. The result travels through a mailbox and a posted message,
 and the window applies it only while the request's ticket is still current.
-`Unload` closes the request, destroys the window and releases the stream and
-site, without waiting for the worker. The DLL pins itself on the first
+`Unload` closes the request, destroys the window and releases the stream,
+without waiting for the worker. The site stays until the host replaces it
+through `SetSite`, because a handler the host reuses still needs its frame. The DLL pins itself on the first
 `DoPreview`, because a worker can outlive `Unload`.
 
 The handler and its class factory are declared with `Agile = false`.

@@ -7,8 +7,8 @@ use windows_api::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
 use windows_api::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
     CreateCompatibleDC, CreateDIBSection, CreateFontIndirectW, DIB_RGB_COLORS, DT_CENTER,
-    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, GetSysColor, HFONT,
-    HGDIOBJ, LOGFONTW, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, GdiFlush,
+    GetSysColor, HFONT, HGDIOBJ, LOGFONTW, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_api::Win32::System::ApplicationInstallationAndServicing::{
     ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx,
@@ -296,6 +296,9 @@ impl Canvas {
     }
 
     fn pixels(&mut self) -> &mut [u32] {
+        // GDI may batch drawing; finish it before the CPU reads the bits.
+        // SAFETY: GdiFlush has no preconditions.
+        let _ = unsafe { GdiFlush() };
         let count = (self.side * self.side) as usize;
         // SAFETY: The DIB holds side * side 32-bit pixels for the bitmap's
         // lifetime, and `&mut self` makes this the only view of them.

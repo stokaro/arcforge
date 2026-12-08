@@ -85,10 +85,11 @@ impl PreviewHandler {
     /// Cancel the request, destroy the window and release the stream.
     fn unload(&self) {
         self.requests.close();
-        let (window, stream) = {
-            let mut state = self.state.borrow_mut();
-            (state.view.take(), state.stream.take())
+        let Ok(mut state) = self.state.try_borrow_mut() else {
+            return;
         };
+        let (window, stream) = (state.view.take(), state.stream.take());
+        drop(state);
         if let Some(window) = window {
             view::destroy(window);
         }
@@ -212,7 +213,8 @@ impl IPreviewHandler_Impl for PreviewHandler_Impl {
     /// in from the host.
     fn SetFocus(&self) -> windows_core::Result<()> {
         guard(|| {
-            if let Some(window) = self.state.borrow().view {
+            let window = self.state.borrow().view;
+            if let Some(window) = window {
                 view::focus(window);
             }
             Ok(())
@@ -269,7 +271,10 @@ impl IPreviewHandler_Impl for PreviewHandler_Impl {
 impl IObjectWithSite_Impl for PreviewHandler_Impl {
     fn SetSite(&self, site: Ref<IUnknown>) -> windows_core::Result<()> {
         guard(|| {
-            self.state.borrow_mut().site = site.cloned();
+            // Release the old site after the borrow ends: releasing a proxy
+            // can let the apartment take another call.
+            let old = std::mem::replace(&mut self.state.borrow_mut().site, site.cloned());
+            drop(old);
             Ok(())
         })
     }
@@ -292,12 +297,14 @@ impl IObjectWithSite_Impl for PreviewHandler_Impl {
 
 impl IOleWindow_Impl for PreviewHandler_Impl {
     fn GetWindow(&self) -> windows_core::Result<HWND> {
-        let parent = self.state.borrow().parent;
-        if parent.is_invalid() {
-            Err(E_FAIL.into())
-        } else {
-            Ok(parent)
-        }
+        guard(|| {
+            let parent = self.state.borrow().parent;
+            if parent.is_invalid() {
+                Err(E_FAIL.into())
+            } else {
+                Ok(parent)
+            }
+        })
     }
 
     fn ContextSensitiveHelp(&self, _enter: BOOL) -> windows_core::Result<()> {

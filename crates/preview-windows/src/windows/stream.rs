@@ -16,15 +16,14 @@ use arcforge_core::archive::{
     ArchivePreviewModel, HostReader, HostStamp, HostStream, PreviewFailure, PreviewLimits,
     PreviewOutcome, PreviewSource, PreviewTicket, load_preview,
 };
-use windows_api::Win32::Foundation::{FILETIME, HWND, LPARAM, RPC_E_CHANGED_MODE, WPARAM};
+use windows_api::Win32::Foundation::{FILETIME, HWND, RPC_E_CHANGED_MODE};
 use windows_api::Win32::System::Com::{
     COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize, IStream, STATFLAG_DEFAULT,
     STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
 };
-use windows_api::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows_core::AgileReference;
 
-use super::view::WM_PREVIEW_LOADED;
+use super::view::post_loaded;
 use crate::read_ahead::ReadAhead;
 
 /// The latest accepted outcome, waiting for the view's thread.
@@ -72,16 +71,7 @@ fn deliver(ticket: &PreviewTicket, outcome: PreviewOutcome, mailbox: &Mailbox, t
         return;
     };
     *mailbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
-    // SAFETY: PostMessageW only queues the message. A window that is gone
-    // makes it fail, and nothing else depends on it.
-    let _ = unsafe {
-        PostMessageW(
-            Some(HWND(target as *mut c_void)),
-            WM_PREVIEW_LOADED,
-            WPARAM(0),
-            LPARAM(0),
-        )
-    };
+    post_loaded(HWND(target as *mut c_void));
 }
 
 fn failed(ticket: &PreviewTicket, failure: PreviewFailure, diagnostic: String) -> PreviewOutcome {
@@ -130,10 +120,7 @@ fn read(stream: AgileReference<IStream>, ticket: &PreviewTicket) -> PreviewOutco
         }
     };
     let name = stream_name(&stream);
-    let reader = ReadAhead::new(StreamReader {
-        stream,
-        position: None,
-    });
+    let reader = ReadAhead::new(StreamReader { stream });
     let source = match HostStream::new(Box::new(reader), &name) {
         Ok(source) => source,
         Err(error) => {
@@ -173,13 +160,11 @@ fn stream_name(stream: &IStream) -> String {
         .to_owned()
 }
 
-/// The host's stream as the core reads it: seek, then read. The seek is
-/// left out when the stream is already there, which saves a call into
-/// Explorer for each sequential read.
+/// The host's stream as the core reads it: seek, then read. The seek
+/// pointer belongs to the stream object, so every read seeks first rather
+/// than trust where an earlier read left it.
 struct StreamReader {
     stream: IStream,
-    /// Where the stream stands after the last read, when known.
-    position: Option<u64>,
 }
 
 // SAFETY: The stream is the proxy the worker resolved in the
@@ -198,15 +183,10 @@ fn filetime(time: FILETIME) -> u64 {
 
 impl HostReader for StreamReader {
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-        if self.position != Some(offset) {
-            self.position = None;
-            let target = i64::try_from(offset).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidInput, "offset beyond the stream")
-            })?;
-            // SAFETY: Seek takes a plain offset and no out pointer here.
-            unsafe { self.stream.Seek(target, STREAM_SEEK_SET, None) }.map_err(io_error)?;
-        }
-        self.position = None;
+        let target = i64::try_from(offset)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset beyond the stream"))?;
+        // SAFETY: Seek takes a plain offset and no out pointer here.
+        unsafe { self.stream.Seek(target, STREAM_SEEK_SET, None) }.map_err(io_error)?;
         let wanted = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
         let mut read = 0_u32;
         // SAFETY: The buffer is writable for `wanted` bytes and `read` is a
@@ -216,9 +196,7 @@ impl HostReader for StreamReader {
                 .Read(buffer.as_mut_ptr().cast(), wanted, Some(&mut read))
         };
         result.ok().map_err(io_error)?;
-        let read = (read as usize).min(buffer.len());
-        self.position = offset.checked_add(read as u64);
-        Ok(read)
+        Ok((read as usize).min(buffer.len()))
     }
 
     fn stamp(&mut self) -> io::Result<HostStamp> {

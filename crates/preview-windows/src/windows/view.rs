@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, Once, PoisonError};
+use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{ArchivePreviewModel, PreviewState, PreviewTicket};
 use windows_api::Win32::Foundation::{
@@ -49,11 +50,11 @@ use windows_api::Win32::UI::Controls::{
     HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, HDM_SETITEMW,
     HDN_DIVIDERDBLCLICKW, HDN_ENDTRACKW, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES,
     INITCOMMONCONTROLSEX, InitCommonControlsEx, LIST_VIEW_ITEM_STATE_FLAGS, LVCF_FMT, LVCF_SUBITEM,
-    LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVHITTESTINFO,
-    LVHT_ONITEMSTATEICON, LVIF_IMAGE, LVIF_INDENT, LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS,
-    LVIS_FOCUSED, LVIS_SELECTED, LVIS_STATEIMAGEMASK, LVITEMW, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE,
-    LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETISEARCHSTRINGW, LVM_GETITEMRECT, LVM_GETNEXTITEM,
-    LVM_INSERTCOLUMNW, LVM_SETBKCOLOR, LVM_SETCALLBACKMASK, LVM_SETCOLUMNWIDTH,
+    LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVFI_PARTIAL, LVFI_STRING,
+    LVFI_SUBSTRING, LVHITTESTINFO, LVHT_ONITEMSTATEICON, LVIF_IMAGE, LVIF_INDENT, LVIF_STATE,
+    LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVIS_STATEIMAGEMASK, LVITEMW,
+    LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETITEMRECT,
+    LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_SETBKCOLOR, LVM_SETCALLBACKMASK, LVM_SETCOLUMNWIDTH,
     LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMCOUNT, LVM_SETITEMSTATE,
     LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK, LVN_GETDISPINFOW,
     LVN_ODFINDITEMW, LVNI_FOCUSED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP,
@@ -67,8 +68,8 @@ use windows_api::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, SetThreadDpiHostingBehavior,
 };
 use windows_api::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, GetKeyState, IsWindowEnabled, SetFocus, VK_ADD, VK_CONTROL, VK_LEFT, VK_MENU,
-    VK_MULTIPLY, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_SUBTRACT, VK_TAB,
+    GetDoubleClickTime, GetFocus, GetKeyState, IsWindowEnabled, SetFocus, VK_ADD, VK_CONTROL,
+    VK_LEFT, VK_MENU, VK_MULTIPLY, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_SUBTRACT, VK_TAB,
 };
 use windows_api::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_api::Win32::UI::WindowsAndMessaging::{
@@ -76,14 +77,14 @@ use windows_api::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, GWL_STYLE,
     GWLP_USERDATA, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HMENU,
     IDC_ARROW, IsWindow, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
-    MF_STRING, MSG, RegisterClassExW, SM_MENUDROPALIGNMENT, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetMenuDefaultItem, SetParent, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON,
-    TrackPopupMenuEx, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_COMMAND, WM_CONTEXTMENU,
-    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DPICHANGED_AFTERPARENT, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_NCDESTROY, WM_NOTIFY, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WM_THEMECHANGED, WM_TIMER,
-    WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_CONTROLPARENT, WS_TABSTOP,
-    WS_VISIBLE,
+    MF_STRING, MSG, PostMessageW, RegisterClassExW, SM_MENUDROPALIGNMENT, SW_HIDE, SW_SHOW,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetMenuDefaultItem, SetParent, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN,
+    TPM_RIGHTBUTTON, TrackPopupMenuEx, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_COMMAND,
+    WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DPICHANGED_AFTERPARENT, WM_ERASEBKGND,
+    WM_KEYDOWN, WM_NCDESTROY, WM_NOTIFY, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WM_THEMECHANGED,
+    WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_CONTROLPARENT,
+    WS_TABSTOP, WS_VISIBLE,
 };
 use windows_api::core::{PCWSTR, PWSTR, w};
 
@@ -98,6 +99,13 @@ use super::theme::{self, Activation, Font, ImageList, Palette, Visuals, scale};
 
 /// The worker posts this when the mailbox holds an outcome.
 pub(super) const WM_PREVIEW_LOADED: u32 = WM_APP + 0x41;
+
+/// Tell `window` that its worker's outcome is in the mailbox.
+pub(super) fn post_loaded(window: HWND) {
+    // SAFETY: PostMessageW only queues the message. A window that is gone
+    // makes it fail, and nothing else depends on it.
+    let _ = unsafe { PostMessageW(Some(window), WM_PREVIEW_LOADED, WPARAM(0), LPARAM(0)) };
+}
 
 const CLASS_NAME: PCWSTR = w!("ArcForgeArchivePreview");
 const ID_LIST: usize = 100;
@@ -280,6 +288,8 @@ struct View {
     swallow: Cell<Option<u16>>,
     /// A panic stopped the view; it shows that and nothing else.
     failed: Cell<bool>,
+    /// When the list last asked for a type-ahead match.
+    searched: Cell<Option<Instant>>,
 }
 
 /// The view behind `window`, kept alive for the caller.
@@ -500,6 +510,7 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
         }),
         swallow: Cell::new(None),
         failed: Cell::new(false),
+        searched: Cell::new(None),
     });
     send(
         hidden,
@@ -828,11 +839,17 @@ impl View {
     }
 
     /// Whether the list is in the middle of a type-ahead search, when
-    /// Space belongs to the search.
+    /// Space belongs to the search: the list asked for a match within the
+    /// type-ahead timeout, twice the double-click time and at least a
+    /// second. The list's own search string is not read: the message that
+    /// returns it takes no buffer size.
     fn searching(&self) -> bool {
-        let mut buffer = [0_u16; 1024];
-        let length = send_with(self.list, LVM_GETISEARCHSTRINGW, 0, &mut buffer);
-        length > 0
+        // SAFETY: GetDoubleClickTime reads a setting.
+        let double_click = u64::from(unsafe { GetDoubleClickTime() });
+        let timeout = Duration::from_millis((double_click * 2).max(1000));
+        self.searched
+            .get()
+            .is_some_and(|searched| searched.elapsed() < timeout)
     }
 
     /// The controls Tab visits, in order.
@@ -878,13 +895,16 @@ impl View {
         let Some(outcome) = outcome.and_then(|outcome| self.ticket.accept(outcome)) else {
             return;
         };
-        self.stop_loading_timer();
         let (show_hidden, sort) =
             preferences(|preferences| (preferences.show_hidden, preferences.sort));
         {
             let Ok(mut state) = self.state.try_borrow_mut() else {
+                // Busy: keep the outcome and try again on a later message.
+                *self.mailbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+                post_loaded(self.window);
                 return;
             };
+            self.stop_loading_timer();
             let mut outline = Outline::new(show_hidden, sort);
             outline.rebuild(&outcome.model, &self.shell);
             state.outline = outline;
@@ -1031,6 +1051,11 @@ impl View {
             if glyphs.is_some() {
                 state.glyphs = glyphs;
             }
+        } else {
+            // The controls hold the new font and glyphs; leak them rather
+            // than delete what is still drawn with.
+            std::mem::forget(font);
+            std::mem::forget(glyphs);
         }
         self.layout();
         // SAFETY: Repaints the whole view.
@@ -1351,10 +1376,15 @@ impl View {
     fn find_item(&self, lparam: LPARAM) -> isize {
         // SAFETY: LVN_ODFINDITEMW carries an NMLVFINDITEMW.
         let find = unsafe { &*(lparam.0 as *const NMLVFINDITEMW) };
-        if find.lvfi.psz.is_null() {
+        // Only a search by text carries a string in `psz`.
+        let by_text = LVFI_STRING.0 | LVFI_PARTIAL.0 | LVFI_SUBSTRING.0;
+        if find.lvfi.flags.0 & by_text == 0 || find.lvfi.psz.is_null() {
             return -1;
         }
-        // SAFETY: The list passes a NUL-terminated search string.
+        if find.lvfi.flags.0 & (LVFI_PARTIAL.0 | LVFI_SUBSTRING.0) != 0 {
+            self.searched.set(Some(Instant::now()));
+        }
+        // SAFETY: A search by text passes a NUL-terminated string.
         let prefix = String::from_utf16_lossy(unsafe { find.lvfi.psz.as_wide() });
         let Ok(state) = self.state.try_borrow() else {
             return -1;
