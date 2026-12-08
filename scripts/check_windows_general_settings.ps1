@@ -545,6 +545,47 @@ function Visible-Control(
     }
 }
 
+function Dismiss-HostedRunnerSetup {
+    $before = [ArcForgeCaptureDesktop]::Foreground()
+    $setup = 'Windows.UI.Core.CoreWindow / WWAHost / Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
+    $observation = [ordered]@{ before = $before; outcome = 'setup-not-foreground' }
+    if ($before -ine $setup) { return $observation }
+
+    $window = [ArchiveMenuDesktop]::GetForegroundWindow()
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+    $safeLabels = @('Skip for now', 'Remind me later', 'Maybe later', 'Not now')
+    $types = @([System.Windows.Automation.ControlType]::Button, [System.Windows.Automation.ControlType]::Hyperlink)
+    $choices = @(foreach ($control in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)) {
+        $current = $control.Current
+        if ($current.ProcessId -eq $root.Current.ProcessId -and $current.ControlType -in $types -and
+            $current.IsEnabled -and -not $current.IsOffscreen -and $current.Name.Trim() -iin $safeLabels) {
+            $control
+        }
+    })
+    $observation.skip_controls = $choices.Count
+    $observation.outcome = 'no-unique-safe-dismissal'
+    if ($choices.Count -ne 1 -or [ArchiveMenuDesktop]::GetForegroundWindow() -ne $window -or
+        [ArcForgeCaptureDesktop]::Foreground() -ine $setup) {
+        return $observation
+    }
+
+    $invoke = $null
+    $observation.control = $choices[0].Current.Name.Trim()
+    if (-not $choices[0].TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+        $observation.outcome = 'dismissal-does-not-expose-invoke'
+        return $observation
+    }
+    $invoke.Invoke()
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 125
+        $observation.after = [ArcForgeCaptureDesktop]::Foreground()
+    } while ($observation.after -ieq $setup -and $clock.Elapsed.TotalSeconds -lt 6)
+    $observation.outcome = if ($observation.after -ieq $setup) { 'setup-still-foreground' } else { 'foreground-changed' }
+    return $observation
+}
+
 function Click-Visible([IntPtr]$Window, $Control, [switch]$Secondary) {
     $bounds = $Control.Current.BoundingRectangle
     if ($bounds.IsEmpty -or $bounds.Width -lt 2 -or $bounds.Height -lt 2) {
@@ -645,6 +686,11 @@ function Find-RecycledFixture($Shell, [string]$Path) {
 }
 
 try {
+    if ($ExpectedDesktop -ceq 'Default') {
+        $report.stage = 'check runner setup'
+        $report.runner_setup = Dismiss-HostedRunnerSetup
+        $report.stage = 'launch'
+    }
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
     $privateTemp = (New-Item -ItemType Directory -Path (Join-Path $Output 'arcforge-temp')).FullName
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru `
