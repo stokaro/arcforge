@@ -407,54 +407,8 @@ fn main() {
             None,
         ),
     ];
-    // Increase Contrast, light and dark, and a message with its button.
-    // AppKit has no larger text setting to apply to a view: macOS's text
-    // size applies to the apps that adopt it, and the extension uses the
-    // system font at its standard size, as Finder's list does by default.
-    let volumes_alone: &[&str] = &[];
-    let contrast: [Scene; 3] = [
-        (
-            "34-increase-contrast-light.png",
-            "Encrypted Entries.zip",
-            (760.0, 480.0),
-            false,
-            &all_columns,
-            &["Docs"],
-            None,
-            false,
-            Some("Readme.txt"),
-        ),
-        (
-            "35-increase-contrast-dark.png",
-            "Encrypted Entries.zip",
-            (760.0, 480.0),
-            true,
-            &all_columns,
-            &["Docs"],
-            None,
-            false,
-            Some("Readme.txt"),
-        ),
-        (
-            "36-increase-contrast-message.png",
-            "First Part/Volumes.part01.rar",
-            (760.0, 480.0),
-            false,
-            &standard,
-            volumes_alone,
-            None,
-            false,
-            None,
-        ),
-    ];
-    let scenes = scenes
-        .into_iter()
-        .map(|scene| (scene, false))
-        .chain(contrast.into_iter().map(|scene| (scene, true)));
     let mut failed = false;
-    for ((file, archive, size, dark, settings, expand, recursive, hidden, select), high_contrast) in
-        scenes
-    {
+    for (file, archive, size, dark, settings, expand, recursive, hidden, select) in scenes {
         let archive = fixtures.join(archive);
         let png = output.join(file);
         let result = render_scene(&RenderScene {
@@ -463,7 +417,6 @@ fn main() {
             size,
             scale: 2.0,
             dark,
-            high_contrast,
             settings: settings.clone(),
             expand,
             expand_recursively: recursive,
@@ -472,7 +425,7 @@ fn main() {
         });
         match result {
             Ok(report) => println!(
-                "{{\"scene\":{},\"state\":{},\"rows\":{},\"summary\":{},\"message\":{},\"points\":[{},{}],\"pixels\":[{},{}],\"dark\":{dark},\"high_contrast\":{high_contrast}}}",
+                "{{\"scene\":{},\"state\":{},\"rows\":{},\"summary\":{},\"message\":{},\"points\":[{},{}],\"pixels\":[{},{}],\"dark\":{dark}}}",
                 json(file),
                 json(&report.state),
                 report.rows,
