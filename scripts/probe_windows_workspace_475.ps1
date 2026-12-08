@@ -226,12 +226,15 @@ function Set-FolderGrouping([IntPtr]$Window, $Process, [string]$Base, [bool]$Ena
     Click-Control $Window $heading -Secondary
     $menu = Read-ColumnMenu $Process "$Base.png"
     $popup = [IntPtr][long]$menu.window_id
-    $nativeLabel = $menu.menu_items[0]
-    $option = Wait-For 'enabled Folders First menu item in the owned popup' {
-        $item = Find-Control $popup $nativeLabel ([System.Windows.Automation.ControlType]::MenuItem)
-        if ($item -and $item.Current.ProcessId -eq $Process.Id -and $item.Current.IsEnabled) { $item }
+    $bounds = $menu.menu_item_bounds[0]
+    if (-not $menu.menu_items_enabled[0] -or $bounds.Count -ne 4 -or
+        @($bounds | Where-Object { -not [double]::IsFinite($_) }).Count -gt 0 -or
+        $bounds[2] -le 0 -or $bounds[3] -le 0) {
+        throw 'The verified Folders First menu item does not have enabled, usable screen bounds.'
     }
-    Click-Control $Window $option -Popup $popup
+    $x = [int]($bounds[0] + $bounds[2] / 2)
+    $y = [int]($bounds[1] + $bounds[3] / 2)
+    [WorkspaceReplay]::Click($Window, $popup, $x, $y, $false)
     $null = Wait-For "Folders First persisted as $Enabled" {
         $preferences = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json -AsHashtable
         if ($preferences.ContainsKey('folders_first') -and $preferences['folders_first'] -eq $Enabled) { $true }
