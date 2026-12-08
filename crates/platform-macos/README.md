@@ -49,7 +49,10 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   `descriptorWithDescriptorType:data:`) and the handler registration are
   called through `msg_send!` with four-character codes as `unsigned int`,
   because the typed objc2 bindings need the unlocked `objc2-core-services`
-  crate.
+  crate. `URLByResolvingBookmarkData:` goes through `msg_send!` too: its
+  `BOOL *` argument is spelled `*` on x86_64, where objc2-foundation's
+  `*mut Bool` fails objc2's debug check of the message, so the resolver
+  passes a null pointer typed for each architecture's spelling.
 - The handler reads the event on the main thread without touching the file
   system: the path of a file URL item, and a copy of the data of a bookmark,
   alias, FSRef or FSSpec item; other items are logged and left out. A thread
