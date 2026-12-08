@@ -42,8 +42,13 @@ try {
         $languages.Add('ja-JP')
         Set-WinUserLanguageList -LanguageList $languages -Force
     }
-    $japanese = @(Get-WinUserLanguageList | Where-Object LanguageTag -eq 'ja-JP')
-    $record.input_method_tips = @($japanese | ForEach-Object { $_.InputMethodTips })
+    $currentLanguages = Get-WinUserLanguageList
+    $record.current_languages = @($currentLanguages | ForEach-Object { $_.LanguageTag })
+    $record.input_method_tips = @(
+        foreach ($language in $currentLanguages) {
+            if ($language.LanguageTag -eq 'ja-JP') { $language.InputMethodTips }
+        }
+    )
     $imeTips = @($record.input_method_tips | Where-Object { $_ -match '^0411:\{[0-9a-f-]{36}\}\{[0-9a-f-]{36}\}$' })
     if (!$imeTips) { throw 'The current account does not expose a Japanese Text Services input profile.' }
     $record.stage = 'Profile available'

@@ -1,21 +1,37 @@
-name: Qualify Microsoft Japanese IME for ArcForge replay
+name: Replay packaged ArcForge Search with Microsoft Japanese IME
 
 on:
   push:
     branches: [probe/windows-ime-41]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
   ime:
-    name: Microsoft Japanese IME on ${{ matrix.os }}
+    name: ArcForge Search with Microsoft Japanese IME on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 14
+    timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        include:
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            artifact: 16202501267
+            package_sha256: d64cda48faac3f76ab540b8ca7f8aba2e332570838d96f1ff942f5694e814bb4
+            application_sha256: 2668c8e50278030e6fa11b16b867cfeda53f5b8f57f7fde4c5c637ae0668fae8
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            artifact: 16202597237
+            package_sha256: 99d1b9861519a3dcd39ebaa528397907fc02086e5f82f8512b6175fbb694d7c4
+            application_sha256: 160776c702a7f09d891ee348ffb4c307789c5b854b2680c7bbef2e997a102493
+    env:
+      TARGET: ${{ matrix.target }}
+      SOURCE_COMMIT: 1daac7f25d0c65b74d42696fb8dec32b2c23ca48
+      PACKAGE_SHA256: ${{ matrix.package_sha256 }}
+      APPLICATION_SHA256: ${{ matrix.application_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -24,10 +40,56 @@ jobs:
         shell: powershell
         timeout-minutes: 9
         run: ./scripts/probe_windows_ime_profile.ps1 -Report "$env:RUNNER_TEMP/arcforge-ime-profile.json"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48132077855
+          artifact-ids: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/published-arcforge
+      - name: Check and unpack the published application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'published-arcforge'
+          $archive = Join-Path $download "arcforge-0.1.0-dev-$env:TARGET.zip"
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine $env:PACKAGE_SHA256) {
+            throw 'The downloaded package does not match the pinned SHA-256.'
+          }
+          $unpacked = Join-Path $download 'unpacked'
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
+          $bundle = Join-Path $unpacked "arcforge-0.1.0-dev-$env:TARGET"
+          $build = Get-Content -LiteralPath (Join-Path $bundle 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($build.source_commit -cne $env:SOURCE_COMMIT -or $build.source_dirty -ne $false -or
+              $build.target -cne $env:TARGET) {
+            throw 'The package must come from the clean pinned build.'
+          }
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Path $target | Out-Null
+          Move-Item -LiteralPath $bundle -Destination (Join-Path $target 'debug')
+          if ((Get-FileHash -LiteralPath (Join-Path $target 'debug/arcforge.exe')).Hash -ine $env:APPLICATION_SHA256) {
+            throw 'The extracted application bytes do not match the pinned build.'
+          }
+      - name: Prepare the disposable desktop renderer
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Compose in Search using native Windows input
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          ./scripts/probe_windows_ime_search.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/arcforge-ime-search"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-ime-profile-${{ matrix.os }}
-          path: ${{ runner.temp }}/arcforge-ime-profile.json
+          name: windows-ime-search-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/arcforge-ime-profile.json
+            ${{ runner.temp }}/arcforge-ime-search/*.json
+            ${{ runner.temp }}/arcforge-ime-search/*.png
+            ${{ runner.temp }}/arcforge-ime-search/*.log
+            ${{ runner.temp }}/published-arcforge/*.evidence.json
           if-no-files-found: warn
           retention-days: 14
+      - name: Remove the disposable renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
