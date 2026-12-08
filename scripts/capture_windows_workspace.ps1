@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Title,
     [Parameter(Mandatory)][string]$Output,
     [switch]$IntegratedTitleBar,
-    [switch]$Passive
+    [switch]$Passive,
+    [long]$ObservedWindow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,9 @@ Set-StrictMode -Version Latest
 
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true') {
     throw 'Windows workspace capture requires the interactive Windows CI desktop.'
+}
+if ($ObservedWindow -ne 0 -and -not $Passive) {
+    throw 'An explicit observed window requires passive capture.'
 }
 if ($Title.Length -gt 1024 -or $Title.Contains([char]0) -or
     -not [IO.Path]::IsPathFullyQualified($Output) -or
@@ -139,7 +143,7 @@ public static class ArcForgeWorkspaceCapture
         return report;
     }
 
-    public static int[] Capture(uint process, string title, string output, bool integrated, bool passive)
+    public static int[] Capture(uint process, string title, string output, bool integrated, bool passive, long observedWindow)
     {
         if (!Environment.UserInteractive)
             throw new InvalidOperationException("An interactive Windows desktop is required.");
@@ -161,7 +165,9 @@ public static class ArcForgeWorkspaceCapture
                 while (!app.HasExited && deadline.ElapsedMilliseconds < 5000)
                 {
                     app.Refresh();
-                    var observed = passive ? app.MainWindowHandle : GetForegroundWindow();
+                    var observed = passive
+                        ? (observedWindow != 0 ? new IntPtr(observedWindow) : app.MainWindowHandle)
+                        : GetForegroundWindow();
                     var bounds = Observe(observed, process, title, integrated, passive, out reason);
                     if (!passive && !activationRequested && bounds.IsEmpty)
                     {
@@ -204,7 +210,7 @@ public static class ArcForgeWorkspaceCapture
     }
 }
 '@
-$Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent, $Passive.IsPresent)
+$Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent, $Passive.IsPresent, $ObservedWindow)
 @{
     status = 'captured'
     os = 'windows'

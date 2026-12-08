@@ -41,6 +41,8 @@ public static class ArcForgeImeInput
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint key, uint mapType, IntPtr layout);
+    [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr window);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 
     public static uint WindowProcess(IntPtr window)
@@ -89,23 +91,35 @@ public static class ArcForgeImeInput
             && GetWindowThreadProcessId(window, out owner) != 0 && owner == process;
     }
 
+    static IntPtr Layout(IntPtr window)
+    {
+        return GetKeyboardLayout(GetWindowThreadProcessId(window, out _));
+    }
+
     public static int Language(IntPtr window)
     {
-        uint ignored;
-        uint thread = GetWindowThreadProcessId(window, out ignored);
-        return (int)(GetKeyboardLayout(thread).ToInt64() & 0xFFFF);
+        return (int)(Layout(window).ToInt64() & 0xFFFF);
+    }
+
+    static void PostKey(byte key, IntPtr layout, bool released)
+    {
+        uint scan = MapVirtualKeyEx(key, 4, layout);
+        uint flags = (scan & 0xFF00) != 0 ? 1u : 0u;
+        if (released) flags |= 2;
+        keybd_event(key, (byte)scan, flags, UIntPtr.Zero);
     }
 
     public static void Key(IntPtr window, uint process, byte key, byte modifier)
     {
         if (!OwnsForeground(window, process))
             throw new InvalidOperationException("ArcForge lost the foreground before a native key.");
-        if (modifier != 0) keybd_event(modifier, 0, 0, UIntPtr.Zero);
+        IntPtr layout = Layout(window);
+        if (modifier != 0) PostKey(modifier, layout, false);
         try {
-            keybd_event(key, 0, 0, UIntPtr.Zero);
-            keybd_event(key, 0, 2, UIntPtr.Zero);
+            PostKey(key, layout, false);
+            PostKey(key, layout, true);
         } finally {
-            if (modifier != 0) keybd_event(modifier, 0, 2, UIntPtr.Zero);
+            if (modifier != 0) PostKey(modifier, layout, true);
         }
         Thread.Sleep(110);
     }
@@ -165,9 +179,20 @@ function Get-EditValue([System.Windows.Automation.AutomationElement]$Element = (
 }
 function Capture-Workspace([string]$Name) {
     $outputPath = Join-Path $Output "$Name.png"
+    $menuMode = @()
+    if ([ArcForgeImeInput]::GetMenu($window) -eq [IntPtr]::Zero) {
+        $menuMode += '-IntegratedTitleBar'
+    }
     & (Get-Command pwsh).Source -NoProfile -File "$PSScriptRoot/capture_windows_workspace.ps1" `
-        -AppProcessId $app.Id -Title $workspaceTitle -Output $outputPath -IntegratedTitleBar -Passive *> (Join-Path $Output "$Name.log")
+        -AppProcessId $app.Id -Title $workspaceTitle -Output $outputPath -Passive `
+        -ObservedWindow $window.ToInt64() @menuMode *> (Join-Path $Output "$Name.log")
     if ($LASTEXITCODE -ne 0) { throw "The workspace capture failed for $Name." }
+}
+
+function Enter-Romaji {
+    foreach ($key in @(0x4E, 0x49, 0x48, 0x4F, 0x4E)) {
+        [ArcForgeImeInput]::Key($window, $app.Id, $key, 0)
+    }
 }
 
 function Get-FixtureRows([System.Windows.Automation.AutomationElement]$Root) {
@@ -216,8 +241,14 @@ try {
     $record.stage = 'Compose and open conversion candidates'
     # On a US keyboard, Ctrl+Caps Lock selects Japanese Hiragana input.
     [ArcForgeImeInput]::Key($window, $app.Id, 0x14, 0x11)
-    foreach ($key in @(0x4E, 0x49, 0x48, 0x4F, 0x4E)) {
-        [ArcForgeImeInput]::Key($window, $app.Id, $key, 0)
+    Enter-Romaji
+    $record.after_hiragana_key = Get-EditValue
+    if ($record.after_hiragana_key -notmatch '[ぁ-ゖ一-龯]') {
+        # The Microsoft IME also supports Alt+Backquote to enable Japanese input.
+        [ArcForgeImeInput]::Key($window, $app.Id, 0x41, 0x11)
+        [ArcForgeImeInput]::Key($window, $app.Id, 0x08, 0)
+        [ArcForgeImeInput]::Key($window, $app.Id, 0xC0, 0x12)
+        Enter-Romaji
     }
     $record.preedit_value = Get-EditValue
     [ArcForgeImeInput]::Key($window, $app.Id, 0x20, 0)
