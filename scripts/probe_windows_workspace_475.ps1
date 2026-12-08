@@ -88,11 +88,11 @@ public static class WorkspaceReplay
         return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
     }
 
-    public static void Click(IntPtr window, int x, int y, bool secondary)
+    public static void Click(IntPtr window, IntPtr hitWindow, int x, int y, bool secondary)
     {
         if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         Thread.Sleep(85);
-        if (WindowFromPoint(new NativePoint { X = x, Y = y }) != window)
+        if (WindowFromPoint(new NativePoint { X = x, Y = y }) != hitWindow)
             throw new InvalidOperationException("The requested ArcForge control is obscured.");
         SendMouse(window, secondary ? 0x0008u : 0x0002u);
         Thread.Sleep(45);
@@ -189,9 +189,10 @@ function Find-Control([IntPtr]$Window, [string]$Name, [System.Windows.Automation
     }
 }
 
-function Click-Control([IntPtr]$Window, $Control, [switch]$Secondary) {
+function Click-Control([IntPtr]$Window, $Control, [switch]$Secondary, [IntPtr]$Popup = [IntPtr]::Zero) {
+    $hit = if ($Popup -eq [IntPtr]::Zero) { $Window } else { $Popup }
     $rect = $Control.Current.BoundingRectangle
-    [WorkspaceReplay]::Click($Window, [int]($rect.Left + $rect.Width / 2),
+    [WorkspaceReplay]::Click($Window, $hit, [int]($rect.Left + $rect.Width / 2),
         [int]($rect.Top + $rect.Height / 2), $Secondary.IsPresent)
 }
 
@@ -223,13 +224,13 @@ function Read-ColumnMenu($Process, [string]$Path) {
 function Set-FolderGrouping([IntPtr]$Window, $Process, [string]$Base, [bool]$Enabled) {
     $heading = Wait-For 'Name heading for the column context menu' { Find-Control $Window 'Name' }
     Click-Control $Window $heading -Secondary
-    $null = Read-ColumnMenu $Process "$Base.png"
-    [WorkspaceReplay]::Press($Window, 0x24, 0)
-    $highlighted = Read-ColumnMenu $Process "$Base-highlighted.png"
-    if ($highlighted.highlighted_item -ine 'Folders First') {
-        throw "Home did not highlight Folders First: $($highlighted.highlighted_item)."
+    $menu = Read-ColumnMenu $Process "$Base.png"
+    $popup = [IntPtr][long]$menu.window_id
+    $option = Wait-For 'enabled Folders First menu item in the owned popup' {
+        $item = Find-Control $popup 'Folders first' ([System.Windows.Automation.ControlType]::MenuItem)
+        if ($item -and $item.Current.ProcessId -eq $Process.Id -and $item.Current.IsEnabled) { $item }
     }
-    [WorkspaceReplay]::Press($Window, 0x0D, 0)
+    Click-Control $Window $option -Popup $popup
     $null = Wait-For "Folders First persisted as $Enabled" {
         $preferences = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json -AsHashtable
         if ($preferences.ContainsKey('folders_first') -and $preferences['folders_first'] -eq $Enabled) { $true }
