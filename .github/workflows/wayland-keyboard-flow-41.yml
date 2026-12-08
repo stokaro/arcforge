@@ -10,7 +10,7 @@ permissions:
 
 env:
   PRODUCT_SOURCE: 9b4ff3e99177f84551cdb3ca7dc167c9c263c205
-  TARGET: aarch64-unknown-linux-gnu
+  TARGET: x86_64-unknown-linux-gnu
 
 jobs:
   replay:
@@ -18,8 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { desktop: gnome, runner: ubuntu-24.04-arm }
-          - { desktop: plasma, runner: ubuntu-26.04-arm }
+          - { desktop: gnome, runner: ubuntu-24.04 }
+          - { desktop: plasma, runner: ubuntu-26.04 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 22
     steps:
@@ -30,7 +30,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 48143626493
-          artifact-ids: 16209761123
+          artifact-ids: 16209612994
           path: ${{ runner.temp }}/workspace-package
       - name: Install native Wayland session and observation dependencies
         env:
