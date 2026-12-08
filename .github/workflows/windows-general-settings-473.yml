@@ -1,16 +1,17 @@
-name: Compare the first ArcForge Reveal for stable and restored ZIPs
+name: Verify the first Explorer selection with the ArcForge fix
 
 on:
   push:
-    branches: [probe/windows-files-reveal-desktop-473]
+    branches: [probe/windows-first-reveal-fix-473]
 
 permissions:
   contents: read
   actions: read
 
 env:
-  SOURCE: 2c57d9c6ebb686ae73f7a8b612accb85abf8bd34
-  PACKAGE_RUN: 47935550273
+  SOURCE: ${{ github.sha }}
+  RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+  CARGO_INCREMENTAL: 0
 
 jobs:
   win32:
@@ -32,35 +33,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Fetch the exact source-bound package
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+      - name: Build and verify the exact native executable
         run: |
-          $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
-          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          for ($attempt = 0; $attempt -lt 36; $attempt++) {
-              gh run download $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
-              if ($LASTEXITCODE -eq 0) { break }
-              Start-Sleep -Seconds 15
+          if ((git rev-parse HEAD) -cne $env:SOURCE -or (git status --porcelain)) {
+            throw 'The verification source differs from the clean pinned checkout.'
           }
-          if (-not (Test-Path -LiteralPath (Join-Path $dist "$bundle.zip"))) {
-              throw "Could not fetch the $env:TARGET package."
-          }
-      - name: Verify the exact clean product package
-        run: |
-          $dist = Join-Path $env:RUNNER_TEMP 'arcforge-package'
-          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          $zip = Join-Path $dist "$bundle.zip"
-          $record = Get-Content -Raw -LiteralPath (Join-Path $dist "$bundle.evidence.json") | ConvertFrom-Json
-          if ((Get-FileHash -LiteralPath $zip).Hash -ne $record.archive_sha256 -or
-              $record.build.source_commit -ne $env:SOURCE -or $record.build.source_dirty -or
-              $record.build.target -ne $env:TARGET) {
-              throw 'The downloaded package differs from the clean pinned build.'
-          }
-          Expand-Archive -LiteralPath $zip -DestinationPath $dist
-          $capture = Join-Path $PWD "target/$env:TARGET"
-          $null = New-Item -ItemType Directory -Force -Path $capture
-          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $capture 'debug')
+          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build ArcForge.' }
+          $exe = Join-Path $PWD "target/$env:TARGET/debug/arcforge.exe"
+          @{
+            source = $env:SOURCE; target = $env:TARGET; profile = 'debug'; features = @('native-capture')
+            sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'reveal-build.json')
       - name: Prepare the CI-only Mesa capture driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Replay native Files row actions including Recycle Bin and Explorer
@@ -106,9 +95,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-x64-default-explorer-${{ matrix.file }}
+          name: windows-x64-first-explorer-${{ matrix.file }}
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/replay.json
             ${{ runner.temp }}/files-row-replay/**/*.log
+            ${{ runner.temp }}/reveal-build.json
           retention-days: 7
