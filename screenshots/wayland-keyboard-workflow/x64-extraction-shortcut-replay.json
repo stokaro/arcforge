@@ -1,0 +1,32 @@
+{
+  "source_commit": "9b4ff3e99177f84551cdb3ca7dc167c9c263c205",
+  "source_dirty": false,
+  "target": "x86_64-unknown-linux-gnu",
+  "driver_commit": "208e8c481cd95736232edad46e08cd6db3ff5e77",
+  "input": "XTEST keyboard through nested Wayland",
+  "appearance": "light",
+  "app_zoom": 1,
+  "display_scale": 1,
+  "composed_frame_pixels": [
+    1600,
+    1000
+  ],
+  "package_artifact": "https://github.com/stokaro/arcforge/actions/runs/48143626493/artifacts/16209612994",
+  "observations": [
+    {
+      "desktop": "KDE Plasma 6.6.7",
+      "os": "Ubuntu 26.04.1 LTS",
+      "open_during_extraction_options_blocked": true,
+      "focus_retained_on_continue": true,
+      "archive_closed": true,
+      "source_unchanged": true,
+      "saved_copy_verified": true,
+      "extracted_verified_bytes": 36,
+      "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48149512224/artifacts/16211746878",
+      "report_sha256": "9f0597bf728a89773f77543d36972a398f2d2bcea1fd19070e1d2addb70bf751",
+      "frame_file": "plasma-x64-extraction-options.png",
+      "original_frame": "flow/08-extraction-options.png",
+      "original_frame_sha256": "5d3d7db31fa4644d7a79aa5da441adc3090ca09fee77180d42bc9728c49df17e"
+    }
+  ]
+}
