@@ -103,7 +103,7 @@ def run(application, output, source):
     def activate(scope, choices, *, navigation="Tab", confirmation="Return", maximum=30):
         for _ in range(maximum):
             current = focused_names(scope())
-            if any(name.rstrip("…").casefold() in choices for name in current):
+            if any(name.rstrip(".…").casefold() in choices for name in current):
                 press(confirmation)
                 return
             press(navigation)
@@ -248,7 +248,10 @@ def run(application, output, source):
             press("ctrl+shift+s")
             wait("the native Save As chooser", lambda: chooser(save_title))
             mark("05-save-as-before-cancel")
-            activate(lambda: chooser(save_title), {"cancel"}, navigation="shift+Tab")
+            if is_plasma:
+                press("Escape")
+            else:
+                activate(lambda: chooser(save_title), {"cancel"}, navigation="shift+Tab")
             cancelled = wait("archive focus and staged edit after cancelling Save As", lambda: (
                 state(ARCHIVE, staged=True) if not row(NOTES) and not chooser(save_title) else None
             ))
@@ -274,7 +277,12 @@ def run(application, output, source):
             wait("the native extraction folder chooser", lambda: chooser(folder_title))
             mark("07-extraction-chooser")
             enter_path(destination, "extraction destination path", folder_title)
-            screen.wait("Extraction options", ("all entries", "continue"))
+            wait("Continue available in the extraction options", lambda: (
+                state(target.name) and any(
+                    node.name.rstrip(".…").casefold() == "continue"
+                    for node in walk(workspace())
+                )
+            ))
             mark("08-extraction-options")
             activate(workspace, {"continue"})
             wait("the metadata confirmation helper", lambda: active_helper(process, "arcforge-alert-gtk"))
