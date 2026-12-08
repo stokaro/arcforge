@@ -36,6 +36,23 @@ private func focusedWindow(_ app: AXUIElement) -> AXUIElement? {
     return unsafeDowncast(value, to: AXUIElement.self)
 }
 
+private func workspaceContains(_ window: AXUIElement, _ text: String) -> Bool {
+    var pending = [window]
+    var remaining = 550
+    while let element = pending.popLast(), remaining > 0 {
+        remaining -= 1
+        for key in [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute] {
+            if let value = attribute(element, key as String) as? String, value.contains(text) {
+                return true
+            }
+        }
+        if let children = attribute(element, kAXChildrenAttribute as String) as? [AXUIElement] {
+            pending.append(contentsOf: children.reversed())
+        }
+    }
+    return false
+}
+
 private final class Records {
     var events = [[String: Any]]()
 }
@@ -143,6 +160,14 @@ private func observe(executable: String, output: URL, archive: URL? = nil) throw
             throw ProbeError(description: "The expected window never became accessible.")
         }
 
+        if archive != nil {
+            // AccessKit initializes its content tree when an accessibility
+            // client traverses the view. Reading AppKit's window title
+            // alone does not activate that adapter.
+            let treeActive = wait(seconds: 6) { workspaceContains(target, "notes.txt") }
+            report["archive_member_in_ax_tree"] = treeActive
+            try require(treeActive, "The AX client did not reach ArcForge's archive content tree.")
+        }
         let records = Records()
         let context = Unmanaged.passUnretained(records).toOpaque()
         var observer: AXObserver?
@@ -184,9 +209,12 @@ private func observe(executable: String, output: URL, archive: URL? = nil) throw
         if let archive {
             let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
             let unchanged = try Data(contentsOf: archive) == original
+            let sameWindow = focusedWindow(app).map { CFEqual($0, target) } ?? false
             report["foreground_preserved"] = foreground
+            report["focused_window_preserved"] = sameWindow
             report["fixture_unchanged"] = unchanged
-            try require(foreground && unchanged && finalTitle == "ArcForge",
+            report["closed_status_in_ax_tree"] = workspaceContains(target, targetPhrase)
+            try require(foreground && sameWindow && unchanged && finalTitle == "Untitled",
                         "Command-W did not leave the same focused ArcForge window with the original fixture.")
         } else {
             report["checkpoint_posted"] = finalTitle == changedTitle
