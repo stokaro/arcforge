@@ -725,15 +725,18 @@ try {
     $folder = [IO.Path]::GetDirectoryName($destination)
     $fixtureLabel = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($folder))
     $folderLabel = [IO.Path]::GetFileName($folder)
-    $destinationStem = [IO.Path]::GetFileNameWithoutExtension($destination)
+    # The sibling existed before Rename and Recycle Bin. Compare fresh
+    # windows on that stable path so restore notification races cannot
+    # account for a missing selection.
+    $siblingStem = [IO.Path]::GetFileNameWithoutExtension($siblingPath)
     $report.explorer_controls = [ordered]@{}
     $explorer = [IntPtr]::Zero
-    foreach ($method in @('app', 'native_full_path', 'native_explicit_child')) {
+    foreach ($method in @('native_full_path_cold', 'app', 'native_full_path', 'native_explicit_child')) {
         if ($method -eq 'app') {
-            Invoke-FilesRowCommand $newName 'Show in File Explorer' '10-native-reveal-menu'
+            Invoke-FilesRowCommand $newSibling 'Show in File Explorer' '10-native-reveal-menu'
             $result = $null
         } else {
-            $result = [ArchiveMenuDesktop]::NativeRevealControl($destination, $method -eq 'native_explicit_child')
+            $result = [ArchiveMenuDesktop]::NativeRevealControl($siblingPath, $method -eq 'native_explicit_child')
         }
         $report.explorer_controls[$method] = @{ result = $result }
         $explorer = Wait-For 'the correct Explorer folder and archive list' {
@@ -750,13 +753,24 @@ try {
         $observed = @()
         for ($i = 0; $i -lt 25; $i++) {
             $observed = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
-            if ($observed -contains "$destinationStem|True" -or $observed -contains "$newName|True") { break }
+            if ($observed -contains "$siblingStem|True" -or $observed -contains "$newSibling|True") { break }
             Start-Sleep -Milliseconds 120
         }
-        $selected = $observed -contains "$destinationStem|True" -or $observed -contains "$newName|True"
+        $selected = $observed -contains "$siblingStem|True" -or $observed -contains "$newSibling|True"
         $report.explorer_controls[$method] = @{ selected = $selected; result = $result; items = $observed }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
             Capture-Window $explorer "11-file-explorer-$method"
+        }
+        if ($method -eq 'native_full_path_cold') {
+            [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
+            $null = Wait-For 'Explorer to close before comparing the application cold' {
+                [ArchiveMenuDesktop]::GetForegroundWindow() -ne $explorer
+            }
+            $explorer = [IntPtr]::Zero
+            $null = [ArchiveMenuDesktop]::SetForegroundWindow($workspace)
+            $null = Wait-For 'the native application owns focus again' {
+                [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
+            }
         }
     }
     if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
