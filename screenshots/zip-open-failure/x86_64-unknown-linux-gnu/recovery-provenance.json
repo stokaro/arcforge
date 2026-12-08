@@ -1,0 +1,34 @@
+{
+  "source_commit": "94f0a7b51c29084ba99c6d5e24564bff873a0547",
+  "target": "x86_64-unknown-linux-gnu",
+  "os": "Ubuntu 24.04, Linux 7.0.0-1020-azure",
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48156330890/artifacts/16217696297",
+  "scene": "65-scanned-archive-info",
+  "capture_api": "egui::Context::request_screenshot",
+  "native_window_chrome": false,
+  "original_frame": "client/65-scanned-archive-info.png",
+  "frame_file": "02-scanned-archive-info.png",
+  "sha256": "c818c5cdd9154b6faea75508b44338160210011e2a85b396f4a5f56c5bf7512f",
+  "pixel_dimensions": [
+    1280,
+    800
+  ],
+  "theme": "light",
+  "ui_zoom": 1.0,
+  "pixels_per_point": 1.0,
+  "fixture": {
+    "derived_from": "workspace-demo.zip",
+    "file": "Download.zip",
+    "sha256": "753e8c692f4cb3a1cd19726fd30ee32f978d1fe7a685121246a16a09a5f54b1a",
+    "truncated_at_central_directory": 3134
+  },
+  "format": "zip-recovered",
+  "provider": "zip-scan",
+  "entry_count": 14,
+  "workspace_status": "14 entries recovered from “Download.zip” · Read-only; extract what you need",
+  "unavailable_reasons": [
+    "ZIP (recovered entries) does not support saving. Saving a recovered listing would publish unconfirmed metadata."
+  ],
+  "binary_unchanged": true,
+  "desktop": "Openbox on Xvfb X11"
+}
