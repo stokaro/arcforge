@@ -7,7 +7,7 @@ mod unpack;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,6 +23,7 @@ use crate::{Options, Result};
 
 const EVIDENCE_CLASS: &str = "native-command-smoke";
 const SMOKE_STAGE: &str = "zip-staged-editing";
+const SMOKE_ZIP: &str = "arcforge-smoke.zip";
 const SMOKE_RENAMED_ZIP: &str = "arcforge-smoke-renamed.zip";
 const SMOKE_EXTRACT_DIRECTORY: &str = "arcforge-smoke-output";
 const SMOKE_EDITED_ZIP: &str = "arcforge-smoke-edited.zip";
@@ -51,8 +52,6 @@ const SMOKE_REFERENCE_SEVENZ_TEST: usize = 22;
 const SMOKE_REFERENCE_SEVENZ_EXTRACT: usize = 23;
 const SMOKE_ZIP64: &str = "arcforge-smoke-zip64.zip";
 const SMOKE_ZIP64_DESTINATION: &str = "arcforge-smoke-zip64-output";
-const SMOKE_ZIP64_FIXTURE_SHA256: &str =
-    "2572d19774b8aa6c823c9baf39651e14a9e2c65accd5455bd8dc3bc1ab747ab5";
 const SMOKE_ZIP64_PAYLOAD: &[u8] = b"Hello from ZIP64.\n";
 const SMOKE_ZIP64_LIST: usize = 24;
 const SMOKE_ZIP64_TEST: usize = 25;
@@ -157,7 +156,8 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
             macos_signing::native_verify(root, &directory.0)?;
         }
     }
-    let checks = smoke(&directory.0, target)?;
+    let zip_fixtures = reference_zip_catalog()?;
+    let checks = smoke(&directory.0, target, &zip_fixtures)?;
     check_helpers(&directory.0, target)?;
     let package = json!({
         "schema_version": 1,
@@ -185,6 +185,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         "archive_sha256": digest,
         "build": expected_build,
         "host_target": host,
+        "zip_fixtures": zip_fixtures,
         "checks": checks,
     });
     let temporary = evidence_path.with_extension("json.partial");
@@ -552,16 +553,16 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
         (&target.cli, vec!["commands", "--json"]),
         (&target.cli, vec!["doctor", "--json"]),
         (&target.gui, vec!["--version"]),
-        (&target.cli, vec!["list", "arcforge-smoke.zip", "--json"]),
+        (&target.cli, vec!["list", SMOKE_ZIP, "--json"]),
         (
             &target.cli,
-            vec!["preview", "arcforge-smoke.zip", "--entry", "1", "--json"],
+            vec!["preview", SMOKE_ZIP, "--entry", "1", "--json"],
         ),
         (
             &target.cli,
             vec![
                 "extract",
-                "arcforge-smoke.zip",
+                SMOKE_ZIP,
                 "--output",
                 SMOKE_EXTRACT_DIRECTORY,
                 "--json",
@@ -571,7 +572,7 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             &target.cli,
             vec![
                 "delete",
-                "arcforge-smoke.zip",
+                SMOKE_ZIP,
                 "--entry",
                 "0",
                 "--output",
@@ -587,7 +588,7 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             &target.cli,
             vec![
                 "rename",
-                "arcforge-smoke.zip",
+                SMOKE_ZIP,
                 "--entry",
                 "1",
                 "--name",
@@ -602,12 +603,12 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             &target.cli,
             vec!["preview", SMOKE_RENAMED_ZIP, "--entry", "1", "--json"],
         ),
-        (&target.cli, vec!["test", "arcforge-smoke.zip", "--json"]),
+        (&target.cli, vec!["test", SMOKE_ZIP, "--json"]),
         (
             &target.cli,
             vec![
                 "hash",
-                "arcforge-smoke.zip",
+                SMOKE_ZIP,
                 "--entry",
                 "0",
                 "--expect",
@@ -615,7 +616,7 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "--json",
             ],
         ),
-        (&target.cli, vec!["list", "arcforge-smoke.zip", "--csv"]),
+        (&target.cli, vec!["list", SMOKE_ZIP, "--csv"]),
         (
             &target.cli,
             vec![
@@ -729,21 +730,30 @@ fn decode_smoke_fixture(hex: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
+fn smoke(directory: &Path, target: &Target, zip_fixtures: &Value) -> Result<Vec<Value>> {
+    let commands = smoke_commands(target);
+    validate_reference_zip_operations(zip_fixtures, &commands)?;
     // Materialize the independently authored fixtures after inventory validation.
-    let fixture = decode_smoke_fixture(include_str!("../../../tests/fixtures/python-zipfile.hex"))?;
+    let fixture = reference_zip_fixture(
+        zip_fixtures,
+        "zip",
+        include_str!("../../../tests/fixtures/python-zipfile.hex"),
+    )?;
     let reference_sevenz =
         decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
-    let reference_zip64 =
-        zip64_smoke_fixture(include_str!("../../../tests/fixtures/python-zip64.hex"))?;
-    fs::write(directory.join("arcforge-smoke.zip"), &fixture)?;
+    let reference_zip64 = reference_zip_fixture(
+        zip_fixtures,
+        "zip64",
+        include_str!("../../../tests/fixtures/python-zip64.hex"),
+    )?;
+    fs::write(directory.join(SMOKE_ZIP), &fixture)?;
     fs::write(directory.join(SMOKE_REFERENCE_SEVENZ), &reference_sevenz)?;
     fs::write(directory.join(SMOKE_ZIP64), &reference_zip64)?;
     fs::write(directory.join(SMOKE_CREATE_INPUT), SMOKE_CREATE_TEXT)?;
     fs::write(directory.join(SMOKE_SEVENZ_INPUT), SMOKE_CREATE_TEXT)?;
     let mut checks = Vec::new();
     let mut created_sevenz = None;
-    for (index, (program, arguments)) in smoke_commands(target).iter().enumerate() {
+    for (index, (program, arguments)) in commands.iter().enumerate() {
         let empty_path = smoke_uses_empty_path(arguments);
         let mut command = Command::new(directory.join(program));
         if empty_path {
@@ -755,8 +765,18 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
             command.args(arguments),
         )?;
         validate_smoke_output(index, &stdout)?;
+        let source_variant = reference_zip_variant(arguments);
+        if let (Some(variant), Some("list")) = (source_variant, arguments.first().copied())
+            && arguments.contains(&"--json")
+        {
+            validate_reference_zip_listing(
+                zip_fixtures,
+                variant,
+                &serde_json::from_slice(&stdout)?,
+            )?;
+        }
         match index {
-            6 => validate_extracted_fixture(directory, &fixture)?,
+            6 => validate_extracted_fixture(directory, &fixture, zip_fixtures)?,
             8 | 11 | 14 => validate_smoke_source(directory, &fixture)?,
             16 => {
                 validate_smoke_source(directory, &fixture)?;
@@ -787,7 +807,9 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
             SMOKE_REFERENCE_SEVENZ_EXTRACT => {
                 validate_reference_sevenz_extraction(directory, &reference_sevenz)?;
             }
-            SMOKE_ZIP64_EXTRACT => validate_zip64_extraction(directory, &reference_zip64)?,
+            SMOKE_ZIP64_EXTRACT => {
+                validate_zip64_extraction(directory, &reference_zip64, zip_fixtures)?
+            }
             _ => {}
         }
         checks.push(json!({
@@ -795,6 +817,8 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
             "arguments": arguments,
             "exit_code": 0,
             "empty_path": empty_path,
+            "reference_zip_variant": source_variant,
+            "reference_zip_verification": reference_zip_verification(arguments),
             "stdout_sha256": format!("{:x}", Sha256::digest(&stdout)),
         }));
     }
@@ -970,7 +994,7 @@ fn validate_reference_sevenz_output(index: usize, value: &Value) -> Result<()> {
     }
 }
 
-fn validate_extracted_fixture(directory: &Path, original: &[u8]) -> Result<()> {
+fn validate_extracted_fixture(directory: &Path, original: &[u8], catalog: &Value) -> Result<()> {
     let destination = directory.join(SMOKE_EXTRACT_DIRECTORY);
     if !fs::symlink_metadata(&destination)?.file_type().is_dir()
         || relative_files(&destination, &destination)?
@@ -978,11 +1002,18 @@ fn validate_extracted_fixture(directory: &Path, original: &[u8]) -> Result<()> {
     {
         return Err("unpacked CLI produced an unexpected extraction inventory".into());
     }
-    for (name, expected) in [
+    for (id, (name, expected)) in [
         ("hello.txt", b"Hello from ArcForge.\n".as_slice()),
         ("folder/Привет.txt", "Привет из ZIP.\n".as_bytes()),
-    ] {
-        if read_small(&destination.join(name), expected.len() as u64)? != expected {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bytes = read_small(&destination.join(name), expected.len() as u64)?;
+        if bytes != expected
+            || catalog["variants"]["zip"]["entries"][id]["sha256"]
+                != format!("{:x}", Sha256::digest(&bytes))
+        {
             return Err(format!("unpacked CLI extracted incorrect bytes for {name}").into());
         }
     }
@@ -990,22 +1021,106 @@ fn validate_extracted_fixture(directory: &Path, original: &[u8]) -> Result<()> {
 }
 
 fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
-    if read_small(&directory.join("arcforge-smoke.zip"), original.len() as u64)? == original {
+    if read_small(&directory.join(SMOKE_ZIP), original.len() as u64)? == original {
         Ok(())
     } else {
         Err("unpacked CLI changed the source ZIP fixture".into())
     }
 }
 
-fn zip64_smoke_fixture(hex: &str) -> Result<Vec<u8>> {
+fn reference_zip_catalog() -> Result<Value> {
+    Ok(serde_json::from_str(include_str!(
+        "../../../release/zip-fixtures.json"
+    ))?)
+}
+
+fn reference_zip_variant(arguments: &[&str]) -> Option<&'static str> {
+    [(SMOKE_ZIP, "zip"), (SMOKE_ZIP64, "zip64")]
+        .into_iter()
+        .find_map(|(archive, variant)| arguments.contains(&archive).then_some(variant))
+}
+
+fn reference_zip_verification(arguments: &[&str]) -> Option<&'static str> {
+    reference_zip_variant(arguments)?;
+    match arguments.first().copied()? {
+        "list" => Some("structure"),
+        "extract" | "preview" | "test" => Some("verified-payload"),
+        "hash" => Some("verified-payload-and-sha256"),
+        "delete" | "rename" => Some("verified-rewrite"),
+        _ => None,
+    }
+}
+
+fn validate_reference_zip_operations(
+    catalog: &Value,
+    commands: &[(&str, Vec<&str>)],
+) -> Result<()> {
+    for (archive, variant, embedded_source) in [
+        (SMOKE_ZIP, "zip", "tests/fixtures/python-zipfile.hex"),
+        (SMOKE_ZIP64, "zip64", "tests/fixtures/python-zip64.hex"),
+    ] {
+        let record = &catalog["variants"][variant];
+        let actual = commands
+            .iter()
+            .filter(|(_, arguments)| reference_zip_variant(arguments) == Some(variant))
+            .map(|(_, arguments)| {
+                let level = reference_zip_verification(arguments)
+                    .ok_or("a reference ZIP command has no verification level")?;
+                Ok((arguments[0], level))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        if record["archive"] != archive
+            || record["fixture"] != embedded_source
+            || record["operations"] != json!(actual)
+        {
+            return Err(format!(
+                "the {variant} fixture operations differ from the native smoke commands"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn reference_zip_fixture(catalog: &Value, variant: &str, hex: &str) -> Result<Vec<u8>> {
     let fixture = decode_smoke_fixture(hex)?;
-    if format!("{:x}", Sha256::digest(&fixture)) != SMOKE_ZIP64_FIXTURE_SHA256 {
-        return Err("the independent ZIP64 fixture does not match its registered SHA-256".into());
+    if catalog["variants"][variant]["archive_sha256"] != format!("{:x}", Sha256::digest(&fixture)) {
+        return Err(format!(
+            "the independent {variant} fixture does not match its registered SHA-256"
+        )
+        .into());
     }
     Ok(fixture)
 }
 
-fn validate_zip64_extraction(directory: &Path, original: &[u8]) -> Result<()> {
+fn validate_reference_zip_listing(catalog: &Value, variant: &str, value: &Value) -> Result<()> {
+    let data = &value["data"];
+    let rows = data["entries"]
+        .as_array()
+        .ok_or("the native ZIP listing has no entries")?;
+    let expected = catalog["variants"][variant]["entries"]
+        .as_array()
+        .ok_or("the reference ZIP fixture has no registered entries")?;
+    if data["capabilities"]["id"] != variant
+        || data["capabilities"]["provider"] != catalog["provider"]
+        || rows.len() != expected.len()
+        || !rows.iter().zip(expected).all(|(entry, expected)| {
+            entry["id"] == expected["id"]
+                && entry["name"]["display"] == expected["path"]
+                && entry["size"] == expected["size"]
+                && entry["compressed_size"] == expected["packed_size"]
+                && entry["compression_method"] == expected["compression_method"]
+                && entry["crc32"] == expected["crc32"]
+        })
+    {
+        return Err(
+            format!("the native {variant} listing differs from the reference fixture").into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_zip64_extraction(directory: &Path, original: &[u8], catalog: &Value) -> Result<()> {
     let destination = directory.join(SMOKE_ZIP64_DESTINATION);
     if !fs::symlink_metadata(&destination)?.is_dir()
         || fs::read_dir(&destination)?
@@ -1013,12 +1128,18 @@ fn validate_zip64_extraction(directory: &Path, original: &[u8]) -> Result<()> {
             .collect::<std::io::Result<Vec<_>>>()?
             .len()
             != 1
-        || read_small(
-            &destination.join("hello.txt"),
-            SMOKE_ZIP64_PAYLOAD.len() as u64,
-        )? != SMOKE_ZIP64_PAYLOAD
     {
-        return Err("unpacked CLI extracted unexpected ZIP64 paths or bytes".into());
+        return Err("unpacked CLI extracted unexpected ZIP64 paths".into());
+    }
+    let bytes = read_small(
+        &destination.join("hello.txt"),
+        SMOKE_ZIP64_PAYLOAD.len() as u64,
+    )?;
+    if bytes != SMOKE_ZIP64_PAYLOAD
+        || catalog["variants"]["zip64"]["entries"][0]["sha256"]
+            != format!("{:x}", Sha256::digest(&bytes))
+    {
+        return Err("unpacked CLI extracted unexpected ZIP64 bytes".into());
     }
     if read_small(&directory.join(SMOKE_ZIP64), original.len() as u64)? != original {
         return Err("unpacked CLI changed the independent ZIP64 fixture".into());
@@ -1451,6 +1572,7 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
         || evidence["archive_sha256"] != digest
         || &evidence["build"] != build
         || evidence["host_target"] != target.target
+        || evidence["zip_fixtures"] != reference_zip_catalog()?
     {
         return Err(format!("stale/mismatched native evidence for {}", target.target).into());
     }
@@ -1467,6 +1589,9 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
             || check["arguments"] != json!(arguments)
             || check["exit_code"] != 0
             || check["empty_path"] != smoke_uses_empty_path(&arguments)
+            || check.get("reference_zip_variant") != Some(&json!(reference_zip_variant(&arguments)))
+            || check.get("reference_zip_verification")
+                != Some(&json!(reference_zip_verification(&arguments)))
             || hash.len() != 64
             || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         {

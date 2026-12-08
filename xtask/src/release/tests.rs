@@ -187,9 +187,12 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
         "archive_sha256": digest,
         "build": build,
         "host_target": target.target,
+        "zip_fixtures": reference_zip_catalog().unwrap(),
         "checks": smoke_commands(target).iter().map(|(program, arguments)| json!({
             "program": program, "arguments": arguments, "exit_code": 0,
             "empty_path": smoke_uses_empty_path(arguments),
+            "reference_zip_variant": reference_zip_variant(arguments),
+            "reference_zip_verification": reference_zip_verification(arguments),
             "stdout_sha256": "0".repeat(64)
         })).collect::<Vec<_>>()
     })
@@ -683,22 +686,23 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
 #[test]
 fn extraction_smoke_checks_actual_delivered_bytes_and_source_preservation() -> Result<()> {
     let directory = Directory::new()?;
+    let catalog = reference_zip_catalog()?;
     let original = b"independent source bytes";
     fs::write(directory.0.join("arcforge-smoke.zip"), original)?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     let destination = directory.0.join(SMOKE_EXTRACT_DIRECTORY);
     fs::create_dir_all(destination.join("folder"))?;
     fs::write(destination.join("hello.txt"), b"Hello from ArcForge.\n")?;
     fs::write(destination.join("folder/Привет.txt"), "Привет из ZIP.\n")?;
-    validate_extracted_fixture(&directory.0, original)?;
+    validate_extracted_fixture(&directory.0, original, &catalog)?;
     fs::write(destination.join("hello.txt"), b"corrupt")?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     fs::write(destination.join("hello.txt"), b"Hello from ArcForge.\n")?;
     fs::write(destination.join("unexpected.txt"), b"unexpected")?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     fs::remove_file(destination.join("unexpected.txt"))?;
     fs::write(directory.0.join("arcforge-smoke.zip"), b"changed")?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     Ok(())
 }
 
@@ -969,10 +973,14 @@ fn sevenz_writer_evidence_checks_the_independent_reader_and_exact_payload() -> R
 
 #[test]
 fn packaged_zip64_rejects_an_unregistered_fixture_and_a_classic_zip_result() -> Result<()> {
+    let catalog = reference_zip_catalog()?;
     let fixture = include_str!("../../../tests/fixtures/python-zip64.hex");
-    assert_eq!(zip64_smoke_fixture(fixture)?.len(), 250);
+    assert_eq!(
+        reference_zip_fixture(&catalog, "zip64", fixture)?.len(),
+        250
+    );
     let different_fixture = include_str!("../../../tests/fixtures/python-zipfile.hex");
-    assert!(zip64_smoke_fixture(different_fixture).is_err());
+    assert!(reference_zip_fixture(&catalog, "zip64", different_fixture).is_err());
     let mut listing = json!({
         "kind": "list",
         "data": {
@@ -990,13 +998,54 @@ fn packaged_zip64_rejects_an_unregistered_fixture_and_a_classic_zip_result() -> 
 #[test]
 fn packaged_zip64_rejects_an_extra_empty_directory() -> Result<()> {
     let working = Directory::new()?;
-    let fixture = zip64_smoke_fixture(include_str!("../../../tests/fixtures/python-zip64.hex"))?;
+    let catalog = reference_zip_catalog()?;
+    let fixture = reference_zip_fixture(
+        &catalog,
+        "zip64",
+        include_str!("../../../tests/fixtures/python-zip64.hex"),
+    )?;
     fs::write(working.0.join(SMOKE_ZIP64), &fixture)?;
     let destination = working.0.join(SMOKE_ZIP64_DESTINATION);
     fs::create_dir(&destination)?;
     fs::write(destination.join("hello.txt"), SMOKE_ZIP64_PAYLOAD)?;
-    validate_zip64_extraction(&working.0, &fixture)?;
+    validate_zip64_extraction(&working.0, &fixture, &catalog)?;
     fs::create_dir(destination.join("unexpected"))?;
-    assert!(validate_zip64_extraction(&working.0, &fixture).is_err());
+    assert!(validate_zip64_extraction(&working.0, &fixture, &catalog).is_err());
+    Ok(())
+}
+
+#[test]
+fn native_release_evidence_requires_the_registered_zip_variants_and_operations() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let target = &manifest.targets[0];
+    let build = build_info(&manifest, target, Some(COMMIT), false);
+    let digest = "a".repeat(64);
+    let evidence = evidence_fixture(target, &build, &digest);
+    let catalog = reference_zip_catalog()?;
+    let commands = smoke_commands(target);
+    validate_reference_zip_operations(&catalog, &commands)?;
+    let mut missing_operation = catalog.clone();
+    missing_operation["variants"]["zip64"]["operations"]
+        .as_object_mut()
+        .unwrap()
+        .remove("extract");
+    assert!(validate_reference_zip_operations(&missing_operation, &commands).is_err());
+    let mut inflated_claim = catalog.clone();
+    inflated_claim["variants"]["zip64"]["operations"]["list"] = json!("verified-payload");
+    assert!(validate_reference_zip_operations(&inflated_claim, &commands).is_err());
+    let mut false_provenance = catalog;
+    false_provenance["variants"]["zip64"]["fixture"] = json!("tests/fixtures/python-zipfile.hex");
+    assert!(validate_reference_zip_operations(&false_provenance, &commands).is_err());
+    validate_evidence(&evidence, target, &build, &digest)?;
+    let mut wrong_fixture = evidence.clone();
+    wrong_fixture["zip_fixtures"]["variants"]["zip64"]["archive_sha256"] = json!("0".repeat(64));
+    assert!(validate_evidence(&wrong_fixture, target, &build, &digest).is_err());
+    let mut mislabeled_check = evidence.clone();
+    mislabeled_check["checks"][SMOKE_ZIP64_LIST]["reference_zip_variant"] = json!("zip");
+    assert!(validate_evidence(&mislabeled_check, target, &build, &digest).is_err());
+    let mut inflated_check = evidence;
+    inflated_check["checks"][SMOKE_ZIP64_LIST]["reference_zip_verification"] =
+        json!("verified-payload");
+    assert!(validate_evidence(&inflated_check, target, &build, &digest).is_err());
     Ok(())
 }
