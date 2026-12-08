@@ -1,0 +1,43 @@
+{
+  "status": "passed",
+  "source": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "architecture": "Arm64",
+  "desktop": "Default",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "reveal_case": "stable",
+  "steps": {
+    "native_row_refresh_observed_new_archive": true,
+    "explorer_selected_the_exact_revealed_path": true
+  },
+  "explorer_controls": {
+    "app": {
+      "result": null,
+      "selected": true,
+      "items": [
+        "Refreshed|True",
+        "Rename Source|False"
+      ]
+    },
+    "native_full_path": {
+      "result": 0,
+      "selected": true,
+      "items": [
+        "Refreshed|True",
+        "Rename Source|False"
+      ]
+    },
+    "native_explicit_child": {
+      "result": 0,
+      "selected": true,
+      "items": [
+        "Refreshed|True",
+        "Rename Source|False"
+      ]
+    }
+  }
+}

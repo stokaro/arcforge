@@ -128,3 +128,24 @@ The detached Preview then copied the replacement archive's exact file text.
 Both ZIP files stayed byte-identical. The replay records describe the checked
 positions and original frames. [Light](macos-retina/light/replay.json) ·
 [Dark](macos-retina/dark/replay.json)
+
+### Retina replay after the AppKit appearance fix
+
+The same Quartz and Accessibility sequence passed in Light and Dark on
+hosted macOS 26.7.2 ARM64 (25G332). The 900 × 660 pt archive window ran
+at a measured backing scale of 2. The original frames include AppKit chrome.
+Both jobs used the clean `67cb3452` package, which has the same application,
+workspace dependencies, and packaging sources as the AppKit fix in #632.
+[Package build](https://github.com/stokaro/arcforge/actions/runs/48032399631) ·
+[Replay workflow](https://github.com/stokaro/arcforge/blob/4abaeb9f4b4db528a73816f329381cade18c5f06/.github/workflows/macos-document-switch-474.yml) ·
+[Native jobs](https://github.com/stokaro/arcforge/actions/runs/48036532577)
+
+| State | Light | Dark |
+| --- | --- | --- |
+| Escape retains row 94 at the same offset and `entry-119.txt` selected | [Window](macos-retina-appkit-appearance/light/03-cancel-keeps-position.png) | [Window](macos-retina-appkit-appearance/dark/03-cancel-keeps-position.png) |
+| Opening `Second.zip` restores row zero and clears selection | [Window](macos-retina-appkit-appearance/light/05-replacement-starts-at-first-entry.png) | [Window](macos-retina-appkit-appearance/dark/05-replacement-starts-at-first-entry.png) |
+| Preview displays and copies the new entry's exact payload | [Window](macos-retina-appkit-appearance/light/06-replacement-preview.png) | [Window](macos-retina-appkit-appearance/dark/06-replacement-preview.png) |
+| Native input results | [Replay](macos-retina-appkit-appearance/light/replay.json) | [Replay](macos-retina-appkit-appearance/dark/replay.json) |
+
+Escape from each Preview returned keyboard focus to the same archive window.
+Both ZIP fixtures remained byte-identical.

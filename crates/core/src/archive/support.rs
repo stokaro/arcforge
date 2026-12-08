@@ -19,7 +19,7 @@ use super::{ArchiveCapability, FormatCapabilities, ProviderDescriptor};
 
 mod records;
 
-pub use records::{MATRIX_ROWS, MATRIX_SOURCE, PROVIDERS, RECORDS};
+pub use records::{MATRIX_ROWS, MATRIX_SOURCE, PREVIEW_HOSTS, PROVIDERS, RECORDS};
 
 /// Schema identifier of the serialized inventory.
 pub const SUPPORT_SCHEMA: &str = "arcforge.format-support";
@@ -390,6 +390,56 @@ impl FormatRecord {
     }
 }
 
+/// What a native preview host hands the preview of an archive (#94).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewHostSource {
+    /// A file path, as Quick Look's file URL.
+    Path,
+    /// A stream the host lends, as Explorer's `IStream`: ZIP is read in
+    /// place, other formats through a bounded private copy.
+    Stream,
+}
+
+impl PreviewHostSource {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Path => "path",
+            Self::Stream => "stream",
+        }
+    }
+}
+
+/// A native preview host adapter (#13): an extension of the operating
+/// system's file browser that shows an archive's hierarchy in its preview
+/// surface. It lists; payload previews and navigating into an archive as a
+/// folder are separate capabilities.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct PreviewHostRecord {
+    /// Stable identity.
+    pub id: &'static str,
+    pub label: &'static str,
+    /// The operating system's name for the host, such as Quick Look.
+    pub host: &'static str,
+    /// The release targets the adapter is built for.
+    pub targets: &'static [&'static str],
+    pub source: PreviewHostSource,
+    /// Planned until the adapter ships; verified needs native evidence on
+    /// every target.
+    pub status: SupportStatus,
+    /// The format records whose listing the host declares and was verified
+    /// in it. Empty while planned.
+    #[serde(skip_serializing_if = "<[&str]>::is_empty")]
+    pub formats: &'static [&'static str],
+    /// Required for a verified host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<&'static Evidence>,
+    #[serde(skip_serializing_if = "<[u32]>::is_empty")]
+    pub pending: &'static [u32],
+    /// What this record does not imply.
+    pub boundary: &'static str,
+}
+
 /// The record of a format identity.
 pub fn format_record(id: &str) -> Option<&'static FormatRecord> {
     RECORDS.iter().find(|record| record.id == id)
@@ -504,6 +554,8 @@ pub struct SupportReport {
     pub statuses: Vec<StatusMeaning>,
     pub providers: Vec<ProviderReport>,
     pub formats: Vec<FormatReport>,
+    /// Native preview host adapters (#13), by status.
+    pub preview_hosts: &'static [PreviewHostRecord],
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -589,7 +641,64 @@ pub fn support_report() -> SupportReport {
             .collect(),
         providers,
         formats,
+        preview_hosts: PREVIEW_HOSTS,
     }
+}
+
+/// Check the native preview host records against the format records: an
+/// offered host names verified listing formats and, when verified, its
+/// evidence; a planned one names its issues and no formats.
+pub fn validate_preview_hosts(
+    hosts: &[PreviewHostRecord],
+    records: &[FormatRecord],
+) -> Vec<SupportViolation> {
+    let mut problems = Vec::new();
+    let mut fail = |record: &str, problem: String| {
+        problems.push(SupportViolation {
+            record: record.to_owned(),
+            problem,
+        });
+    };
+    let mut ids = BTreeSet::new();
+    for host in hosts {
+        if !ids.insert(host.id) {
+            fail(host.id, "duplicate preview host record".into());
+        }
+        if host.targets.is_empty() {
+            fail(host.id, "a preview host lists no targets".into());
+        }
+        if host.status.offered() {
+            if host.formats.is_empty() {
+                fail(host.id, "an offered preview host lists no formats".into());
+            }
+            for format in host.formats {
+                let listed = records
+                    .iter()
+                    .find(|record| record.id == *format)
+                    .is_some_and(|record| record.status(SupportOperation::List).offered());
+                if !listed {
+                    fail(
+                        host.id,
+                        format!("{format} is not a format whose listing ArcForge offers"),
+                    );
+                }
+            }
+        } else {
+            if !host.formats.is_empty() {
+                fail(
+                    host.id,
+                    "a preview host that is not offered lists formats".into(),
+                );
+            }
+            if host.pending.is_empty() && host.status == SupportStatus::Planned {
+                fail(host.id, "a planned preview host names no issue".into());
+            }
+        }
+        if host.status == SupportStatus::Verified && host.evidence.is_none() {
+            fail(host.id, "a verified preview host has no evidence".into());
+        }
+    }
+    problems
 }
 
 /// What a capability is called in a sentence shown to people.
@@ -1247,6 +1356,28 @@ pub fn render_markdown() -> String {
         RECORDS.len(),
         MATRIX_ROWS.len()
     );
+    let _ = writeln!(
+        out,
+        "\n## Native preview hosts\n\nExtensions of the system file browser that show an archive's hierarchy in its preview surface (#13). The [native preview hosts decision](decisions/native-preview-hosts.md) records their sources, budgets and isolation. A host lists only the formats named here once it ships; payload previews and navigating into an archive as a folder (#644) are separate capabilities.\n\n| Host | Status | Source | Targets | Formats | Issues | Boundary |\n| --- | --- | --- | --- | --- | --- | --- |"
+    );
+    for host in PREVIEW_HOSTS {
+        let _ = writeln!(
+            out,
+            "| {} (`{}`) | {} | {} | {} | {} | {} | {} |",
+            host.label,
+            host.id,
+            host.status.name(),
+            host.source.name(),
+            host.targets.join(", "),
+            if host.formats.is_empty() {
+                "none yet".to_owned()
+            } else {
+                host.formats.join(", ")
+            },
+            issues(host.pending),
+            host.boundary
+        );
+    }
     out
 }
 

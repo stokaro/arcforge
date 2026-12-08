@@ -1,0 +1,85 @@
+{
+  "source_commit": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "desktop": "GNOME",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "status": "passed",
+  "steps": {
+    "file_menu": {
+      "command": "Open archive",
+      "input": "Alt+F and Escape to inspect the menu, Ctrl+O to open"
+    },
+    "open_picker": {
+      "provider": "xdg-desktop-portal-gtk",
+      "caption": "Open archive",
+      "role": "file chooser"
+    },
+    "chooser_confirmations": [
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Save",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      }
+    ],
+    "open_picker_button": "Select",
+    "preview_clipboard_bytes": 36,
+    "preview_focus_and_selection_restored": true,
+    "save_picker": {
+      "provider": "xdg-desktop-portal-gtk",
+      "caption": "Save ZIP As",
+      "role": "file chooser"
+    },
+    "cancel_preserved_edit_and_source": true,
+    "save_picker_button": "Save",
+    "saved_verified_entry_bytes": 36,
+    "query": "notes",
+    "filtered_rows": [
+      "Notes.txt"
+    ],
+    "restored_rows": [
+      "Guide.txt",
+      "Notes.txt"
+    ],
+    "source_unchanged": true,
+    "split_zip_opened_from_first_volume": true,
+    "incomplete_zip_alert_provider": "arcforge-alert-gtk",
+    "incomplete_zip_dismissal_restored_workspace_focus": true,
+    "split_zip_and_incomplete_sources_unchanged": true
+  },
+  "frames": [
+    "01-file-menu",
+    "10-split-zip-read-only",
+    "11-incomplete-zip-alert"
+  ],
+  "last_stage": "11-incomplete-zip-alert",
+  "last_text": "-_- dec8 15:45 arcforge = a x = home rive: \u201cdownload.zip\u201d is incomplete. the endo a 5 chive ni nich usual 1g, nean: s download or cop did not fini load 0 cop again, 0 scan the ent te a 5 e there. cancel show in folder evie an ee appe: rere. search download.zip' is incomplete"
+}

@@ -1,0 +1,310 @@
+{
+  "source": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "run": 48057816292,
+  "attempt": 1,
+  "captures": {
+    "macos-arm64": {
+      "target": "aarch64-apple-darwin",
+      "os": "macOS 26.7.2 (25G332)",
+      "artifact_id": 16167786093,
+      "theme": "light",
+      "pixels_per_point": 1,
+      "scenes": {
+        "empty-after-close": {
+          "scene": "03-empty-window",
+          "capture_kind": "native-window",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "03-empty-window-native-window.png",
+          "sha256": "618d057b0adbbe9530a3dc5c5a158728b28f349a455de388c233944f0fa7188b"
+        },
+        "loaded-preview": {
+          "scene": "01-text-preview",
+          "capture_kind": "native-window",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "01-text-preview-native-window.png",
+          "sha256": "1aed7c9eba3a3d35672473f2a0a3d7502c5fec47c730fb217c6b3c296d5b399e"
+        },
+        "staged-rename": {
+          "scene": "13-staged-rename",
+          "capture_kind": "native-window",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "13-staged-rename-native-window.png",
+          "sha256": "78171d391a8aa83c33a81a5ac80a134a92a1a3d6de74f7fbeea12573242ae65e"
+        },
+        "read-only-zip": {
+          "scene": "95-split-zip-info",
+          "capture_kind": "native-window",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "95-split-zip-info-native-window.png",
+          "sha256": "2f1047ffcabb00ddacc8f0b3cbfd1e96170fc6570d26c410772b4a105e2a6d0b"
+        },
+        "incomplete-zip-alert": {
+          "scene": "45-open-failure-alert",
+          "capture_kind": "native-window",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "45-open-failure-alert-native-window.png",
+          "sha256": "d7893b4cf047fd7b57055390a668ac168be151042c1671ed24c8fe30d6da8d36"
+        },
+        "add-canceled": {
+          "scene": "49-add-cancelled",
+          "capture_kind": "native-window",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "49-add-cancelled-native-window.png",
+          "sha256": "994ee9dab6d8807d7d0e3bc2ad7c3078d9a6e69f1e4cae4018b911ee203ae4bc"
+        },
+        "saved-copy": {
+          "scene": "09-saved-copy",
+          "capture_kind": "native-window",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "09-saved-copy-native-window.png",
+          "sha256": "60e2e64d5cb0420c24a1660d044143ee1da3bf8578033129b3780a771a0b6444"
+        }
+      }
+    },
+    "windows-arm64": {
+      "target": "aarch64-pc-windows-msvc",
+      "os": "Windows 11 (26200.9974)",
+      "artifact_id": 16168379111,
+      "theme": "light",
+      "pixels_per_point": 1,
+      "scenes": {
+        "empty-after-close": {
+          "scene": "03-empty-window",
+          "capture_kind": "native-window",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "pixels": [
+            962,
+            641
+          ],
+          "original_path": "03-empty-window-native-window.png",
+          "sha256": "a7670346991c2529bda52549d45782d97269d21301dcb9beb4a17dad17cbb90c"
+        },
+        "loaded-preview": {
+          "scene": "01-text-preview",
+          "capture_kind": "native-window",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "pixels": [
+            962,
+            641
+          ],
+          "original_path": "01-text-preview-native-window.png",
+          "sha256": "584a0dc1945ad3686a7e79d6d5f2dbc96bdb2261936bda140d1a17aa6863d6f6"
+        },
+        "staged-rename": {
+          "scene": "13-staged-rename",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            960,
+            640
+          ],
+          "original_path": "client/13-staged-rename.png",
+          "sha256": "798e92b72ed4bd324ed0d958ba4679ab2e2fa8abe36146aadd10cb80fcd60322"
+        },
+        "read-only-zip": {
+          "scene": "95-split-zip-info",
+          "capture_kind": "native-window",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "pixels": [
+            962,
+            641
+          ],
+          "original_path": "95-split-zip-info-native-window.png",
+          "sha256": "a82bec27074e49d7d1d00d560508e87e647fdb2dae974ede3db0838f92b16157"
+        },
+        "incomplete-zip-alert": {
+          "scene": "45-open-failure-alert",
+          "capture_kind": "native-window",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "pixels": [
+            479,
+            189
+          ],
+          "original_path": "45-open-failure-alert-native-window.png",
+          "sha256": "32fe45c770212bb9159d4f41bf939288b319b6492a9d8ec983961f7ff7ff4b13"
+        },
+        "add-canceled": {
+          "scene": "49-add-cancelled",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            960,
+            640
+          ],
+          "original_path": "client/49-add-cancelled.png",
+          "sha256": "2ea7cfd3b918b209e7a806d620c3b90870341fe3d402fd2d9d8b4deec6c3134a"
+        },
+        "saved-copy": {
+          "scene": "09-saved-copy",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            960,
+            640
+          ],
+          "original_path": "client/09-saved-copy.png",
+          "sha256": "77ae06e44f4a0c03fcb35cb7ade1ef1b5548a336cb6f64fb1230d869f6df1be8"
+        }
+      }
+    },
+    "linux-x11": {
+      "target": "x86_64-unknown-linux-gnu",
+      "os": "Ubuntu 24.04, Openbox X11",
+      "artifact_id": 16167873177,
+      "theme": "light",
+      "pixels_per_point": 1,
+      "scenes": {
+        "empty-after-close": {
+          "scene": "03-empty-window",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "client/03-empty-window.png",
+          "sha256": "49998dbaf8bae5b36615e37be7b9a55994c32c91208e65f65d76d3df6b0fabe7"
+        },
+        "loaded-preview": {
+          "scene": "01-text-preview",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "client/01-text-preview.png",
+          "sha256": "0394bf7ccd040c98dddf5a5aa59060063be62d4aa618ae70f7240f07366aefbe"
+        },
+        "staged-rename": {
+          "scene": "13-staged-rename",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "client/13-staged-rename.png",
+          "sha256": "6c3c4fc5278070da60f8ec8ac9cdbf6616bd7073a848760775ba5533b36b261d"
+        },
+        "read-only-zip": {
+          "scene": "95-split-zip-info",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "client/95-split-zip-info.png",
+          "sha256": "7e996b49c3015f2fec9f628373144dbfc59ebda0b3c2d97411068b1a4b3a81c1"
+        },
+        "incomplete-zip-alert": {
+          "scene": "45-open-failure-alert",
+          "capture_kind": "native-window",
+          "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
+          "pixels": [
+            456,
+            214
+          ],
+          "original_path": "45-open-failure-alert-native-window.png",
+          "sha256": "3daa7c1e8f9db04b3819d694568623cd78ac79d36f2781538754a7cb16605665"
+        },
+        "add-canceled": {
+          "scene": "49-add-cancelled",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "client/49-add-cancelled.png",
+          "sha256": "f8b44b1ae2017d1edf683c980215bcd19a9631e9cb0d035f5109dffb6f50355b"
+        },
+        "saved-copy": {
+          "scene": "09-saved-copy",
+          "capture_kind": "client-area",
+          "capture_api": "egui::Context::request_screenshot",
+          "pixels": [
+            1280,
+            800
+          ],
+          "original_path": "client/09-saved-copy.png",
+          "sha256": "7a366282992b4203b39e7b66281a24c77b87b73cd4fab12b9ebbe8b3ab06b067"
+        }
+      }
+    }
+  },
+  "macos_filter": {
+    "run": 48087141409,
+    "driver": "262f536d6de2e21a36bdaf9ffefce989aadd28ca",
+    "capture_kind": "native-window",
+    "appearances": {
+      "light": {
+        "artifact_id": 16178553948,
+        "rendered_pngs": {
+          "01-filtered-archive.png": {
+            "sha256": "c505c794d77fd65d300ab2dca4583e213c11fd34da13898272c531aeae42078d",
+            "pixels": [
+              1280,
+              800
+            ]
+          },
+          "02-filter-cleared.png": {
+            "sha256": "4f0e086f8df869261aae97218da34d759e982066a7d3eb8066bb9730153ccc95",
+            "pixels": [
+              1280,
+              800
+            ]
+          }
+        }
+      },
+      "dark": {
+        "artifact_id": 16178667909,
+        "rendered_pngs": {
+          "01-filtered-archive.png": {
+            "sha256": "972706e2bd2adf40a22bf50650617893bfbecb7089c36f13cac37f5ac8cd3609",
+            "pixels": [
+              1280,
+              800
+            ]
+          },
+          "02-filter-cleared.png": {
+            "sha256": "79de8ca65af248b385b97aa474daf2405b72b24bb794fcd5b79e0c32f0702d1b",
+            "pixels": [
+              1280,
+              800
+            ]
+          }
+        }
+      }
+    }
+  }
+}
