@@ -21,6 +21,13 @@ password the archive needs to `PasswordRequired`; a preview never asks for one.
 It maps a volume, or another file the archive needs beside it, that is missing
 or may not be read to `VolumesUnavailable`: a sandboxed host such as Quick Look
 may read only the previewed file, and the application can ask for the others.
+When a path fails as unsupported or unreadable, `load_preview` reads its start
+and end as the application's open alert does (`diagnose_open`): a ZIP whose end
+is missing or whose directory is damaged is `Corrupt`, not `Unsupported`. A lent
+stream is gone with its failed open and keeps the provider's class. A panic in a
+provider or a host reader ends the request as `Unavailable(Unreadable)` with a
+generic diagnostic, never the panic's message, so a host does not wait on a
+worker that is gone.
 
 ## Identity and hierarchy
 
