@@ -142,6 +142,16 @@ use the same [native observer](https://github.com/stokaro/arcforge/blob/2f4a141b
 and a fresh two-file ZIP fixture per job. The changed selection path is
 specific to Windows. GNOME and Plasma evidence follows below.
 
+On the hosted Windows ARM64 Default desktop, a foreground
+`Windows.UI.Core.CoreWindow` covered the workspace before either test could
+invoke Reveal. On an isolated ARM64 desktop the same fix opened Explorer at
+the correct location for both the untouched and restored ZIPs, with both
+rows unselected. Both direct shell controls returned `E_ABORT` there.
+This leaves selection on ARM64 unverified on an ordinary Explorer desktop
+and failed in the isolated setup.
+[Default-desktop results](https://github.com/stokaro/arcforge/actions/runs/47958727280)
+· [Isolated-desktop results](https://github.com/stokaro/arcforge/actions/runs/47959636457)
+
 ## GNOME and Plasma Trash and Reveal
 
 Both Wayland desktops used the same clean package and nested synthetic Files
