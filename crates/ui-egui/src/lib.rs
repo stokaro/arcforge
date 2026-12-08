@@ -12266,25 +12266,23 @@ impl InspectorCardLayout {
             let inline_extra_heights = rows
                 .iter()
                 .map(|(name, value)| {
-                    let breaks = value.matches('\n').count();
-                    if breaks > 0 {
-                        return breaks as f32 * line_height;
+                    // Keep exact sizes and explicit lists readable. Other
+                    // metadata such as paths can still elide on one line.
+                    let exact_size =
+                        matches!(name.as_ref(), "Size" | "Compressed" | "Size of all volumes");
+                    if !exact_size && !value.contains('\n') {
+                        return 0.0;
                     }
-                    // Keep the exact sizes readable in the inline layout.
-                    // Metadata such as paths can still elide on one line.
-                    if matches!(name.as_ref(), "Size" | "Compressed") {
-                        let value_width = content_width - text_width(name.as_ref(), &body) - gap;
-                        let wrapped = ui.painter().layout(
-                            value.clone(),
-                            body.clone(),
-                            egui::Color32::WHITE,
-                            value_width,
-                        );
-                        if wrapped.rows.len() > 1 {
-                            (wrapped.size().y - line_height).max(0.0)
-                        } else {
-                            0.0
-                        }
+                    let value_width =
+                        (content_width - text_width(name.as_ref(), &body) - gap).max(1.0);
+                    let wrapped = ui.painter().layout(
+                        value.clone(),
+                        body.clone(),
+                        egui::Color32::WHITE,
+                        value_width,
+                    );
+                    if wrapped.rows.len() > 1 {
+                        (wrapped.size().y - line_height).max(0.0)
                     } else {
                         0.0
                     }
@@ -12367,8 +12365,6 @@ impl InspectorCardLayout {
         }
         let stacked = self.stacked_rows.is_some();
         let row_heights = self.stacked_rows.as_deref();
-        let line_height = ui
-            .fonts_mut(|fonts| fonts.row_height(&typography::regular(typography::INSPECTOR_BODY)));
         let height_of = |index: usize| {
             row_heights.map_or_else(
                 || row_height + self.inline_extra_heights[index],
@@ -12427,31 +12423,6 @@ impl InspectorCardLayout {
                 row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
                 row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
                 row_ui.add(label(value, typography::INSPECTOR_BODY, strong).wrap());
-            } else if value.contains('\n') {
-                // The name beside the first line, the lines right-aligned
-                // under each other and centered in the row together.
-                let lines: Vec<&str> = value.split('\n').collect();
-                let top =
-                    content.top() + (content.height() - lines.len() as f32 * line_height) / 2.0;
-                for (line_index, line) in lines.iter().enumerate() {
-                    let band = egui::Rect::from_min_size(
-                        egui::pos2(content.left(), top + line_index as f32 * line_height),
-                        egui::vec2(content.width(), line_height),
-                    );
-                    let mut line_ui = row_ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(band)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    if line_index == 0 {
-                        line_ui.add(
-                            label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate(),
-                        );
-                    }
-                    line_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(label(line, typography::INSPECTOR_BODY, quiet).truncate());
-                    });
-                }
             } else {
                 row_ui.add(label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate());
                 row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
