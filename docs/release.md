@@ -166,7 +166,12 @@ inputs must report damage. Test reports payloads in plain TAR or Brotli
 TAR as unverified. Brotli rename must report the read-only reason and
 leave no output. The CLI runs with an empty PATH. The `native-tar-conformance`
 report binds these checks to the package digest, source, and native
-target.
+target. The TAR fixture catalog pins exact USTAR, PAX, and GNU bytes
+before compression. The independent reader checks that decoding each
+wrapper gives the original TAR bytes. The native and aggregate release
+verifiers require the registered digest and length for every case.
+Compressed wrapper digests are recorded separately because they can
+vary by encoder. [TAR fixture catalog](../release/tar-fixtures.json)
 
 CI passes `--sevenz-write-evidence NEW_DIR` to validate the 7z that the
 unpacked CLI creates with an empty `PATH`. The independent 7-Zip reader

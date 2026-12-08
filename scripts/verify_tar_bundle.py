@@ -118,12 +118,18 @@ def write_reference(path, encode, layout, files):
             entry.size = len(payload)
             entry.mtime = TIMESTAMP
             archive.addfile(entry, io.BytesIO(payload))
+    raw = payloads.getvalue()
     with path.open("xb") as reference:
-        reference.write(encode(payloads.getvalue()))
+        reference.write(encode(raw))
+    return {"bytes": len(raw), "sha256": digest(raw)}
 
 
-def independent_read(path, decode, expected):
-    unpacked = io.BytesIO(decode(path.read_bytes()))
+def independent_read(path, decode, expected, *, reference_tar=None):
+    raw = decode(path.read_bytes())
+    if reference_tar is not None:
+        require({"bytes": len(raw), "sha256": digest(raw)} == reference_tar,
+                f"Reference wrapper changed the TAR bytes: {path.name}")
+    unpacked = io.BytesIO(raw)
     with tarfile.open(fileobj=unpacked, mode="r:") as archive:
         members = archive.getmembers()
         require(len(members) == len(DIRECTORIES) + len(expected), f"Wrong entry count: {path.name}")
@@ -141,9 +147,9 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode, *, layo
     created = workspace / f"created.{variant}"
     renamed = workspace / f"renamed.{variant}"
     extracted = workspace / "extracted"
-    write_reference(reference, encode, layout, files)
+    reference_tar = write_reference(reference, encode, layout, files)
     original = digest(reference.read_bytes())
-    independent_read(reference, decode, files)
+    independent_read(reference, decode, files, reference_tar=reference_tar)
 
     def invoke(*args, expected_exit=0, error_response=False):
         process = subprocess.run([cli, *args], env={**os.environ, "PATH": ""},
@@ -228,7 +234,8 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode, *, layo
         renamed_hashes = independent_read(renamed, decode, renamed_files)
         rename_outcome = "verified"
     require(digest(reference.read_bytes()) == original, f"Modified the original {variant}")
-    return {"reference_sha256": original, "preserved_source": True, "capability": capability,
+    return {"reference_sha256": original, "uncompressed_reference": reference_tar,
+            "preserved_source": True, "capability": capability,
             "entries": sorted(names), "previewed": previewed, "test": tested["outcome"],
             "truncated_input": damaged["outcome"],
             "extracted": {name: digest(payload) for name, payload in files.items()},

@@ -210,12 +210,20 @@ fn conformance_fixture(target: &Target, build: &Value, digest: &str) -> Value {
         "host_target": target.target,
     });
     let split_fixture = reference_zip_catalog().unwrap()["split_zip"].clone();
-    let tar_case = |capability: &str, checked: bool, rewritable: bool| {
+    let tar_catalog = conformance::tar_fixture_catalog().unwrap();
+    let tar_case = |name: &str, capability: &str, checked: bool, rewritable: bool| {
         let (entries, original, renamed) = conformance::tar_fixture(capability);
+        let reference = &tar_catalog["uncompressed_layouts"][capability];
+        let reference_sha256 = if name.starts_with("tar.") {
+            json!(digest)
+        } else {
+            reference["sha256"].clone()
+        };
         json!({
             "capability": capability,
             "preserved_source": true,
-            "reference_sha256": digest,
+            "reference_sha256": reference_sha256,
+            "uncompressed_reference": reference,
             "entries": entries,
             "previewed": original,
             "extracted": original,
@@ -317,18 +325,18 @@ fn conformance_fixture(target: &Target, build: &Value, digest: &str) -> Value {
                 "zstandard_version": "1.5.7",
                 "zlib_version": "1.3.1",
                 "variants": {
-                    "tar": tar_case("tar-ustar", false, true),
-                    "tar.gz": tar_case("tar-ustar", true, true),
-                    "tar.bz2": tar_case("tar-ustar", true, true),
-                    "tar.xz": tar_case("tar-ustar", true, true),
-                    "tar.zst": tar_case("tar-ustar", true, true),
-                    "tar.lz": tar_case("tar-ustar", true, true),
-                    "tar.br": tar_case("tar-ustar", false, false),
-                    "tar.zz": tar_case("tar-ustar", true, true),
+                    "tar": tar_case("tar", "tar-ustar", false, true),
+                    "tar.gz": tar_case("tar.gz", "tar-ustar", true, true),
+                    "tar.bz2": tar_case("tar.bz2", "tar-ustar", true, true),
+                    "tar.xz": tar_case("tar.xz", "tar-ustar", true, true),
+                    "tar.zst": tar_case("tar.zst", "tar-ustar", true, true),
+                    "tar.lz": tar_case("tar.lz", "tar-ustar", true, true),
+                    "tar.br": tar_case("tar.br", "tar-ustar", false, false),
+                    "tar.zz": tar_case("tar.zz", "tar-ustar", true, true),
                 },
                 "extended_headers": {
-                    "pax": tar_case("tar-pax", false, true),
-                    "gnu": tar_case("tar-gnu", false, true),
+                    "pax": tar_case("pax", "tar-pax", false, true),
+                    "gnu": tar_case("gnu", "tar-gnu", false, true),
                 },
             },
         },
@@ -368,6 +376,18 @@ fn release_requires_passing_conformance_reports_for_the_same_package() -> Result
         ("/conformance/7z/volume_set", Value::Null),
         ("/conformance/7z/reader_command", Value::Null),
         ("/conformance/tar/checks/node_version", Value::Null),
+        (
+            "/conformance/tar/checks/variants/tar.gz/uncompressed_reference/sha256",
+            json!("b".repeat(64)),
+        ),
+        (
+            "/conformance/tar/checks/extended_headers/pax/uncompressed_reference/bytes",
+            json!(10239),
+        ),
+        (
+            "/conformance/tar/checks/variants/tar/reference_sha256",
+            json!("b".repeat(64)),
+        ),
         (
             "/conformance/tar/checks/variants/tar.gz/entries",
             json!(["unrelated"]),

@@ -197,6 +197,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
             &[],
             &package,
         )?;
+        conformance::validate_tar(&report["checks"])?;
         conformance.insert("tar".to_owned(), report);
     }
     let conformance = Value::Object(conformance);
