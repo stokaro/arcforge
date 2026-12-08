@@ -266,21 +266,24 @@ function Enter-Composition([IntPtr]$TargetWindow, [uint32]$ProcessId, $Observati
     $modePause = if ($env:ARCFORGE_PROBE_IME_MODE_PAUSE_MS -eq '750') { 750 } else { 0 }
     $Observation.hiragana_switch_pause_ms = $modePause
     $Observation.romaji_key_trace = @()
+    $traceKeys = $env:ARCFORGE_PROBE_IME_KEY_TRACE -eq '1'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x14, 0x11)
     if ($modePause) { Start-Sleep -Milliseconds $modePause }
     foreach ($key in @(0x4E, 0x49, 0x48, 0x4F, 0x4E, 0x4E)) {
         $before = $clock.ElapsedMilliseconds
         [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, $key, 0)
-        $value = Get-EditValue $edit
-        $Observation.romaji_key_trace += [ordered]@{
-            key = [string][char]$key
-            sent_ms_from_mode_switch = $before
-            value_read_ms_from_mode_switch = $clock.ElapsedMilliseconds
-            focused_edit_value = $value
+        if ($traceKeys) {
+            $value = Get-EditValue $edit
+            $Observation.romaji_key_trace += [ordered]@{
+                key = [string][char]$key
+                sent_ms_from_mode_switch = $before
+                value_read_ms_from_mode_switch = $clock.ElapsedMilliseconds
+                focused_edit_value = $value
+            }
         }
     }
-    $Observation.preedit_value = $value
+    $Observation.preedit_value = Get-EditValue $edit
     [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x20, 0)
     $Observation.first_candidate_value = Get-EditValue $edit
     [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x20, 0)

@@ -69,7 +69,7 @@ jobs:
       - name: Prepare the disposable desktop renderer
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Trace the original native key cadence
+      - name: Replay without per-key accessibility reads
         id: original-cadence
         shell: pwsh
         timeout-minutes: 5
@@ -77,12 +77,22 @@ jobs:
           ARCFORGE_PROBE_IME_RENAME: 1
         run: |
           ./scripts/run_windows_native_desktop.ps1 -Check ImeSearch -Output "$env:RUNNER_TEMP/arcforge-ime-search"
+      - name: Trace the native key cadence on a fresh desktop
+        if: ${{ !cancelled() && (steps.original-cadence.outcome == 'success' || steps.original-cadence.outcome == 'failure') }}
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          ARCFORGE_PROBE_IME_RENAME: 1
+          ARCFORGE_PROBE_IME_KEY_TRACE: 1
+        run: |
+          ./scripts/run_windows_native_desktop.ps1 -Check ImeSearch -Output "$env:RUNNER_TEMP/arcforge-ime-search-traced"
       - name: Repeat with time for the Hiragana mode switch
         if: ${{ !cancelled() && (steps.original-cadence.outcome == 'success' || steps.original-cadence.outcome == 'failure') }}
         shell: pwsh
         timeout-minutes: 5
         env:
           ARCFORGE_PROBE_IME_RENAME: 1
+          ARCFORGE_PROBE_IME_KEY_TRACE: 1
           ARCFORGE_PROBE_IME_MODE_PAUSE_MS: 750
         run: |
           ./scripts/run_windows_native_desktop.ps1 -Check ImeSearch -Output "$env:RUNNER_TEMP/arcforge-ime-search-paused"
@@ -94,10 +104,13 @@ jobs:
             ${{ runner.temp }}/arcforge-ime-profile.json
             ${{ runner.temp }}/arcforge-ime-servicing.log
             ${{ runner.temp }}/arcforge-ime-search/*.json
+            ${{ runner.temp }}/arcforge-ime-search-traced/*.json
             ${{ runner.temp }}/arcforge-ime-search-paused/*.json
             ${{ runner.temp }}/arcforge-ime-search/*.png
+            ${{ runner.temp }}/arcforge-ime-search-traced/*.png
             ${{ runner.temp }}/arcforge-ime-search-paused/*.png
             ${{ runner.temp }}/arcforge-ime-search/*.log
+            ${{ runner.temp }}/arcforge-ime-search-traced/*.log
             ${{ runner.temp }}/arcforge-ime-search-paused/*.log
             ${{ runner.temp }}/published-arcforge/*.evidence.json
           if-no-files-found: warn
