@@ -107,11 +107,10 @@ function Get-FocusedEdit {
         return $element
     }
 }
-function Get-EditValue {
-    $element = Get-FocusedEdit
-    if ($element) {
+function Get-EditValue([System.Windows.Automation.AutomationElement]$Element = (Get-FocusedEdit)) {
+    if ($Element) {
         $pattern = $null
-        if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        if ($Element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
             return $pattern.Current.Value
         }
     }
@@ -149,7 +148,7 @@ try {
     })
     $record.stage = 'Focus Search'
     [ArcForgeImeInput]::Key($window, $app.Id, 0x46, 0x11)
-    [void](Wait-For 'the focused Search edit' { Get-FocusedEdit })
+    $searchEdit = Wait-For 'the focused Search edit' { Get-FocusedEdit }
 
     $record.stage = 'Activate Japanese input'
     $record.initial_input_language = [ArcForgeImeInput]::Language($window)
@@ -186,6 +185,13 @@ try {
         if ($names.Count -eq 1 -and $names[0] -ceq '日本-guide.txt') { $names }
     })
     Capture-Workspace '02-confirmed-search'
+    $record.stage = 'Verify committed text survives Escape'
+    [ArcForgeImeInput]::Key($window, $app.Id, 0x1B, 0)
+    $record.text_after_escape = Wait-For 'the committed query remains after Escape' {
+        $value = Get-EditValue $searchEdit
+        $matches = @(Get-FixtureRows $root)
+        if ($value -ceq '日本' -and $matches.Count -eq 1 -and $matches[0] -ceq '日本-guide.txt') { $value }
+    }
     $record.status = 'passed'
 } catch {
     $record.error = $_.Exception.GetBaseException().Message

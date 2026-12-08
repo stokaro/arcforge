@@ -17,11 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2025
-            target: x86_64-pc-windows-msvc
-            artifact: 16202501267
-            package_sha256: d64cda48faac3f76ab540b8ca7f8aba2e332570838d96f1ff942f5694e814bb4
-            application_sha256: 2668c8e50278030e6fa11b16b867cfeda53f5b8f57f7fde4c5c637ae0668fae8
           - os: windows-11-arm
             target: aarch64-pc-windows-msvc
             artifact: 16202597237

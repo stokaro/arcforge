@@ -38,7 +38,7 @@ try {
     $record.stage = 'Current user input profiles'
     $languages = Get-WinUserLanguageList
     $record.original_languages = @($languages | ForEach-Object { $_.LanguageTag })
-    if ('ja-JP' -notin $record.original_languages) {
+    if ('ja-JP' -notin $record.original_languages -and 'ja' -notin $record.original_languages) {
         $languages.Add('ja-JP')
         Set-WinUserLanguageList -LanguageList $languages -Force
     }
@@ -46,7 +46,7 @@ try {
     $record.current_languages = @($currentLanguages | ForEach-Object { $_.LanguageTag })
     $record.input_method_tips = @(
         foreach ($language in $currentLanguages) {
-            if ($language.LanguageTag -eq 'ja-JP') { $language.InputMethodTips }
+            if ($language.LanguageTag -in @('ja-JP', 'ja')) { $language.InputMethodTips }
         }
     )
     $imeTips = @($record.input_method_tips | Where-Object { $_ -match '^0411:\{[0-9a-f-]{36}\}\{[0-9a-f-]{36}\}$' })
