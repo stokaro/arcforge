@@ -52,10 +52,11 @@ def archive_output(path):
 
 def save_button(screen, lines, guarded=False):
     """Recognize the highlighted Save independently of the rest of the window."""
+    cancel_x = None
     if guarded:
         left, top, width, height, page_mode = 475, 541, 490, 60, "11"
     else:
-        _, cancel_y = screen.label("cancel", lines, (290, 225, 1250, 800))
+        cancel_x, cancel_y = screen.label("cancel", lines, (290, 225, 1250, 800))
         left, top, width, height, page_mode = 490, cancel_y - 11, 470, 22, "7"
     for threshold in (45, 63, 32, 81):
         strip = subprocess.check_output([
@@ -74,10 +75,17 @@ def save_button(screen, lines, guarded=False):
             continue
         matches = [row for index, row in enumerate(tokens)
                    if labels[index] == "save" and (index == 0 or labels[index - 1] != "don't")]
-        if len(matches) == 1:
-            row = matches[0]
-            return (left + (int(row["left"]) + int(row["width"]) // 2) // 3,
-                    top + (int(row["top"]) + int(row["height"]) // 2) // 3)
+        points = [
+            (left + (int(row["left"]) + int(row["width"]) // 2) // 3,
+             top + (int(row["top"]) + int(row["height"]) // 2) // 3)
+            for row in matches
+        ]
+        if cancel_x is not None:
+            # In the three-button prompt, Save is across from Cancel. Avoid
+            # clicking Don't Save if OCR misreads the preceding word.
+            points = [point for point in points if abs(point[0] - cancel_x) >= 145]
+        if len(points) == 1:
+            return points[0]
     raise AssertionError("Expected one Save button on the alert's action row")
 
 
