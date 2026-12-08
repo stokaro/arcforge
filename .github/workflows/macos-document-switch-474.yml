@@ -1,0 +1,93 @@
+name: Replay archive selection and replacement on macOS Retina
+
+on:
+  push:
+    branches: [probe/macos-document-switch-after-632]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  REPLAY_SOURCE: 67cb3452b1c3d403114e1237bd6083eb9934a45a
+  TARGET: aarch64-apple-darwin
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        appearance: [light, dark]
+    env:
+      ARCFORGE_PROBE_APPEARANCE: ${{ matrix.appearance }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos-appearance-candidate
+          path: ${{ runner.temp }}/package
+          github-token: ${{ github.token }}
+          run-id: 48032399631
+      - name: Replay selection and replacement through AppKit Open
+        run: |
+          out="$RUNNER_TEMP/document-switch"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out/settings"
+          (
+            cd "$RUNNER_TEMP/package"
+            shasum -c "$bundle.zip.sha256"
+            ditto -x -k "$bundle.zip" .
+          )
+          app="$RUNNER_TEMP/package/$bundle"
+          jq -e --arg sha "$REPLAY_SOURCE" --arg target "$TARGET" '
+            .source_commit == $sha and .target == $target and .source_dirty == false
+          ' "$app/BUILD-INFO.json"
+          cp "$app/BUILD-INFO.json" "$out/"
+          clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
+          swiftc -warnings-as-errors scripts/check_macos_document_switch.swift -o "$RUNNER_TEMP/document-replay"
+          "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
+          screen_pid=$!
+          trap 'kill "$screen_pid" 2>/dev/null || true' EXIT
+          for _ in {1..120}; do
+            if [[ -s "$out/display.json" ]]; then break; fi
+            kill -0 "$screen_pid" 2>/dev/null || { cat "$out/display.log"; exit 1; }
+            sleep 0.1
+          done
+          jq -e '.active == true' "$out/display.json"
+          ARCFORGE_PROBE_DISPLAY_ID="$(jq -er '.display_id' "$out/display.json")"
+          export ARCFORGE_PROBE_DISPLAY_ID
+          jq -n --arg appearance "$ARCFORGE_PROBE_APPEARANCE" \
+            '{appearance:$appearance,window:{width:900,height:660}}' > "$out/settings/settings.json"
+          export ARCFORGE_REPLAY_OUTPUT="$out"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo
+
+          out = Path(os.environ["ARCFORGE_REPLAY_OUTPUT"])
+          for name, prefix, count in (("Original.zip", "Original", 120), ("Second.zip", "Replacement", 160)):
+              with ZipFile(out / name, "x") as archive:
+                  for index in range(count):
+                      entry = f"entry-{index:03}.txt"
+                      archive.writestr(ZipInfo(entry, (2026, 1, 15, 10, 30, 0)), f"{prefix} archive payload for {entry}\n")
+          PY
+          "$RUNNER_TEMP/document-replay" "$app/ArcForge.app/Contents/MacOS/arcforge" "$out"
+          jq -e '
+            .status == "passed" and .backing_scale == 2 and .fixtures_unchanged and
+            .selection_and_preview_retained_after_cancel and .replacement_preview_checked and
+            .row_before_cancel == .row_after_cancel and .row_after_open == 0 and
+            .row_y_before_cancel == .row_y_after_cancel and .initial_row_y == .row_y_after_open
+          ' "$out/replay.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-document-switch-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/document-switch/*.png
+            ${{ runner.temp }}/document-switch/*.json
+            ${{ runner.temp }}/document-switch/*.log
+          retention-days: 7
