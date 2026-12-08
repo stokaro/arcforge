@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+from itertools import takewhile
 import json
 import os
 import platform
@@ -10,6 +11,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import warnings
 import zipfile
 import zlib
 from pathlib import Path
@@ -39,11 +41,13 @@ def create(cli, destination, inputs=(), *, options=(), expected=0, separate=Fals
     return json.loads(process.stdout)["data"]
 
 
-def edit(cli, command, source, *options, inputs=(), expected=0):
+def edit(cli, command, source, *options, inputs=(), expected=0, empty_path=False,
+         failure_key="error"):
     args = [cli, command, source, "--json", *options]
     if inputs:
         args += ["--", *inputs]
-    process = subprocess.run(args, capture_output=True, timeout=300, check=False)
+    env = {**os.environ, "PATH": ""} if empty_path else None
+    process = subprocess.run(args, capture_output=True, timeout=300, check=False, env=env)
     if process.returncode != expected:
         raise RuntimeError(
             f"{command} exited {process.returncode}, expected {expected}\n"
@@ -51,7 +55,7 @@ def edit(cli, command, source, *options, inputs=(), expected=0):
         )
     if expected:
         assert not process.stdout
-        return json.loads(process.stderr)["data"]["error"]
+        return json.loads(process.stderr)["data"][failure_key]
     assert not process.stderr
     return json.loads(process.stdout)["data"]
 
@@ -214,6 +218,129 @@ def verify_small_replacement(path, name, data):
         name_len, extra_len = struct.unpack_from("<2H", central, 28)
         assert raw.read(name_len) == name.encode("ascii")
         assert all(field != 1 for field, _ in zip_extra_fields(raw.read(extra_len)))
+
+
+def verify_raw_export(cli, directory):
+    case = directory / "raw-export"
+    case.mkdir()
+    source = case / "duplicate.zip"
+    name = "duplicate.bin"
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=r"Duplicate name:", category=UserWarning)
+        with zipfile.ZipFile(source, "x", compression=zipfile.ZIP_DEFLATED) as fixture:
+            fixture.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), b"\xff\x00first\r\n")
+            fixture.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)),
+                             b"\x80\x00second\r\n", compress_type=zipfile.ZIP_DEFLATED)
+    original = sha256_file(source)
+    with zipfile.ZipFile(source) as fixture:
+        members = fixture.infolist()
+        assert [(member.filename, member.compress_type) for member in members] == [
+            (name, zipfile.ZIP_STORED), (name, zipfile.ZIP_DEFLATED),
+        ]
+        expected = [fixture.read(member) for member in members]
+    inventory = json.loads(subprocess.check_output(
+        [cli, "inventory", source], env={**os.environ, "PATH": ""}, timeout=15,
+    ))
+    assert inventory["schema"] == "arcforge.archive-inventory" and inventory["version"] == 1
+    view = inventory["view_revision"]
+    assert isinstance(view, str) and len(view) == 64
+    assert [(entry["id"], entry["name"]["display"]) for entry in inventory["entries"]] == [
+        (0, name), (1, name),
+    ]
+
+    exports = []
+    for entry_id, expected_bytes in enumerate(expected):
+        output = case / f"export-{entry_id}.bin"
+        report = edit(cli, "export-entry", source, "--entry", str(entry_id),
+                      "--view-revision", view, "--output", output, empty_path=True)
+        assert report["entry_id"] == entry_id and report["view_revision"] == view
+        assert report["bytes_written"] == len(expected_bytes) and report["crc32_verified"] is True
+        assert output.read_bytes() == expected_bytes
+        exports.append({"entry_id": entry_id, "bytes": len(expected_bytes),
+                        "sha256": sha256_file(output), "crc32_verified": True})
+
+    invalid = ("1" if view.startswith("0") else "0") + view[1:]
+    stale_output = case / "stale.bin"
+    stale = edit(cli, "export-entry", source, "--entry", "1", "--view-revision", invalid,
+                 "--output", stale_output, expected=4, empty_path=True)
+    assert stale["kind"] == "source_changed" and not stale_output.exists()
+    occupied = case / "export-0.bin"
+    rejected = edit(cli, "export-entry", source, "--entry", "1", "--view-revision", view,
+                    "--output", occupied, expected=4, empty_path=True)
+    assert rejected["kind"] == "destination_exists" and occupied.read_bytes() == expected[0]
+    assert sha256_file(source) == original
+    assert {path.name for path in case.iterdir()} == {source.name, "export-0.bin", "export-1.bin"}
+    return {"operation": "export-entry", "byte_domain": "uncompressed_entry",
+            "source_sha256": original, "source_unchanged": True, "empty_path": True,
+            "entries": exports, "rejected": [stale["kind"], rejected["kind"]]}
+
+
+def verify_split_zip(cli, directory):
+    root = Path(__file__).resolve().parents[1]
+    fixture = json.loads((root / "release/zip-fixtures.json").read_text(encoding="utf-8"))["split_zip"]
+    contents = (root / fixture["fixture"]).read_text(encoding="utf-8")
+
+    original = directory / "split-zip"
+    original.mkdir()
+    volumes = []
+    for expected in fixture["volumes"]:
+        _, marker, encoded = contents.partition(expected["name"] + "\n")
+        assert marker, f"Missing split ZIP volume {expected['name']}"
+        packed = bytes.fromhex("".join(takewhile(lambda line: "." not in line, encoded.splitlines())))
+        inflater = zlib.decompressobj(wbits=-15)
+        payload = inflater.decompress(packed, expected["size"] + 1)
+        assert inflater.eof and len(payload) == expected["size"]
+        assert hashlib.sha256(payload).hexdigest() == expected["sha256"]
+        path = original / expected["name"]
+        path.write_bytes(payload)
+        volumes.append(path)
+    first, middle, last = volumes
+
+    listings = [edit(cli, "list", part, empty_path=True)["entries"] for part in volumes]
+    assert len(listings[0]) == fixture["entry_count"] and listings[0] == listings[1] == listings[2]
+    selected = fixture["entry"]
+    listed_entry = next(item for item in listings[0] if item["id"] == selected["id"])
+    assert listed_entry["name"]["display"] == selected["path"] and listed_entry["size"] == selected["size"]
+    entry_id = str(selected["id"])
+    preview = edit(cli, "preview", last, "--entry", entry_id, empty_path=True)["preview"]
+    assert preview["entry_id"] == selected["id"] and preview["crc32_verified"] is True
+    assert hashlib.sha256(bytes.fromhex(preview["data_hex"])).hexdigest() == selected["sha256"]
+
+    extracted = directory / "split-zip-extracted"
+    report = edit(cli, "extract", first, "--entry", entry_id, "--output", str(extracted),
+                  empty_path=True)["report"]
+    assert report["status"] == "completed" and report["files_written"] == 1
+    assert hashlib.sha256((extracted / selected["path"]).read_bytes()).hexdigest() == selected["sha256"]
+
+    # A missing middle disk can be supplied explicitly from another directory.
+    external = directory / "moved ZIP volume.bin"
+    middle.rename(external)
+    missing = edit(cli, "list", last, expected=17, empty_path=True, failure_key="open_failure")
+    assert missing["kind"] == "missing_sidecar" and missing["reference"] == middle.name
+    assert missing["sidecar_kind"] == "volume 2"
+    mismatch = edit(cli, "list", last, "--sidecar", f"{middle.name}={first}",
+                    expected=18, empty_path=True, failure_key="open_failure")
+    assert mismatch["kind"] == "sidecar_denied" and mismatch["reference"] == middle.name
+    assert mismatch["selectable"] is False
+    resumed = edit(cli, "test", first, "--sidecar", f"{middle.name}={external}",
+                   empty_path=True)["report"]
+    assert resumed["outcome"] == "verified" and resumed["whole_archive"] is True
+    external.rename(middle)
+
+    damaged = directory / "split-zip-damaged"
+    damaged.mkdir()
+    for part in volumes:
+        shutil.copyfile(first if part == middle else part, damaged / part.name)
+    broken = edit(cli, "list", damaged / last.name, expected=9,
+                  empty_path=True, failure_key="open_failure")
+    assert broken["kind"] == "broken_archive" and broken["format"] == "split ZIP"
+    assert all(hashlib.sha256(part.read_bytes()).hexdigest() == expected["sha256"]
+               for part, expected in zip(volumes, fixture["volumes"], strict=True))
+
+    return {"fixture": fixture, "from_every_volume": True, "source_unchanged": True,
+            "preview_and_extract_sha256": selected["sha256"], "missing_volume": missing["kind"],
+            "invalid_sidecar": mismatch["kind"], "recovered_test": resumed["outcome"],
+            "duplicate_volume": broken["kind"]}
 
 
 def verify_zip64_interop(cli, directory):
@@ -696,10 +823,12 @@ def main():
     evidence = {
         "independent_reader": {"name": "Python zipfile", "version": platform.python_version()},
         "classic": "verified",
+        "raw_export": verify_raw_export(cli, directory),
         "separate": verify_separate(cli, directory),
         "portable_cleanup": verify_portable_cleanup(cli, directory),
         "zip64_rewrite_count": verify_zip64_rewrite_count(cli, directory),
         "zip64_interop": verify_zip64_interop(cli, directory),
+        "split_zip": verify_split_zip(cli, directory),
     }
     if args.large_entry:
         evidence["classic_boundary_entry"] = verify_large_entry(

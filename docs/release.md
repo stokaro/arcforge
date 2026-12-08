@@ -79,7 +79,7 @@ The packager checks executable architecture before archiving. `verify-package` r
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
 
-Native verification runs these twenty-four commands from the unpacked bundle and checks their exit and output contracts.
+Native verification runs these twenty-seven commands from the unpacked bundle and checks their exit and output contracts.
 
 | Executable | Arguments | Evidence |
 | --- | --- | --- |
@@ -107,17 +107,66 @@ Native verification runs these twenty-four commands from the unpacked bundle and
 | CLI | `preview arcforge-smoke-reference.7z --entry 4 --json` | Exact bytes and verified CRC32 of the second file in the solid block, using an empty `PATH` |
 | CLI | `test arcforge-smoke-reference.7z --json` | Verified result for all five entries, using an empty `PATH` |
 | CLI | `extract arcforge-smoke-reference.7z --output arcforge-smoke-reference-7z-output --json` | Exact extracted bytes, both directories, the zero-byte file, and an unchanged source fixture, using an empty `PATH` |
+| CLI | `list arcforge-smoke-zip64.zip --json` | ZIP64 capability, one Stored entry, and the known size and CRC, using an empty `PATH` |
+| CLI | `test arcforge-smoke-zip64.zip --json` | Whole-archive verification of the known `hello.txt` entry, using an empty `PATH` |
+| CLI | `extract arcforge-smoke-zip64.zip --output arcforge-smoke-zip64-output --json` | One file with the exact bytes and an unchanged source fixture, using an empty `PATH` |
 
 The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verification directory from the committed [Python zipfile fixture](../tests/fixtures/python-zipfile.hex). It contains independently generated Stored and Deflate entries. The default package checks use the committed bytes. The optional [fixture generator](../scripts/generate_zip_fixture.py) and packaged ZIP conformance checks use Python.
 
+The ZIP64 input uses the committed [small ZIP64 fixture](../tests/fixtures/python-zip64.hex). The same generator reproduces its 250 bytes with Python 3.15.2 by forcing ZIP64 for the entry and archive footer. The verifier checks the independently authored input against SHA-256 `2572d19774b8aa6c823c9baf39651e14a9e2c65accd5455bd8dc3bc1ab747ab5` before running the delivered CLI. The small fixture covers ZIP64 parsing and checked extraction on the host. The separately budgeted large-offset and high-entry-count write checks still run with `--large-zip64`.
+
+The [reference ZIP manifest](../release/zip-fixtures.json) identifies the independent producer, classic ZIP and ZIP64 inputs, expected member names, compression and checksums, and which commands exercise each fixture. A listing verifies structure. Extraction verifies the file bytes and their registered SHA-256 digests. Native evidence embeds this manifest and labels each command that uses one of its original inputs. Release verification rejects evidence with a missing or different manifest or a mismatched fixture label.
+
+For the bounded corruption corpus, run CI with the `zip_fixture_corpus`
+input or pass an unpacked CLI to `scripts/verify_zip_corpus.py`. The job
+checks the registered classic ZIP and ZIP64 inputs, cut-short end
+records and comments, including a complete embedded end record in a
+cut-short comment, trailing data, and eight reproducible payload
+mutations per fixture entry. Python zipfile independently rejects the
+selected payload mutations. Each CLI command has five seconds and must
+preserve the input bytes. The entire replay has four minutes on CI and
+records the fixture and executable digests, source, Python version, seed,
+and results. The native package verification remains a separate gate.
+
+The [first Linux x64 corpus run](https://github.com/stokaro/arcforge/actions/runs/48122928350)
+tested source `47c36ccb4d76a97a560bf8c55324cf6ac1fe637d`. It passed
+36 CLI checks, including 24 cases where the independent reader rejected
+the changed payload. [Corpus report](https://github.com/stokaro/arcforge/actions/runs/48122928350/artifacts/16196001789)
+
 The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
 
-The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-four successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
+The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-seven successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
 
 CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
 with the independent ZIP reader. The resulting `bundle-evidence.json` is a
 workflow artifact with its own package provenance. Add `--large-zip64` to
-exercise the materialized offsets and exact entry counts. See the [ZIP64 verification procedure](zip64-verification.md#packaged-conformance).
+exercise the materialized offsets and exact entry counts. A separately
+registered Info-ZIP split set checks listings from each volume, preview
+and extraction against an independently read member hash, and the
+missing, refused, and duplicate disk errors. Test verifies the restored
+set with its missing file supplied through `--sidecar`. Every split ZIP
+command runs with an empty PATH, and all original volume hashes must
+match. [ZIP fixture catalog](../release/zip-fixtures.json) ·
+[ZIP64 verification procedure](zip64-verification.md#packaged-conformance)
+
+CI passes `--tar-write-evidence NEW_DIR` to check all eight TAR creation
+variants from the unpacked CLI. The reference verifier uses CPython 3.14
+or newer to produce TAR fixtures and read the archives ArcForge writes.
+Python supplies the gzip, bzip2, xz, Zstandard, and zlib codecs and the
+raw LZMA1 codec for a single lzip member. It uses Node.js for the
+independent Brotli codec. [Lzip format](https://datatracker.ietf.org/doc/draft-diaz-lzip/13/) ·
+[Node.js Brotli API](https://nodejs.org/api/zlib.html#zlibbrotlicompresssyncbuffer-options)
+
+The verifier compares text and binary previews, exact extracted and
+rewritten member bytes, directory inventories, and source hashes. The
+PAX and GNU cases independently generate an extended header for a long
+Unicode name, verify that ArcForge lists and reads it, and read back
+both the new archive and the archive with that entry renamed. Truncated
+inputs must report damage. Test reports payloads in plain TAR or Brotli
+TAR as unverified. Brotli rename must report the read-only reason and
+leave no output. The CLI runs with an empty PATH. The `native-tar-conformance`
+report binds these checks to the package digest, source, and native
+target.
 
 CI passes `--sevenz-write-evidence NEW_DIR` to validate the 7z that the
 unpacked CLI creates with an empty `PATH`. The independent 7-Zip reader
@@ -125,12 +174,22 @@ extracts the named Unicode member to standard output. Verification checks its
 exact bytes and confirms that the reader did not modify the archive. The
 `bundle-evidence.json` records the reader version and command, named member,
 content and created-archive digests, and the delivered package's provenance.
-The workflow artifact includes the generated archive for independent replay. This optional
+The same verifier splits the committed reference 7z into three volumes.
+The independent reader reads a known file from the set. ArcForge lists
+the same entries from each volume, names a missing middle volume, refuses
+a duplicate as its replacement, and joins the original bytes with the
+correct file supplied using `--sidecar`. It verifies the whole set
+and compares the original source and volume bytes. The workflow artifact
+includes the generated archive for independent replay. This optional
 development check uses `7zz` on macOS and `7z` on Linux. On Windows it looks
 for the installed 7-Zip under Program Files, then on `PATH`. ArcForge itself
 uses its bundled backend.
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
+
+The [ZIP performance procedure](verification/zip-open-performance.md) records
+indexing, cancellation, and packaged payload checks separately from the release
+conformance gate.
 
 ## macOS Developer ID signing
 
@@ -187,7 +246,7 @@ command evidence are generated only after signing and stapling. Native
 `verify-package` checks the hashes, runs `codesign --verify --deep --strict`,
 validates each executable's Developer ID, team, hardened runtime and timestamp,
 then runs `stapler validate` and Gatekeeper assessment on the extracted app.
-It also runs the existing twenty-four command checks from the extracted bundle.
+It also runs the same twenty-seven command checks from the extracted bundle.
 This verifies the actual shipped ZIP, including preservation of its ticket.
 
 `verify-release --sign-macos` requires this signed evidence for both macOS
@@ -240,7 +299,19 @@ For every manifest target, the expected assets are:
 2. The archive's exact filename followed by `.sha256`.
 3. `arcforge-{version}-{target}.evidence.json`.
 
-The six targets therefore require **18 files**. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, and missing or inconsistent native command evidence. It validates packages without executing binaries for other operating systems.
+The six targets therefore require **18 files**. `verify-release` rejects
+missing or extra files, incorrect checksums, mismatched target, version,
+manifest, or source metadata, dirty builds, and incomplete verification
+reports. Each target's evidence includes the ZIP, 7z, and TAR
+`bundle-evidence.json` reports under `conformance`. The verifier checks each
+report's package digest, target, source, and required results against the
+same delivered archive. A local `verify-package` run can omit the three
+conformance options. Include all three when producing evidence for
+`verify-release`. The verifier checks other operating systems' packages
+without running their executables. Passing `--large-zip64` to
+`verify-release` also requires the materialized offset and entry-count
+checks from all six targets. CI forwards that option to both verification
+stages for the large ZIP64 workflow input.
 
 ```sh
 cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA

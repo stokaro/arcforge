@@ -187,12 +187,307 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
         "archive_sha256": digest,
         "build": build,
         "host_target": target.target,
+        "zip_fixtures": reference_zip_catalog().unwrap(),
+        "conformance": conformance_fixture(target, build, digest),
         "checks": smoke_commands(target).iter().map(|(program, arguments)| json!({
             "program": program, "arguments": arguments, "exit_code": 0,
             "empty_path": smoke_uses_empty_path(arguments),
+            "reference_zip_variant": reference_zip_variant(arguments),
+            "reference_zip_verification": reference_zip_verification(arguments),
             "stdout_sha256": "0".repeat(64)
         })).collect::<Vec<_>>()
     })
+}
+
+fn conformance_fixture(target: &Target, build: &Value, digest: &str) -> Value {
+    let package = json!({
+        "schema_version": 1,
+        "archive": target.filename(),
+        "archive_sha256": digest,
+        "build": build,
+        "host_target": target.target,
+    });
+    let split_fixture = reference_zip_catalog().unwrap()["split_zip"].clone();
+    let tar_case = |capability: &str, checked: bool, rewritable: bool| {
+        let (entries, original, renamed) = conformance::tar_fixture(capability);
+        json!({
+            "capability": capability,
+            "preserved_source": true,
+            "reference_sha256": digest,
+            "entries": entries,
+            "previewed": original,
+            "extracted": original,
+            "created": original,
+            "test": if checked {"verified"} else {"unverified"},
+            "truncated_input": "damaged",
+            "rename": if rewritable {"verified"} else {"unsupported"},
+            "renamed": if rewritable {renamed} else {Value::Null},
+        })
+    };
+    json!({
+        "zip": {
+            "schema_version": 1,
+            "evidence_class": "native-zip-write-conformance",
+            "package": package,
+            "checks": {
+                "classic": "verified",
+                "independent_reader": {"name": "Python zipfile", "version": "3.14.10"},
+                "portable_cleanup": {"raw_retained_metadata": "verified", "source_archive": "unchanged"},
+                "separate": {"late_name_preflight": "verified", "source_inputs": "unchanged"},
+                "raw_export": {
+                    "operation": "export-entry",
+                    "byte_domain": "uncompressed_entry",
+                    "empty_path": true,
+                    "source_unchanged": true,
+                    "source_sha256": digest,
+                    "entries": [
+                        {"entry_id": 0, "bytes": 9, "crc32_verified": true, "sha256": format!("{:x}", Sha256::digest(b"\xff\x00first\r\n"))},
+                        {"entry_id": 1, "bytes": 10, "crc32_verified": true, "sha256": format!("{:x}", Sha256::digest(b"\x80\x00second\r\n"))},
+                    ],
+                    "rejected": ["source_changed", "destination_exists"],
+                },
+                "zip64_interop": {
+                    "small_replacements": "exact local and central sizes with no unnecessary ZIP64 fields",
+                    "retained_locator_shaped_comment": "full ZIP64 footer and comment verified",
+                    "signed_and_unsigned_wide_descriptors": {
+                        "corruption_refused": ["crc", "compressed-size", "size"],
+                        "save_as": "raw headers, descriptor, CRC and payload verified",
+                        "in_place": "raw headers, descriptor, CRC and payload verified",
+                    },
+                },
+                "zip64_rewrite_count": {
+                    "source_entries": 65536, "zip64_save_as_entries": 65535, "classic_in_place_entries": 65534,
+                    "raw_comment_and_extra": "verified",
+                },
+                "split_zip": {
+                    "fixture": split_fixture,
+                    "from_every_volume": true,
+                    "source_unchanged": true,
+                    "preview_and_extract_sha256": split_fixture["entry"]["sha256"],
+                    "missing_volume": "missing_sidecar",
+                    "invalid_sidecar": "sidecar_denied",
+                    "recovered_test": "verified",
+                    "duplicate_volume": "broken_archive",
+                },
+            },
+        },
+        "7z": {
+            "schema_version": 1,
+            "evidence_class": "native-sevenz-write-conformance",
+            "package": package,
+            "created_archive": SMOKE_CREATED_SEVENZ,
+            "reader_command": {
+                "program": "7z",
+                "arguments": ["x", "-so", "-y", SMOKE_CREATED_SEVENZ, SMOKE_SEVENZ_INPUT],
+            },
+            "checks": {
+                "reader_version": "7-Zip 26.06",
+                "archive_sha256": digest,
+                "member": SMOKE_SEVENZ_INPUT,
+                "bytes": SMOKE_CREATE_TEXT.len(),
+                "sha256": format!("{:x}", Sha256::digest(SMOKE_CREATE_TEXT.as_bytes())),
+            },
+            "volume_set": {
+                "reference": SMOKE_REFERENCE_SEVENZ,
+                "part_lengths": [100, 100, 56],
+                "three_volume_listing": "same entries from every part",
+                "independent_reader_payload_sha256": format!("{:x}", Sha256::digest(SMOKE_REFERENCE_SEVENZ_ENTRIES[4].2.as_bytes())),
+                "missing_middle": "missing_sidecar",
+                "refused_sidecar": "sidecar_denied",
+                "reassembled_sha256": format!("{:x}", Sha256::digest(decode_smoke_fixture(
+                    include_str!("../../../tests/fixtures/7zip-26.06-solid.hex")
+                ).unwrap())),
+                "unpacked_cli_empty_path": true,
+                "source_and_parts_unchanged": true,
+            },
+        },
+        "tar": {
+            "schema_version": 1,
+            "evidence_class": "native-tar-conformance",
+            "package": package,
+            "checks": {
+                "independent_implementation": "CPython tarfile",
+                "empty_cli_path": true,
+                "preserved_create_inputs": true,
+                "version": "3.14.10",
+                "node_version": "v24.16.0",
+                "brotli_version": "1.1.0",
+                "zstandard_version": "1.5.7",
+                "zlib_version": "1.3.1",
+                "variants": {
+                    "tar": tar_case("tar-ustar", false, true),
+                    "tar.gz": tar_case("tar-ustar", true, true),
+                    "tar.bz2": tar_case("tar-ustar", true, true),
+                    "tar.xz": tar_case("tar-ustar", true, true),
+                    "tar.zst": tar_case("tar-ustar", true, true),
+                    "tar.lz": tar_case("tar-ustar", true, true),
+                    "tar.br": tar_case("tar-ustar", false, false),
+                    "tar.zz": tar_case("tar-ustar", true, true),
+                },
+                "extended_headers": {
+                    "pax": tar_case("tar-pax", false, true),
+                    "gnu": tar_case("tar-gnu", false, true),
+                },
+            },
+        },
+    })
+}
+
+#[test]
+fn release_requires_passing_conformance_reports_for_the_same_package() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let target = &manifest.targets[0];
+    let build = build_info(&manifest, target, Some(COMMIT), false);
+    let digest = "a".repeat(64);
+    let evidence = evidence_fixture(target, &build, &digest);
+    validate_evidence(&evidence, target, &build, &digest)?;
+    for (field, replacement) in [
+        ("/conformance", json!({})),
+        (
+            "/conformance/zip/package/archive_sha256",
+            json!("b".repeat(64)),
+        ),
+        (
+            "/conformance/tar/package/host_target",
+            json!(manifest.targets[1].target),
+        ),
+        (
+            "/conformance/tar/package/build/source_commit",
+            json!("b".repeat(40)),
+        ),
+        (
+            "/conformance/zip/checks/split_zip/recovered_test",
+            json!("unverified"),
+        ),
+        (
+            "/conformance/zip/checks/raw_export/entries/1/sha256",
+            json!("a".repeat(64)),
+        ),
+        ("/conformance/7z/volume_set", Value::Null),
+        ("/conformance/7z/reader_command", Value::Null),
+        ("/conformance/tar/checks/node_version", Value::Null),
+        (
+            "/conformance/tar/checks/variants/tar.gz/entries",
+            json!(["unrelated"]),
+        ),
+        (
+            "/conformance/tar/checks/variants/tar.gz/renamed/Field Notes~1Renamed.txt",
+            json!("b".repeat(64)),
+        ),
+        ("/conformance/tar/checks/variants/tar.zz", Value::Null),
+        (
+            "/conformance/tar/checks/variants/tar.br/rename",
+            json!("verified"),
+        ),
+        (
+            "/conformance/tar/checks/extended_headers/gnu/truncated_input",
+            json!("unverified"),
+        ),
+    ] {
+        let mut invalid = evidence.clone();
+        *invalid.pointer_mut(field).unwrap() = replacement;
+        assert!(
+            validate_evidence(&invalid, target, &build, &digest).is_err(),
+            "accepted an invalid release report at {field}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn materialized_zip64_release_requires_boundaries_from_every_native_target() -> Result<()> {
+    let workspace = crate::workspace_root()?;
+    let manifest = Manifest::load(&workspace)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    fixture_root(&root)?;
+    fs::create_dir_all(root.join("release"))?;
+    fs::copy(
+        workspace.join("release/targets.json"),
+        root.join("release/targets.json"),
+    )?;
+    for target in &manifest.targets {
+        let build = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &build)?;
+    }
+    let options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        large_zip64: true,
+        ..Options::default()
+    };
+    assert!(
+        verify_release(&root, &options)
+            .expect_err("the materialized run accepted ordinary smoke evidence")
+            .to_string()
+            .contains("materialized ZIP64")
+    );
+
+    for target in &manifest.targets {
+        let path = dist.join(target.evidence_filename());
+        let mut evidence: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let checks = &mut evidence["conformance"]["zip"]["checks"];
+        checks["zip64_offsets"] = json!({
+            "source_archive_bytes": 4_294_967_812u64,
+            "created_local_offsets": [0u64, 4_294_967_295u64, 4_294_967_393u64],
+            "save_as_local_offsets": [0u64, 4_294_967_295u64, 4_294_967_393u64],
+            "in_place_local_offsets": [0u64, 4_294_967_294u64, 4_294_967_392u64],
+            "retained_payload_and_raw_metadata": "verified",
+            "source_sha256": "a".repeat(64),
+            "read_limit_failure": "original bytes preserved and staging removed",
+        });
+        checks["zip64_count"] = json!({
+            "exact_sentinel_entries": 65_535,
+            "files": 65_536,
+            "entries": 65_537,
+            "archive_bytes": 9_699_530,
+        });
+        fs::write(&path, serde_json::to_vec(&evidence)?)?;
+    }
+    verify_release(&root, &options)?;
+
+    let target = manifest.targets.last().expect("native targets");
+    let path = dist.join(target.evidence_filename());
+    let original: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    for (field, replacement) in [
+        ("zip64_offsets", Value::Null),
+        ("zip64_offsets/created_local_offsets/1", json!(65_535)),
+        ("zip64_offsets/in_place_local_offsets/2", json!(65_536)),
+        ("zip64_offsets/read_limit_failure", json!("unchecked")),
+        (
+            "zip64_offsets/source_archive_bytes",
+            json!(4_294_967_394u64),
+        ),
+        ("zip64_count/exact_sentinel_entries", json!(65_536)),
+        ("zip64_count/archive_bytes", json!(7_471_287)),
+    ] {
+        let mut invalid = original.clone();
+        let pointer = format!("/conformance/zip/checks/{field}");
+        *invalid.pointer_mut(&pointer).unwrap() = replacement;
+        fs::write(&path, serde_json::to_vec(&invalid)?)?;
+        let error = verify_release(&root, &options)
+            .expect_err("the materialized run accepted an incorrect boundary")
+            .to_string();
+        assert!(
+            error.contains("materialized ZIP64") && error.contains(&target.target),
+            "{error}"
+        );
+    }
+
+    let mut invalid = original;
+    let offsets = &mut invalid["conformance"]["zip"]["checks"]["zip64_offsets"];
+    offsets["created_local_offsets"][2] = json!(4_294_967_296u64);
+    offsets["save_as_local_offsets"][2] = json!(4_294_967_296u64);
+    offsets["in_place_local_offsets"][2] = json!(4_294_967_295u64);
+    fs::write(&path, serde_json::to_vec(&invalid)?)?;
+    assert!(
+        verify_release(&root, &options)
+            .expect_err("the post-edit tail must stay above the reserved offset")
+            .to_string()
+            .contains("materialized ZIP64")
+    );
+    Ok(())
 }
 
 #[test]
@@ -324,7 +619,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let evidence = evidence_fixture(target, &build, &digest);
     let commands = smoke_commands(target);
     assert_eq!(
-        &commands[20..],
+        &commands[SMOKE_REFERENCE_SEVENZ_LIST..SMOKE_ZIP64_LIST],
         &[
             (
                 target.cli.as_str(),
@@ -370,6 +665,26 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         inherited_path["checks"][index]["empty_path"] = json!(false);
         assert!(validate_evidence(&inherited_path, target, &build, &digest).is_err());
     }
+    assert_eq!(
+        &commands[SMOKE_ZIP64_LIST..],
+        &[
+            (target.cli.as_str(), vec!["list", SMOKE_ZIP64, "--json"]),
+            (target.cli.as_str(), vec!["test", SMOKE_ZIP64, "--json"]),
+            (
+                target.cli.as_str(),
+                vec![
+                    "extract",
+                    SMOKE_ZIP64,
+                    "--output",
+                    SMOKE_ZIP64_DESTINATION,
+                    "--json"
+                ]
+            ),
+        ]
+    );
+    let mut inherited_path = evidence.clone();
+    inherited_path["checks"][SMOKE_ZIP64_LIST]["empty_path"] = json!(false);
+    assert!(validate_evidence(&inherited_path, target, &build, &digest).is_err());
     let mut failed = evidence;
     failed["checks"][0]["exit_code"] = json!(1);
     assert!(validate_evidence(&failed, target, &build, &digest).is_err());
@@ -663,22 +978,23 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
 #[test]
 fn extraction_smoke_checks_actual_delivered_bytes_and_source_preservation() -> Result<()> {
     let directory = Directory::new()?;
+    let catalog = reference_zip_catalog()?;
     let original = b"independent source bytes";
     fs::write(directory.0.join("arcforge-smoke.zip"), original)?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     let destination = directory.0.join(SMOKE_EXTRACT_DIRECTORY);
     fs::create_dir_all(destination.join("folder"))?;
     fs::write(destination.join("hello.txt"), b"Hello from ArcForge.\n")?;
     fs::write(destination.join("folder/Привет.txt"), "Привет из ZIP.\n")?;
-    validate_extracted_fixture(&directory.0, original)?;
+    validate_extracted_fixture(&directory.0, original, &catalog)?;
     fs::write(destination.join("hello.txt"), b"corrupt")?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     fs::write(destination.join("hello.txt"), b"Hello from ArcForge.\n")?;
     fs::write(destination.join("unexpected.txt"), b"unexpected")?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     fs::remove_file(destination.join("unexpected.txt"))?;
     fs::write(directory.0.join("arcforge-smoke.zip"), b"changed")?;
-    assert!(validate_extracted_fixture(&directory.0, original).is_err());
+    assert!(validate_extracted_fixture(&directory.0, original, &catalog).is_err());
     Ok(())
 }
 
@@ -944,5 +1260,84 @@ fn sevenz_writer_evidence_checks_the_independent_reader_and_exact_payload() -> R
     assert_eq!(checks["sha256"], format!("{:x}", Sha256::digest(payload)));
     assert!(sevenz_write_checks(b"ArcForge CLI", payload, archive).is_err());
     assert!(sevenz_write_checks(version, b"wrong bytes", archive).is_err());
+    Ok(())
+}
+
+#[test]
+fn packaged_zip64_rejects_an_unregistered_fixture_and_a_classic_zip_result() -> Result<()> {
+    let catalog = reference_zip_catalog()?;
+    let fixture = include_str!("../../../tests/fixtures/python-zip64.hex");
+    assert_eq!(
+        reference_zip_fixture(&catalog, "zip64", fixture)?.len(),
+        250
+    );
+    let different_fixture = include_str!("../../../tests/fixtures/python-zipfile.hex");
+    assert!(reference_zip_fixture(&catalog, "zip64", different_fixture).is_err());
+    let mut listing = json!({
+        "kind": "list",
+        "data": {
+            "capabilities": {"id": "zip64", "provider": "zip-rs"},
+            "entries": [{"id": 0, "name": {"display": "hello.txt"}, "size": 18,
+                         "compression_method": 0, "crc32": 0x2295_39d6}]
+        }
+    });
+    validate_zip64_smoke_output(SMOKE_ZIP64_LIST, &listing)?;
+    listing["data"]["capabilities"]["id"] = json!("zip");
+    assert!(validate_zip64_smoke_output(SMOKE_ZIP64_LIST, &listing).is_err());
+    Ok(())
+}
+
+#[test]
+fn packaged_zip64_rejects_an_extra_empty_directory() -> Result<()> {
+    let working = Directory::new()?;
+    let catalog = reference_zip_catalog()?;
+    let fixture = reference_zip_fixture(
+        &catalog,
+        "zip64",
+        include_str!("../../../tests/fixtures/python-zip64.hex"),
+    )?;
+    fs::write(working.0.join(SMOKE_ZIP64), &fixture)?;
+    let destination = working.0.join(SMOKE_ZIP64_DESTINATION);
+    fs::create_dir(&destination)?;
+    fs::write(destination.join("hello.txt"), SMOKE_ZIP64_PAYLOAD)?;
+    validate_zip64_extraction(&working.0, &fixture, &catalog)?;
+    fs::create_dir(destination.join("unexpected"))?;
+    assert!(validate_zip64_extraction(&working.0, &fixture, &catalog).is_err());
+    Ok(())
+}
+
+#[test]
+fn native_release_evidence_requires_the_registered_zip_variants_and_operations() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let target = &manifest.targets[0];
+    let build = build_info(&manifest, target, Some(COMMIT), false);
+    let digest = "a".repeat(64);
+    let evidence = evidence_fixture(target, &build, &digest);
+    let catalog = reference_zip_catalog()?;
+    let commands = smoke_commands(target);
+    validate_reference_zip_operations(&catalog, &commands)?;
+    let mut missing_operation = catalog.clone();
+    missing_operation["variants"]["zip64"]["operations"]
+        .as_object_mut()
+        .unwrap()
+        .remove("extract");
+    assert!(validate_reference_zip_operations(&missing_operation, &commands).is_err());
+    let mut inflated_claim = catalog.clone();
+    inflated_claim["variants"]["zip64"]["operations"]["list"] = json!("verified-payload");
+    assert!(validate_reference_zip_operations(&inflated_claim, &commands).is_err());
+    let mut false_provenance = catalog;
+    false_provenance["variants"]["zip64"]["fixture"] = json!("tests/fixtures/python-zipfile.hex");
+    assert!(validate_reference_zip_operations(&false_provenance, &commands).is_err());
+    validate_evidence(&evidence, target, &build, &digest)?;
+    let mut wrong_fixture = evidence.clone();
+    wrong_fixture["zip_fixtures"]["variants"]["zip64"]["archive_sha256"] = json!("0".repeat(64));
+    assert!(validate_evidence(&wrong_fixture, target, &build, &digest).is_err());
+    let mut mislabeled_check = evidence.clone();
+    mislabeled_check["checks"][SMOKE_ZIP64_LIST]["reference_zip_variant"] = json!("zip");
+    assert!(validate_evidence(&mislabeled_check, target, &build, &digest).is_err());
+    let mut inflated_check = evidence;
+    inflated_check["checks"][SMOKE_ZIP64_LIST]["reference_zip_verification"] =
+        json!("verified-payload");
+    assert!(validate_evidence(&inflated_check, target, &build, &digest).is_err());
     Ok(())
 }

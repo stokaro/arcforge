@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "provider": "zip-rs",
+  "producer": {
+    "implementation": "CPython zipfile",
+    "reproduced_with": "3.15.2",
+    "generator": "scripts/generate_zip_fixture.py"
+  },
+  "variants": {
+    "zip": {
+      "fixture": "tests/fixtures/python-zipfile.hex",
+      "archive": "arcforge-smoke.zip",
+      "archive_sha256": "bdc77b807024c19f765e0692d1e4acd860f32a7af824e57d8d8b8244387d03b7",
+      "operations": {
+        "delete": "verified-rewrite",
+        "extract": "verified-payload",
+        "hash": "verified-payload-and-sha256",
+        "list": "structure",
+        "preview": "verified-payload",
+        "rename": "verified-rewrite",
+        "test": "verified-payload"
+      },
+      "entries": [
+        {
+          "id": 0,
+          "path": "hello.txt",
+          "compression_method": 0,
+          "size": 21,
+          "packed_size": 21,
+          "crc32": 2609694399,
+          "sha256": "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d"
+        },
+        {
+          "id": 1,
+          "path": "folder/Привет.txt",
+          "compression_method": 8,
+          "size": 23,
+          "packed_size": 25,
+          "crc32": 2748974902,
+          "sha256": "e59405aebeef69ac1991beab31ab49f335f318524e5cd48e3dfebbed5f183ec6"
+        }
+      ]
+    },
+    "zip64": {
+      "fixture": "tests/fixtures/python-zip64.hex",
+      "archive": "arcforge-smoke-zip64.zip",
+      "archive_sha256": "2572d19774b8aa6c823c9baf39651e14a9e2c65accd5455bd8dc3bc1ab747ab5",
+      "operations": {
+        "extract": "verified-payload",
+        "list": "structure",
+        "test": "verified-payload"
+      },
+      "entries": [
+        {
+          "id": 0,
+          "path": "hello.txt",
+          "compression_method": 0,
+          "size": 18,
+          "packed_size": 18,
+          "crc32": 580205014,
+          "sha256": "89125c0f65981df6b07b9e87adff448464a271671ca6f378a5aa13a55e79abc0"
+        }
+      ]
+    }
+  },
+  "split_zip": {
+    "fixture": "tests/fixtures/split-zip-sets.hex",
+    "creator": "Info-ZIP Zip",
+    "independent_reader": "Info-ZIP Zip 3.0 -s 0 followed by CPython zipfile",
+    "entry_count": 28,
+    "volumes": [
+      {
+        "name": "Field.z01",
+        "size": 65536,
+        "sha256": "02f2e57826de83455a77f5a0237209856b965d85ac5967be7dbfae01493c0572"
+      },
+      {
+        "name": "Field.z02",
+        "size": 65512,
+        "sha256": "d2cbbdeb6847e7eeadfa18e927c3d516c7a2819bc750828b1ce17e2dafba4875"
+      },
+      {
+        "name": "Field.zip",
+        "size": 1046,
+        "sha256": "dfeda0e9b2a227396973630887a2833bee703d61231451a106afc40ef9886e65"
+      }
+    ],
+    "entry": {
+      "id": 2,
+      "path": "Field Notes/readings.csv",
+      "size": 5652,
+      "sha256": "e7e271f26e4f82ee1fd6893420052b5da44540fff83efd3e227739d8ed738e2b"
+    }
+  }
+}

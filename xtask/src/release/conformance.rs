@@ -1,0 +1,325 @@
+//! Conformance recorded by the independently checked native package runs.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::{
+    SMOKE_CREATE_TEXT, SMOKE_CREATED_SEVENZ, SMOKE_REFERENCE_SEVENZ,
+    SMOKE_REFERENCE_SEVENZ_ENTRIES, SMOKE_SEVENZ_INPUT, Target, decode_smoke_fixture,
+};
+use crate::Result;
+
+pub(super) const ZIP_CLASS: &str = "native-zip-write-conformance";
+pub(super) const SEVENZ_CLASS: &str = "native-sevenz-write-conformance";
+pub(super) const TAR_CLASS: &str = "native-tar-conformance";
+
+pub(super) fn package_identity(target: &Target, build: &Value, digest: &str) -> Value {
+    json!({
+        "schema_version": 1,
+        "archive": target.filename(),
+        "archive_sha256": digest,
+        "build": build,
+        "host_target": target.target,
+    })
+}
+
+pub(super) fn validate(reports: &Value, package: &Value, zip_fixtures: &Value) -> Result<()> {
+    for (name, class) in [("zip", ZIP_CLASS), ("7z", SEVENZ_CLASS), ("tar", TAR_CLASS)] {
+        let report = &reports[name];
+        if report["schema_version"] != 1
+            || report["evidence_class"] != class
+            || &report["package"] != package
+        {
+            return Err(format!("missing or mismatched {name} conformance report").into());
+        }
+    }
+
+    validate_zip(&reports["zip"]["checks"], &zip_fixtures["split_zip"])?;
+    validate_sevenz(&reports["7z"])?;
+    validate_tar(&reports["tar"]["checks"])
+}
+
+fn is_sha256(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|text| text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+fn validate_zip(checks: &Value, split_fixture: &Value) -> Result<()> {
+    if checks["classic"] != "verified"
+        || checks["independent_reader"]["name"] != "Python zipfile"
+        || checks["independent_reader"]["version"]
+            .as_str()
+            .is_none_or(str::is_empty)
+        || checks["portable_cleanup"]["raw_retained_metadata"] != "verified"
+        || checks["portable_cleanup"]["source_archive"] != "unchanged"
+        || checks["separate"]["late_name_preflight"] != "verified"
+        || checks["separate"]["source_inputs"] != "unchanged"
+    {
+        return Err("incomplete classic ZIP conformance".into());
+    }
+    let raw = &checks["raw_export"];
+    let expected_exports = [b"\xff\x00first\r\n".as_slice(), b"\x80\x00second\r\n"]
+        .into_iter()
+        .enumerate()
+        .map(|(entry_id, bytes)| {
+            json!({
+                "entry_id": entry_id,
+                "bytes": bytes.len(),
+                "crc32_verified": true,
+                "sha256": format!("{:x}", Sha256::digest(bytes)),
+            })
+        })
+        .collect::<Vec<_>>();
+    if raw["operation"] != "export-entry"
+        || raw["byte_domain"] != "uncompressed_entry"
+        || raw["empty_path"] != true
+        || raw["source_unchanged"] != true
+        || !is_sha256(&raw["source_sha256"])
+        || raw["entries"] != json!(expected_exports)
+        || raw["rejected"] != json!(["source_changed", "destination_exists"])
+    {
+        return Err("incomplete byte-exact ZIP export conformance".into());
+    }
+
+    let zip64 = &checks["zip64_interop"];
+    let wide = &zip64["signed_and_unsigned_wide_descriptors"];
+    let count = &checks["zip64_rewrite_count"];
+    if wide["corruption_refused"] != json!(["crc", "compressed-size", "size"])
+        || wide["save_as"] != "raw headers, descriptor, CRC and payload verified"
+        || wide["in_place"] != "raw headers, descriptor, CRC and payload verified"
+        || zip64["small_replacements"]
+            != "exact local and central sizes with no unnecessary ZIP64 fields"
+        || zip64["retained_locator_shaped_comment"] != "full ZIP64 footer and comment verified"
+        || count["source_entries"] != 65_536
+        || count["zip64_save_as_entries"] != 65_535
+        || count["classic_in_place_entries"] != 65_534
+        || count["raw_comment_and_extra"] != "verified"
+    {
+        return Err("incomplete ZIP64 rewrite conformance".into());
+    }
+
+    let split = &checks["split_zip"];
+    if &split["fixture"] != split_fixture
+        || split["preview_and_extract_sha256"] != split_fixture["entry"]["sha256"]
+        || split["from_every_volume"] != true
+        || split["source_unchanged"] != true
+        || split["missing_volume"] != "missing_sidecar"
+        || split["invalid_sidecar"] != "sidecar_denied"
+        || split["duplicate_volume"] != "broken_archive"
+        || split["recovered_test"] != "verified"
+    {
+        return Err("incomplete split ZIP conformance".into());
+    }
+    Ok(())
+}
+
+pub(super) fn validate_materialized_zip64(checks: &Value, required: bool) -> Result<()> {
+    if !required && checks.get("zip64_offsets").is_none() && checks.get("zip64_count").is_none() {
+        return Ok(());
+    }
+
+    let offsets = &checks["zip64_offsets"];
+    let created: [u64; 3] = serde_json::from_value(offsets["created_local_offsets"].clone())
+        .map_err(|_| "missing or invalid materialized ZIP64 offsets")?;
+    let sentinel = u64::from(u32::MAX);
+    const LOCAL_HEADER_BYTES: u64 = 30;
+    const CENTRAL_HEADER_BYTES: u64 = 46;
+    const ZIP64_FOOTER_BYTES: u64 = 56 + 20 + 22;
+    // The creation fixture has three central records and ends with c-tail.txt.
+    // These are lower bounds before extra fields and descriptors.
+    const MINIMUM_TAIL: u64 = LOCAL_HEADER_BYTES
+        + "c-tail.txt".len() as u64
+        + b"Entry after the reserved offset\n".len() as u64
+        + 3 * CENTRAL_HEADER_BYTES
+        + "a-large.binb-boundary.txtc-tail.txt".len() as u64
+        + ZIP64_FOOTER_BYTES;
+    if created[0] != 0
+        || created[1] != sentinel
+        || created[2] <= sentinel + 1
+        || offsets["source_archive_bytes"]
+            .as_u64()
+            .and_then(|size| size.checked_sub(created[2]))
+            .is_none_or(|tail_bytes| tail_bytes < MINIMUM_TAIL)
+        || offsets["save_as_local_offsets"] != json!(created)
+        || offsets["in_place_local_offsets"] != json!([0, sentinel - 1, created[2] - 1])
+        || offsets["retained_payload_and_raw_metadata"] != "verified"
+        || offsets["read_limit_failure"] != "original bytes preserved and staging removed"
+        || !is_sha256(&offsets["source_sha256"])
+    {
+        return Err("invalid materialized ZIP64 offset or source-preservation evidence".into());
+    }
+
+    let count = &checks["zip64_count"];
+    const RECORD_HEADERS_BYTES: u64 = LOCAL_HEADER_BYTES + CENTRAL_HEADER_BYTES;
+    const MINIMUM_COUNT_ARCHIVE: u64 = 65_536
+        * (RECORD_HEADERS_BYTES + 2 * "many/item-00000.txt".len() as u64)
+        + RECORD_HEADERS_BYTES
+        + 2 * "many/".len() as u64
+        + ZIP64_FOOTER_BYTES;
+    if count["exact_sentinel_entries"] != 65_535
+        || count["files"] != 65_536
+        || count["entries"] != 65_537
+        || count["archive_bytes"]
+            .as_u64()
+            .is_none_or(|size| size < MINIMUM_COUNT_ARCHIVE)
+    {
+        return Err("missing or invalid materialized ZIP64 entry-count evidence".into());
+    }
+    Ok(())
+}
+
+fn validate_sevenz(report: &Value) -> Result<()> {
+    let checks = &report["checks"];
+    let reader = &report["reader_command"];
+    if reader["program"].as_str().is_none_or(str::is_empty)
+        || reader["arguments"]
+            != json!(["x", "-so", "-y", SMOKE_CREATED_SEVENZ, SMOKE_SEVENZ_INPUT])
+        || report["created_archive"] != SMOKE_CREATED_SEVENZ
+        || checks["reader_version"]
+            .as_str()
+            .is_none_or(|version| !version.starts_with("7-Zip "))
+        || checks["member"] != SMOKE_SEVENZ_INPUT
+        || checks["bytes"] != SMOKE_CREATE_TEXT.len()
+        || checks["sha256"] != format!("{:x}", Sha256::digest(SMOKE_CREATE_TEXT.as_bytes()))
+        || !is_sha256(&checks["archive_sha256"])
+    {
+        return Err("incomplete independently read 7z creation conformance".into());
+    }
+
+    let volume = &report["volume_set"];
+    let fixture =
+        decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
+    let payload = SMOKE_REFERENCE_SEVENZ_ENTRIES[4].2.as_bytes();
+    if volume["reference"] != SMOKE_REFERENCE_SEVENZ
+        || volume["part_lengths"] != json!([100, 100, 56])
+        || volume["three_volume_listing"] != "same entries from every part"
+        || volume["independent_reader_payload_sha256"] != format!("{:x}", Sha256::digest(payload))
+        || volume["reassembled_sha256"] != format!("{:x}", Sha256::digest(fixture))
+        || volume["missing_middle"] != "missing_sidecar"
+        || volume["refused_sidecar"] != "sidecar_denied"
+        || volume["unpacked_cli_empty_path"] != true
+        || volume["source_and_parts_unchanged"] != true
+    {
+        return Err("incomplete numbered 7z volume conformance".into());
+    }
+    Ok(())
+}
+
+fn validate_tar(checks: &Value) -> Result<()> {
+    let version_keys = [
+        "version",
+        "node_version",
+        "brotli_version",
+        "zstandard_version",
+        "zlib_version",
+    ];
+    if checks["independent_implementation"] != "CPython tarfile"
+        || checks["empty_cli_path"] != true
+        || checks["preserved_create_inputs"] != true
+        || version_keys
+            .iter()
+            .any(|key| checks[*key].as_str().is_none_or(str::is_empty))
+    {
+        return Err("incomplete native TAR conformance".into());
+    }
+    for variant in [
+        "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.lz", "tar.br", "tar.zz",
+    ] {
+        let tested = if matches!(variant, "tar" | "tar.br") {
+            "unverified"
+        } else {
+            "verified"
+        };
+        validate_tar_case(
+            &checks["variants"][variant],
+            variant,
+            "tar-ustar",
+            tested,
+            variant != "tar.br",
+        )?;
+    }
+    for (layout, capability) in [("pax", "tar-pax"), ("gnu", "tar-gnu")] {
+        validate_tar_case(
+            &checks["extended_headers"][layout],
+            layout,
+            capability,
+            "unverified",
+            true,
+        )?;
+    }
+    Ok(())
+}
+
+// The independently generated inputs in scripts/verify_tar_bundle.py use
+// fixed payloads. Compressed archive digests may vary by encoder and host.
+pub(super) fn tar_fixture(capability: &str) -> (Vec<String>, Value, Value) {
+    let report_path = "Field Notes/Report.txt";
+    let mut files = BTreeMap::from([
+        (
+            report_path.to_owned(),
+            format!("{:x}", Sha256::digest(b"ArcForge synthetic TAR payload.\n")),
+        ),
+        (
+            "Field Notes/Sample.bin".to_owned(),
+            format!("{:x}", Sha256::digest((0..=u8::MAX).collect::<Vec<_>>())),
+        ),
+    ]);
+    let rename_source = if capability == "tar-ustar" {
+        report_path.to_owned()
+    } else {
+        let path = format!("Field Notes/{}étude.txt", "Résumé données ".repeat(7));
+        files.insert(
+            path.clone(),
+            format!(
+                "{:x}",
+                Sha256::digest("Extended header résumé.\n".as_bytes())
+            ),
+        );
+        path
+    };
+    let entries = ["Field Notes".to_owned(), "Field Notes/Empty".to_owned()]
+        .into_iter()
+        .chain(files.keys().cloned())
+        .collect();
+    let original = json!(files);
+    let payload = files
+        .remove(&rename_source)
+        .expect("fixture contains its rename source");
+    files.insert("Field Notes/Renamed.txt".to_owned(), payload);
+    (entries, original, json!(files))
+}
+
+fn validate_tar_case(
+    case: &Value,
+    name: &str,
+    capability: &str,
+    test: &str,
+    rewritable: bool,
+) -> Result<()> {
+    let (entries, original, rewritten) = tar_fixture(capability);
+    if case["capability"] != capability
+        || case["preserved_source"] != true
+        || !is_sha256(&case["reference_sha256"])
+        || case["entries"] != json!(entries)
+        || case["previewed"] != original
+        || case["extracted"] != original
+        || case["created"] != original
+        || case["test"] != test
+        || case["truncated_input"] != "damaged"
+    {
+        return Err(format!("incomplete TAR conformance for {name}").into());
+    }
+
+    let rename_valid = if rewritable {
+        case["rename"] == "verified" && case["renamed"] == rewritten
+    } else {
+        case["rename"] == "unsupported" && case.get("renamed").is_some_and(Value::is_null)
+    };
+    if !rename_valid {
+        return Err(format!("incomplete TAR rename conformance for {name}").into());
+    }
+    Ok(())
+}
