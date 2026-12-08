@@ -23,6 +23,49 @@ fn archive_named(fixture: &Fixture, name: &str) -> PathBuf {
     path
 }
 
+/// A workspace whose archive jobs wait until [`run_held_jobs`] runs them,
+/// so a frame drawn before that provably draws while the job runs.
+fn held_workspace() -> (
+    ArchiveWorkspace,
+    std::sync::mpsc::Receiver<crate::jobs::Request>,
+    std::sync::mpsc::SyncSender<crate::jobs::Reply>,
+) {
+    let (worker, requests, replies) = Worker::test_channels();
+    let workspace = ArchiveWorkspace {
+        worker: Some(worker),
+        ..Default::default()
+    };
+    (workspace, requests, replies)
+}
+
+/// Run each job the workspace submits, as the worker thread would, until
+/// none is current.
+fn run_held_jobs(
+    workspace: &mut ArchiveWorkspace,
+    requests: &std::sync::mpsc::Receiver<crate::jobs::Request>,
+    replies: &std::sync::mpsc::SyncSender<crate::jobs::Reply>,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while workspace.current.is_some() {
+        if let Ok(request) = requests.try_recv() {
+            assert!(!request.order.active(), "a held job is not sorted");
+            let report: crate::jobs::ReportProgress = std::sync::Arc::new(|_| {});
+            let result = crate::jobs::execute(&request, &report);
+            replies
+                .send(crate::jobs::Reply {
+                    ticket: request.ticket,
+                    result,
+                })
+                .unwrap();
+        }
+        workspace.poll();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "archive job did not finish"
+        );
+    }
+}
+
 fn open_path(workspace: &ArchiveWorkspace) -> Option<PathBuf> {
     workspace
         .document
@@ -187,12 +230,14 @@ fn of_several_files_the_first_opens_and_the_others_are_named_once_it_has() {
     let second = archive_named(&fixture, "second.zip");
     let third = archive_named(&fixture, "third.zip");
     let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
+    // The open waits for the test, so the frame draws while it runs.
+    let (mut workspace, requests, replies) = held_workspace();
 
     workspace.open_files_from_system(vec![first.clone(), second, third], 0, &context);
     frame(&mut workspace, &context);
+    assert!(workspace.current.is_some(), "the open is still running");
     assert_eq!(workspace.error, None, "nothing is reported before it opens");
-    finish_job(&mut workspace);
+    run_held_jobs(&mut workspace, &requests, &replies);
 
     assert_eq!(open_path(&workspace), Some(first));
     assert_eq!(
