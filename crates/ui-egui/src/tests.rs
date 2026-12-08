@@ -8867,6 +8867,85 @@ fn storage_full_reports_render_failure_and_placement() {
 }
 
 #[test]
+fn extraction_options_keep_keyboard_focus_inside_and_return_it_on_cancel() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        show_search: true,
+        ..Default::default()
+    };
+    let search = egui::Id::unique("archive_search");
+    let mut frame_index = 0;
+    let mut frame = |workspace: &mut ArchiveWorkspace,
+                     command: Option<(egui::Key, egui::Modifiers)>| {
+        frame_index += 1;
+        let (events, modifiers) = command.map_or_else(
+            || (Vec::new(), egui::Modifiers::NONE),
+            |(key, modifiers)| {
+                let events = [true, false].map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                });
+                (events.to_vec(), modifiers)
+            },
+        );
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            egui::vec2(1100.0, 780.0),
+            frame_index,
+            events,
+            modifiers,
+        )
+        .platform_output
+        .accesskit_update
+        .expect("enabled accessibility tree")
+    };
+    frame(&mut workspace, None);
+    context.memory_mut(|memory| memory.request_focus(search));
+    frame(&mut workspace, None);
+    assert!(context.memory(|memory| memory.has_focus(search)));
+
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    for _ in 0..3 {
+        frame(&mut workspace, None);
+    }
+    let mut reached_continue = false;
+    for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+        for _ in 0..12 {
+            let update = frame(&mut workspace, Some((egui::Key::Tab, modifiers)));
+            let focused = context.memory(|memory| memory.focused());
+            if let Some(response) = focused.and_then(|id| context.read_response(id)) {
+                assert_eq!(
+                    response.layer_id.id,
+                    egui::Id::unique("extraction_sheet"),
+                    "Tab must keep focus inside the extraction options",
+                );
+            }
+            reached_continue |= update
+                .nodes
+                .iter()
+                .any(|(id, node)| *id == update.focus && node.label() == Some("Continue…"));
+        }
+    }
+    assert!(reached_continue, "the keyboard must reach Continue");
+
+    frame(
+        &mut workspace,
+        Some((egui::Key::Escape, egui::Modifiers::NONE)),
+    );
+    frame(&mut workspace, None);
+    assert!(!workspace.extraction.open);
+    assert!(context.memory(|memory| memory.has_focus(search)));
+    assert!(workspace.worker.is_none(), "Escape performs no extraction");
+}
+
+#[test]
 fn extraction_dialog_height_tracks_its_content_instead_of_the_viewport() {
     fn settled_rect(
         context: &egui::Context,

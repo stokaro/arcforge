@@ -10120,14 +10120,43 @@ impl ArchiveWorkspace {
     }
 
     fn extraction_window(&mut self, context: &egui::Context) {
-        // An extraction that stopped for memory is not finished while the
-        // memory alert asks whether it may go on.
-        if !self.extraction.open
-            || self.extraction.metadata_review.is_some()
+        let id = egui::Id::unique("extraction_sheet");
+        let return_focus = id.with("return_focus");
+        if !self.extraction.open {
+            let previous = context
+                .data_mut(|data| data.remove_temp::<Option<egui::Id>>(return_focus))
+                .flatten();
+            if let Some(response) = previous.and_then(|id| context.read_response(id))
+                && response.enabled()
+            {
+                response.request_focus();
+            }
+            return;
+        }
+        // Native confirmations own focus until the in-window form returns.
+        if self.extraction.metadata_review.is_some()
             || self.extraction_native_report_pending()
             || self.memory_prompt_on_screen()
         {
             return;
+        }
+        let layer = egui::LayerId::new(egui::Order::Foreground, id);
+        let previous = context.memory_mut(|memory| {
+            let entering = memory.top_modal_layer() != Some(layer);
+            memory.set_modal_layer(layer);
+            entering.then(|| {
+                let previous = memory.focused();
+                if let Some(id) = previous {
+                    memory.surrender_focus(id);
+                }
+                previous
+            })
+        });
+        if let Some(previous) = previous {
+            // Keep the original workspace focus across native child dialogs.
+            context.data_mut(|data| {
+                data.get_temp_mut_or_insert_with(return_focus, || previous);
+            });
         }
         if std::mem::take(&mut self.extraction.recheck) {
             self.run_extraction(true, context);
@@ -10149,7 +10178,8 @@ impl ArchiveWorkspace {
         let mut change_parent = false;
         let mut conflict_step = extract_into::ConflictStep::Stay;
         let mut window = egui::Window::new("Extract")
-            .id(egui::Id::unique("extraction_sheet"))
+            .id(id)
+            .order(layer.order)
             .anchor(egui::Align2::CENTER_TOP, [0.0, 100.0])
             .auto_sized()
             .collapsible(false);
@@ -10422,6 +10452,7 @@ impl ArchiveWorkspace {
         });
         if !running && (!visible || dismiss) {
             self.close_extraction_sheet();
+            context.request_repaint();
         }
         if edit {
             self.extraction.state = ExtractionState::Editing;
