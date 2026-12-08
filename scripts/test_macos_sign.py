@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import plistlib
 from pathlib import Path
 import subprocess
 import stat
@@ -247,6 +248,33 @@ class SigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dirty"):
                 macos_sign.sign(self.staging, self.diagnostics)
         run.assert_not_called()
+
+    def test_the_extension_carries_exactly_the_committed_entitlements(self):
+        committed = plistlib.loads(macos_sign.APPEX_ENTITLEMENTS.read_bytes())
+        printed = {}
+
+        def run(args, **kwargs):
+            if args[:3] == ["codesign", "--display", "--entitlements"]:
+                return subprocess.CompletedProcess(args, 0, printed["xml"], "")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        # codesign prints the plist in its own layout; the values decide.
+        printed["xml"] = plistlib.dumps(committed, fmt=plistlib.FMT_XML).decode().replace("\n", "")
+        with patch.object(subprocess, "run", side_effect=run):
+            macos_sign.verify_extension(self.staging)
+        for changed in (
+            {**committed, "com.apple.security.network.client": True},
+            {key: value for key, value in committed.items() if key != "com.apple.security.files.user-selected.read-only"},
+            {"com.apple.security.app-sandbox": True, "com.apple.security.files.user-selected.read-write": True},
+        ):
+            printed["xml"] = plistlib.dumps(changed).decode()
+            with patch.object(subprocess, "run", side_effect=run):
+                with self.assertRaisesRegex(ValueError, "differ"):
+                    macos_sign.verify_extension(self.staging)
+        printed["xml"] = "Executable=/somewhere\n"
+        with patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "no entitlements"):
+                macos_sign.verify_extension(self.staging)
 
 
 if __name__ == "__main__":

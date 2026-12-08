@@ -104,6 +104,13 @@ fn executable(target: &str, path: &Path) -> Vec<u8> {
     bytes
 }
 
+fn fixture_sdk() -> crate::package::quicklook::Sdk {
+    crate::package::quicklook::Sdk {
+        version: "26.2".into(),
+        build: "25C57".into(),
+    }
+}
+
 fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> Result<String> {
     let staging = Directory::new()?;
     for filename in [
@@ -167,7 +174,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         let extension = staging.0.join(crate::package::quicklook::APPEX);
         fs::write(
             extension.join("Contents/Info.plist"),
-            crate::package::quicklook::info_plist(),
+            crate::package::quicklook::info_plist(&fixture_sdk()),
         )?;
         let executable_path = extension
             .join("Contents/MacOS")
@@ -603,10 +610,19 @@ fn macos_bundle_requires_the_quick_look_extension_and_its_contract() -> Result<(
         let plist = extension.join("Contents/Info.plist");
         fs::write(
             &plist,
-            crate::package::quicklook::info_plist().replace("11.0", "10.15"),
+            crate::package::quicklook::info_plist(&fixture_sdk()).replace("11.0", "10.15"),
         )?;
         assert!(crate::package::quicklook::inspect(&unpacked.0, &target.target).is_err());
-        fs::write(&plist, crate::package::quicklook::info_plist())?;
+        // A plist that does not record its SDK is refused too.
+        fs::write(
+            &plist,
+            crate::package::quicklook::info_plist(&fixture_sdk()).replace("DTSDKName", "DTSDK"),
+        )?;
+        assert!(crate::package::quicklook::inspect(&unpacked.0, &target.target).is_err());
+        fs::write(
+            &plist,
+            crate::package::quicklook::info_plist(&fixture_sdk()),
+        )?;
         let wrong = if target.target.starts_with("aarch64") {
             "x86_64-apple-darwin"
         } else {

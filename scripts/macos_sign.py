@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shlex
 import shutil
@@ -33,7 +34,6 @@ EXTENSION = (
     f"{APPEX}/Contents/MacOS/arcforge-quicklook",
     f"{APPEX}/Contents/_CodeSignature/CodeResources",
 )
-SANDBOX = "<key>com.apple.security.app-sandbox</key><true/>"
 SIGNATURE_FILES = (
     f"{APP}/Contents/_CodeSignature/CodeResources",
     f"{APP}/Contents/CodeResources",
@@ -131,12 +131,20 @@ def verify_identity(path):
 
 
 def verify_extension(staging):
-    """The extension's signature is valid and carries the App Sandbox
-    entitlement, without which macOS does not load it."""
+    """The extension's signature is valid and carries exactly the committed
+    entitlements: the App Sandbox, without which macOS does not load it, and
+    nothing that was not reviewed."""
     command("codesign", "--verify", "--strict", "--verbose=2", staging / APPEX)
-    entitlements = command("codesign", "--display", "--entitlements", "-", "--xml", staging / APPEX).stdout
-    if SANDBOX not in "".join(entitlements.split()):
-        raise ValueError("the Quick Look extension is not signed with the App Sandbox entitlement")
+    printed = command("codesign", "--display", "--entitlements", "-", "--xml", staging / APPEX).stdout
+    try:
+        signed = plistlib.loads(printed.encode())
+    except Exception as error:  # plistlib raises several parser errors
+        raise ValueError(f"codesign printed no entitlements for the Quick Look extension: {error}") from None
+    if signed != plistlib.loads(APPEX_ENTITLEMENTS.read_bytes()):
+        raise ValueError(
+            "the Quick Look extension's signed entitlements differ from "
+            "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+        )
 
 
 def sign_bundle(staging, identity, keychain=None):
@@ -295,7 +303,6 @@ def smoke(directory, diagnostics):
     command("xcrun", "clang", source, "-o", app / "MacOS/arcforge")
     shutil.copy2(app / "MacOS/arcforge", app / "MacOS/arcforge-cli")
     shutil.copy2(app / "MacOS/arcforge", staging / "arcforge-cli")
-    import plistlib
     (app / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": "com.stokaro.arcforge.signing-probe",
         "CFBundleName": "ArcForge Signing Probe",

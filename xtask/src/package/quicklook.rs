@@ -3,8 +3,10 @@
 //! `ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex` holds the
 //! `arcforge-quicklook-macos` executable. App extensions must be sandboxed,
 //! and the sandbox entitlement lives in the code signature, so even the
-//! development bundle is signed: ad hoc, inside out (the bundled CLI, then
-//! the extension with its entitlements, then the application).
+//! development bundle is signed: ad hoc, by `scripts/macos_sign.py ad-hoc`,
+//! which signs in the order and with the hardened runtime of Developer ID
+//! signing (the bundled CLI, then the extension with its entitlements, then
+//! the application).
 
 use std::fs;
 use std::path::Path;
@@ -21,6 +23,9 @@ pub(crate) const PRINCIPAL_CLASS: &str = "ArcForgeQuickLookPreviewController";
 /// silicon. See docs/decisions/native-preview-hosts.md.
 pub(crate) const MINIMUM_SYSTEM: &str = "11.0";
 pub(crate) const ENTITLEMENTS: &str = "crates/quicklook-macos/ArcForgeQuickLook.entitlements";
+/// The committed entitlements, which a signed extension must carry exactly.
+const COMMITTED_ENTITLEMENTS: &str =
+    include_str!("../../../crates/quicklook-macos/ArcForgeQuickLook.entitlements");
 /// Every type of a format the core opens by path. The first eleven are
 /// declared by macOS itself (checked with `mdls -name kMDItemContentType`
 /// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`].
@@ -106,7 +111,6 @@ pub(crate) fn imported_types_plist() -> String {
     format!("<key>UTImportedTypeDeclarations</key><array>{declarations}</array>\n")
 }
 const APP: &str = "ArcForge.app";
-const BUNDLED_CLI: &str = "ArcForge.app/Contents/MacOS/arcforge-cli";
 
 /// Files the extension and the ad hoc signature add to a macOS bundle.
 pub(crate) fn bundle_files() -> [String; 4] {
@@ -118,7 +122,71 @@ pub(crate) fn bundle_files() -> [String; 4] {
     ]
 }
 
-pub(crate) fn info_plist() -> String {
+/// The macOS SDK the extension is linked against, recorded as Xcode does
+/// in `DTSDKName` and `DTSDKBuild`, so a report can say which SDK built
+/// the extension that was tested.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Sdk {
+    /// Such as `26.2`.
+    pub version: String,
+    /// Such as `25C57`.
+    pub build: String,
+}
+
+impl Sdk {
+    /// The SDK `xcrun` selects for macOS, which rustc's linker uses too.
+    pub(crate) fn current() -> Result<Self> {
+        let query = |flag: &str| -> Result<String> {
+            let output = Command::new("xcrun")
+                .args(["--sdk", "macosx", flag])
+                .output()
+                .map_err(|error| format!("xcrun {flag}: {error}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "xcrun {flag} failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )
+                .into());
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        };
+        let sdk = Self {
+            version: query("--show-sdk-version")?,
+            build: query("--show-sdk-build-version")?,
+        };
+        if !sdk.valid() {
+            return Err(format!("xcrun reported an unexpected macOS SDK: {sdk:?}").into());
+        }
+        Ok(sdk)
+    }
+
+    fn valid(&self) -> bool {
+        let version = !self.version.is_empty()
+            && self
+                .version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+        let build =
+            !self.build.is_empty() && self.build.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        version && build
+    }
+
+    /// The SDK a delivered Info.plist records, if it records a valid one.
+    pub(crate) fn from_plist(plist: &str) -> Option<Self> {
+        let value = |key: &str| {
+            let start = plist.find(&format!("<key>{key}</key><string>"))? + key.len() + 19;
+            let length = plist[start..].find("</string>")?;
+            Some(plist[start..start + length].to_owned())
+        };
+        let sdk = Self {
+            version: value("DTSDKName")?.strip_prefix("macosx")?.to_owned(),
+            build: value("DTSDKBuild")?,
+        };
+        sdk.valid().then_some(sdk)
+    }
+}
+
+pub(crate) fn info_plist(sdk: &Sdk) -> String {
     let version = crate::release::VERSION;
     let numeric_version = version
         .split_once('-')
@@ -128,7 +196,9 @@ pub(crate) fn info_plist() -> String {
         .map(|content_type| format!("<string>{content_type}</string>"))
         .collect();
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleDevelopmentRegion</key><string>en</string>\n<key>CFBundleDisplayName</key><string>ArcForge Quick Look</string>\n<key>CFBundleExecutable</key><string>{EXECUTABLE}</string>\n<key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>\n<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n<key>CFBundleName</key><string>ArcForgeQuickLook</string>\n<key>CFBundlePackageType</key><string>XPC!</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSMinimumSystemVersion</key><string>{MINIMUM_SYSTEM}</string>\n<key>NSExtension</key><dict>\n<key>NSExtensionAttributes</key><dict>\n<key>QLIsDataBasedPreview</key><false/>\n<key>QLSupportedContentTypes</key><array>{types}</array>\n<key>QLSupportsSearchableItems</key><false/>\n</dict>\n<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>\n<key>NSExtensionPrincipalClass</key><string>{PRINCIPAL_CLASS}</string>\n</dict>\n</dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleDevelopmentRegion</key><string>en</string>\n<key>CFBundleDisplayName</key><string>ArcForge Quick Look</string>\n<key>CFBundleExecutable</key><string>{EXECUTABLE}</string>\n<key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>\n<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n<key>CFBundleName</key><string>ArcForgeQuickLook</string>\n<key>CFBundlePackageType</key><string>XPC!</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>DTSDKBuild</key><string>{sdk_build}</string>\n<key>DTSDKName</key><string>macosx{sdk_version}</string>\n<key>LSMinimumSystemVersion</key><string>{MINIMUM_SYSTEM}</string>\n<key>NSExtension</key><dict>\n<key>NSExtensionAttributes</key><dict>\n<key>QLIsDataBasedPreview</key><false/>\n<key>QLSupportedContentTypes</key><array>{types}</array>\n<key>QLSupportsSearchableItems</key><false/>\n</dict>\n<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>\n<key>NSExtensionPrincipalClass</key><string>{PRINCIPAL_CLASS}</string>\n</dict>\n</dict></plist>\n",
+        sdk_build = sdk.build,
+        sdk_version = sdk.version,
     )
 }
 
@@ -139,38 +209,26 @@ pub(crate) fn stage(binary_dir: &Path, staging: &Path, target: &str) -> Result<(
     let contents = staging.join(APPEX).join("Contents");
     fs::create_dir_all(contents.join("MacOS"))?;
     fs::copy(&source, contents.join("MacOS").join(EXECUTABLE))?;
-    fs::write(contents.join("Info.plist"), info_plist())?;
+    fs::write(contents.join("Info.plist"), info_plist(&Sdk::current()?))?;
     Ok(())
 }
 
-/// Sign the development bundle ad hoc, inside out. No credentials are
-/// involved; `--sign-macos` later replaces these signatures.
+/// Sign the development bundle ad hoc through the one signing path,
+/// `scripts/macos_sign.py`: the order, hardened runtime and checks of
+/// Developer ID signing, with no credentials. `--sign-macos` later
+/// replaces these signatures.
 pub(crate) fn sign_ad_hoc(root: &Path, staging: &Path) -> Result<()> {
     if !cfg!(target_os = "macos") {
         return Err("a macOS bundle is signed ad hoc with codesign on a macOS host".into());
     }
-    codesign(&[
-        "--force".as_ref(),
-        "--sign".as_ref(),
-        "-".as_ref(),
-        staging.join(BUNDLED_CLI).as_os_str(),
-    ])?;
-    // The standalone CLI stays byte-identical to the bundled one.
-    fs::copy(staging.join(BUNDLED_CLI), staging.join("arcforge-cli"))?;
-    codesign(&[
-        "--force".as_ref(),
-        "--sign".as_ref(),
-        "-".as_ref(),
-        "--entitlements".as_ref(),
-        root.join(ENTITLEMENTS).as_os_str(),
-        staging.join(APPEX).as_os_str(),
-    ])?;
-    codesign(&[
-        "--force".as_ref(),
-        "--sign".as_ref(),
-        "-".as_ref(),
-        staging.join(APP).as_os_str(),
-    ])?;
+    crate::run(
+        Command::new("python3")
+            .current_dir(root)
+            .arg("-B")
+            .arg(root.join("scripts/macos_sign.py"))
+            .arg("ad-hoc")
+            .arg(staging),
+    )?;
     verify_signatures(staging)
 }
 
@@ -179,16 +237,20 @@ pub(crate) fn sign_ad_hoc(root: &Path, staging: &Path) -> Result<()> {
 pub(crate) fn inspect(directory: &Path, target: &str) -> Result<()> {
     let contents = directory.join(APPEX).join("Contents");
     let plist = contents.join("Info.plist");
-    if fs::read_to_string(&plist).map_err(|error| format!("{}: {error}", plist.display()))?
-        != info_plist()
-    {
+    let text =
+        fs::read_to_string(&plist).map_err(|error| format!("{}: {error}", plist.display()))?;
+    let Some(sdk) = Sdk::from_plist(&text) else {
+        return Err("Quick Look extension Info.plist does not record its macOS SDK".into());
+    };
+    if text != info_plist(&sdk) {
         return Err("Quick Look extension Info.plist differs from the package contract".into());
     }
     crate::package::verify_binary(&contents.join("MacOS").join(EXECUTABLE), target)
 }
 
 /// Verify the signatures of the app and the nested extension, and that the
-/// extension carries the App Sandbox entitlement.
+/// extension carries exactly the committed entitlements: the App Sandbox,
+/// and nothing that was not reviewed.
 pub(crate) fn verify_signatures(directory: &Path) -> Result<()> {
     codesign(&[
         "--verify".as_ref(),
@@ -214,12 +276,29 @@ pub(crate) fn verify_signatures(directory: &Path) -> Result<()> {
         )
         .into());
     }
-    if !sandboxed(&String::from_utf8_lossy(&output.stdout)) {
+    let signed = String::from_utf8_lossy(&output.stdout);
+    if !sandboxed(&signed) {
         return Err(
             "the Quick Look extension is not signed with the App Sandbox entitlement".into(),
         );
     }
+    if entitlement_entries(&signed) != entitlement_entries(COMMITTED_ENTITLEMENTS) {
+        return Err(format!(
+            "the Quick Look extension's signed entitlements differ from {ENTITLEMENTS}"
+        )
+        .into());
+    }
     Ok(())
+}
+
+/// The keys and values of an entitlements plist without its layout:
+/// codesign prints the plist in its own layout, with keys sorted as the
+/// committed file has them.
+fn entitlement_entries(plist: &str) -> Option<String> {
+    let compact: String = plist.split_whitespace().collect();
+    let start = compact.find("<dict>")? + "<dict>".len();
+    let end = compact.rfind("</dict>")?;
+    (start <= end).then(|| compact[start..end].to_owned())
 }
 
 fn sandboxed(entitlements: &str) -> bool {
@@ -249,9 +328,52 @@ fn codesign(arguments: &[&std::ffi::OsStr]) -> Result<()> {
 mod tests {
     use super::*;
 
+    fn sdk() -> Sdk {
+        Sdk {
+            version: "26.2".into(),
+            build: "25C57".into(),
+        }
+    }
+
+    #[test]
+    fn the_extension_plist_records_its_sdk_and_only_a_valid_one() {
+        let plist = info_plist(&sdk());
+        assert!(plist.contains("<key>DTSDKBuild</key><string>25C57</string>"));
+        assert!(plist.contains("<key>DTSDKName</key><string>macosx26.2</string>"));
+        assert_eq!(Sdk::from_plist(&plist), Some(sdk()));
+        for (version, build) in [
+            ("", "25C57"),
+            ("26..2", "25C57"),
+            ("26.2", ""),
+            ("26.2", "25C<57"),
+        ] {
+            let odd = Sdk {
+                version: version.into(),
+                build: build.into(),
+            };
+            assert!(!odd.valid(), "{odd:?}");
+            assert_eq!(Sdk::from_plist(&info_plist(&odd)), None, "{odd:?}");
+        }
+    }
+
+    #[test]
+    fn signed_entitlements_match_the_committed_file_exactly() {
+        let committed = entitlement_entries(COMMITTED_ENTITLEMENTS);
+        assert!(committed.is_some());
+        // codesign's own layout of the same plist.
+        let printed = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"https://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.files.user-selected.read-only</key><true/></dict></plist>";
+        assert_eq!(entitlement_entries(printed), committed);
+        let widened = printed.replace(
+            "</dict></plist>",
+            "<key>com.apple.security.network.client</key><true/></dict></plist>",
+        );
+        assert_ne!(entitlement_entries(&widened), committed);
+        assert_eq!(entitlement_entries("Executable=/somewhere"), None);
+    }
+
     #[test]
     fn extension_plist_declares_the_quick_look_contract() {
-        let plist = info_plist();
+        let plist = info_plist(&sdk());
         for required in [
             "<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>",
             "<key>NSExtensionPrincipalClass</key><string>ArcForgeQuickLookPreviewController</string>",
