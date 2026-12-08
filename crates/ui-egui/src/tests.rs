@@ -3262,6 +3262,72 @@ fn choose_extraction_parent(workspace: &mut ArchiveWorkspace, scope: ExtractionS
 }
 
 #[test]
+fn workspace_exposes_operation_results_and_errors_through_the_live_region() {
+    use egui::accesskit::{Live, Role};
+
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace {
+        status: "Extraction complete".into(),
+        ..ArchiveWorkspace::default()
+    };
+    let frame = |workspace: &mut ArchiveWorkspace, index, label, role, live| {
+        let output = native_workspace_frame(
+            &context,
+            workspace,
+            egui::vec2(900.0, 660.0),
+            index,
+            Vec::new(),
+        );
+        let update = output.platform_output.accesskit_update.unwrap();
+        let mut announcements = update.nodes.iter().filter(|(_, node)| {
+            // Native adapters omit text runs as standalone elements.
+            (node.label() == Some(label) || node.value() == Some(label))
+                && !node.is_hidden()
+                && node.role() != Role::TextRun
+        });
+        let (id, node) = announcements.next().expect("the status is accessible");
+        assert_eq!((node.role(), node.live()), (role, live));
+        assert!(
+            announcements.next().is_none(),
+            "the status is exposed only once"
+        );
+        assert!(
+            update
+                .nodes
+                .iter()
+                .any(|(_, parent)| parent.children().contains(id)),
+            "the announcement belongs to the window tree"
+        );
+        assert_ne!(update.focus, *id);
+        *id
+    };
+    let id = frame(
+        &mut workspace,
+        1,
+        "Extraction complete",
+        Role::Status,
+        Some(Live::Polite),
+    );
+    let reason = "Desktop portal unavailable";
+    let error = "Could not open the file chooser: Desktop portal unavailable";
+    workspace.report_native_picker_failure(reason);
+    assert_eq!(
+        frame(&mut workspace, 2, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    assert_eq!(
+        frame(&mut workspace, 3, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    workspace.report_native_picker_failure(reason);
+    assert_ne!(
+        frame(&mut workspace, 4, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+}
+
+#[test]
 fn native_picker_failure_reports_the_error_and_keeps_the_current_selection() {
     let fixture = Fixture::new(b"selected.txt");
     let document = fixture.document();

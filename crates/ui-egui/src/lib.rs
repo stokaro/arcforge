@@ -53,6 +53,7 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod side_pane;
+mod status_announcement;
 mod temporary_copies;
 mod testing;
 pub mod typography;
@@ -922,6 +923,7 @@ pub struct ArchiveWorkspace {
     blocks_selection: bool,
     source_changed: bool,
     status: String,
+    status_announcement: status_announcement::StatusAnnouncement,
     /// Ready-to-render text; escape diagnostics and native paths at their typed
     /// boundary so rendering cannot double-escape a Windows path separator.
     error: Option<String>,
@@ -1227,6 +1229,7 @@ impl ArchiveWorkspace {
             blocks_selection: false,
             source_changed: false,
             status: "Open an archive or drop one file into the workspace.".into(),
+            status_announcement: Default::default(),
             error: None,
         }
     }
@@ -2307,9 +2310,7 @@ impl ArchiveWorkspace {
                 ) {
                     self.cancel_new_archive();
                 }
-                self.error = Some(escape_display(&format!(
-                    "Could not open the file chooser: {error}"
-                )));
+                self.report_native_picker_failure(&error.to_string());
                 return;
             }
             let save_format = self
@@ -2536,6 +2537,14 @@ impl ArchiveWorkspace {
         self.poll_native_picker(context);
     }
 
+    fn report_native_picker_failure(&mut self, reason: &str) {
+        let message = escape_display(&format!("Could not open the file chooser: {reason}"));
+        if self.error.as_deref() == Some(message.as_str()) {
+            self.status_announcement.repeat_error();
+        }
+        self.error = Some(message);
+    }
+
     fn native_picker_pending(&self) -> bool {
         self.native_picker_request.is_some()
             || self.native_picker.is_some()
@@ -2574,9 +2583,7 @@ impl ArchiveWorkspace {
                         ) {
                             self.cancel_new_archive();
                         }
-                        self.error = Some(escape_display(&format!(
-                            "Could not open the file chooser: {error}"
-                        )));
+                        self.report_native_picker_failure(&error);
                         return;
                     }
                 };
@@ -3014,6 +3021,8 @@ impl ArchiveWorkspace {
         }
         let inspector = side_pane::SidePane::Inspector
             .fraction(ui, self.show_inspector && !self.inline_filename_review());
+        self.status_announcement
+            .show(ui, self.current, &self.status, self.error.as_deref());
         if self.status_bar_visible() {
             self.status_bar(ui);
         }
@@ -6514,7 +6523,8 @@ impl ArchiveWorkspace {
             )
             .show(ui, |ui| {
                 if let Some(error) = &self.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
+                    let label = ui.colored_label(ui.visuals().error_fg_color, error);
+                    status_announcement::hide_duplicate(&label);
                 }
                 if self.source_changed {
                     ui.horizontal(|ui| {
@@ -6671,8 +6681,12 @@ impl ArchiveWorkspace {
                 size,
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
+                    let label = ui
+                        .add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
                         .on_hover_text(&self.status);
+                    if self.error.is_none() {
+                        status_announcement::hide_duplicate(&label);
+                    }
                 },
             );
         }
