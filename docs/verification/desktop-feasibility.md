@@ -23,8 +23,10 @@ cover additional parts of that sequence.
 
 The [Wayland keyboard replay](../../screenshots/wayland-keyboard-workflow/README.md)
 verifies Open, browse, selection, search, a staged deletion and the
-canceled and confirmed Save As on the packaged main build. The current
-evidence reaches extraction setup on both desktops.
+canceled and confirmed Save As on the packaged main build. The subsequent
+GNOME replay on the focus-fix candidate completes Extract and Close with
+verified bytes and focus return. The Plasma replay reaches the native
+Extract confirmation on that candidate.
 
 The independent accessibility clients verify event delivery. Speech Dispatcher
 acknowledgments and Narrator Speech recap separately record the reader's

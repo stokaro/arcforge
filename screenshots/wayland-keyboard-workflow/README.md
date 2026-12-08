@@ -23,5 +23,24 @@ the remaining entry name, checksum, and bytes.
 
 GNOME reached the extraction form after choosing the destination
 from GTK's file list. Plasma reached the native directory chooser.
-Extraction completion and archive closure remain pending for these
-replays.
+
+## Extraction and Close
+
+The complete GNOME Shell 46.0 replay on Ubuntu 24.04.5 used the clean
+Linux x64 candidate `1daac7f25d0c65b74d42696fb8dec32b2c23ca48` with
+keyboard focus scoped to the extraction form. It ran the preceding
+Open, browse, selection, search, staged deletion and Cancel/Save As
+sequence before extracting. Tab reached Continue, the native Extract
+confirmation ran, and the GTK completion report showed one file and
+36 bytes. Return dismissed the report. Ctrl+W closed the archive and
+returned focus to the same empty workspace. The driver checked the exact
+extracted payload and kept the source and saved ZIP bytes unchanged.
+[Completion report](gnome-extraction-complete.png) ·
+[Closed workspace](gnome-closed.png) · [Capture provenance](gnome-extraction-replay.json)
+
+Plasma on the same candidate reached the visible native Extract confirmation
+with Extract focused. The observer misread the Review Metadata label and
+stopped before applying the confirmation. Plasma extraction and close still
+need a passing replay.
+[GNOME trace and original frames](https://github.com/stokaro/arcforge/actions/runs/48138294939/artifacts/16200604984) ·
+[Plasma trace](https://github.com/stokaro/arcforge/actions/runs/48138294939/artifacts/16204025178)

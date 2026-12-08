@@ -1,0 +1,34 @@
+{
+  "source_commit": "1daac7f25d0c65b74d42696fb8dec32b2c23ca48",
+  "source_dirty": false,
+  "target": "x86_64-unknown-linux-gnu",
+  "driver_commit": "66d4ef5b667cfbde4180d2e605ac782d1e7c2832",
+  "desktop": "GNOME Shell 46.0",
+  "os": "Ubuntu 24.04.5 LTS",
+  "input": "XTEST keyboard through nested Wayland",
+  "appearance": "light",
+  "app_zoom": 1,
+  "display_scale": 1,
+  "composed_frame_pixels": [
+    1600,
+    1000
+  ],
+  "archive_unchanged": true,
+  "saved_copy_verified": true,
+  "extracted_verified_bytes": 36,
+  "same_workspace_after_close": true,
+  "package_artifact": "https://github.com/stokaro/arcforge/actions/runs/48132077855/artifacts/16201113736",
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48138294939/artifacts/16200604984",
+  "frames": [
+    {
+      "file": "gnome-extraction-complete.png",
+      "original": "flow/10-extraction-complete.png",
+      "sha256": "b60194961cc8afe0df780fa5b7bf1b3fc7fc3be954bf5d285ef314cd9841eee7"
+    },
+    {
+      "file": "gnome-closed.png",
+      "original": "flow/11-closed.png",
+      "sha256": "39bad6f5052da2bbe41f89854e997f91e708638885494b052754d0a5833a257a"
+    }
+  ]
+}
