@@ -214,3 +214,41 @@ each observed first pane change to the width laid out by the application.
 In the slowest traced Inspector opening, the Metal present call returned
 in 1.1 ms. ScreenCaptureKit still saw the preceding surface for 18 complete
 frames before observing the submitted frame 466 ms after the call returned.
+
+
+### First capture on physical Retina
+
+A clean macOS ARM64 package at `67cb3452` ran on physical macOS 27.2.1
+(26B131) with a 2× Retina display reporting 120 Hz. The package includes the
+AppKit changes merged in #632. The native toolbar replay used an empty
+1040 × 660 pt window. The loaded 994 × 676 pt window used the synthetic
+`Pane Motion.zip` with 120 numbered UTF-8 text entries. The source ZIP kept
+its original bytes in both runs. [Package build](https://github.com/stokaro/arcforge/actions/runs/48032399631)
+
+The observers use Quartz input and timestamped ScreenCaptureKit frames.
+The [toolbar observer](https://github.com/stokaro/arcforge/blob/d592baa9eb3602fe282ff8a04506945871518e20/scripts/probe_macos_empty_motion.swift)
+and [divider observer](https://github.com/stokaro/arcforge/blob/9fc460c4311f17a2e05d5bca955650cbaa6d9987/scripts/check_macos_loaded_divider_motion.swift)
+were run locally with a manually selected Reduce Motion setting, a portable
+application profile, and explicit checks for a Retina display and capture
+permissions. Times in the reports are relative to the first presented
+frame in each report.
+
+| Physical operation | Reduce Motion off | Reduce Motion on |
+| --- | --- | --- |
+| Close and reopen Files | 12 and 13 intermediate widths. Longest changed-frame interval 22.15 ms. | Zero intermediate widths in both directions. |
+| Close and reopen Inspector | 13 intermediate widths in each direction. Longest changed-frame interval 22.86 ms. | Width stayed at 360 pt after the toolbar click. The reopen step did not run. |
+| Reverse a held Inspector drag | 113.5 pt of measured edge travel. Longest changed-edge interval during input 49.65 ms. | 119.5 pt of measured edge travel. Longest changed-edge interval during input 49.31 ms. |
+| Reverse a held Files drag | The replay's starting coordinates missed the divider. | The replay's starting coordinates missed the divider. |
+
+[Toolbar, motion off](macos-retina-physical/reduce-motion-off-toolbar.json) ·
+[Toolbar, motion on](macos-retina-physical/reduce-motion-on-toolbar.json) ·
+[Held drags, motion off](macos-retina-physical/reduce-motion-off-held-drag.json) ·
+[Held drags, motion on](macos-retina-physical/reduce-motion-on-held-drag.json)
+
+During the held Inspector drags, the distance from the table edge to the
+first blue tab pixels was about 30 pt at rest and about 22–23 pt at narrower
+Inspector widths. In both runs the change recurred at the same widths.
+The divider capture reported zero dropped samples. The repeat uses the
+measured Files divider position and the native Inspector menu shortcut.
+Physical verification for [#478](https://github.com/stokaro/arcforge/issues/478)
+remains open.
