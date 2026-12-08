@@ -3,9 +3,10 @@
 //! Explorer hands a preview handler an `IStream`, not a path. A
 //! [`HostStream`] reads such a stream in place as a [`ReadSource`]: the
 //! host owns it, ArcForge borrows it for one preview request and drops it
-//! when the request ends. It is never copied into memory or a temporary
-//! file; a format whose provider cannot read a source in place is refused
-//! with [`ArchiveError::Unsupported`] instead.
+//! when the request ends. A provider that reads sources in place (ZIP)
+//! reads it there; for one that reads only files, the open copies it into a
+//! private file within the request's copy limit, under a budget of its own,
+//! or refuses it.
 //!
 //! The host's reads are not interruptible: a stream that blocks inside one
 //! call holds the worker that made it, never the host's UI thread. Each
@@ -38,7 +39,12 @@ pub trait HostReader: Send {
     /// Zero means the end; a shorter count is not an end.
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize>;
 
-    /// The host's current length and modification time of the bytes.
+    /// The host's current length and modification time of the bytes. The
+    /// first call also proves the stream can seek: an adapter measures the
+    /// length by seeking, and a stream that cannot seek fails here with an
+    /// error of kind [`io::ErrorKind::Unsupported`]. A host that keeps no
+    /// modification time leaves it `None`, and only a change of length is
+    /// then seen.
     fn stamp(&mut self) -> io::Result<HostStamp>;
 }
 
@@ -106,9 +112,17 @@ impl ReadSource for HostStream {
             return Ok(0);
         }
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
-        let read = reader.read_at(offset, &mut buffer[..wanted])?;
+        let read = reader
+            .read_at(offset, &mut buffer[..wanted])
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::Unsupported => ArchiveError::Unsupported(format!(
+                    "the preview host's stream cannot be read in place: {error}"
+                )),
+                _ => ArchiveError::from(error),
+            })?;
         if read > wanted {
-            return Err(ArchiveError::InvalidArchive(
+            // A fault of the host, not of the archive.
+            return Err(ArchiveError::Io(
                 "the preview host's stream returned more bytes than were asked for".into(),
             ));
         }

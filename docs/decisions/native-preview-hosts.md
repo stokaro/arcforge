@@ -21,11 +21,15 @@ and the Explorer preview handler (#97) of epic #13. Contracts:
    file URL, which is a path. Explorer hands a preview handler an
    `IStream`, which becomes a [`HostStream`](../../crates/core/src/archive/source/host_stream.rs):
    bytes the host *lends* for one request.
-3. **A lent stream is read in place or not at all.** No preview copies an
-   arbitrary archive into memory or a temporary file. The ZIP provider
-   reads lent bytes in place, the way it already reads the files of a split
-   ZIP. Any format whose provider reads only files is refused as
-   unsupported, with a message that says why.
+3. **A lent stream is read in place where the provider can, and otherwise
+   through a bounded private copy.** The ZIP provider reads lent bytes in
+   place, the way it already reads the files of a split ZIP. A format whose
+   provider reads only files (7z, RAR, TAR and compressed streams) gets a
+   private copy of at most `PreviewLimits::lent_copy_bytes`, 256 MiB by
+   default, made under a budget of its own and removed when the request's
+   load returns (see Budgets). A larger stream is refused at that limit
+   before anything is copied; a limit of 0 refuses those formats as
+   unsupported. A path is never copied.
 4. **Every request has a generation and a cancellation token**
    ([`PreviewRequests`](../../crates/core/src/archive/preview_host.rs)).
    Starting a new request, closing the preview or dropping the surface
@@ -42,9 +46,15 @@ and the Explorer preview handler (#97) of epic #13. Contracts:
 | Seekable | Yes, a regular file. A FIFO or device is refused without waiting on it | Required: the length comes from `IStream::Stat` and reads seek. A stream that cannot report its length is refused before any read |
 | Length | The opened file's | `STATSTG.cbSize` when the request starts |
 | Stable-source evidence | File identity (`same_file::Handle`), length, modification and change time, checked by `HostFile` | The host's length and `STATSTG.mtime` ([`HostStamp`](../../crates/core/src/archive/source/host_stream.rs)), compared before each operation and after the open. A stream that ends before its length is reported as changed |
-| Reopen | Payload operations reopen the path and check identity and stamp | None: a lent stream has no path. The snapshot is read only and checks the host's stamp. Payload previews are not offered on it |
-| Identity shown | The file's path | The host's name for the stream (`STATSTG.pwcsName`), for display only and never opened (`SourceLayer::Host`) |
-| Formats | Every format the core lists by path; a host declares only the types whose listing it verified | ZIP and ZIP64. Others are refused as unsupported |
+| Reopen | Payload operations reopen the path and check identity and stamp | None: a lent stream has no path, and its snapshot's `path()` is empty. The snapshot offers listing and Info only, checks the host's stamp, and cannot be revalidated |
+| Identity shown | The file's path | The host's name for the stream (`STATSTG.pwcsName`), for display only and never opened, nor its folder listed (`SourceLayer::Host`) |
+| Formats | Every format the core lists by path; a host declares only the types whose listing it verified | ZIP and ZIP64 in place; every other format the core lists by path, through the bounded copy |
+
+When the host reports no modification time (`STATSTG.mtime` zero), only a
+change of length is seen; a rewrite of the same length during the request is
+then not detected, and the request's short life is the remaining bound. A
+host that lends a borrowed file handle instead of a stream would be read the
+same way, as a `HostReader`; neither adapter receives one.
 
 The CLI and the desktop keep the path route unchanged.
 
@@ -64,6 +74,18 @@ The model adds its own bounds ([`PreviewModelLimits`](../native-preview-model.md
 100,000 records, 110,000 nodes, depth 128, 64 MiB of text, and 5 seconds.
 These apply equally to the path and the lent stream. Offsets are checked
 `u64` arithmetic in both routes.
+
+A preview has no temporary disk in its open's budget, so a path preview
+never copies: the parts of a byte-split archive (`.zip.001`) are not joined,
+and the files of a split ZIP are read where they are, as in any open. The
+private copy of a lent stream has a budget of its own: at most
+`lent_copy_bytes` read and written, and the time the request has left. It is
+written in the process's private session folder and removed with the
+snapshot before `load_preview` returns. The preview host on Windows cannot
+write to the user's temporary folder at low integrity, so the handler starts
+its session below `LocalAppData\Low` (`temporary::use_process_root`) and
+clears sessions a crashed preview host left there
+(`Session::clear_abandoned_work`).
 
 A lent stream is asked for at most 64 KiB per call, and the budget's
 deadline and cancellation are checked between calls. One host call cannot
@@ -100,7 +122,8 @@ The adapter delivers the outcome to its UI thread and applies it only if
 - **Windows:** the handler runs in Explorer's preview host process
   (`prevhost.exe`), out of process and at low integrity. ArcForge does not
   set `DisableLowILProcessIsolation`. The handler reads only the lent
-  stream.
+  stream, and writes only its bounded private copy below
+  `LocalAppData\Low`.
 
 FFI stays in one private module per adapter crate, as in the existing
 platform crates: `unsafe_code` is denied crate-wide and allowed only there,
