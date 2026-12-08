@@ -42,9 +42,14 @@ results to the package hash, source commit, and native target. The regular
 suite verifies signed and unsigned 64-bit descriptors declared only in the
 central directory, refusal when the CRC or either size disagrees, preservation
 of a locator-shaped comment and its real ZIP64 footer, and exact headers for
-small replacements. The core suite exercises the shared read and time
-budgets across source revalidation and verifies that a failed retry leaves
-the original and destination directory intact.
+small replacements. The `raw_export` report records the packaged
+`export-entry` command with an empty PATH. Python creates a ZIP with two
+same-name binary members and independently reads each by record index. The
+packaged CLI exports each exact payload by entry ID and records its SHA-256,
+rejects a stale view and an occupied destination, and preserves the source.
+The core suite exercises the shared read and time budgets across source
+revalidation and verifies that a failed retry leaves the original and
+destination directory intact.
 
 Run the materialized offset and entry-count cases with the CI workflow's
 `large_zip64` checkbox. The same cases can run against a local native package.
