@@ -8,7 +8,35 @@ permissions:
   contents: read
 
 jobs:
+  package:
+    name: Build once with the macOS 26 SDK
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.100.1-aarch64-apple-darwin --profile minimal --target aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: false
+      - name: Build and verify the ArcForge application package
+        run: |
+          set -euo pipefail
+          cargo test --locked -p arcforge-ui-egui --lib workspace_exposes_operation_results_and_errors_through_the_live_region
+          cargo xtask package --target aarch64-apple-darwin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-announcement-package
+          path: |
+            dist/arcforge-*-aarch64-apple-darwin.zip
+            dist/arcforge-*-aarch64-apple-darwin.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   checkpoint:
+    needs: package
     name: ArcForge and AppKit announcements on ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -40,23 +68,21 @@ jobs:
           PLIST
           codesign --force --sign - "$bundle"
           "$observer" "$bundle/Contents/MacOS/checkpoint" "$output"
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install 1.100.1-aarch64-apple-darwin --profile minimal --target aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          save-if: false
-      - name: Build and verify the ArcForge application package
+          name: macos-announcement-package
+          path: ${{ runner.temp }}/ax-package-assets
+      - name: Verify the shared ArcForge application package
         run: |
           set -euo pipefail
-          cargo test --locked -p arcforge-ui-egui --lib workspace_exposes_operation_results_and_errors_through_the_live_region
-          cargo xtask package --target aarch64-apple-darwin
           package_name=arcforge-0.1.0-dev-aarch64-apple-darwin
+          assets="$RUNNER_TEMP/ax-package-assets"
           (
-            cd dist
+            cd "$assets"
             shasum -c "$package_name.zip.sha256"
           )
           mkdir -p "$RUNNER_TEMP/package"
-          ditto -x -k "dist/$package_name.zip" "$RUNNER_TEMP/package"
+          ditto -x -k "$assets/$package_name.zip" "$RUNNER_TEMP/package"
           output="$RUNNER_TEMP/announcement-checkpoint"
           build="$RUNNER_TEMP/package/$package_name/BUILD-INFO.json"
           jq -e --arg head "$GITHUB_SHA" '.source_commit == $head and .source_dirty == false' "$build"
