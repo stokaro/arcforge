@@ -68,16 +68,34 @@ private func runControl(marker: URL) {
     withExtendedLifetime((timer, window)) { app.run() }
 }
 
-private func observe(executable: String, output: URL) throws {
+private func closeArchive(pid: pid_t) throws {
+    try require(CGPreflightPostEventAccess(), "The hosted desktop does not permit keyboard input.")
+    try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                "ArcForge lost keyboard focus before Command-W.")
+    guard let commandDown = CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: true),
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: false),
+          let commandUp = CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: false) else {
+        throw ProbeError(description: "Could not create Command-W keyboard events.")
+    }
+    for event in [commandDown, down, up] { event.flags = .maskCommand }
+    commandDown.type = .flagsChanged
+    commandUp.type = .flagsChanged
+    for event in [commandDown, down, up, commandUp] { event.post(tap: .cghidEventTap) }
+}
+
+private func observe(executable: String, output: URL, archive: URL? = nil) throws {
+    let targetPhrase = archive == nil ? phrase : "Archive closed."
     var report: [String: Any] = [
         "status": "incomplete",
         "os": ProcessInfo.processInfo.operatingSystemVersionString,
         "checkout": ProcessInfo.processInfo.environment["GITHUB_SHA"] ?? "",
         "trusted_ax_client": AXIsProcessTrusted(),
+        "mode": archive == nil ? "appkit-control" : "arcforge-close",
     ]
     defer {
         if let bytes = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
-            try? bytes.write(to: output.appendingPathComponent("announcement-checkpoint.json"))
+            try? bytes.write(to: output.appendingPathComponent(archive == nil ? "announcement-checkpoint.json" : "archive-status.json"))
         }
     }
     do {
@@ -85,7 +103,19 @@ private func observe(executable: String, output: URL) throws {
         let marker = output.appendingPathComponent("post-marker")
         let child = Process()
         child.executableURL = URL(fileURLWithPath: executable)
-        child.arguments = ["--control", marker.path]
+        let original: Data?
+        if let archive {
+            original = try Data(contentsOf: archive)
+            let settings = output.appendingPathComponent("settings", isDirectory: true)
+            try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+            var environment = ProcessInfo.processInfo.environment
+            environment["ARCFORGE_PORTABLE_HOME"] = settings.path
+            child.environment = environment
+            child.arguments = [archive.path]
+        } else {
+            original = nil
+            child.arguments = ["--control", marker.path]
+        }
         try child.run()
         defer { if child.isRunning { child.terminate() } }
 
@@ -95,12 +125,22 @@ private func observe(executable: String, output: URL) throws {
         var window: AXUIElement?
         let ready = wait(seconds: 8) {
             guard child.isRunning, let current = focusedWindow(app) else { return false }
-            guard attribute(current, kAXTitleAttribute as String) as? String == initialTitle else { return false }
+            guard let title = attribute(current, kAXTitleAttribute as String) as? String else { return false }
+            if let archive {
+                guard title.contains(archive.lastPathComponent) else { return false }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                    _ = NSRunningApplication(processIdentifier: pid)?.activate()
+                    return false
+                }
+            } else if title != initialTitle {
+                return false
+            }
+            report["title_before"] = title
             window = current
             return true
         }
         guard ready, let target = window else {
-            throw ProbeError(description: "The checkpoint window never became accessible.")
+            throw ProbeError(description: "The expected window never became accessible.")
         }
 
         let records = Records()
@@ -129,24 +169,39 @@ private func observe(executable: String, output: URL) throws {
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .defaultMode)
         defer { CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .defaultMode) }
 
-        try Data().write(to: marker, options: .withoutOverwriting)
+        if archive == nil {
+            try Data().write(to: marker, options: .withoutOverwriting)
+        } else {
+            try closeArchive(pid: pid)
+        }
         _ = wait(seconds: 5) {
-            records.events.contains { $0["text"] as? String == phrase }
+            records.events.contains { $0["text"] as? String == targetPhrase }
                 && records.events.contains { $0["notification"] as? String == titleChanged as String }
         }
-        report["checkpoint_posted"] = attribute(target, kAXTitleAttribute as String) as? String == changedTitle
         report["events"] = records.events
+        let finalTitle = attribute(target, kAXTitleAttribute as String) as? String ?? ""
+        report["title_after"] = finalTitle
+        if let archive {
+            let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+            let unchanged = try Data(contentsOf: archive) == original
+            report["foreground_preserved"] = foreground
+            report["fixture_unchanged"] = unchanged
+            try require(foreground && unchanged && finalTitle == "ArcForge",
+                        "Command-W did not leave the same focused ArcForge window with the original fixture.")
+        } else {
+            report["checkpoint_posted"] = finalTitle == changedTitle
+        }
         try require(titleResult == .success && announcementResult == .success,
-                    "The checkpoint window did not support both AX observer registrations.")
+                    "The window did not support both AX observer registrations.")
         let matched = records.events.filter { event in
             event["notification"] as? String == announcement as String
-                && event["text"] as? String == phrase
+                && event["text"] as? String == targetPhrase
                 && event["priority"] as? Int == NSAccessibilityPriorityLevel.medium.rawValue
                 && event["pid"] as? Int32 == pid
         }
-        try require(matched.count == 1, "The AX client did not receive exactly one checkpoint announcement with its priority.")
+        try require(matched.count == 1, "The AX client did not receive exactly one expected announcement with its priority.")
         try require(records.events.contains { $0["notification"] as? String == titleChanged as String },
-                    "The AX client did not receive the checkpoint's title change.")
+                    "The AX client did not receive the window title change.")
         report["status"] = "passed"
     } catch {
         report["error"] = String(describing: error)
@@ -161,9 +216,14 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.count == 2 && arguments[0] == "--control" {
     MainActor.assumeIsolated { runControl(marker: URL(fileURLWithPath: arguments[1])) }
 } else {
-    try require(arguments.count == 2, "Pass the control executable and an output directory.")
     do {
-        try observe(executable: arguments[0], output: URL(fileURLWithPath: arguments[1], isDirectory: true))
+        if arguments.count == 4 && arguments[0] == "--arcforge" {
+            try observe(executable: arguments[1], output: URL(fileURLWithPath: arguments[3], isDirectory: true),
+                        archive: URL(fileURLWithPath: arguments[2]))
+        } else {
+            try require(arguments.count == 2, "Pass the control executable and an output directory.")
+            try observe(executable: arguments[0], output: URL(fileURLWithPath: arguments[1], isDirectory: true))
+        }
     } catch {
         fputs("\(error)\n", stderr)
         exit(1)
