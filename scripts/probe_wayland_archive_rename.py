@@ -14,7 +14,7 @@ from check_wayland_archive_go import walk
 from check_wayland_detached_preview import activate
 from check_wayland_window_captions import capture, key, wait, window_state
 from probe_wayland_column_settings import (
-    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, mouse, rect, showing,
+    APPLICATION, APPEARANCE, OUTPUT, SCALE, SOURCE, click, client_origin, mouse, pointer_position, rect, showing,
 )
 
 
@@ -101,17 +101,36 @@ def run():
         root = wait("archive row", lambda: next((program for program in desktop
                     if showing(program, ENTRY, "table row")), None))
         header = wait("archive Name header", lambda: showing(root, "Name", "column header"))
-        unit = rect(header)[3] / 27
+        header_x, _, _, header_height = rect(header)
+        unit = header_height / 27
         origin = client_origin(trace, initial["surface"])
 
-        def click_control(control, button=1):
-            x, y, width, height = rect(control)
+        def move_to_control(bounds):
+            x, y, width, height = bounds
             assert width > 0 and height > 0
-            click((round((origin[0] + (x + width / 2) / unit) * SCALE),
-                   round((origin[1] + (y + height / 2) / unit) * SCALE)), button)
+            point = (round((origin[0] + (x + width / 2) / unit) * SCALE),
+                     round((origin[1] + (y + height / 2) / unit) * SCALE))
+            expected = tuple(device / SCALE - offset for device, offset in zip(point, origin))
+            # The first nested GNOME session can keep its old in-surface
+            # pointer position even when the outer X11 position changed.
+            mouse("mousemove", 5, 150)
+            wait("the pointer leaves the ArcForge client", lambda:
+                 pointer_position(trace, initial["surface"]) is None)
+            mouse("mousemove", *point)
+
+            def arrived():
+                actual = pointer_position(trace, initial["surface"])
+                return actual if actual and all(abs(a - b) <= 1 for a, b in zip(actual, expected)) else None
+
+            observed = wait("Wayland pointer confirmation in the target control", arrived)
+            report["last_pointer_position"] = {"screen": point, "client": observed}
+            return point
+
+        def click_control(control):
+            move_to_control(rect(control))
+            mouse("mousedown", 1, "sleep", 0.1, "mouseup", 1)
 
         def files_row(name):
-            header_x, _, _, _ = rect(header)
             return next((node for node in walk(root) if node.name == name and node.getRoleName() == "list item"
                          and node.getState().contains(pyatspi.STATE_SHOWING)
                          and 0 <= rect(node)[0] < header_x and rect(node)[2] > 0), None)
@@ -124,15 +143,10 @@ def run():
                 if not node:
                     return None
                 bounds = rect(node)
-                x, y, width, height = bounds
-                point = (round((origin[0] + (x + width / 2) / unit) * SCALE),
-                         round((origin[1] + (y + height / 2) / unit) * SCALE))
-                mouse("mousemove", *point)
-                for _ in range(3):
-                    time.sleep(0.13)
-                    current = files_row(name)
-                    if not current or rect(current) != bounds:
-                        return None
+                point = move_to_control(bounds)
+                current = files_row(name)
+                if not current or rect(current) != bounds:
+                    return None
                 report["last_files_target"] = {"name": name, "bounds": bounds, "pointer": point}
                 return True
 
