@@ -1,4 +1,7 @@
-param([Parameter(Mandatory)][string]$Report)
+param(
+    [Parameter(Mandatory)][string]$Report,
+    [Parameter(Mandatory)][string]$ServicingLog
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -28,7 +31,8 @@ try {
     if ($previous.State.ToString() -ne 'Installed') {
         $record.stage = 'Capability installation'
         Write-Record
-        $install = Add-WindowsCapability -Online -Name $capability
+        Write-Host "Installing $capability through Windows servicing. Previous state: $($previous.State)."
+        $install = Add-WindowsCapability -Online -Name $capability -LogPath $ServicingLog -LogLevel WarningsInfo
         $record.restart_needed = [bool]$install.RestartNeeded
         if ($install.RestartNeeded) { throw 'Windows needs a restart to finish provisioning Japanese input.' }
     }
