@@ -205,6 +205,22 @@ do {
             find(workspace, role: $0, label: "View in Hex")
         }.first
     }
+    _ = try capture("02a-initial-unsupported-file", frame: frame)
+    // The accessible description can precede the large icon worker's reply.
+    let region = CGRect(x: frame.maxX - 346, y: frame.minY + 163, width: 250, height: 245)
+    var priorArtwork: Data?
+    var unchangedFrames = 0
+    _ = try awaitState("The unsupported-file artwork did not settle") {
+        guard let file = try? capture("02b-icon-observation", frame: region),
+              let png = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let icon = CGImageSourceCreateImageAtIndex(png, 0, nil),
+              let pixels = icon.dataProvider?.data as Data? else { return nil as Bool? }
+        unchangedFrames = pixels == priorArtwork ? unchangedFrames + 1 : 0
+        priorArtwork = pixels
+        if unchangedFrames >= 5 { return true }
+        pause(0.15)
+        return nil
+    }
     _ = try capture("02-unsupported-file", frame: frame)
     try click(action, in: frame)
 
