@@ -184,7 +184,8 @@ def run(options):
 
             open_review("02-native-close-prompt", "03-guarded-save")
             keys("Escape")
-            screen.wait("Save cancellation status", ("changes were not saved",), guard_prompt[:1])
+            report["last_stage"] = "dismiss the guarded Save review"
+            wait("the guarded Save helper to exit", lambda: not active_helper(app, options.helper))
             wait("focus back in the original archive", workspace_focus)
             wait("the staged rename survived", lambda: table_row(renamed_row) and not table_row(original_name))
             capture("04-canceled-save-kept-draft")
@@ -194,12 +195,14 @@ def run(options):
 
             approval = open_review("05-retried-close-prompt", "06-retried-save-review")
             click(save_button(screen, approval, guarded=True))
-            screen.wait("07-saved-and-closed", ("open archive",), (NEW, KEEP) + guard_prompt[:1], capture=True)
-            assert fixture.read_bytes() != original
-            archive_output(fixture)
+            report["last_stage"] = "07-saved-and-closed"
             wait("focus in the empty ArcForge workspace", lambda: any(
                 title == "ArcForge" and state["keyboard_focus"] for title, state in window_state(trace).items()
             ))
+            wait("the archive rows to disappear", lambda: not archive_tree())
+            assert not active_helper(app, options.helper) and fixture.read_bytes() != original
+            archive_output(fixture)
+            capture("07-saved-and-closed")
             report["save_published_and_closed_archive"] = True
             report["retained_payloads_crc_and_comment_verified"] = True
             report["renamed_entry_unicode_path_removed_from_both_headers"] = True
