@@ -48,7 +48,8 @@ style (#206). The Wayland replay below uses the installed Breeze helper.
 ## Guarded Save when closing on Wayland
 
 In the packaged app, rename `Guide.txt` to `Revised.txt` in the synthetic
-`Close Save.zip` and press Ctrl+W. Click **Save** in the close prompt. The
+`Close Save.zip` and press Ctrl+W. Choose **Save** in the close prompt using
+Return on GNOME or a click on Plasma. The
 separate review describes the Unicode Path field that the rename removes.
 Press Escape to check that the workspace regains focus, the draft rename
 remains, and the archive stays byte-identical. Repeat Close and confirm
@@ -58,6 +59,7 @@ comment, and removal of the Unicode Path field from both headers.
 
 | Desktop | Close prompt | Save review | After Escape | Saved and closed | Replay |
 | --- | --- | --- | --- | --- | --- |
+| GNOME Shell 46, light | [PNG](gnome-shell-46/light/02-native-close-prompt.png) | [PNG](gnome-shell-46/light/03-guarded-save.png) | [PNG](gnome-shell-46/light/04-canceled-save-kept-draft.png) | [PNG](gnome-shell-46/light/07-saved-and-closed.png) | [JSON](gnome-shell-46/light/replay.json) |
 | Plasma 6.6.7, light | [PNG](plasma-6.6.7/light/02-native-close-prompt.png) | [PNG](plasma-6.6.7/light/03-guarded-save.png) | [PNG](plasma-6.6.7/light/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/light/07-saved-and-closed.png) | [JSON](plasma-6.6.7/light/replay.json) |
 | Plasma 6.6.7, dark | [PNG](plasma-6.6.7/dark/02-native-close-prompt.png) | [PNG](plasma-6.6.7/dark/03-guarded-save.png) | [PNG](plasma-6.6.7/dark/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/dark/07-saved-and-closed.png) | [JSON](plasma-6.6.7/dark/replay.json) |
 
@@ -70,9 +72,13 @@ for merge checkout `fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9`. The
 created the fixture with Python, sent real clicks and keys to nested KWin, and
 captured the original light frames in [run 48020478830](https://github.com/stokaro/arcforge/actions/runs/48020478830).
 [Run 48022295780](https://github.com/stokaro/arcforge/actions/runs/48022295780)
-repeated the light scenario and captured the original dark frames. Its GNOME
-replay verified Escape and focus recovery. The observer stopped during the
-retry, so it did not verify publication on GNOME.
+repeated the light scenario and captured the original dark frames.
+
+GNOME Shell 46 used the packaged Ubuntu 24.04 ARM64 app from the same merge
+checkout. Its libadwaita helper drew both alerts on nested Mutter, at the same
+output size and scale as Plasma. [Run 48023560111](https://github.com/stokaro/arcforge/actions/runs/48023560111)
+verified the complete flow in light appearance. In dark appearance, GNOME
+Activities retained keyboard focus at the start of the replay.
 
 ## Capture details
 
