@@ -1018,6 +1018,7 @@ function Get-LowFolder {
 $Shell = New-Object -ComObject Shell.Application
 $Advanced = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $ExtensionsChanged = $false
+$DetailsChanged = $false
 $Explorer = $null
 $Frame = 0
 $Registered = $false
@@ -1029,6 +1030,34 @@ function Find-FolderWindow {
         } catch { }
     }
     $null
+}
+
+# Opens the fixture folder in a new Explorer window, placed at the scene
+# size in Details view, and returns the window.
+function Open-FolderWindow {
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$Folder`""
+    $deadline = (Get-Date).AddSeconds(30)
+    $window = $null
+    while (-not $window -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $window = Find-FolderWindow
+    }
+    if (-not $window) { throw 'File Explorer did not open the fixture folder.' }
+    $area = [ArcForgePreviewPane]::WorkArea()
+    $width = [Math]::Min(1180, $area.Right - $area.Left - 32)
+    $height = [Math]::Min(720, $area.Bottom - $area.Top - 32)
+    $null = [ArcForgePreviewPane]::Place([long]$window.HWND, $area.Left + 16, $area.Top + 16, $width, $height)
+    # Details view, so each archive's size and type show beside the pane.
+    try { $window.Document.CurrentViewMode = 4 } catch { Note "Could not switch the folder to Details view: $($_.Exception.Message)" }
+    $window
+}
+
+# Explorer's preview pane setting, as Explorer itself saves it with the
+# preview pane shown. Explorer reads it when it opens a window.
+$DetailsKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\DetailsContainer'
+function Set-PreviewPaneSetting {
+    $null = New-Item -Path $DetailsKey -Force
+    Set-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -Type Binary -Value ([byte[]](2, 0, 0, 0, 1, 0, 0, 0))
 }
 
 $Selected = $null
@@ -1275,10 +1304,9 @@ try {
     foreach ($extension in '.zip', '.7z', '.rar', '.tar', '.gz') { $Report.lookup[$extension] = Get-Lookup $extension }
 
     # The preview pane on, for windows opened from now on.
-    $details = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\DetailsContainer'
-    $Report.detailsContainerBefore = Get-KeyValue $details 'DetailsContainer'
-    $null = New-Item -Path $details -Force
-    Set-ItemProperty -LiteralPath $details -Name 'DetailsContainer' -Type Binary -Value ([byte[]](1, 0, 0, 0, 2, 0, 0, 0))
+    $Report.detailsContainerBefore = Get-KeyValue $DetailsKey 'DetailsContainer'
+    Set-PreviewPaneSetting
+    $DetailsChanged = $true
 
     # File name extensions on, so each capture names the selected file.
     $Report.hideFileExtBefore = Get-KeyValue $Advanced 'HideFileExt'
@@ -1287,13 +1315,7 @@ try {
     $Report.hideFileExt = Get-KeyValue $Advanced 'HideFileExt'
     if ($Report.hideFileExt -ne 0) { throw 'Explorer still hides file name extensions.' }
 
-    Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$Folder`""
-    $deadline = (Get-Date).AddSeconds(30)
-    while (-not $Explorer -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 500
-        $Explorer = Find-FolderWindow
-    }
-    if (-not $Explorer) { throw 'File Explorer did not open the fixture folder.' }
+    $Explorer = Open-FolderWindow
     $Frame = [long]$Explorer.HWND
     $Report.explorer = [ordered]@{
         frame = ('0x{0:X}' -f $Frame)
@@ -1301,12 +1323,6 @@ try {
         title = [ArcForgePreviewPane]::Title($Frame)
         process = [ArcForgePreviewPane]::ProcessInfo([ArcForgePreviewPane]::ProcessOf($Frame), 'arcforge_preview')
     }
-    $area = [ArcForgePreviewPane]::WorkArea()
-    $width = [Math]::Min(1180, $area.Right - $area.Left - 32)
-    $height = [Math]::Min(720, $area.Bottom - $area.Top - 32)
-    $null = [ArcForgePreviewPane]::Place($Frame, $area.Left + 16, $area.Top + 16, $width, $height)
-    # Details view, so each archive's size and type show beside the pane.
-    try { $Explorer.Document.CurrentViewMode = 4 } catch { Note "Could not switch the folder to Details view: $($_.Exception.Message)" }
     $Report.explorer.foreground = [ArcForgePreviewPane]::Foreground($Frame)
     Start-Sleep -Seconds 2
 
@@ -1324,6 +1340,24 @@ try {
         Start-Sleep -Seconds 2
         Select-File 'Empty.zip'
         Start-Sleep -Milliseconds 500
+        Select-File 'Vacation Photos.zip'
+        $first = Wait-Preview -Seconds 20
+    }
+    if (-not $first) {
+        # Alt+P needs the foreground, which another window can keep on the
+        # ARM64 runner. A new window reads the pane setting again.
+        Note 'Still no preview; opening the folder in a new window.'
+        $Report.frameDescendantsBeforeReopening = @([ArcForgePreviewPane]::Descendants($Frame))
+        try { $Explorer.Quit() } catch { }
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Find-FolderWindow) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+        Set-PreviewPaneSetting
+        $Explorer = Open-FolderWindow
+        $Frame = [long]$Explorer.HWND
+        $Report.explorer.frame = ('0x{0:X}' -f $Frame)
+        $Report.explorer.reopened = $true
+        $Report.explorer.foregroundAfterReopening = [ArcForgePreviewPane]::Foreground($Frame)
+        Start-Sleep -Seconds 2
         Select-File 'Vacation Photos.zip'
         $first = Wait-Preview -Seconds 20
     }
@@ -1530,6 +1564,13 @@ try {
         } catch { $Report.errors.Add("Restoring the file name extension setting failed: $($_.Exception.Message)") }
     }
     Start-Sleep -Seconds 1
+    if ($DetailsChanged) {
+        # After the window closed, which saves its own pane state.
+        try {
+            if ($null -eq $Report.detailsContainerBefore) { Remove-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -Type Binary -Value ([byte[]]$Report.detailsContainerBefore) }
+        } catch { $Report.errors.Add("Restoring the preview pane setting failed: $($_.Exception.Message)") }
+    }
     if ($Registered) {
         try {
             $Report.regsvr32.unregister = Invoke-Regsvr32 @('/u', '/s')
