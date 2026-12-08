@@ -4,6 +4,8 @@
 //! - `server`: the exported entry points' class factory and object counts.
 //! - `handler`: the preview handler object and the host's lifecycle calls.
 //! - `stream`: the worker that reads the host's `IStream` through the core.
+//! - `temporary`: where the core copies a stream it reads only from a
+//!   file, below `LocalAppData\Low`.
 //! - `view`: the child window and its native controls.
 //! - `shell`: the user's locale and the Shell's icons and type names.
 //! - `theme`: colors, the outline's expand glyphs and the activation
@@ -12,14 +14,16 @@
 //!
 //! Each unsafe block states what makes its call sound. Threads: the host
 //! calls the handler and the window procedures on its single-threaded
-//! apartment thread; only the worker in `stream` runs elsewhere, and it
-//! talks back through a mailbox and a posted message.
+//! apartment thread; only the worker in `stream` and the one cleanup pass in
+//! `temporary` run elsewhere, and the worker talks back through a mailbox
+//! and a posted message.
 
 mod handler;
 mod register;
 mod server;
 mod shell;
 mod stream;
+mod temporary;
 mod theme;
 mod view;
 

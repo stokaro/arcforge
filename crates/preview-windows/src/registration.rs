@@ -2,10 +2,12 @@
 //! OS can test them. `windows::register` applies and removes them.
 //!
 //! Everything lives under the current user's hive: the COM class, the
-//! preview handler list entry, and the `.zip` association under
-//! `SystemFileAssociations`, which Explorer consults for every `.zip` file
-//! whatever program opens it. The `.zip` ProgID and the default program are
-//! never touched.
+//! preview handler list entry, and one association per archive extension
+//! under `SystemFileAssociations`, which Explorer consults for every file
+//! with that extension whatever program opens it. The extensions' ProgIDs
+//! and default programs are never touched.
+
+use arcforge_core::archive::support::{SupportOperation, support_report};
 
 use crate::CLSID;
 
@@ -18,9 +20,38 @@ pub const PREVIEW_HANDLER_SHELLEX: &str = "{8895b1c6-b41f-4c1c-a562-0d564250836f
 
 pub const DISPLAY_NAME: &str = "ArcForge archive preview";
 
-/// The extensions the handler previews: only ZIP archives can be read from
-/// the stream Explorer lends.
-pub const EXTENSIONS: [&str; 1] = [".zip"];
+/// The extensions the handler previews, as Explorer spells them: every
+/// extension of a format this build lists, lowercase, with its dot,
+/// sorted and without repeats. `arcforge-cli formats` shows the same
+/// formats as readable. Explorer looks a file up by its last extension
+/// only, so `.tar.gz` is `.gz`; the format records list single extensions.
+pub fn extensions() -> Vec<String> {
+    let mut extensions: Vec<String> = support_report()
+        .formats
+        .iter()
+        .filter(|format| {
+            format
+                .record
+                .operation(SupportOperation::List)
+                .is_some_and(|list| list.status.offered())
+                && !format
+                    .unavailable_here
+                    .iter()
+                    .any(|unavailable| unavailable.operation == SupportOperation::List)
+        })
+        .flat_map(|format| format.record.extensions)
+        .filter(|extension| {
+            !extension.is_empty()
+                && extension
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        })
+        .map(|extension| format!(".{}", extension.to_ascii_lowercase()))
+        .collect();
+    extensions.sort();
+    extensions.dedup();
+    extensions
+}
 
 /// The key paths a registration uses, relative to the current user's hive.
 #[derive(Clone, Copy, Debug)]
@@ -72,10 +103,12 @@ impl Roots<'_> {
         ]
     }
 
-    /// Every value a registration of the DLL at `dll` writes.
+    /// The values of the COM class and the preview handler list that a
+    /// registration of the DLL at `dll` writes. Each extension's
+    /// association is written apart, see [`Self::association_key`].
     pub fn values(&self, dll: &str) -> Vec<Value> {
         let class = self.class_key();
-        let mut values = vec![
+        vec![
             Value {
                 key: class.clone(),
                 name: None,
@@ -106,13 +139,7 @@ impl Roots<'_> {
                 name: Some(CLSID),
                 data: DISPLAY_NAME.to_owned(),
             },
-        ];
-        values.extend(EXTENSIONS.iter().map(|extension| Value {
-            key: self.association_key(extension),
-            name: None,
-            data: CLSID.to_owned(),
-        }));
-        values
+        ]
     }
 }
 
@@ -127,7 +154,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_registration_writes_only_arcforge_keys_and_the_zip_association() {
+    fn a_registration_writes_only_arcforge_keys() {
         let values = USER.values(r"C:\ArcForge\arcforge_preview.dll");
         let keys: Vec<(&str, Option<&str>, &str)> = values
             .iter()
@@ -153,19 +180,45 @@ mod tests {
                     Some("{204aa67f-c8c6-40db-b501-418ea1aa8498}"),
                     "ArcForge archive preview"
                 ),
-                (
-                    r"Software\Classes\SystemFileAssociations\.zip\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}",
-                    None,
-                    "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
-                ),
             ]
         );
-        // Nothing touches the extension's ProgID or the default program.
-        assert!(
-            values
-                .iter()
-                .all(|value| !value.key.starts_with(r"Software\Classes\.zip"))
+        assert_eq!(
+            USER.association_key(".zip"),
+            r"Software\Classes\SystemFileAssociations\.zip\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}"
         );
+    }
+
+    #[test]
+    fn every_listed_format_is_associated_and_nothing_else() {
+        let extensions = extensions();
+        for listed in [
+            ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".gz", ".bz2", ".xz", ".zst",
+        ] {
+            assert!(
+                extensions.iter().any(|extension| extension == listed),
+                "{listed}: {extensions:?}"
+            );
+        }
+        // Planned formats, and file types that are ZIP inside but are not
+        // offered as archives, keep the previews their own programs give.
+        for absent in [".iso", ".cab", ".docx", ".jar", ".rar5", ".txt", "."] {
+            assert!(
+                !extensions.iter().any(|extension| extension == absent),
+                "{absent}"
+            );
+        }
+        for extension in &extensions {
+            assert!(extension.starts_with('.'), "{extension}");
+            assert!(!extension[1..].contains('.'), "{extension}");
+            assert_eq!(extension, &extension.to_ascii_lowercase());
+            assert!(
+                arcforge_core::archive::support::opens_extension(&extension[1..]),
+                "{extension}"
+            );
+        }
+        let mut sorted = extensions.clone();
+        sorted.dedup();
+        assert_eq!(sorted, extensions);
     }
 
     #[test]

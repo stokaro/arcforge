@@ -225,11 +225,8 @@ pub fn message(state: PreviewState, diagnostic: Option<&str>) -> Option<Message>
     };
     match failure {
         PreviewFailure::Unsupported => with(
-            "ArcForge can't preview this archive here.",
-            Some(join(
-                diagnostic,
-                "Explorer lends a preview the file's contents, and ArcForge reads only ZIP archives that way. Open the file in ArcForge to browse it.",
-            )),
+            "ArcForge can't preview this file.",
+            Some(join(diagnostic, "")),
         ),
         PreviewFailure::PasswordRequired => with(
             "This archive is protected by a password.",
@@ -246,7 +243,7 @@ pub fn message(state: PreviewState, diagnostic: Option<&str>) -> Option<Message>
         PreviewFailure::Limit(limit) => with(
             "This archive is too large to preview.",
             Some(match limit {
-                PreviewLimit::Source => join(diagnostic, ""),
+                PreviewLimit::Source => join(diagnostic, "Open it in ArcForge to browse it."),
                 PreviewLimit::Records | PreviewLimit::Nodes => {
                     "It has more entries than a preview lists.".to_owned()
                 }

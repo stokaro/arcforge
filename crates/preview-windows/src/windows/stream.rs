@@ -138,6 +138,8 @@ fn read(stream: AgileReference<IStream>, ticket: &PreviewTicket) -> PreviewOutco
             };
         }
     };
+    // A format read only from a file is copied first.
+    super::temporary::prepare();
     load_preview(
         PreviewSource::Lent(source),
         ticket,

@@ -12,47 +12,87 @@ use arcforge_core::archive::{
 use crate::outline::is_folder;
 use crate::text::Formats;
 
-/// The shared native-preview scene (`tests/fixtures/native-preview.hex`).
-pub fn fixture() -> Vec<u8> {
-    let hex: String = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/fixtures/native-preview.hex"
-    ))
-    .split_whitespace()
-    .collect();
+/// The bytes of a hex fixture under `tests/fixtures`. In a fixture of
+/// several files, where a line naming each precedes its bytes, those of
+/// `member`, or of the first when `member` is empty.
+pub fn hex_member(name: &str, member: &str) -> Vec<u8> {
+    let path = format!("{}/../../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let mut current: Option<&str> = None;
+    let mut hex = String::new();
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if line.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            if member.is_empty() || current == Some(member) {
+                hex.push_str(line);
+            }
+        } else if !hex.is_empty() {
+            break;
+        } else {
+            current = Some(line);
+        }
+    }
+    assert!(!hex.is_empty(), "{path}: no {member}");
     (0..hex.len())
         .step_by(2)
         .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
         .collect()
 }
 
-struct Memory(Vec<u8>);
+pub fn hex_fixture(name: &str) -> Vec<u8> {
+    hex_member(name, "")
+}
+
+/// The shared native-preview scene (`tests/fixtures/native-preview.hex`).
+pub fn fixture() -> Vec<u8> {
+    hex_fixture("native-preview.hex")
+}
+
+/// A stream of `head`, then zeros up to `len` bytes, as a host lends one.
+struct Memory {
+    head: Vec<u8>,
+    len: u64,
+}
 
 impl HostReader for Memory {
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-        let start = usize::try_from(offset)
+        let count = usize::try_from(self.len.saturating_sub(offset))
             .unwrap_or(usize::MAX)
-            .min(self.0.len());
-        let count = buffer.len().min(self.0.len() - start);
-        buffer[..count].copy_from_slice(&self.0[start..start + count]);
+            .min(buffer.len());
+        for (index, byte) in buffer[..count].iter_mut().enumerate() {
+            *byte = usize::try_from(offset)
+                .ok()
+                .and_then(|offset| self.head.get(offset + index))
+                .copied()
+                .unwrap_or(0);
+        }
         Ok(count)
     }
 
     fn stamp(&mut self) -> io::Result<HostStamp> {
         Ok(HostStamp {
-            len: self.0.len() as u64,
+            len: self.len,
             modified: Some(1),
         })
     }
 }
 
-/// The model of `bytes`, read in place as a lent stream.
-pub fn model_with(bytes: Vec<u8>, limits: &PreviewLimits) -> (ArchivePreviewModel, Option<String>) {
+/// The model of a lent stream of `head` and then zeros up to `len`.
+pub fn model_of_stream(
+    head: Vec<u8>,
+    len: u64,
+    limits: &PreviewLimits,
+) -> (ArchivePreviewModel, Option<String>) {
     let requests = PreviewRequests::new();
     let ticket = requests.begin();
-    let stream = HostStream::new(Box::new(Memory(bytes)), "fixture.zip").unwrap();
+    let stream = HostStream::new(Box::new(Memory { head, len }), "fixture").unwrap();
     let outcome = load_preview(PreviewSource::Lent(stream), &ticket, limits);
     (outcome.model, outcome.diagnostic)
+}
+
+/// The model of `bytes`, as a lent stream.
+pub fn model_with(bytes: Vec<u8>, limits: &PreviewLimits) -> (ArchivePreviewModel, Option<String>) {
+    let len = bytes.len() as u64;
+    model_of_stream(bytes, len, limits)
 }
 
 pub fn model(bytes: Vec<u8>) -> ArchivePreviewModel {

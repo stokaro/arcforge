@@ -1,26 +1,29 @@
 //! Apply and remove the per-user registration in
 //! [`crate::registration`].
 //!
-//! Registration first checks that no other handler holds the `.zip`
-//! association in the user's hive and writes nothing if one does. Removal
-//! deletes the association only while it still names ArcForge's class, then
-//! the handler list value and the class key, and it succeeds when there is
-//! nothing left to remove, so both directions can run any number of times.
+//! Registration writes an extension's association only when no other
+//! handler holds it in the user's hive, and leaves a held one as it is.
+//! Removal walks every extension under the user's `SystemFileAssociations`,
+//! so it also finds an association an earlier build wrote for an extension
+//! this one no longer lists, and deletes each only while it still names
+//! ArcForge's class; then it deletes the handler list value and the class
+//! key. It succeeds when there is nothing left to remove, so both
+//! directions can run any number of times.
 
 use windows_api::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR,
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, WIN32_ERROR,
 };
 use windows_api::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteKeyW, RegDeleteTreeW, RegGetValueW,
-    RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteKeyW, RegDeleteTreeW, RegEnumKeyExW,
+    RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW,
 };
 use windows_api::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
-use windows_api::core::{HRESULT, PCWSTR};
+use windows_api::core::{HRESULT, PCWSTR, PWSTR};
 
 use crate::CLSID;
 pub(super) use crate::registration::USER;
-use crate::registration::{EXTENSIONS, Roots, names_handler};
+use crate::registration::{Roots, extensions, names_handler};
 
 use super::shell::wide;
 
@@ -187,26 +190,90 @@ fn prune(path: &str) -> windows_core::Result<()> {
     Ok(())
 }
 
+/// The names of `path`'s subkeys; none when it does not exist.
+fn subkeys(path: &str) -> windows_core::Result<Vec<String>> {
+    let wide_path = wide(path);
+    let mut key = HKEY::default();
+    // SAFETY: A NUL-terminated path and a writable out handle.
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(wide_path.as_ptr()),
+            None,
+            KEY_READ,
+            &mut key,
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(Vec::new());
+    }
+    check(status)?;
+    let key = Key(key);
+    let mut names = Vec::new();
+    // A key name has at most 255 characters.
+    let mut buffer = [0_u16; 256];
+    for index in 0.. {
+        let mut length = buffer.len() as u32;
+        // SAFETY: An open key, a writable buffer of `length` characters and
+        // its length; the class and time are not asked.
+        let status = unsafe {
+            RegEnumKeyExW(
+                key.0,
+                index,
+                Some(PWSTR(buffer.as_mut_ptr())),
+                &mut length,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        if status == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        if status == ERROR_MORE_DATA {
+            continue;
+        }
+        check(status)?;
+        let length = (length as usize).min(buffer.len());
+        names.push(String::from_utf16_lossy(&buffer[..length]));
+    }
+    Ok(names)
+}
+
 fn notify() {
     // SAFETY: SHCNE_ASSOCCHANGED takes no items.
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }
 
-/// Register the DLL at `dll` for the current user under `roots`.
-pub(super) fn register(roots: &Roots<'_>, dll: &str) -> windows_core::Result<()> {
-    for extension in EXTENSIONS {
-        if let Some(current) = read(&roots.association_key(extension), None)?
-            && !current.trim().is_empty()
-            && !names_handler(&current)
-        {
-            // Another handler holds the association; leave it alone.
-            return Err(HRESULT::from_win32(ERROR_ALREADY_EXISTS.0).into());
+/// Whether another handler holds `extension`'s association.
+fn held_by_another(roots: &Roots<'_>, extension: &str) -> windows_core::Result<bool> {
+    Ok(read(&roots.association_key(extension), None)?
+        .is_some_and(|current| !current.trim().is_empty() && !names_handler(&current)))
+}
+
+/// Register the DLL at `dll` for the current user under `roots`, for every
+/// extension in `extensions` that no other handler holds. Returns the
+/// extensions it left to another handler.
+pub(super) fn register_extensions(
+    roots: &Roots<'_>,
+    dll: &str,
+    extensions: &[String],
+) -> windows_core::Result<Vec<String>> {
+    let mut skipped = Vec::new();
+    let written = (|| {
+        for value in roots.values(dll) {
+            set(&create(&value.key)?, value.name, &value.data)?;
         }
-    }
-    let written = roots.values(dll).iter().try_for_each(|value| {
-        let key = create(&value.key)?;
-        set(&key, value.name, &value.data)
-    });
+        for extension in extensions {
+            if held_by_another(roots, extension)? {
+                skipped.push(extension.clone());
+            } else {
+                set(&create(&roots.association_key(extension))?, None, CLSID)?;
+            }
+        }
+        Ok(())
+    })();
     if let Err(error) = written {
         let _ = unregister(roots);
         return Err(error);
@@ -214,21 +281,28 @@ pub(super) fn register(roots: &Roots<'_>, dll: &str) -> windows_core::Result<()>
     if roots.classes == USER.classes {
         notify();
     }
-    Ok(())
+    Ok(skipped)
+}
+
+/// Register the DLL at `dll` for the current user, for every extension of
+/// a format this build lists.
+pub(super) fn register(roots: &Roots<'_>, dll: &str) -> windows_core::Result<()> {
+    register_extensions(roots, dll, &extensions()).map(drop)
 }
 
 /// Remove the current user's registration under `roots`: only what still
 /// names ArcForge's class.
 pub(super) fn unregister(roots: &Roots<'_>) -> windows_core::Result<()> {
-    for extension in EXTENSIONS {
-        let association = roots.association_key(extension);
+    let associations = format!(r"{}\SystemFileAssociations", roots.classes);
+    for extension in subkeys(&associations)? {
+        let association = roots.association_key(&extension);
         if read(&association, None)?.is_some_and(|current| names_handler(&current)) {
             let path = wide(&association);
             // SAFETY: A NUL-terminated path of the association key.
             gone(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(path.as_ptr())) })?;
             // SAFETY: As above; RegDeleteTreeW empties, this removes.
             gone(unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(path.as_ptr())) })?;
-            for parent in roots.association_parents(extension) {
+            for parent in roots.association_parents(&extension) {
                 prune(&parent)?;
             }
         }
@@ -326,6 +400,17 @@ mod tests {
                 "{value:?}"
             );
         }
+        let listed = extensions();
+        assert!(listed.len() > 5, "{listed:?}");
+        for extension in &listed {
+            assert_eq!(
+                read(&roots.association_key(extension), None)
+                    .unwrap()
+                    .as_deref(),
+                Some(CLSID),
+                "{extension}"
+            );
+        }
         unregister(&roots).unwrap();
         unregister(&roots).unwrap();
         assert!(!exists(&roots.class_key()));
@@ -341,22 +426,43 @@ mod tests {
         let scratch = Scratch::new("foreign");
         let roots = scratch.roots();
         let foreign = "{00000000-1111-2222-3333-444444444444}";
-        let key = create(&roots.association_key(".zip")).unwrap();
+        let key = create(&roots.association_key(".rar")).unwrap();
         set(&key, None, foreign).unwrap();
         drop(key);
-        let refused = register(&roots, r"C:\ArcForge\arcforge_preview.dll").unwrap_err();
-        assert_eq!(refused.code(), HRESULT::from_win32(ERROR_ALREADY_EXISTS.0));
-        // Nothing was written.
-        assert!(!exists(&roots.class_key()));
-        assert_eq!(read(roots.handlers, Some(CLSID)).unwrap(), None);
-        // Removal leaves the foreign association as it was.
-        unregister(&roots).unwrap();
+        let extensions = [".rar".to_owned(), ".zip".to_owned()];
+        let skipped =
+            register_extensions(&roots, r"C:\ArcForge\arcforge_preview.dll", &extensions).unwrap();
+        assert_eq!(skipped, [".rar"]);
         assert_eq!(
             read(&roots.association_key(".zip"), None)
                 .unwrap()
                 .as_deref(),
+            Some(CLSID)
+        );
+        // Removal deletes ArcForge's and leaves the other as it was.
+        unregister(&roots).unwrap();
+        assert!(!exists(&roots.association_key(".zip")));
+        assert!(!exists(&roots.class_key()));
+        assert_eq!(
+            read(&roots.association_key(".rar"), None)
+                .unwrap()
+                .as_deref(),
             Some(foreign)
         );
+    }
+
+    #[test]
+    fn removal_finds_an_extension_this_build_no_longer_lists() {
+        let scratch = Scratch::new("former");
+        let roots = scratch.roots();
+        let former = [".oldformat".to_owned()];
+        register_extensions(&roots, r"C:\ArcForge\arcforge_preview.dll", &former).unwrap();
+        assert!(exists(&roots.association_key(".oldformat")));
+        unregister(&roots).unwrap();
+        assert!(!exists(&format!(
+            r"{}\SystemFileAssociations",
+            roots.classes
+        )));
     }
 
     #[test]

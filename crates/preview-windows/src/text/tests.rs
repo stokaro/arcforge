@@ -3,7 +3,7 @@ use arcforge_core::archive::{
 };
 
 use super::*;
-use crate::testing::{Entry, Plain, fixture, model, model_with, zip};
+use crate::testing::{Entry, Plain, fixture, hex_fixture, model, model_with, zip};
 
 fn node<'a>(model: &'a ArchivePreviewModel, label: &str) -> &'a PreviewNode {
     model
@@ -106,18 +106,13 @@ fn damaged_bytes_are_reported_with_the_reason() {
 fn each_state_has_a_truthful_message() {
     let unsupported = message(
         PreviewState::Unavailable(PreviewFailure::Unsupported),
-        Some("ArcForge reads 7z archives from a file, not from a stream a preview host lends"),
+        Some("unsupported archive operation: the preview host's stream cannot seek"),
     )
     .unwrap();
-    assert_eq!(
-        unsupported.title,
-        "ArcForge can't preview this archive here."
-    );
+    assert_eq!(unsupported.title, "ArcForge can't preview this file.");
     assert_eq!(
         unsupported.detail.as_deref(),
-        Some(
-            "ArcForge reads 7z archives from a file, not from a stream a preview host lends. Explorer lends a preview the file's contents, and ArcForge reads only ZIP archives that way. Open the file in ArcForge to browse it."
-        )
+        Some("unsupported archive operation: the preview host's stream cannot seek.")
     );
     assert_eq!(
         message(PreviewState::Loading, None).unwrap().text(),
@@ -149,7 +144,7 @@ fn each_state_has_a_truthful_message() {
     assert_eq!(limit.title, "This archive is too large to preview.");
     assert_eq!(
         limit.detail.as_deref(),
-        Some("the archive has more than 100000 entries.")
+        Some("the archive has more than 100000 entries. Open it in ArcForge to browse it.")
     );
     assert_eq!(
         message(
@@ -157,8 +152,9 @@ fn each_state_has_a_truthful_message() {
             None
         )
         .unwrap()
-        .detail,
-        None
+        .detail
+        .as_deref(),
+        Some("Open it in ArcForge to browse it.")
     );
     assert_eq!(
         message(PreviewState::Unavailable(PreviewFailure::Cancelled), None)
@@ -228,5 +224,69 @@ fn an_archive_of_hidden_items_says_how_to_show_them() {
     assert_eq!(
         all_hidden().text(),
         "Every item in this archive is hidden.\n\nSelect Show hidden items to see them."
+    );
+}
+
+#[test]
+fn every_format_the_core_reads_previews_from_a_lent_stream() {
+    // ZIP is read in place; the others from a private copy of the stream.
+    for (fixture, expected) in [
+        ("native-preview.hex", "7 items, 26 bytes, 4 hidden"),
+        ("7zip-26.06-solid.hex", ""),
+        ("rar-field-notes.hex", ""),
+        ("bsdtar-3.5.3-macos-appledouble.hex", ""),
+    ] {
+        let (model, diagnostic) =
+            crate::testing::model_with(hex_fixture(fixture), &PreviewLimits::default());
+        assert_eq!(
+            model.state,
+            PreviewState::Complete,
+            "{fixture}: {diagnostic:?}"
+        );
+        assert_eq!(message(model.state, diagnostic.as_deref()), None);
+        let shown = summary(&model, false, &Plain);
+        assert!(shown.contains(" items"), "{fixture}: {shown}");
+        if !expected.is_empty() {
+            assert_eq!(shown, expected);
+        }
+    }
+}
+
+#[test]
+fn a_header_encrypted_archive_asks_for_its_password_elsewhere() {
+    let (model, diagnostic) = crate::testing::model_with(
+        crate::testing::hex_member("rar-header-encrypted-quick-open.hex", "bare.rar"),
+        &PreviewLimits::default(),
+    );
+    assert_eq!(
+        model.state,
+        PreviewState::Unavailable(PreviewFailure::PasswordRequired),
+        "{diagnostic:?}"
+    );
+}
+
+#[test]
+fn a_stream_over_the_copy_limit_says_how_large_it_is() {
+    // A TAR in gzip, read only from a file: its head, then zeros up to one
+    // byte over the copy limit. The core refuses it before copying.
+    let len = arcforge_core::archive::LENT_COPY_BYTES + 1;
+    let (model, diagnostic) = crate::testing::model_of_stream(
+        hex_fixture("bsdtar-3.5.3-macos-appledouble.hex"),
+        len,
+        &PreviewLimits::default(),
+    );
+    assert_eq!(
+        model.state,
+        PreviewState::Unavailable(PreviewFailure::Limit(PreviewLimit::Source)),
+        "{diagnostic:?}"
+    );
+    let shown = message(model.state, diagnostic.as_deref()).unwrap();
+    assert_eq!(shown.title, "This archive is too large to preview.");
+    let detail = shown.detail.unwrap();
+    assert!(detail.contains("268,435,457 bytes"), "{detail}");
+    assert!(detail.contains("268,435,456 bytes"), "{detail}");
+    assert!(
+        detail.ends_with("Open it in ArcForge to browse it."),
+        "{detail}"
     );
 }
