@@ -50,3 +50,17 @@ the exact 36-byte payload and all archive preservation checks.
 
 [GNOME trace and original frames](https://github.com/stokaro/arcforge/actions/runs/48138294939/artifacts/16200604984) ·
 [Plasma trace and original frames](https://github.com/stokaro/arcforge/actions/runs/48140306715/artifacts/16205740795)
+
+## Open shortcut during extraction
+
+The complete keyboard-only workflow passed in GNOME Shell 46.0 on
+Ubuntu 24.04.5 ARM64 and KDE Plasma 6.6.7 on Ubuntu 26.04.1 ARM64 with the
+unpacked package from clean source `9b4ff3e9`. Ctrl+O while Continue
+had focus in Extraction Options kept that focus, left the workspace
+surface active, and opened no chooser. Return continued through the
+native confirmation. Both replays verified 36 extracted bytes, preserved
+the original and saved ZIPs, and closed the archive with Ctrl+W.
+
+[GNOME frame](gnome-arm64-extraction-options.png) ·
+[Plasma frame](plasma-arm64-extraction-options.png) ·
+[Capture provenance and original runs](arm64-extraction-shortcut-replay.json)
