@@ -36,7 +36,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 
 use super::super::ArchiveError;
-use super::super::provider::SourceStamp;
+use super::super::provider::{SourceStamp, StatusGrace};
 use super::{HostFile, ReadSource, TraversalBudget};
 
 /// What a sidecar file is to the archive that needs it.
@@ -224,10 +224,21 @@ pub struct SidecarRequest<'a> {
 
 /// A resolved file's identity and its length, modification and change
 /// times, to require that a later resolution finds it unchanged.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct SidecarSeal {
     key: FileKey,
     stamp: SourceStamp,
+    grace: StatusGrace,
+}
+
+impl SidecarSeal {
+    /// Whether `found` is the sealed file unchanged: the same identity and
+    /// stamp, or a stamp whose change time alone moved within the grace of
+    /// the open that resolved it, as a change of the file's status moves it.
+    fn admits(&self, found: &Self) -> bool {
+        self.key == found.key
+            && (self.stamp == found.stamp || self.grace.admits(&self.stamp, &found.stamp))
+    }
 }
 
 /// Where a resolved file was found, to open that same file again.
@@ -586,11 +597,12 @@ impl SidecarResolver {
         let seal = SidecarSeal {
             key,
             stamp: SourceStamp::of(&file)?,
+            grace: StatusGrace::watched(),
         };
         if request
             .expect
             .as_ref()
-            .is_some_and(|expected| *expected != seal)
+            .is_some_and(|expected| !expected.admits(&seal))
         {
             return Err(ArchiveError::SourceChanged);
         }

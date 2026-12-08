@@ -1345,6 +1345,78 @@ fn changed_central_metadata_with_restored_timestamp_invalidates_the_snapshot() {
     );
 }
 
+/// macOS records in an extended attribute that Launch Services handed a
+/// file to ArcForge, and on the macOS 15 runners that write landed up to
+/// 13 ms after the open had returned. The snapshot takes that change of
+/// status alone, with the directory reading the same: preview, test,
+/// extraction and a save still work.
+#[test]
+fn a_status_change_just_after_the_open_keeps_the_snapshot() {
+    let fixture = zip_fixture(
+        &[EntryFixture::stored(b"notes.txt", b"calm water")],
+        b"note",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    source::touch_status(&file.path);
+    assert_eq!(preview(&snapshot, 0).bytes, b"calm water");
+    let cancel = CancellationToken::new();
+    snapshot
+        .session
+        .verify_metadata(&ArchiveLimits::default(), &cancel)
+        .unwrap();
+    test_archive(
+        &snapshot,
+        &BTreeSet::from([0]),
+        IntegrityMode::Sha256,
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    source::touch_status(&file.path);
+    let mut stream = begin_stream(&snapshot, &StreamLimits::default(), &cancel).unwrap();
+    let mut sink = CountingSink::default();
+    stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap();
+    stream.finish().unwrap();
+    let saved = save_test_rename(&snapshot, &file.directory.join("saved.zip")).unwrap();
+    assert_eq!(preview(&saved.snapshot, 0).bytes, b"calm water");
+}
+
+/// A payload rewritten in place just after the open, with the length and
+/// modification time put back, is not taken for a change of status alone
+/// without notice: the entry's CRC finds it.
+#[test]
+fn a_payload_rewritten_with_its_old_time_just_after_the_open_fails_its_crc() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
+    let data = fixture
+        .bytes
+        .windows(10)
+        .position(|w| w == b"calm water")
+        .unwrap();
+    let mut writer = OpenOptions::new().write(true).open(&file.path).unwrap();
+    writer.seek(SeekFrom::Start(data as u64)).unwrap();
+    writer.write_all(b"C").unwrap();
+    writer
+        .set_times(FileTimes::new().set_modified(modified))
+        .unwrap();
+    drop(writer);
+    let error = preview_entry(
+        &snapshot,
+        0,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InvalidArchive(message) if message.contains("checksum")),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn source_truncation_invalidates_the_snapshot() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"file", b"data")], b"");

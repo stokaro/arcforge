@@ -12,6 +12,7 @@ use std::io::Read as _;
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
+use crate::archive::source::touch_status;
 
 fn diagnose(path: &Path) -> OpenFailure {
     let error = open_with_limits(path, &ArchiveLimits::default()).expect_err("does not open");
@@ -595,24 +596,6 @@ fn a_file_replaced_during_the_open_or_a_read_fails_with_source_changed() {
     );
 }
 
-/// Move the change time of the file at `path` without touching its bytes,
-/// length or modification time, as Launch Services does when it records
-/// that it opened the file. Setting a file's mode moves its ctime on Unix;
-/// on Windows, setting its read-only attribute and clearing it again moves
-/// its ChangeTime and not its LastWriteTime.
-fn touch_status(path: &Path) {
-    // The change time has the clock's resolution: leave it time to move.
-    std::thread::sleep(Duration::from_millis(20));
-    let permissions = fs::metadata(path).unwrap().permissions();
-    #[cfg(windows)]
-    {
-        let mut read_only = permissions.clone();
-        read_only.set_readonly(true);
-        fs::set_permissions(path, read_only).unwrap();
-    }
-    fs::set_permissions(path, permissions).unwrap();
-}
-
 /// What the opens on a thread did while an [`on_opens`] guard was held.
 #[derive(Default)]
 struct Opens {
@@ -701,6 +684,28 @@ fn a_status_change_on_another_file_of_the_set_reads_the_set_again() {
         drop(snapshot);
         assert_eq!(session_files(spool), 0, "{in_file}");
     }
+}
+
+/// Launch Services' record of the open can land just after the open
+/// returns. A set whose selected file and another file had only their
+/// status changed then still lists, tests and checks its directory.
+#[test]
+fn a_status_change_just_after_a_set_opens_keeps_its_snapshot() {
+    let folder = sets();
+    let selected = folder.directory.join("Field.z01");
+    let snapshot = open_with_limits(&selected, &ArchiveLimits::default()).unwrap();
+    touch_status(&selected);
+    touch_status(&folder.directory.join("Field.zip"));
+    assert_eq!(
+        snapshot
+            .session
+            .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+        Ok(())
+    );
+    let report = test_all(&snapshot).unwrap();
+    assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
+    assert_eq!(report.damaged, 0, "{report:?}");
+    snapshot.check_backing().unwrap();
 }
 
 /// A set read again charges its rewritten directory to the traversal once:

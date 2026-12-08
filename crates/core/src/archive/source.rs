@@ -50,7 +50,7 @@ pub use nested::{
 };
 #[cfg(test)]
 pub(in crate::archive) use nested::{OpenStep, OpenStepGuard, on_open_step_for_tests};
-pub(in crate::archive) use nested::{open_detected, open_host};
+pub(in crate::archive) use nested::{open_detected, open_host, watch_status_grace};
 pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{
@@ -69,7 +69,7 @@ use std::sync::{Arc, PoisonError};
 use same_file::Handle;
 use serde::Serialize;
 
-use super::provider::SourceStamp;
+use super::provider::{KeptStamp, SourceStamp};
 use super::temporary::{PrivateFolder, Sensitivity};
 use super::{ArchiveError, EntryId, OpenPhase, OpenProgress, OpenProgressSink};
 
@@ -316,7 +316,7 @@ pub struct HostFile {
     path: PathBuf,
     file: File,
     handle: Handle,
-    stamp: SourceStamp,
+    stamp: KeptStamp,
     length: u64,
     identity: SourceIdentity,
     slot: Option<sidecar::HandleSlot>,
@@ -368,7 +368,7 @@ impl HostFile {
             path,
             file,
             handle,
-            stamp,
+            stamp: KeptStamp::new(stamp),
             length,
             slot,
             follow,
@@ -388,7 +388,7 @@ impl HostFile {
             open_for_reading(&self.path, self.follow).map_err(|_| ArchiveError::SourceChanged)?;
         if !file.metadata()?.is_file()
             || Handle::from_file(file.try_clone()?)? != self.handle
-            || SourceStamp::of(&file)? != self.stamp
+            || !self.stamp.admits(&SourceStamp::of(&file)?)
         {
             return Err(ArchiveError::SourceChanged);
         }
@@ -459,7 +459,7 @@ impl ReadSource for HostFile {
 
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
         let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
-        if current != self.stamp {
+        if !self.stamp.admits(&current) {
             return Err(ArchiveError::SourceChanged);
         }
         // The path must still name the same, unchanged file.
@@ -1278,4 +1278,23 @@ fn hex(bytes: &[u8]) -> String {
         let _ = write!(text, "{byte:02x}");
     }
     text
+}
+
+/// Move the change time of the file at `path` without touching its bytes,
+/// length or modification time, as Launch Services does when it records
+/// that it opened the file. Setting a file's mode moves its ctime on Unix;
+/// on Windows, setting its read-only attribute and clearing it again moves
+/// its ChangeTime and not its LastWriteTime.
+#[cfg(test)]
+pub(in crate::archive) fn touch_status(path: &Path) {
+    // The change time has the clock's resolution: leave it time to move.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let permissions = std::fs::metadata(path).unwrap().permissions();
+    #[cfg(windows)]
+    {
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(path, read_only).unwrap();
+    }
+    std::fs::set_permissions(path, permissions).unwrap();
 }

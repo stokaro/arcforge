@@ -961,22 +961,58 @@ fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
     assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
 }
 
-/// Move the change time of the file at `path` without touching its bytes,
-/// length or modification time, as Launch Services does when it records
-/// that it opened the file. Setting a file's mode moves its ctime on Unix;
-/// on Windows, setting its read-only attribute and clearing it again moves
-/// its ChangeTime and not its LastWriteTime.
-fn touch_status(path: &Path) {
-    // The change time has the clock's resolution: leave it time to move.
-    std::thread::sleep(Duration::from_millis(20));
-    let permissions = fs::metadata(path).unwrap().permissions();
-    #[cfg(windows)]
-    {
-        let mut read_only = permissions.clone();
-        read_only.set_readonly(true);
-        fs::set_permissions(path, read_only).unwrap();
-    }
-    fs::set_permissions(path, permissions).unwrap();
+/// A change of a file's status alone is taken as part of the open that
+/// read the file only once that open has returned, and only within the
+/// grace after it: Launch Services' record of the open lands within
+/// milliseconds. While the open runs, or later, it is a change of the
+/// file, and so is any change of the length.
+#[test]
+fn a_status_change_is_part_of_the_open_only_within_its_grace() {
+    use crate::archive::provider::{SourceStamp, StatusGrace};
+    let folder = Folder::new();
+    let path = folder.write("status.bin", b"AAAA");
+    let file = open_regular(&path).unwrap();
+    let kept = SourceStamp::of(&file).unwrap();
+    touch_status(&path);
+    let moved = SourceStamp::of(&file).unwrap();
+    assert_ne!(moved, kept);
+    let running = StatusGrace::default();
+    assert!(!running.admits(&kept, &moved));
+    let returned = StatusGrace::default();
+    returned.settle();
+    assert!(returned.admits(&kept, &moved));
+    let long_ago = StatusGrace::default();
+    long_ago.settle_at(std::time::SystemTime::now() - Duration::from_secs(60));
+    assert!(!long_ago.admits(&kept, &moved));
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"B")
+        .unwrap();
+    assert!(!returned.admits(&kept, &SourceStamp::of(&file).unwrap()));
+}
+
+/// A nested archive keeps working when the status of the file it is read
+/// from changes just after the open, as Launch Services' record of the
+/// open does, and still notices that file being replaced.
+#[test]
+fn a_status_change_just_after_the_open_keeps_nested_snapshots() {
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let path = folder.write("outer.zip", &zip(&[("inner.zip", &inner)]));
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    touch_status(&path);
+    child.check_backing().unwrap();
+    assert_eq!(read_entry(&child, 0).unwrap(), b"deep");
+    assert_eq!(read_entry(&parent, 0).unwrap(), inner);
+    replace(
+        &path,
+        &zip(&[("inner.zip", &zip(&[("deep.txt", b"DEEP")]))]),
+    );
+    assert_eq!(child.check_backing(), Err(ArchiveError::SourceChanged));
 }
 
 /// Count each open of a file named `name` on this thread, and run

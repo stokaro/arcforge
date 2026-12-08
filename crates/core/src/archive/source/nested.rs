@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::super::provider::SourceStamp;
+use super::super::provider::{SourceStamp, StatusGrace};
 use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
     RegisteredProvider, snapshot_id, unrecognized, validate_entry_ids,
@@ -220,7 +220,7 @@ pub(in crate::archive) fn open_host(
             Some(split) => open_named_part(registry, path, &split, request),
             None => open_file(registry, path, request),
         };
-        let read = watch.finish();
+        let watched = watch.finish();
         match opened {
             Err(ArchiveError::SourceChanged) if attempt < OPEN_ATTEMPTS => {
                 #[cfg(test)]
@@ -228,12 +228,17 @@ pub(in crate::archive) fn open_host(
                 request.budget.check()?;
                 // Nothing of a failed attempt is kept, so the file is read
                 // again as it is now, under the same budget.
-                if !only_status_moved(selected.iter().chain(&read)) {
+                if !only_status_moved(selected.iter().chain(&watched.files)) {
                     return Err(ArchiveError::SourceChanged);
                 }
                 attempt += 1;
             }
-            opened => break opened?,
+            opened => {
+                if opened.is_ok() {
+                    settle(watched.graces);
+                }
+                break opened?;
+            }
         }
     };
     let read = request.budget.usage().read_bytes.saturating_sub(before);
@@ -297,29 +302,38 @@ fn only_status_moved<'a>(read: impl IntoIterator<Item = &'a Stamped>) -> bool {
     status
 }
 
+/// What an attempt of an open on this thread opened.
+#[derive(Debug, Default)]
+struct Watched {
+    /// Each host file, as it was when first opened.
+    files: Vec<Stamped>,
+    /// The graces of the stamps the attempt kept, to start when it returns.
+    graces: Vec<StatusGrace>,
+}
+
 thread_local! {
-    /// The files opened on this thread while an [`OpenWatch`] runs.
-    static WATCHED: std::cell::RefCell<Option<Vec<Stamped>>> =
+    /// What the open on this thread opened while an [`OpenWatch`] runs.
+    static WATCHED: std::cell::RefCell<Option<Watched>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Records each host file opened on this thread, as it was when first
-/// opened, until it is finished or dropped. The opens of one attempt run
-/// on the thread that started it. A watch started inside another keeps
-/// its files from the outer one.
+/// Records each host file opened on this thread, and each stamp kept, until
+/// it is finished or dropped. The opens of one attempt run on the thread
+/// that started it. A watch started inside another keeps its files from
+/// the outer one.
 struct OpenWatch {
-    outer: Option<Vec<Stamped>>,
+    outer: Option<Watched>,
 }
 
 impl OpenWatch {
     fn start() -> Self {
         Self {
-            outer: WATCHED.with(|watched| watched.borrow_mut().replace(Vec::new())),
+            outer: WATCHED.with(|watched| watched.borrow_mut().replace(Watched::default())),
         }
     }
 
-    /// The files opened since the watch started.
-    fn finish(self) -> Vec<Stamped> {
+    /// What the attempt opened since the watch started.
+    fn finish(self) -> Watched {
         WATCHED
             .with(|watched| watched.borrow_mut().take())
             .unwrap_or_default()
@@ -333,12 +347,31 @@ impl Drop for OpenWatch {
     }
 }
 
+/// Start the graces of an open that returned: now, or inside another open,
+/// when that one returns.
+fn settle(graces: Vec<StatusGrace>) {
+    WATCHED.with(|watched| match watched.borrow_mut().as_mut() {
+        Some(outer) => outer.graces.extend(graces),
+        None => graces.iter().for_each(StatusGrace::settle),
+    });
+}
+
+/// Have the open running on this thread, if any, start `grace` when it
+/// returns.
+pub(in crate::archive) fn watch_status_grace(grace: &StatusGrace) {
+    WATCHED.with(|watched| {
+        if let Some(watched) = watched.borrow_mut().as_mut() {
+            watched.graces.push(grace.clone());
+        }
+    });
+}
+
 /// Note that an open on this thread opened `file` from `path` and stamped
 /// it with `stamp`, for the watch that runs, if any.
 pub(super) fn opened_host_file(path: &Path, file: &File, stamp: &SourceStamp) {
     WATCHED.with(|watched| {
         let mut watched = watched.borrow_mut();
-        let Some(files) = watched.as_mut() else {
+        let Some(Watched { files, .. }) = watched.as_mut() else {
             return;
         };
         if files.iter().any(|known| known.path == path) {

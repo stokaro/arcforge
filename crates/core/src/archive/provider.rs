@@ -41,8 +41,8 @@ use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Instant, SystemTime};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use same_file::Handle;
 
@@ -350,7 +350,9 @@ struct SourceState {
     // Keeping this original handle alive prevents filesystem identity reuse.
     // `None` for bytes a preview host lent, which have no file (#94).
     identity: Option<Handle>,
-    stamp: SourceStamp,
+    /// Refreshed by a change of status alone within the open's grace, once
+    /// the directory reads the same ([`check_session_source`]).
+    stamp: KeptStamp,
     // Where the archive is in the file: all of it, or the part after a
     // program or inside another file. Archive offsets count from its start.
     window: super::source::SourceWindow,
@@ -415,7 +417,7 @@ impl SourceState {
         if self.footer.has_zip64_extension
             || self.set.is_some()
             || self.window.start() != 0
-            || self.window.len() != self.stamp.len
+            || self.window.len() != self.stamp.get().len
         {
             EDITING
         } else {
@@ -565,6 +567,106 @@ impl SourceStamp {
     }
 }
 
+/// How long after an open returns a change of a file's status alone is
+/// still taken as part of that open. macOS records in an extended
+/// attribute that Launch Services handed a file to an application, which
+/// moves the file's change time; on the macOS 15 runners that write landed
+/// up to 13 ms after ArcForge's open had returned.
+const STATUS_GRACE: Duration = Duration::from_secs(2);
+
+/// The latest change time a change of a file's status alone may have to be
+/// taken as part of the open that read the file. It is set when the open
+/// returns; while the open runs, and for a file read outside an open, such
+/// a change is a change of the file, so an open reads the file again
+/// ([`open_host`](super::source::open_host)).
+#[derive(Clone, Debug, Default)]
+pub(in crate::archive) struct StatusGrace(Arc<OnceLock<i128>>);
+
+impl StatusGrace {
+    /// A grace that the open running on this thread, if any, sets when it
+    /// returns.
+    pub(in crate::archive) fn watched() -> Self {
+        let grace = Self::default();
+        super::source::watch_status_grace(&grace);
+        grace
+    }
+
+    /// Start the grace: the open returned now.
+    pub(in crate::archive) fn settle(&self) {
+        self.settle_at(SystemTime::now());
+    }
+
+    /// Start the grace of an open that returned at `returned`.
+    pub(in crate::archive) fn settle_at(&self, returned: SystemTime) {
+        if let Some(limit) = returned.checked_add(STATUS_GRACE).and_then(change_time_at) {
+            let _ = self.0.set(limit);
+        }
+    }
+
+    /// Whether `current` differs from `kept`, two stamps of the same file,
+    /// in a change time no later than the grace allows alone.
+    pub(in crate::archive) fn admits(&self, kept: &SourceStamp, current: &SourceStamp) -> bool {
+        kept.same_length_and_modified(current)
+            && match (self.0.get(), current.changed) {
+                (Some(limit), Some(changed)) => changed <= *limit,
+                _ => false,
+            }
+    }
+}
+
+/// The stamp a reader keeps of its file for as long as it reads it. A
+/// stamp of the same file whose change time alone moved, within the
+/// [`StatusGrace`] of the open that read it, becomes the kept one. The
+/// caller checks the file's identity.
+#[derive(Debug)]
+pub(in crate::archive) struct KeptStamp {
+    stamp: Mutex<SourceStamp>,
+    grace: StatusGrace,
+}
+
+impl KeptStamp {
+    pub(in crate::archive) fn new(stamp: SourceStamp) -> Self {
+        Self {
+            stamp: Mutex::new(stamp),
+            grace: StatusGrace::watched(),
+        }
+    }
+
+    pub(in crate::archive) fn get(&self) -> SourceStamp {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, SourceStamp> {
+        self.stamp.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether `current`, a stamp of the same file, differs from the kept
+    /// one in a change of status the grace admits alone.
+    pub(in crate::archive) fn status_changed(&self, current: &SourceStamp) -> bool {
+        let kept = self.lock();
+        *kept != *current && self.grace.admits(&kept, current)
+    }
+
+    /// Whether `current`, a stamp of the same file, is the kept one, or
+    /// differs from it in a change of status the grace admits, and then
+    /// becomes the kept one.
+    pub(in crate::archive) fn admits(&self, current: &SourceStamp) -> bool {
+        let mut kept = self.lock();
+        if *kept == *current {
+            return true;
+        }
+        if self.grace.admits(&kept, current) {
+            current.clone_into(&mut kept);
+            return true;
+        }
+        false
+    }
+
+    pub(in crate::archive) fn refresh(&self, current: SourceStamp) {
+        *self.lock() = current;
+    }
+}
+
 #[cfg(unix)]
 fn change_time(metadata: &Metadata) -> Option<i128> {
     use std::os::unix::fs::MetadataExt;
@@ -573,6 +675,28 @@ fn change_time(metadata: &Metadata) -> Option<i128> {
 
 #[cfg(not(unix))]
 fn change_time(_: &Metadata) -> Option<i128> {
+    None
+}
+
+/// The change time of a file changed at `time`: nanoseconds since 1970 on
+/// Unix, and on Windows ChangeTime's 100-nanosecond ticks since 1601.
+#[cfg(unix)]
+fn change_time_at(time: SystemTime) -> Option<i128> {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    i128::try_from(since.as_nanos()).ok()
+}
+
+#[cfg(windows)]
+fn change_time_at(time: SystemTime) -> Option<i128> {
+    const TICKS_FROM_1601_TO_1970: i128 = 116_444_736_000_000_000;
+    let since = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    i128::try_from(since.as_nanos() / 100)
+        .ok()?
+        .checked_add(TICKS_FROM_1601_TO_1970)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn change_time_at(_: SystemTime) -> Option<i128> {
     None
 }
 
@@ -869,7 +993,7 @@ fn read_zip_from(
         source: SourceState {
             path,
             identity,
-            stamp,
+            stamp: KeptStamp::new(stamp),
             window,
             set,
             fingerprint,
@@ -1665,25 +1789,49 @@ fn check_source_identity(
     Ok(())
 }
 
+/// Check the open session's file before or after reading it, as
+/// [`check_source_identity`] does with its kept stamp. A file that is the
+/// one opened, with its length and modification time, and whose change
+/// time alone moved within the open's [`StatusGrace`], had its status
+/// changed, such as by Launch Services recording that it opened the file:
+/// once the directory and end records read the same, the stamp is
+/// refreshed and the check passes. A rewrite in that time that keeps the
+/// length and puts the modification time back, and changes only entries'
+/// data, is then found by the entries' CRC.
+fn check_session_source(
+    reader: &mut BudgetReader,
+    source: &SourceState,
+) -> Result<(), ArchiveError> {
+    let kept = source.stamp.get();
+    let checked = check_source_identity(reader, &source.path, source.identity.as_ref(), &kept);
+    if checked != Err(ArchiveError::SourceChanged) {
+        return checked;
+    }
+    let Some(file) = reader.file() else {
+        return checked;
+    };
+    let current = SourceStamp::of(file)?;
+    let named = super::source::identity_at(&source.path).ok();
+    if !source.stamp.status_changed(&current)
+        || SourceStamp::of_path(&source.path).ok().as_ref() != Some(&current)
+        || named.as_ref() != source.identity.as_ref()
+        || metadata_fingerprint(reader, &source.footer, &|_, _| {})? != source.fingerprint
+    {
+        return checked;
+    }
+    source.stamp.refresh(current);
+    reader.check()
+}
+
 fn verify_source(reader: &mut BudgetReader, source: &SourceState) -> Result<(), ArchiveError> {
-    check_source_identity(
-        reader,
-        &source.path,
-        source.identity.as_ref(),
-        &source.stamp,
-    )?;
+    check_session_source(reader, source)?;
     if metadata_fingerprint(reader, &source.footer, &|_, _| {})? != source.fingerprint {
         return Err(ArchiveError::SourceChanged);
     }
     for record in &source.records {
         verify_local_evidence(reader, record)?;
     }
-    check_source_identity(
-        reader,
-        &source.path,
-        source.identity.as_ref(),
-        &source.stamp,
-    )
+    check_session_source(reader, source)
 }
 
 fn evidence_revision(
