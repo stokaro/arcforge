@@ -33,18 +33,26 @@ def run(application, output, source):
         "window": {"width": 1040, "height": 700},
         "pane_sizes": {"favorites": 180, "inspector": 300},
     }) + "\n")
-    fixture = output / ARCHIVE
+    is_plasma = os.environ["XDG_CURRENT_DESKTOP"] == "KDE"
+    fixture_parent = output if is_plasma else output / "Archive fixtures"
+    fixture_parent.mkdir(exist_ok=True)
+    if not is_plasma:
+        config = Path(os.environ["XDG_CONFIG_HOME"]).resolve()
+        assert config == output.parent.resolve() / "config", "Use only the disposable chooser profile"
+        bookmarks = config / "gtk-3.0" / "bookmarks"
+        bookmarks.parent.mkdir(exist_ok=True)
+        bookmarks.write_text(f"{fixture_parent.resolve().as_uri()} Archive fixtures\n")
+    fixture = fixture_parent / ARCHIVE
     with zipfile.ZipFile(fixture, "x") as archive:
         for name, payload in CONTENTS.items():
             archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
     original = fixture.read_bytes()
     target = fixture.with_name("Desktop smoke edited.zip")
-    destination = output / "Extracted"
+    destination = fixture_parent / "Extracted"
     destination.mkdir()
     trace = output / "wayland-client.log"
     env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
-    is_plasma = env["XDG_CURRENT_DESKTOP"] == "KDE"
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"source_commit": source, "desktop": env["XDG_CURRENT_DESKTOP"],
               "platform": platform.platform(), "status": "failed", "steps": [], "frames": []}
@@ -109,17 +117,77 @@ def run(application, output, source):
         capture(output, name)
         report["frames"].append(name)
 
-    def enter_path(path, label, title):
-        press("alt+n" if is_plasma else "ctrl+l")
-        type_text(path, label)
-        def entered_path():
+    def choose_gtk_row(path, label, title):
+        # Open the first fixture bookmark through GTK's keyboard shortcut.
+        press("alt+1")
+
+        def listed_file():
             dialog = chooser(title)
-            return dialog and str(path) in tuple(editor_values(dialog, focused_only=True))
-        wait(f"the native chooser path field contains {label}", entered_path)
-        if is_plasma:
-            press("Return")
+            return find(dialog, path.name) if dialog else None
+
+        def file_ancestor(role_names):
+            node = listed_file()
+            while node and node.getRoleName() not in role_names:
+                node = node.parent
+            return node
+
+        list_roles = ("table", "tree table", "tree", "list")
+        wait(f"the GTK file list contains {label}", listed_file)
+
+        def in_file_list():
+            node = file_ancestor(list_roles)
+            return bool(node and any(
+                child.getState().contains(pyatspi.STATE_FOCUSED) for child in walk(node)
+            ))
+
+        def path_selected():
+            node = listed_file()
+            while node and node.getRoleName() not in list_roles:
+                if node.getState().contains(pyatspi.STATE_SELECTED):
+                    return True
+                node = node.parent
+            return False
+
+        for _ in range(24):
+            if in_file_list():
+                break
+            press("Tab")
+            time.sleep(0.10)
+        assert in_file_list(), "GTK chooser file list did not gain focus"
+        for _ in range(4):
+            if path_selected():
+                break
+            press("Down")
+            time.sleep(0.10)
+        assert path_selected(), f"GTK chooser did not select {label}"
+        activate(lambda: chooser(title), {"open", "select"})
+
+    def enter_path(path, label, title):
+        if not is_plasma:
+            choose_gtk_row(path, label, title)
+            return
+
+        def focused_values():
+            dialog = chooser(title)
+            return tuple(editor_values(dialog, focused_only=True)) if dialog else ()
+
+        if title is folder_title:
+            for _ in range(12):
+                if str(fixture_parent) in focused_values():
+                    break
+                press("Tab")
+                time.sleep(0.10)
+            assert str(fixture_parent) in focused_values(), "KDE directory picker path field did not gain focus"
+            press("ctrl+a")
         else:
-            activate(lambda: chooser(title), {"open", "select"}, navigation="shift+Tab")
+            press("alt+n")
+
+        type_text(path, label)
+        wait(f"the native chooser path field contains {label}", lambda: str(path) in focused_values())
+        if title is folder_title:
+            activate(lambda: chooser(title), {"ok"})
+        else:
+            press("Return")
 
     open_title = lambda title: title == "open archive"
     save_title = lambda title: title.startswith("save ") and title.endswith(" as")
