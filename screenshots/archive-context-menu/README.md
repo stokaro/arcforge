@@ -262,3 +262,18 @@ against the byte-verified package of the same revision. Each replay opened the
 native popup, showed the clicked file in a detached Preview, selected a row
 after Escape, and staged `Docs/Alpha.txt` with the original ZIP unchanged.
 [Source-bound comparison](https://github.com/stokaro/arcforge/actions/runs/47952037058)
+
+### Required CI results for #180
+
+The required native jobs ran the OS-input scene against the same merge
+checkout, `fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9`. The hosted macOS 26 ARM64
+Quartz replay used a 1280 × 800 pt window at 1×. Both Windows jobs used isolated
+96 DPI desktops and a 900 × 540 px client. The reports record the platform's
+menu timing, Preview of the clicked member, a primary click after Escape,
+the staged `Docs/Alpha.txt` move, and source preservation.
+
+| Desktop | Integrated report | Required job |
+| --- | --- | --- |
+| macOS 26 ARM64 | [Report](integrated-pointer/macos.json) | [Quartz input](https://github.com/stokaro/arcforge/actions/runs/47953361900/job/147096950904) |
+| Windows Server 2025 x64 | [Report](integrated-pointer/windows-x64.json) | [Win32 input](https://github.com/stokaro/arcforge/actions/runs/47953361900/job/147097415142) |
+| Windows 11 ARM64 | [Report](integrated-pointer/windows-arm64.json) | [Win32 input](https://github.com/stokaro/arcforge/actions/runs/47953361900/job/147097415196) |
