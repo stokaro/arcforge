@@ -227,3 +227,51 @@ fn windows_gui_bundle_requires_a_graphical_subsystem() -> Result<()> {
     assert!(verify_binary(&cli, target).is_err());
     Ok(())
 }
+
+#[test]
+fn libraries_need_the_target_machine_the_dll_flag_and_every_export() -> Result<()> {
+    let directory = TestDirectory::new();
+    let exports = ["DllCanUnloadNow", "DllGetClassObject"];
+    let path = directory.0.join("arcforge_preview.dll");
+    fs::write(&path, library_fixture(false, &exports, true))?;
+    assert_eq!(
+        pe_exports(&fs::read(&path)?)?,
+        ["DllCanUnloadNow", "DllGetClassObject"]
+    );
+    verify_library(&path, "x86_64-pc-windows-msvc", &exports)?;
+    let missing = verify_library(&path, "x86_64-pc-windows-msvc", &["DllRegisterServer"])
+        .unwrap_err()
+        .to_string();
+    assert!(missing.contains("DllRegisterServer"), "{missing}");
+    assert!(verify_library(&path, "aarch64-pc-windows-msvc", &exports).is_err());
+
+    fs::write(&path, library_fixture(true, &exports, true))?;
+    verify_library(&path, "aarch64-pc-windows-msvc", &exports)?;
+
+    fs::write(&path, library_fixture(false, &exports, false))?;
+    let executable = verify_library(&path, "x86_64-pc-windows-msvc", &exports)
+        .unwrap_err()
+        .to_string();
+    assert!(executable.contains("not a DLL"), "{executable}");
+
+    let mut truncated = library_fixture(false, &exports, true);
+    truncated.truncate(0x210);
+    assert!(pe_exports(&truncated).is_err());
+    Ok(())
+}
+
+#[test]
+fn windows_bundles_explain_the_unregistered_preview_handler() {
+    let windows = development_bundle_text("0.1.0", "aarch64-pc-windows-msvc");
+    assert!(
+        windows.contains("regsvr32 arcforge_preview.dll"),
+        "{windows}"
+    );
+    assert!(
+        windows.contains("regsvr32 /u arcforge_preview.dll"),
+        "{windows}"
+    );
+    assert!(windows.contains("No file associations, shell extensions"));
+    let linux = development_bundle_text("0.1.0", "x86_64-unknown-linux-gnu");
+    assert!(!linux.contains("arcforge_preview.dll"));
+}
