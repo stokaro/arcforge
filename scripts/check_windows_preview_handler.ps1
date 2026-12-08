@@ -432,6 +432,57 @@ public static class ArcForgePreviewPane
         finally { VirtualFreeEx(process, remote, UIntPtr.Zero, 0x8000); }
     }
 
+    /// The size of the largest file below `root`, read from the file rather
+    /// than its directory entry, which lags while the file is written; -1
+    /// when there is none.
+    public static long LargestFile(string root)
+    {
+        long largest = -1;
+        try
+        {
+            foreach (var path in System.IO.Directory.EnumerateFiles(root, "*", System.IO.SearchOption.AllDirectories))
+            {
+                try { largest = Math.Max(largest, new System.IO.FileInfo(path).Length); }
+                catch (System.IO.IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (System.IO.IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return largest;
+    }
+
+    /// Wait until a file below `root` holds at least `bytes`, polling every
+    /// 5 ms for at most `milliseconds`. Returns the largest size seen.
+    public static long WaitForCopy(string root, long bytes, int milliseconds)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        long largest = -1;
+        while (watch.ElapsedMilliseconds < milliseconds)
+        {
+            largest = Math.Max(largest, LargestFile(root));
+            if (largest >= bytes) break;
+            Thread.Sleep(5);
+        }
+        return largest;
+    }
+
+    /// Overwrite `target` in place with the bytes of `source`, which has
+    /// the same length, sharing it with Explorer's readers. Returns the
+    /// milliseconds it took.
+    public static long Overwrite(string target, string source)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        using (var input = new System.IO.FileStream(source, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read))
+        using (var output = new System.IO.FileStream(target, System.IO.FileMode.Open, System.IO.FileAccess.Write,
+            System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+        {
+            if (input.Length != output.Length) throw new InvalidOperationException("The two versions differ in length.");
+            input.CopyTo(output, 1 << 20);
+        }
+        return watch.ElapsedMilliseconds;
+    }
+
     /// The width of `text` in the list's font, measured by the list in its
     /// own process.
     static int StringWidth(IntPtr process, IntPtr list, string text)
@@ -1270,7 +1321,7 @@ function Save-Capture([string]$Scene) {
 }
 
 $Scenes = [ordered]@{}
-function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
+function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready, [scriptblock]$During) {
     # A new selection gets a new view window: wait for it, so the previous
     # file's view is never taken for this one. Selecting the file already
     # shown keeps its view.
@@ -1282,6 +1333,7 @@ function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
         ($null -eq $previousWindow -or $s.Window -ne $previousWindow) -and (& $sceneCondition $s)
     }.GetNewClosure()
     Select-File $File
+    if ($During) { & $During }
     $state = Wait-Preview -Ready $newViewReady
     # File name extensions are on, so Explorer's own name is the file's.
     $entry = [ordered]@{
@@ -1626,6 +1678,101 @@ try {
         $contrast.after = [ArcForgePreviewPane]::HighContrastOn()
     }
     $Report.highContrast = $contrast
+
+    # A file that changes while the preview copies it. Explorer lends the
+    # TAR as a stream, which the handler copies before reading. Version 2
+    # overwrites it in place once the copy is a quarter done: same length,
+    # same layout, other member names. A copy that missed the change would
+    # list both versions' names at once.
+    $changing = Join-Path $Folder 'Changing.tar'
+    $version2 = Join-Path ([IO.Path]::GetTempPath()) 'arcforge-preview-changing-version-2.tar'
+    $sessions = Join-Path $env:USERPROFILE 'AppData\LocalLow\ArcForge\preview-sessions'
+    $change = [ordered]@{ file = 'Changing.tar' }
+    $Report.changedFile = $change
+    try {
+        & python -I (Join-Path $PSScriptRoot 'generate_preview_handler_fixtures.py') --changing $changing $version2
+        if ($LASTEXITCODE -ne 0) { throw 'Could not write the changing TAR.' }
+        $change.bytes = (Get-Item -LiteralPath $changing).Length
+        $deadline = (Get-Date).AddSeconds(10)
+        while ($null -eq $Explorer.Document.Folder.ParseName('Changing.tar') -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+        # Time for the view to list it, and no copy left from before.
+        Start-Sleep -Seconds 1
+        $change.copyFolderBefore = Get-LowFolder
+        $during = {
+            $threshold = [long]($change.bytes / 4)
+            $change.copyBytesBeforeWriting = [ArcForgePreviewPane]::WaitForCopy($sessions, $threshold, 15000)
+            $change.copyReachedThreshold = $change.copyBytesBeforeWriting -ge $threshold
+            $change.modifiedBefore = (Get-Item -LiteralPath $changing).LastWriteTimeUtc.ToString('o')
+            try {
+                $change.overwriteMilliseconds = [ArcForgePreviewPane]::Overwrite($changing, $version2)
+                $change.overwritten = $true
+            } catch {
+                $change.overwritten = $false
+                $change.overwriteError = $_.Exception.InnerException.Message
+                if (-not $change.overwriteError) { $change.overwriteError = $_.Exception.Message }
+            }
+            $change.modifiedAfter = (Get-Item -LiteralPath $changing).LastWriteTimeUtc.ToString('o')
+            $change.copyBytesAfterWriting = [ArcForgePreviewPane]::LargestFile($sessions)
+        }.GetNewClosure()
+        $state = Show-Scene 'Changing.tar' 'changed-while-copying' { param($s) $s.ListVisible -or $s.StatusVisible } -During $during
+        $names = @(if ($state -and $state.ListVisible) { $state.Names })
+        $old = @($names | Where-Object { $_ -like 'Version 1 - *' }).Count
+        $new = @($names | Where-Object { $_ -like 'Version 2 - *' }).Count
+        $change.shown = if ($state -and $state.StatusVisible) { 'message' } elseif ($old -and $new) { 'both versions' }
+            elseif ($old) { 'version 1' } elseif ($new) { 'version 2' } else { 'nothing' }
+        if ($old -and $new) {
+            $Report.errors.Add("changed-while-copying: the outline mixes both versions, $old rows of version 1 and $new of version 2.")
+        }
+        if (-not $change.overwritten) {
+            # Explorer's stream may keep other writers out while it is open:
+            # then the file did not change and version 1 is the truth.
+            if ($change.shown -ne 'version 1') {
+                $Report.errors.Add("changed-while-copying: the file could not be written ($($change.overwriteError)), yet the pane shows $($change.shown).")
+            }
+        } elseif (-not $change.copyReachedThreshold) {
+            $Report.errors.Add("changed-while-copying: the copy never held a quarter of the file ($($change.copyBytesBeforeWriting) bytes), so the change did not land during the copy.")
+        } elseif (-not ($state -and $state.StatusVisible -and $state.Title -eq 'The file changed while it was being read')) {
+            $Report.errors.Add("changed-while-copying: the pane shows $($change.shown), not the changed state.")
+        }
+        # The copy the change spoiled is removed.
+        $deadline = (Get-Date).AddSeconds(5)
+        while ([ArcForgePreviewPane]::LargestFile($sessions) -ge 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        $change.copyFolderAfter = Get-LowFolder
+        $change.copyFolderEmptied = [ArcForgePreviewPane]::LargestFile($sessions) -lt 0
+        if (-not $change.copyFolderEmptied) {
+            $Report.errors.Add("changed-while-copying: the preview copy folder still holds files: $($change.copyFolderAfter -join ', ').")
+        }
+
+        # Another file, then back: the current version, read afresh.
+        Select-File 'Empty.zip'
+        $null = Wait-Preview -Ready { param($s) $s.StatusVisible -and $s.Title -eq 'This archive is empty' }
+        if (-not $change.overwritten) {
+            try { $change.overwriteAwayMilliseconds = [ArcForgePreviewPane]::Overwrite($changing, $version2); $change.overwrittenAway = $true }
+            catch { $change.overwrittenAway = $false; $change.overwriteAwayError = $_.Exception.Message }
+        }
+        $again = Show-Scene 'Changing.tar' 'changed-file-again' { param($s) $s.ListVisible }
+        $againNames = @(if ($again -and $again.ListVisible) { $again.Names })
+        $expected = @(1..12 | ForEach-Object { 'Version 2 - part {0:D2}.bin' -f $_ })
+        $change.again = if (($againNames -join '|') -eq ($expected -join '|')) { 'version 2' }
+            elseif (@($againNames | Where-Object { $_ -like 'Version 1 - *' }).Count) { 'version 1' } else { 'other' }
+        if ($change.again -ne 'version 2') {
+            $Report.errors.Add("changed-file-again: selected again, the pane shows $($change.again), not the 12 parts of version 2.")
+        }
+    } catch {
+        $change.error = $_.Exception.Message
+        $Report.errors.Add("The changing file scene failed: $($_.Exception.Message)")
+    } finally {
+        # Away from the file, then remove both versions.
+        try { Select-File 'Vacation Photos.zip'; $null = Wait-Preview -Ready { param($s) $s.ListVisible } } catch { }
+        foreach ($path in $changing, $version2) {
+            $deadline = (Get-Date).AddSeconds(10)
+            while ((Test-Path -LiteralPath $path) -and (Get-Date) -lt $deadline) {
+                try { Remove-Item -LiteralPath $path -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 250 }
+            }
+        }
+        $change.removed = -not ((Test-Path -LiteralPath $changing) -or (Test-Path -LiteralPath $version2))
+        if (-not $change.removed) { $Report.errors.Add('The changing TAR could not be removed.') }
+    }
 
     $Report.prevhostAtEnd = [ArcForgePreviewPane]::ProcessInfo($first.ProcessId, 'arcforge_preview')
     $Report.lowFolderAtEnd = Get-LowFolder

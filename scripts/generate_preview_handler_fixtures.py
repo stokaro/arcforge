@@ -8,6 +8,9 @@ damaged central directory, entries flagged as encrypted, a RAR whose
 headers are encrypted, a file that is not an archive, a large outline, an
 archive over the entry limit, and a TAR one byte over the 256 MiB that a
 preview copies of a stream it reads only from a file.
+
+With --changing it writes instead the two versions of the TAR the check
+overwrites while the preview copies it.
 """
 
 from io import BytesIO
@@ -27,6 +30,10 @@ TOO_MANY_ENTRIES = 100_010
 LENT_COPY_BYTES = 256 * 1024 * 1024
 # The scene's time, 2024-01-02 03:04:06 UTC.
 SCENE_TIME = 1704164646
+# The TAR that changes while it is copied: large enough that the copy
+# takes a moment, well inside the copy limit and the preview's time.
+CHANGING_PARTS = 12
+CHANGING_PART_BYTES = 10 * 1024 * 1024
 
 
 def decode(name: str, member: str = "") -> bytes:
@@ -89,6 +96,20 @@ def write_large_tar(path: Path) -> int:
     return total
 
 
+def write_changing_tar(path: Path, version: int) -> int:
+    """A TAR of zero-filled members named for `version`. Every version
+    has the same layout and length, so one overwrites another in place and
+    only the member names change."""
+    with path.open("wb") as file:
+        for part in range(1, CHANGING_PARTS + 1):
+            info = tarfile.TarInfo(f"Version {version} - part {part:02}.bin")
+            info.size, info.mode, info.mtime = CHANGING_PART_BYTES, 0o644, SCENE_TIME
+            file.write(info.tobuf(format=tarfile.USTAR_FORMAT))
+            file.seek(CHANGING_PART_BYTES, 1)
+        file.write(bytes(1024))
+    return path.stat().st_size
+
+
 def central_directory(data: bytes) -> int:
     """The offset of the first central directory header, from the EOCD."""
     end = data.rindex(b"PK\x05\x06")
@@ -127,8 +148,16 @@ def many(count: int) -> bytes:
 
 
 def main() -> None:
+    if len(sys.argv) == 4 and sys.argv[1] == "--changing":
+        for version, name in enumerate(sys.argv[2:], start=1):
+            path = Path(name)
+            print(f"{path.name}: {write_changing_tar(path, version)} bytes")
+        return
     if len(sys.argv) != 2:
-        sys.exit("usage: generate_preview_handler_fixtures.py OUTPUT_DIRECTORY")
+        sys.exit(
+            "usage: generate_preview_handler_fixtures.py OUTPUT_DIRECTORY\n"
+            "       generate_preview_handler_fixtures.py --changing VERSION_1 VERSION_2"
+        )
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=False)
     vacation = decode("native-preview.hex")
