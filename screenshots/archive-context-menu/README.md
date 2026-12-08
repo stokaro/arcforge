@@ -245,3 +245,20 @@ Preview. After a second context click and Escape, one primary click selects
 these states through Win32 and UI Automation and check that the source ZIP
 bytes stay identical. The [native capture workflow](../../docs/native-captures.md#native-archive-context-menu-and-row-drag)
 describes the shared fixture and reports.
+
+### Windows replay startup recovery isolation
+
+On CI merge revision `f164fd39`, both Windows architectures opened the
+archive at 96 DPI with a 900 × 540 client on a 1024 × 768 desktop. A native
+recovery dialog took the foreground before pointer input. The open-scroll
+report also recorded an abandoned `zip-directory` work item in the runner's
+shared temporary area. [Original CI failure](https://github.com/stokaro/arcforge/actions/runs/47946727492)
+
+The pointer observer now gives the launched application its own temporary
+directory, following the marquee and open-scroll observers. It removes only
+that directory after its process exits. The recovery dialog remains available
+during ordinary startup. The corrected observer passed both architectures
+against the byte-verified package of the same revision. Each replay opened the
+native popup, showed the clicked file in a detached Preview, selected a row
+after Escape, and staged `Docs/Alpha.txt` with the original ZIP unchanged.
+[Source-bound comparison](https://github.com/stokaro/arcforge/actions/runs/47952037058)
