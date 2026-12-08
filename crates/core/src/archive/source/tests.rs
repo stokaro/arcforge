@@ -1724,6 +1724,20 @@ fn changing_the_enclosing_file_invalidates_nested_snapshots() {
             .unwrap(),
         ArchiveError::SourceChanged
     );
+    // A test reads every entry too, so it finds the change before it
+    // reports the copy intact (#54).
+    assert_eq!(
+        crate::archive::test_archive(
+            &child,
+            &std::collections::BTreeSet::new(),
+            crate::archive::IntegrityMode::Test,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_err(),
+        ArchiveError::SourceChanged
+    );
     assert_eq!(
         nested(&parent, 0, &budget, None).unwrap_err(),
         ArchiveError::SourceChanged

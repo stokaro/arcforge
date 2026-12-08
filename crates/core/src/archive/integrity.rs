@@ -163,6 +163,9 @@ pub fn test_archive(
 ) -> Result<TestReport, ArchiveError> {
     let started = Instant::now();
     cancel.check()?;
+    // An archive inside another reads a copy, which stays intact when the
+    // file it came from changes; the test is of the file's content.
+    snapshot.check_backing()?;
     snapshot.require(match mode {
         IntegrityMode::Test => ArchiveCapability::Test,
         IntegrityMode::Sha256 => ArchiveCapability::Hash,
