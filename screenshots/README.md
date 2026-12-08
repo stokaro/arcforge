@@ -29,6 +29,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
+| [Native workspace states](workspace-native-states/README.md) | Matched empty, loaded, staged, read-only, error, canceled, and saved states on macOS, Windows, and Linux X11 |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Windows startup access keys, archive shortcuts on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |

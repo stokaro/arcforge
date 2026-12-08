@@ -151,10 +151,41 @@ A repeat with the unchanged packaged `34d194ba` executable temporarily raised
 only ArcForge's own test window for a hit-tested activation click. It restored
 the window order before continuing. The same foreground system window still
 covered the test caption in both fresh jobs, before either Reveal command.
-Ordinary ARM64 Explorer selection remains unverified.
+The later [ordinary ARM64 replay](#default-windows-arm64-first-open-selection)
+qualified both cases on the Default desktop.
 [Packaged Default retry](https://github.com/stokaro/arcforge/actions/runs/48029247571)
 [Default-desktop results](https://github.com/stokaro/arcforge/actions/runs/47958727280)
 · [Isolated-desktop results](https://github.com/stokaro/arcforge/actions/runs/47959636457)
+
+### Default Windows ARM64 first-open selection
+
+The clean [Windows ARM64 release package at 42890c6e](https://github.com/stokaro/arcforge/actions/runs/48057816292)
+ran on the ordinary Default desktop of Windows 11 build 26200. The ArcForge
+workspace was 900 × 660 at 96 DPI in Light. The 902 × 661 ArcForge frame
+includes the native menu and window controls. The 786 × 593 Explorer
+captures show the selected row and status bar. The Explorer toolbar was
+blank in these observer frames. UI Automation verified the exact fixture
+folder and selection.
+
+| Synthetic case | First Show in File Explorer invocation | Evidence |
+| --- | --- | --- |
+| Stable archive | Explorer selected Refreshed and left Rename Source unselected. | [Explorer](windows/arm64/default-first-reveal/stable-selected.png) · [Report excerpt](windows/arm64/default-first-reveal/stable-replay.json) |
+| Restored from the Recycle Bin | Explorer selected Renamed Archive and left Refreshed unselected. Restoring the archive independently preserved its exact bytes. | [ArcForge menu](windows/arm64/default-first-reveal/restored-reveal-menu.png) · [Explorer](windows/arm64/default-first-reveal/restored-selected.png) · [Report excerpt](windows/arm64/default-first-reveal/restored-replay.json) |
+
+The two replays start with a synthetic ZIP containing `KeepMarker.txt`. A
+second archive appears after refreshing the pinned test folder. Invoke Show
+in File Explorer for it while Explorer has yet to open the folder. For the
+restored case, rename the original archive, move it to the Recycle Bin,
+restore it independently, and invoke the same Files-row action. The script
+checks the target and sibling selection before running its direct shell
+controls. The test runner finished its Windows setup with its optional
+privacy switches off before ArcForge launched.
+
+[Passing stable artifact](https://github.com/stokaro/arcforge/actions/runs/48110261823/artifacts/16188533817) ·
+[Passing restored artifact](https://github.com/stokaro/arcforge/actions/runs/48110261823/artifacts/16188519544) ·
+[Pinned workflow](https://github.com/stokaro/arcforge/blob/dd5380a83215a32b32c673061b6bd9aa3ee762d7/.github/workflows/windows-general-settings-473.yml) ·
+[Packaged executable identity](windows/arm64/default-first-reveal/build-info.json) ·
+[Original PNG checksums](windows/arm64/default-first-reveal/SHA256SUMS)
 
 ## GNOME and Plasma Trash and Reveal
 
