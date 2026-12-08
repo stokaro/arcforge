@@ -2,8 +2,9 @@
 
 `build_archive_preview` in `arcforge_core::archive` implements the shared metadata
 contract for [#95](https://github.com/stokaro/arcforge/issues/95). It builds a
-bounded, owned hierarchy from an already opened `ArchiveSnapshot`. Native Quick
-Look and Explorer adapters remain separate deliveries (#96, #97, #99).
+bounded, owned hierarchy from an already opened `ArchiveSnapshot`. The macOS
+[Quick Look extension](../crates/quicklook-macos/README.md) (#96) shows it; the
+Explorer adapter remains a separate delivery (#97, #99).
 This model adds no native extension, payload renderer, filesystem mount, archive
 write, extraction, process launch, or remote request.
 
