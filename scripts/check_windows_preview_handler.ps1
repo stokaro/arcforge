@@ -1447,6 +1447,20 @@ function Test-CellFit([string]$Scene, $State, $Entry) {
         $first = $cut[0]
         $Report.errors.Add("$Scene`: $($cut.Count) cell(s) cut beside a $($widths[0]) px Name column, such as '$($first.Text)', $($first.Width) px of text in $($widths[$first.Column]) px.")
     }
+    # Date modified is the second column in every scene. Every row shows
+    # the same form, and a date too wide for the column drops its time
+    # before it is cut.
+    $dates = @($cells | Where-Object { $_.Column -eq 1 -and $_.Text })
+    $timed = @($dates | Where-Object { $_.Text -match '\d:\d\d' }).Count
+    $Entry.dateForm = if ($dates.Count -eq 0) { $null } elseif ($timed -eq $dates.Count) { 'date and time' }
+        elseif ($timed -eq 0) { 'date' } else { 'mixed' }
+    if ($Entry.dateForm -eq 'mixed') {
+        $Report.errors.Add("$Scene`: Date modified shows the time in $timed of $($dates.Count) rows.")
+    }
+    $cutTimes = @($cut | Where-Object { $_.Column -eq 1 -and $_.Text -match '\d:\d\d' })
+    if ($cutTimes.Count -gt 0) {
+        $Report.errors.Add("$Scene`: Date modified cuts '$($cutTimes[0].Text)' instead of showing the date alone.")
+    }
 }
 
 $Selected = $null
