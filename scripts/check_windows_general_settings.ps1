@@ -225,7 +225,7 @@ public static class ArchiveMenuDesktop
             if (WindowFromPoint(new NativePoint(x, y)) != owner) return "Caption moved before click.";
             mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
             try { Thread.Sleep(35); }
-            finally { mouse_event(0x0004u, 0, 0, UIntPtr.Zero); }
+            finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
             return $"Clicked the visible workspace caption; foreground was {previousClass}.";
         } finally {
             if (!SetWindowPos(owner, normal, 0, 0, 0, 0, preserveGeometryWithoutActivation))
