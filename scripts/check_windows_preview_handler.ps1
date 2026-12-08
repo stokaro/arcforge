@@ -483,6 +483,51 @@ public static class ArcForgePreviewPane
         return watch.ElapsedMilliseconds;
     }
 
+    /// Overwrite as `Overwrite` does, trying again every 20 ms while
+    /// another handle keeps writers out, for at most `milliseconds`.
+    public static Dictionary<string, object> OverwriteRetrying(string target, string source, int milliseconds)
+    {
+        var result = new Dictionary<string, object>();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        int attempts = 0;
+        while (true)
+        {
+            attempts++;
+            long started = watch.ElapsedMilliseconds;
+            try
+            {
+                result["writeMilliseconds"] = Overwrite(target, source);
+                result["openedAfterMilliseconds"] = started;
+                result["written"] = true;
+                break;
+            }
+            catch (System.IO.IOException error)
+            {
+                if (!result.ContainsKey("firstError")) result["firstError"] = error.Message;
+                if (watch.ElapsedMilliseconds >= milliseconds) { result["written"] = false; break; }
+                Thread.Sleep(20);
+            }
+        }
+        result["attempts"] = attempts;
+        return result;
+    }
+
+    /// The texts UI Automation finds in `frame` that speak of a preview:
+    /// Explorer's own messages in the preview pane.
+    public static List<string> PaneTexts(long frame)
+    {
+        var texts = new List<string>();
+        var element = AutomationElement.FromHandle(new IntPtr(frame));
+        var found = element.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+        foreach (AutomationElement item in found)
+        {
+            string name = item.Current.Name;
+            if (!string.IsNullOrEmpty(name) && name.IndexOf("preview", StringComparison.OrdinalIgnoreCase) >= 0) texts.Add(name);
+        }
+        return texts;
+    }
+
     /// The width of `text` in the list's font, measured by the list in its
     /// own process.
     static int StringWidth(IntPtr process, IntPtr list, string text)
@@ -974,6 +1019,138 @@ public static class ArcForgePreviewPane
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         if (!thread.Join(milliseconds + 30000)) report["error"] = "The in-process host did not finish.";
+        return report;
+    }
+
+    static void PumpPending()
+    {
+        while (PeekMessage(out Message message, IntPtr.Zero, 0, 0, 1))
+        {
+            TranslateMessage(ref message);
+            DispatchMessage(ref message);
+        }
+    }
+
+    /// The view below `host` once it shows an outline or a message other
+    /// than the loading one, pumping messages for at most `milliseconds`.
+    static PreviewControls Settle(IntPtr host, int milliseconds)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        PreviewControls state = null;
+        while (watch.ElapsedMilliseconds < milliseconds)
+        {
+            Pump(50);
+            state = Read(host.ToInt64(), 40);
+            if (state != null && string.IsNullOrEmpty(state.ReadError) &&
+                ((state.ListVisible && state.Rows > 0) ||
+                 (state.StatusVisible && !string.IsNullOrEmpty(state.Status) && !state.Status.StartsWith("Reading the archive"))))
+            {
+                Pump(400);
+                return Read(host.ToInt64(), 40);
+            }
+        }
+        return state;
+    }
+
+    /// Host the handler in this process on `file`, through a stream that
+    /// lets other writers in. With `replacement`, overwrite the file with
+    /// it once the handler's copy below `sessions` holds a quarter of the
+    /// file. Report what the view shows, capture the host window, and
+    /// whether the copy is removed.
+    static Dictionary<string, object> HostOnce(string clsid, string file, string replacement, string sessions, string path, string panePath)
+    {
+        var report = new Dictionary<string, object>();
+        IntPtr host = IntPtr.Zero;
+        object handler = null, stream = null;
+        string step = "creating the handler";
+        try
+        {
+            handler = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(clsid), true));
+            step = "opening the file stream";
+            // STGM_READ | STGM_SHARE_DENY_NONE
+            int opened = SHCreateStreamOnFileEx(file, 0x00000040, 0, false, IntPtr.Zero, out stream);
+            if (opened != 0) throw new COMException("SHCreateStreamOnFileEx", opened);
+            step = "Initialize";
+            ((IInitializeWithStreamProbe)handler).Initialize(stream, 0);
+            step = "creating the host window";
+            host = CreateWindowEx(0, "Static", "ArcForge preview host", 0x10CF0000, 40, 40, 640, 420, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (host == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateWindowEx");
+            GetClientRect(host, out NativeRect rect);
+            var preview = (IPreviewHandlerProbe)handler;
+            step = "SetWindow";
+            preview.SetWindow(host, ref rect);
+            step = "DoPreview";
+            preview.DoPreview();
+            if (replacement != null)
+            {
+                step = "waiting for the copy";
+                long threshold = new System.IO.FileInfo(file).Length / 4;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                long copied = -1;
+                while (watch.ElapsedMilliseconds < 15000 && copied < threshold)
+                {
+                    PumpPending();
+                    copied = Math.Max(copied, LargestFile(sessions));
+                    if (copied < threshold) Thread.Sleep(1);
+                }
+                report["copyBytesBeforeWriting"] = copied;
+                report["copyReachedThreshold"] = copied >= threshold;
+                step = "overwriting the file";
+                report["overwriteMilliseconds"] = Overwrite(file, replacement);
+                report["copyBytesAfterWriting"] = LargestFile(sessions);
+            }
+            step = "waiting for the view";
+            var state = Settle(host, 30000);
+            if (state != null)
+            {
+                report["listVisible"] = state.ListVisible;
+                report["rows"] = state.Rows;
+                report["names"] = state.Names;
+                report["statusVisible"] = state.StatusVisible;
+                report["title"] = state.Title;
+                report["body"] = state.Body;
+                report["readError"] = state.ReadError;
+            }
+            else report["view"] = "no ArcForgeArchivePreview window";
+            step = "capturing the host window";
+            report["capture"] = Capture(host.ToInt64(), path, state != null ? state.Window : 0, state != null ? panePath : null);
+            step = "waiting for the copy folder";
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (LargestFile(sessions) >= 0 && clock.ElapsedMilliseconds < 5000) Pump(50);
+            report["copyFolderEmptied"] = LargestFile(sessions) < 0;
+            step = "Unload";
+            preview.Unload();
+        }
+        catch (Exception error)
+        {
+            report["error"] = $"{step}: {error.GetType().Name} 0x{error.HResult:X8} {error.Message}";
+        }
+        finally
+        {
+            if (stream != null) Marshal.ReleaseComObject(stream);
+            if (handler != null) Marshal.ReleaseComObject(handler);
+            if (host != IntPtr.Zero) DestroyWindow(host);
+            Pump(100);
+        }
+        return report;
+    }
+
+    /// The handler on a file that changes while it is copied, then on the
+    /// same file again, each in a host window of this process on a
+    /// per-monitor aware STA thread.
+    public static Dictionary<string, object> HostChanging(string clsid, string file, string replacement, string sessions,
+        string changedPath, string changedPanePath, string againPath, string againPanePath)
+    {
+        var report = new Dictionary<string, object>();
+        var thread = new Thread(() =>
+        {
+            SetThreadDpiAwarenessContext(PerMonitorAwareV2);
+            report["changed"] = HostOnce(clsid, file, replacement, sessions, changedPath, changedPanePath);
+            report["again"] = HostOnce(clsid, file, null, sessions, againPath, againPanePath);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(120000)) report["error"] = "The in-process host did not finish.";
         return report;
     }
 
@@ -1683,10 +1860,29 @@ try {
     # TAR as a stream, which the handler copies before reading. Version 2
     # overwrites it in place once the copy is a quarter done: same length,
     # same layout, other member names. A copy that missed the change would
-    # list both versions' names at once.
+    # list both versions' names at once. Explorer's stream keeps writers
+    # out, so the writer tries again until Explorer lets it in.
     $changing = Join-Path $Folder 'Changing.tar'
-    $version2 = Join-Path ([IO.Path]::GetTempPath()) 'arcforge-preview-changing-version-2.tar'
+    $temporary = [IO.Path]::GetTempPath()
+    $version2 = Join-Path $temporary 'arcforge-preview-changing-version-2.tar'
+    $inProcessFile = Join-Path $temporary 'arcforge-preview-changing.tar'
     $sessions = Join-Path $env:USERPROFILE 'AppData\LocalLow\ArcForge\preview-sessions'
+    $parts1 = @(1..12 | ForEach-Object { 'Version 1 - part {0:D2}.bin' -f $_ })
+    $parts2 = @(1..12 | ForEach-Object { 'Version 2 - part {0:D2}.bin' -f $_ })
+    $changedTitle = 'The file changed while it was being read'
+    $changedAdvice = 'Select it again to see its current contents.'
+    function Get-Shown([object]$State, [string[]]$Texts) {
+        $names = @(if ($State -and $State.ListVisible) { $State.Names })
+        $old = @($names | Where-Object { $_ -like 'Version 1 - *' }).Count
+        $new = @($names | Where-Object { $_ -like 'Version 2 - *' }).Count
+        if ($State -and $State.StatusVisible) { "message: $($State.Title)" }
+        elseif ($old -and $new) { 'both versions' }
+        elseif (($names -join '|') -eq ($parts1 -join '|')) { 'version 1' }
+        elseif (($names -join '|') -eq ($parts2 -join '|')) { 'version 2' }
+        elseif ($names.Count) { 'other rows' }
+        elseif ($Texts.Count) { "Explorer: $($Texts -join ' ')" }
+        else { 'nothing' }
+    }
     $change = [ordered]@{ file = 'Changing.tar' }
     $Report.changedFile = $change
     try {
@@ -1702,39 +1898,37 @@ try {
             $threshold = [long]($change.bytes / 4)
             $change.copyBytesBeforeWriting = [ArcForgePreviewPane]::WaitForCopy($sessions, $threshold, 15000)
             $change.copyReachedThreshold = $change.copyBytesBeforeWriting -ge $threshold
+            $before = Read-Preview 0
+            $change.viewBeforeWriting = if ($before) { '0x{0:X}' -f $before.Window } else { $null }
             $change.modifiedBefore = (Get-Item -LiteralPath $changing).LastWriteTimeUtc.ToString('o')
-            try {
-                $change.overwriteMilliseconds = [ArcForgePreviewPane]::Overwrite($changing, $version2)
-                $change.overwritten = $true
-            } catch {
-                $change.overwritten = $false
-                $change.overwriteError = $_.Exception.InnerException.Message
-                if (-not $change.overwriteError) { $change.overwriteError = $_.Exception.Message }
-            }
+            $change.write = [ArcForgePreviewPane]::OverwriteRetrying($changing, $version2, 10000)
+            $change.overwritten = [bool]$change.write['written']
             $change.modifiedAfter = (Get-Item -LiteralPath $changing).LastWriteTimeUtc.ToString('o')
             $change.copyBytesAfterWriting = [ArcForgePreviewPane]::LargestFile($sessions)
-        }.GetNewClosure()
-        $state = Show-Scene 'Changing.tar' 'changed-while-copying' { param($s) $s.ListVisible -or $s.StatusVisible } -During $during
-        $names = @(if ($state -and $state.ListVisible) { $state.Names })
-        $old = @($names | Where-Object { $_ -like 'Version 1 - *' }).Count
-        $new = @($names | Where-Object { $_ -like 'Version 2 - *' }).Count
-        $change.shown = if ($state -and $state.StatusVisible) { 'message' } elseif ($old -and $new) { 'both versions' }
-            elseif ($old) { 'version 1' } elseif ($new) { 'version 2' } else { 'nothing' }
-        if ($old -and $new) {
-            $Report.errors.Add("changed-while-copying: the outline mixes both versions, $old rows of version 1 and $new of version 2.")
+            $after = Read-Preview 0
+            $change.viewAfterWriting = if ($after) { '0x{0:X}' -f $after.Window } else { $null }
         }
-        if (-not $change.overwritten) {
-            # Explorer's stream may keep other writers out while it is open:
-            # then the file did not change and version 1 is the truth.
-            if ($change.shown -ne 'version 1') {
-                $Report.errors.Add("changed-while-copying: the file could not be written ($($change.overwriteError)), yet the pane shows $($change.shown).")
-            }
-        } elseif (-not $change.copyReachedThreshold) {
-            $Report.errors.Add("changed-while-copying: the copy never held a quarter of the file ($($change.copyBytesBeforeWriting) bytes), so the change did not land during the copy.")
-        } elseif (-not ($state -and $state.StatusVisible -and $state.Title -eq 'The file changed while it was being read')) {
-            $Report.errors.Add("changed-while-copying: the pane shows $($change.shown), not the changed state.")
+        $null = Show-Scene 'Changing.tar' 'changed-while-copying' { param($s) $s.ListVisible -or $s.StatusVisible } -During $during
+        $final = Read-Preview
+        $change.explorerText = @([ArcForgePreviewPane]::PaneTexts($Frame))
+        $change.final = Describe $final
+        $change.shown = Get-Shown $final $change.explorerText
+        if ($change.shown -eq 'both versions') {
+            $Report.errors.Add('changed-while-copying: the outline mixes both versions.')
         }
-        # The copy the change spoiled is removed.
+        if (-not $change.copyReachedThreshold) {
+            $Report.errors.Add("changed-while-copying: the copy never held a quarter of the file ($($change.copyBytesBeforeWriting) bytes), so the write did not start during the copy.")
+        }
+        if ($change.overwritten -and $change.shown -eq 'version 1') {
+            $Report.errors.Add('changed-while-copying: the file was overwritten, yet the pane still lists version 1.')
+        }
+        if (-not $change.overwritten -and $change.shown -in 'version 2', 'other rows') {
+            $Report.errors.Add("changed-while-copying: the file could not be written, yet the pane shows $($change.shown).")
+        }
+        if ($change.shown -like 'message: *' -and $change.shown -ne "message: $changedTitle") {
+            $Report.errors.Add("changed-while-copying: the pane shows $($change.shown).")
+        }
+        # Any copy the preview made is removed.
         $deadline = (Get-Date).AddSeconds(5)
         while ([ArcForgePreviewPane]::LargestFile($sessions) -ge 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
         $change.copyFolderAfter = Get-LowFolder
@@ -1747,30 +1941,67 @@ try {
         Select-File 'Empty.zip'
         $null = Wait-Preview -Ready { param($s) $s.StatusVisible -and $s.Title -eq 'This archive is empty' }
         if (-not $change.overwritten) {
-            try { $change.overwriteAwayMilliseconds = [ArcForgePreviewPane]::Overwrite($changing, $version2); $change.overwrittenAway = $true }
-            catch { $change.overwrittenAway = $false; $change.overwriteAwayError = $_.Exception.Message }
+            $change.writeAway = [ArcForgePreviewPane]::OverwriteRetrying($changing, $version2, 10000)
         }
         $again = Show-Scene 'Changing.tar' 'changed-file-again' { param($s) $s.ListVisible }
-        $againNames = @(if ($again -and $again.ListVisible) { $again.Names })
-        $expected = @(1..12 | ForEach-Object { 'Version 2 - part {0:D2}.bin' -f $_ })
-        $change.again = if (($againNames -join '|') -eq ($expected -join '|')) { 'version 2' }
-            elseif (@($againNames | Where-Object { $_ -like 'Version 1 - *' }).Count) { 'version 1' } else { 'other' }
+        $change.again = Get-Shown $again @()
         if ($change.again -ne 'version 2') {
             $Report.errors.Add("changed-file-again: selected again, the pane shows $($change.again), not the 12 parts of version 2.")
+        }
+
+        # The same change in a host that lets writers in: this process
+        # hosts the handler on a stream that denies no one, so the write
+        # lands while the copy runs.
+        Select-File 'Vacation Photos.zip'
+        $null = Wait-Preview -Ready { param($s) $s.ListVisible }
+        & python -I (Join-Path $PSScriptRoot 'generate_preview_handler_fixtures.py') --changing $inProcessFile $version2
+        if ($LASTEXITCODE -ne 0) { throw 'Could not write the changing TAR for the in-process host.' }
+        $script:CaptureIndex++
+        $changedName = '{0:D2}-changed-in-process' -f $script:CaptureIndex
+        $script:CaptureIndex++
+        $againName = '{0:D2}-changed-in-process-again' -f $script:CaptureIndex
+        $hosted = [ArcForgePreviewPane]::HostChanging($Clsid, $inProcessFile, $version2, $sessions,
+            (Join-Path $Output "$changedName.png"), (Join-Path $Output "$changedName-pane.png"),
+            (Join-Path $Output "$againName.png"), (Join-Path $Output "$againName-pane.png"))
+        $inProcess = [ordered]@{ captures = @("$changedName.png", "$againName.png") }
+        foreach ($key in $hosted.Keys) { $inProcess[$key] = $hosted[$key] }
+        $change.inProcess = $inProcess
+        if ($hosted.ContainsKey('error')) { $Report.errors.Add("changed-in-process: $($hosted['error'])") }
+        $inProcessChanged = $hosted['changed']
+        $inProcessAgain = $hosted['again']
+        if ($inProcessChanged) {
+            if ($inProcessChanged.ContainsKey('error')) { $Report.errors.Add("changed-in-process: $($inProcessChanged['error'])") }
+            $changedNames = @(if ($inProcessChanged['listVisible']) { $inProcessChanged['names'] })
+            $mixed = @($changedNames | Where-Object { $_ -like 'Version 1 - *' }).Count -and @($changedNames | Where-Object { $_ -like 'Version 2 - *' }).Count
+            if ($mixed) { $Report.errors.Add('changed-in-process: the outline mixes both versions.') }
+            if (-not $inProcessChanged['copyReachedThreshold']) {
+                $Report.errors.Add("changed-in-process: the copy never held a quarter of the file ($($inProcessChanged['copyBytesBeforeWriting']) bytes).")
+            } elseif (-not ($inProcessChanged['statusVisible'] -and $inProcessChanged['title'] -eq $changedTitle -and "$($inProcessChanged['body'])".Contains($changedAdvice))) {
+                $Report.errors.Add("changed-in-process: the view shows title '$($inProcessChanged['title'])' and $($changedNames.Count) rows, not the changed state.")
+            }
+            if (-not $inProcessChanged['copyFolderEmptied']) { $Report.errors.Add('changed-in-process: the spoiled copy was not removed.') }
+        }
+        if ($inProcessAgain) {
+            if ($inProcessAgain.ContainsKey('error')) { $Report.errors.Add("changed-in-process-again: $($inProcessAgain['error'])") }
+            $againNames = @(if ($inProcessAgain['listVisible']) { $inProcessAgain['names'] })
+            if (($againNames -join '|') -ne ($parts2 -join '|')) {
+                $Report.errors.Add("changed-in-process-again: the view lists $($againNames -join ', '), not the 12 parts of version 2.")
+            }
+            if (-not $inProcessAgain['copyFolderEmptied']) { $Report.errors.Add('changed-in-process-again: the copy was not removed.') }
         }
     } catch {
         $change.error = $_.Exception.Message
         $Report.errors.Add("The changing file scene failed: $($_.Exception.Message)")
     } finally {
-        # Away from the file, then remove both versions.
+        # Away from the file, then remove every version.
         try { Select-File 'Vacation Photos.zip'; $null = Wait-Preview -Ready { param($s) $s.ListVisible } } catch { }
-        foreach ($path in $changing, $version2) {
+        foreach ($path in $changing, $version2, $inProcessFile) {
             $deadline = (Get-Date).AddSeconds(10)
             while ((Test-Path -LiteralPath $path) -and (Get-Date) -lt $deadline) {
                 try { Remove-Item -LiteralPath $path -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 250 }
             }
         }
-        $change.removed = -not ((Test-Path -LiteralPath $changing) -or (Test-Path -LiteralPath $version2))
+        $change.removed = -not ((Test-Path -LiteralPath $changing) -or (Test-Path -LiteralPath $version2) -or (Test-Path -LiteralPath $inProcessFile))
         if (-not $change.removed) { $Report.errors.Add('The changing TAR could not be removed.') }
     }
 
