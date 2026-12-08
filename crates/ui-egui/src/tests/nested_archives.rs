@@ -480,6 +480,152 @@ fn stop_during_a_nested_open_keeps_the_parent_as_it_was_and_no_copy() {
     assert!(copies_named("stopped-nested-copy").is_empty());
 }
 
+/// The open of an entry the test holds: its job waits until the test runs
+/// it and sends the reply.
+struct HeldOpen {
+    request: Request,
+    requests: std::sync::mpsc::Receiver<Request>,
+    replies: std::sync::mpsc::SyncSender<Reply>,
+}
+
+/// A child at its root, `one.zip` inside the fixture's `a/`, opening its
+/// entry `two.zip` with the job held.
+fn opening_a_held_grandchild(
+    fixture: &Fixture,
+    context: &egui::Context,
+) -> (ArchiveWorkspace, HeldOpen) {
+    let mut workspace = opened_workspace(fixture, context);
+    workspace.native_archive_path_bounds = Some(egui::Rect::ZERO);
+    let one = entry_id(&workspace, "a/one.zip");
+    workspace.open_entry_as_archive(one, context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    let two = entry_id(&workspace, "two.zip");
+    select(&mut workspace, two, context);
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.open_entry_as_archive(two, context);
+    let request = requests.try_recv().expect("the copy starts");
+    assert!(matches!(request.task, Task::OpenNested { .. }));
+    (
+        workspace,
+        HeldOpen {
+            request,
+            requests,
+            replies,
+        },
+    )
+}
+
+fn grandchild_fixture() -> Fixture {
+    let two = stored_zip_entries(&[(b"deep.txt", b"deep")]);
+    let one = stored_zip_entries(&[(b"two.zip", &two), (b"x/notes.txt", b"notes")]);
+    let fixture = outer_fixture(&[(b"a/one.zip", &one), (b"b.txt", b"b")]);
+    fs::write(
+        fixture.directory.join("other.zip"),
+        stored_zip(b"other.txt", b"other"),
+    )
+    .unwrap();
+    fixture
+}
+
+/// While an entry is copied to open as an archive, the window holds still
+/// as for any file operation: nothing that would replace the copy's job or
+/// leave the level is available, from the toolbar, a menu, a shortcut, the
+/// path bar or a drop, until the copy ends or Stop ends it (#54).
+#[test]
+fn the_parent_holds_still_while_an_entry_opens_as_an_archive() {
+    let context = egui::Context::default();
+    let fixture = grandchild_fixture();
+    let (mut workspace, held) = opening_a_held_grandchild(&fixture, &context);
+    let request = &held.request;
+    let child = workspace.document.clone().unwrap();
+    let two = entry_id(&workspace, "two.zip");
+
+    assert!(!workspace.workspace_idle());
+    let state = workspace.toolbar_state();
+    assert!(state.can_cancel);
+    assert!(!state.can_go_back && !state.can_go_forward);
+    assert!(!state.can_go_to_enclosing_folder && !state.can_open_selected_folder);
+    assert!(!state.can_search && !state.can_change_view);
+
+    // Commands that reach the window anyway change nothing.
+    for command in [
+        WorkspaceCommand::GoBack,
+        WorkspaceCommand::GoToEnclosingFolder,
+        WorkspaceCommand::OpenSelectedFolder,
+        WorkspaceCommand::SearchQuery("deep".into()),
+        WorkspaceCommand::ViewFlat,
+        WorkspaceCommand::ToggleFoldersFirst,
+    ] {
+        workspace.dispatch_command(command, &context);
+    }
+    workspace.step_history(true, &context);
+    workspace.open_archive_path_level(0, &context);
+    assert!(!workspace.leave_levels(1, &context));
+    workspace.navigate(Some("x/".into()), &context);
+    workspace.handle_disk_drop(vec![fixture.directory.join("other.zip")], &context);
+    workspace.open(fixture.directory.join("other.zip"), &context);
+    workspace.open_entry_as_archive(two, &context);
+
+    assert!(
+        held.requests.try_recv().is_err(),
+        "no job replaced the copy"
+    );
+    assert!(!request.cancel.is_cancelled(), "the copy goes on");
+    assert_eq!(workspace.current, Some(request.ticket));
+    assert!(workspace.nested_opening.is_some());
+    assert_eq!(workspace.levels.depth(), 1);
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &child));
+    assert_eq!(shown(&workspace), (None, Some(two), vec![two]));
+    assert_eq!(workspace.query, "");
+    assert_eq!(workspace.view_mode, workspace.applied_view_mode);
+    assert_eq!(workspace.list_order, workspace.applied_list_order);
+
+    // The copy ends and the grandchild opens.
+    let report: crate::jobs::ReportProgress = Arc::new(|_| {});
+    let result = crate::jobs::execute(request, &report);
+    held.replies
+        .send(Reply {
+            ticket: request.ticket,
+            result,
+        })
+        .unwrap();
+    workspace.poll();
+    assert!(workspace.nested_opening.is_none());
+    assert_eq!(workspace.levels.depth(), 2, "{}", workspace.status);
+    assert_eq!(names(&workspace), ["deep.txt"]);
+}
+
+/// A nested open whose worker stops without a reply ends there: the
+/// window says so and holds no trace of it, so a later Stop speaks of the
+/// job it stops (#54).
+#[test]
+fn a_nested_open_that_ends_without_a_reply_leaves_nothing_behind() {
+    let context = egui::Context::default();
+    let fixture = grandchild_fixture();
+    let (mut workspace, held) = opening_a_held_grandchild(&fixture, &context);
+    drop(held.replies);
+    workspace.poll();
+    assert!(workspace.current.is_none());
+    assert!(workspace.nested_opening.is_none());
+    assert!(workspace.workspace_idle());
+    assert_eq!(
+        workspace.status,
+        "The worker stopped before “two.zip” opened."
+    );
+    assert_eq!(workspace.levels.depth(), 1);
+
+    // A new worker takes the next job; Stop speaks of it.
+    workspace.navigate(Some("x/".into()), &context);
+    assert!(workspace.current.is_some());
+    workspace.cancel();
+    assert_eq!(
+        workspace.status,
+        "Operation cancelled; the archive was not changed."
+    );
+}
+
 #[test]
 fn an_entry_that_is_not_an_archive_says_why_and_keeps_the_parent() {
     let context = egui::Context::default();

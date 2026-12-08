@@ -997,6 +997,9 @@ impl ArchiveWorkspace {
             self.release_held_extraction();
             return true;
         }
+        // A nested open stops at once and leaves nothing to wait for, as a
+        // file's open does.
+        self.cancel_nested_open();
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();

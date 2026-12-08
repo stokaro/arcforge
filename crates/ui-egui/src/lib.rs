@@ -3212,6 +3212,12 @@ impl ArchiveWorkspace {
                 if self.opening_file.take().is_some() {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
+                if let Some((_, entry)) = self.nested_opening.take() {
+                    self.status = format!(
+                        "The worker stopped before “{}” opened.",
+                        bounded_display(entry.file_name())
+                    );
+                }
                 if self.testing.running.take().is_some() {
                     self.status = if self.testing.hash_entry.take().is_some() {
                         "The worker stopped before computing SHA-256."
@@ -4011,6 +4017,8 @@ impl ArchiveWorkspace {
     /// The current document is going away: a new number for the next one,
     /// and its decrypted copies are released.
     fn end_document(&mut self) {
+        // An entry of the document that was opening goes with it.
+        self.nested_opening = None;
         let closed = self.document_token;
         self.document_token = self.next_document_token();
         self.release_sensitive_copies(closed, temporary_copies::Why::Closed);
@@ -4032,6 +4040,8 @@ impl ArchiveWorkspace {
         if let Some(worker) = &mut self.worker {
             worker.cancel();
         }
+        // A nested open ends with its job; Stop has said so already.
+        self.nested_opening = None;
         self.new_archive = None;
         if self.listing.preparing || self.listing.prepared.is_some() {
             self.listing = listing::ListingExportState::default();
@@ -4889,6 +4899,9 @@ impl ArchiveWorkspace {
             || self.trash_request.is_some()
             || self.testing.running.is_some()
             || self.recovery.running()
+            // The parent holds still while an entry copies to open as an
+            // archive in the window (#54).
+            || self.nested_opening.is_some()
     }
 
     fn can_choose_write_limits(&self) -> bool {
@@ -4976,6 +4989,12 @@ impl ArchiveWorkspace {
             true
         } else if self.testing.running.is_some() {
             self.error = Some("Wait for the test result, or request cancellation.".into());
+            true
+        } else if let Some((_, entry)) = &self.nested_opening {
+            self.error = Some(format!(
+                "Wait for “{}” to open, or request cancellation.",
+                bounded_display(entry.file_name())
+            ));
             true
         } else {
             false
