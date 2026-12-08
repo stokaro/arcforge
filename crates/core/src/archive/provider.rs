@@ -172,6 +172,10 @@ impl super::ArchiveProvider for ZipProvider {
         true
     }
 
+    fn reads_lent(&self) -> bool {
+        true
+    }
+
     fn meters_reads(&self) -> bool {
         true
     }
@@ -215,7 +219,7 @@ impl super::ArchiveProvider for ZipProvider {
         validate_policy(policy, None)?;
         let ProviderSource { path, file, .. } = selected;
         let stamp = SourceStamp::of(&file)?;
-        let identity = Handle::from_file(file)?;
+        let identity = Some(Handle::from_file(file)?);
         let window = super::source::SourceWindow::whole(set.len());
         let reader =
             BudgetReader::over_source(Arc::clone(&set), Some(meter.clone()), limits, cancel);
@@ -226,6 +230,53 @@ impl super::ArchiveProvider for ZipProvider {
                 stamp,
                 window,
                 set: Some(set),
+            },
+            reader,
+            policy,
+            limits,
+            cancel,
+            progress,
+            #[cfg(test)]
+            None,
+        )?;
+        Ok(opened_archive(opened))
+    }
+
+    fn open_lent(
+        &self,
+        source: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        cancel.check()?;
+        validate_policy(policy, None)?;
+        // The lent bytes take the place of a split's set: every read goes
+        // through them and checks the host's stamp, there is no file to
+        // reopen, and the archive is read only.
+        let path = source
+            .identity()
+            .layers
+            .first()
+            .map(|layer| match layer {
+                super::source::SourceLayer::Host { name, .. } => PathBuf::from(name),
+                _ => PathBuf::new(),
+            })
+            .unwrap_or_default();
+        let stamp = SourceStamp::lent(source.len());
+        let window = super::source::SourceWindow::whole(source.len());
+        let reader =
+            BudgetReader::over_source(Arc::clone(&source), Some(meter.clone()), limits, cancel);
+        let opened = read_zip_from(
+            ZipOrigin {
+                path,
+                identity: None,
+                stamp,
+                window,
+                set: Some(source),
             },
             reader,
             policy,
@@ -297,7 +348,8 @@ fn opened_archive(opened: OpenedZip) -> OpenedArchive {
 struct SourceState {
     path: PathBuf,
     // Keeping this original handle alive prevents filesystem identity reuse.
-    identity: Handle,
+    // `None` for bytes a preview host lent, which have no file (#94).
+    identity: Option<Handle>,
     stamp: SourceStamp,
     // Where the archive is in the file: all of it, or the part after a
     // program or inside another file. Archive offsets count from its start.
@@ -318,6 +370,14 @@ struct SourceState {
 }
 
 impl SourceState {
+    /// The handle of the file the archive was read from, which bytes a
+    /// preview host lent do not have: nothing is written back to them.
+    fn file_identity(&self) -> Result<&Handle, ArchiveError> {
+        self.identity.as_ref().ok_or_else(|| {
+            ArchiveError::Unsupported("a stream a preview host lent is read only".into())
+        })
+    }
+
     /// Whether rechecking the whole directory and every local header, as
     /// each preview does, keeps to `limits`.
     fn recheck_within(&self, limits: &ArchiveLimits) -> bool {
@@ -466,6 +526,16 @@ impl SourceStamp {
         })
     }
 
+    /// The stamp of bytes a preview host lent: their length alone. The
+    /// lent source compares the host's own stamps on every check.
+    pub(in crate::archive) fn lent(len: u64) -> Self {
+        Self {
+            len,
+            modified: None,
+            changed: None,
+        }
+    }
+
     /// The stamp of the open `file`, with its change time on every system.
     pub(in crate::archive) fn of(file: &File) -> Result<Self, ArchiveError> {
         #[cfg_attr(not(windows), allow(unused_mut))]
@@ -578,7 +648,7 @@ fn read_zip_window(
     if window.end() > stamp.len {
         return invalid("the archive's window ends past the file");
     }
-    let identity = Handle::from_file(file.try_clone()?)?;
+    let identity = Some(Handle::from_file(file.try_clone()?)?);
     let reader = BudgetReader::windowed(file, window, meter, limits, cancel);
     read_zip_from(
         ZipOrigin {
@@ -602,7 +672,7 @@ fn read_zip_window(
 /// ZIP read as one disk.
 struct ZipOrigin {
     path: PathBuf,
-    identity: Handle,
+    identity: Option<Handle>,
     stamp: SourceStamp,
     window: super::source::SourceWindow,
     set: Option<Arc<dyn ReadSource>>,
@@ -662,7 +732,7 @@ fn read_zip_from(
     if preflight(&mut reader, window.len(), limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
-    check_source_identity(&reader, &path, &identity, &stamp)?;
+    check_source_identity(&reader, &path, identity.as_ref(), &stamp)?;
     reader.directory_view(footer.eocd_offset);
     #[cfg(test)]
     if let Some(hook) = mutation_hook {
@@ -757,7 +827,7 @@ fn read_zip_from(
         0,
         Some(footer.file_len - footer.directory_offset),
     ));
-    check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
+    check_source_identity(files.reader_mut(), &path, identity.as_ref(), &stamp)?;
     let rehashed = metadata_fingerprint(files.reader_mut(), &footer, &|done, total| {
         progress.report(OpenProgress::bytes(OpenPhase::Verifying, done, Some(total)));
     })?;
@@ -774,7 +844,7 @@ fn read_zip_from(
         ));
         verify_local_evidence(files.reader_mut(), record)?;
     }
-    check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
+    check_source_identity(files.reader_mut(), &path, identity.as_ref(), &stamp)?;
     let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
@@ -1538,7 +1608,7 @@ fn open_source_reader(
     let file =
         super::source::open_regular(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
     let current_identity = Handle::from_file(file.try_clone()?)?;
-    if current_identity != source.identity {
+    if Some(&current_identity) != source.identity.as_ref() {
         return Err(ArchiveError::SourceChanged);
     }
     Ok(BudgetReader::windowed(
@@ -1561,7 +1631,7 @@ fn pin_data_start(record: &ProviderRecord, data_start: u64) -> Result<(), Archiv
 fn check_source_identity(
     reader: &BudgetReader,
     path: &Path,
-    identity: &Handle,
+    identity: Option<&Handle>,
     stamp: &SourceStamp,
 ) -> Result<(), ArchiveError> {
     reader.check()?;
@@ -1580,7 +1650,7 @@ fn check_source_identity(
     }
     let path_identity =
         super::source::identity_at(path).map_err(|_| ArchiveError::SourceChanged)?;
-    if &path_identity != identity {
+    if Some(&path_identity) != identity {
         return Err(ArchiveError::SourceChanged);
     }
     reader.check()?;
@@ -1588,14 +1658,24 @@ fn check_source_identity(
 }
 
 fn verify_source(reader: &mut BudgetReader, source: &SourceState) -> Result<(), ArchiveError> {
-    check_source_identity(reader, &source.path, &source.identity, &source.stamp)?;
+    check_source_identity(
+        reader,
+        &source.path,
+        source.identity.as_ref(),
+        &source.stamp,
+    )?;
     if metadata_fingerprint(reader, &source.footer, &|_, _| {})? != source.fingerprint {
         return Err(ArchiveError::SourceChanged);
     }
     for record in &source.records {
         verify_local_evidence(reader, record)?;
     }
-    check_source_identity(reader, &source.path, &source.identity, &source.stamp)
+    check_source_identity(
+        reader,
+        &source.path,
+        source.identity.as_ref(),
+        &source.stamp,
+    )
 }
 
 fn evidence_revision(

@@ -168,7 +168,7 @@ pub(in crate::archive) fn create_zip_at(
 
     let policy = FilenamePolicy::default();
     let mut opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
-    if opened.source.identity != identity {
+    if opened.source.identity.as_ref() != Some(&identity) {
         return Err(ArchiveError::DestinationChanged);
     }
     let zip64 = opened.source.uses_zip64();
@@ -195,7 +195,7 @@ pub(in crate::archive) fn create_zip_at(
         crate::durable::sync_all(file)?;
         drop(patch);
         opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
-        if opened.source.identity != identity {
+        if opened.source.identity.as_ref() != Some(&identity) {
             return Err(ArchiveError::DestinationChanged);
         }
     }

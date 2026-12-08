@@ -109,8 +109,11 @@ impl ReviewedMetadata {
     ) -> Result<Self, ArchiveError> {
         let target = &plan.target;
         let existing = plan.existing.as_ref();
-        let file =
-            FileReview::capture((source.identity.as_file(), &source.path), target, existing)?;
+        let file = FileReview::capture(
+            (source.file_identity()?.as_file(), &source.path),
+            target,
+            existing,
+        )?;
         // A row for each entry the save changes: the rows grow with the
         // opened listing, and only the write profile's entry limit bounds
         // them.
@@ -199,7 +202,11 @@ impl ReviewedMetadata {
         review.report.review_id = review_id(
             ReviewBinding {
                 format: "zip",
-                source: (&source.path, source.identity.as_file(), &source.stamp),
+                source: (
+                    &source.path,
+                    source.file_identity()?.as_file(),
+                    &source.stamp,
+                ),
                 target,
                 existing,
                 file: &review.file,
@@ -220,8 +227,11 @@ impl ReviewedMetadata {
         target: &DestinationParent,
         existing: Option<&ExistingTarget>,
     ) -> Result<(), ArchiveError> {
-        self.file
-            .verify((source.identity.as_file(), &source.path), target, existing)
+        self.file.verify(
+            (source.file_identity()?.as_file(), &source.path),
+            target,
+            existing,
+        )
     }
 }
 

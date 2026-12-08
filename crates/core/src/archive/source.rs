@@ -26,6 +26,7 @@
 
 mod budget;
 mod detect;
+mod host_stream;
 pub(in crate::archive) mod layout;
 mod nested;
 mod parts;
@@ -41,11 +42,12 @@ pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
 pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
-pub(in crate::archive) use nested::open_host;
+pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
     LayerEntry, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo, SourceLocation,
     open_nested,
 };
+pub(in crate::archive) use nested::{open_detected, open_host};
 pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{
@@ -121,6 +123,13 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// bytes. `None` for any other source.
     fn in_place_set(&self) -> Option<&InPlaceSet> {
         None
+    }
+
+    /// Whether a native preview host lends these bytes for one request
+    /// (#94): a provider reads them in place or not at all, since a
+    /// private copy of a stream the host owns is not made implicitly.
+    fn lent(&self) -> bool {
+        false
     }
 }
 
@@ -257,6 +266,9 @@ pub enum SourceLayer {
     /// A private copy of the layer before, with the CRC-32 of its bytes,
     /// which tells a copy that repeats an enclosing one.
     Spool { length: u64, crc32: u32 },
+    /// A stream a native preview host lent for one request, which has no
+    /// path ArcForge could open again. `name` is the host's, for display.
+    Host { name: String, length: u64 },
 }
 
 impl SourceIdentity {

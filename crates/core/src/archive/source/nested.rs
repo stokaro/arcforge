@@ -613,6 +613,12 @@ fn open_interpretation(
     // The count of the handle a provider keeps open, when it is one.
     let mut held = None;
     let opened = match chosen.route {
+        Route::AfterProgram { .. } if source.lent() => {
+            return Err(ArchiveError::Unsupported(format!(
+                "ArcForge reads a {} archive after a program from a file, not from a stream a preview host lends",
+                chosen.label
+            )));
+        }
         Route::AfterProgram { start } => {
             let host = source.host_window().ok_or_else(unrecognized)??;
             held = host.slot;
@@ -659,6 +665,17 @@ fn open_interpretation(
                     && source.in_place_set().is_some() =>
                 {
                     open_set(provider, source, request)?
+                }
+                None if whole && provider.adapter.reads_lent() && source.lent() => {
+                    open_lent(provider, source, request)?
+                }
+                None if source.lent() => {
+                    // A stream a preview host lends is read in place or not
+                    // at all: copying it is not a preview's to decide.
+                    return Err(ArchiveError::Unsupported(format!(
+                        "ArcForge reads {} archives from a file, not from a stream a preview host lends",
+                        chosen.label
+                    )));
                 }
                 Some(host)
                     if host.window.start() == 0
@@ -766,6 +783,10 @@ fn open_interpretation(
             "This {} archive is split into {joined} volumes. ArcForge reads a split archive but does not change it; extract its files to work with them.",
             chosen.label
         )),
+        None if source.lent() => Some(format!(
+            "This {} archive was read from a stream a preview host lent. It is shown read-only.",
+            chosen.label
+        )),
         None if !saveable => Some(format!(
             "This {} archive is part of a larger file, after {}. ArcForge opens it read-only, since saving it would leave out the rest of the file.",
             chosen.label,
@@ -795,7 +816,8 @@ fn open_interpretation(
         Some(parent) => chain_revision(parent, chosen, &opened.metadata_revision),
         None => opened.metadata_revision.clone(),
     };
-    let checks_origin = origin.is_some() || parent.is_some() || source.in_place_set().is_some();
+    let checks_origin =
+        origin.is_some() || parent.is_some() || source.in_place_set().is_some() || source.lent();
     let (path, file) = match &parent {
         Some(parent) => (
             parent.snapshot.path().to_owned(),
@@ -888,6 +910,34 @@ fn open_window(
 
 /// Open a set of files read where they are, such as a split ZIP's, with a
 /// provider that reads sets, metering its reads.
+/// Open the archive in bytes a preview host lends, read where they are.
+fn open_lent(
+    provider: &RegisteredProvider,
+    source: &Arc<dyn ReadSource>,
+    request: &OpenRequest<'_>,
+) -> Result<OpenedArchive, ArchiveError> {
+    let budget = request.budget;
+    let granted = budget.provider_limits(request.limits)?;
+    let meter = ReadMeter::default();
+    let attempt = provider.adapter.open_lent(
+        Arc::clone(source),
+        &meter,
+        request.policy,
+        &granted,
+        budget.cancellation(),
+        request.password,
+        &request.progress,
+    );
+    charge_attempt(
+        budget,
+        &granted,
+        source.len(),
+        Some(&meter),
+        attempt.as_ref().ok(),
+    )?;
+    attempt
+}
+
 fn open_set(
     provider: &RegisteredProvider,
     source: &Arc<dyn ReadSource>,
