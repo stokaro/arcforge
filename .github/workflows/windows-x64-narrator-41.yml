@@ -59,9 +59,10 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $probeTarget 'debug/BUILD-INFO.json') -Destination "$env:RUNNER_TEMP/archive-status-build.json"
       - name: Prepare the disposable desktop renderer
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Capture the automatic announcement and a control reading
+      - name: Hear the selected row and the automatic archive close announcement
         env:
           ARCFORGE_PROBE_NARRATOR_SPEECH: '1'
+          ARCFORGE_PROBE_NARRATOR_ROW: '1'
         run: |
           $ErrorActionPreference = 'Stop'
           ./scripts/run_windows_native_desktop.ps1 -Check ArchiveStatus -Output "$env:RUNNER_TEMP/arcforge-narrator-speech"

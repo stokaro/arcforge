@@ -154,11 +154,56 @@ public sealed class ArcForgeStatusObserver : IDisposable
         keybd_event(ControlKey, 0, KeyUp, UIntPtr.Zero);
     }
 
+    public sealed class ArchiveRowFocus
+    {
+        public string Name { get; set; }
+        public string ControlType { get; set; }
+        public bool? Selected { get; set; }
+        public string ToggleState { get; set; }
+    }
+
+    public static ArchiveRowFocus SelectArchiveRow(IntPtr window, int processId, string expectedName)
+    {
+        if (!FocusedWindow(window, processId))
+            throw new InvalidOperationException("ArcForge lost keyboard focus before Down.");
+        const byte down = 0x28;
+        keybd_event(down, 0, 1, UIntPtr.Zero);
+        keybd_event(down, 0, KeyUp | 1, UIntPtr.Zero);
+        var time = Stopwatch.StartNew();
+        var result = new ArchiveRowFocus();
+        while (time.ElapsedMilliseconds < 6000 && FocusedWindow(window, processId))
+        {
+            var focused = AutomationElement.FocusedElement;
+            if (focused != null && focused.Current.ProcessId == processId)
+            {
+                result = new ArchiveRowFocus {
+                    Name = focused.Current.Name,
+                    ControlType = focused.Current.ControlType.ProgrammaticName
+                };
+                if (result.Name == expectedName && focused.Current.HasKeyboardFocus)
+                {
+                    if (focused.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selection))
+                        result.Selected = ((SelectionItemPattern)selection).Current.IsSelected;
+                    if (focused.TryGetCurrentPattern(TogglePattern.Pattern, out object toggle))
+                        result.ToggleState = ((TogglePattern)toggle).Current.ToggleState.ToString();
+                    if (result.Selected == true || result.ToggleState == "On")
+                    {
+                        PressNarratorChord(0x09, false);
+                        return result;
+                    }
+                }
+            }
+            Thread.Sleep(100);
+        }
+        return result;
+    }
+
     public sealed class NarratorRecap
     {
         public bool NarratorOwnedForeground { get; set; }
         public bool RecapWindowFound { get; set; }
         public bool ArchiveTitleFound { get; set; }
+        public bool SelectedRowNameFound { get; set; }
         public bool CloseAnnouncementFound { get; set; }
         public bool ExposesTextPattern { get; set; }
         public bool ExposesValuePattern { get; set; }
@@ -187,7 +232,7 @@ public sealed class ArcForgeStatusObserver : IDisposable
         PressNarratorChord(0x54, false);
     }
 
-    public static NarratorRecap ReadNarratorRecap(IntPtr appWindow, int appPid, int narratorPid)
+    public static NarratorRecap ReadNarratorRecap(IntPtr appWindow, int appPid, int narratorPid, bool expectRow)
     {
         if (!FocusedWindow(appWindow, appPid) || Title(appWindow) != "ArcForge")
             throw new InvalidOperationException("ArcForge lost focus before opening Narrator speech recap.");
@@ -224,7 +269,8 @@ public sealed class ArcForgeStatusObserver : IDisposable
                             }
                             report.ArchiveTitleFound |= text.Contains("Archive Status", StringComparison.OrdinalIgnoreCase);
                             report.CloseAnnouncementFound |= text.Contains("Archive closed", StringComparison.OrdinalIgnoreCase);
-                            if (report.ArchiveTitleFound && report.CloseAnnouncementFound)
+                            report.SelectedRowNameFound |= text.Contains("Workspace speech proof", StringComparison.OrdinalIgnoreCase);
+                            if (report.ArchiveTitleFound && report.CloseAnnouncementFound && (!expectRow || report.SelectedRowNameFound))
                                 return report;
                         }
                     }
@@ -256,7 +302,7 @@ $fixture = Join-Path $Output 'Archive Status.zip'
 $stream = [IO.File]::Open($fixture, [IO.FileMode]::CreateNew)
 $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    $entry = $archive.CreateEntry('notes.txt')
+    $entry = $archive.CreateEntry('Workspace speech proof.txt')
     $entry.LastWriteTime = [DateTimeOffset]::Parse('2026-01-15T10:30:00Z')
     $entryStream = $entry.Open()
     try {
@@ -277,6 +323,7 @@ $report = [ordered]@{
     snapshot = $env:GITHUB_SHA
     input = 'Ctrl+W'
     narrator_speech_requested = $env:ARCFORGE_PROBE_NARRATOR_SPEECH -eq '1'
+    row_speech_requested = $env:ARCFORGE_PROBE_NARRATOR_ROW -eq '1'
     foreground_before = $false
     foreground_after = $false
     fixture_unchanged = $false
@@ -300,6 +347,14 @@ try {
     if ($narrator) {
         [ArcForgeStatusObserver]::ReadArchiveTitle($window, $app.Id)
         Start-Sleep -Milliseconds 2500
+        if ($report.row_speech_requested) {
+            $report.row_focus = [ArcForgeStatusObserver]::SelectArchiveRow($window, $app.Id, 'Workspace speech proof.txt')
+            if ($report.row_focus.Name -cne 'Workspace speech proof.txt' -or
+                ($report.row_focus.Selected -ne $true -and $report.row_focus.ToggleState -cne 'On')) {
+                throw 'The Down key did not focus the selected archive row in UI Automation.'
+            }
+            Start-Sleep -Milliseconds 1600
+        }
     }
     $report.foreground_before = [ArcForgeStatusObserver]::FocusedWindow($window, $app.Id)
     [ArcForgeStatusObserver]::CloseArchive($window, $app.Id)
@@ -315,12 +370,15 @@ try {
     }
     if ($narrator) {
         Start-Sleep -Milliseconds 900
-        $report.narrator_recap = [ArcForgeStatusObserver]::ReadNarratorRecap($window, $app.Id, $narrator.Id)
+        $report.narrator_recap = [ArcForgeStatusObserver]::ReadNarratorRecap($window, $app.Id, $narrator.Id, $report.row_speech_requested)
         if (-not $report.narrator_recap.ArchiveTitleFound) {
             throw 'Narrator speech recap did not contain the calibration title of the synthetic archive.'
         }
         if (-not $report.narrator_recap.CloseAnnouncementFound) {
             throw 'Narrator read the archive title, but its speech recap did not contain the automatic close announcement.'
+        }
+        if ($report.row_speech_requested -and -not $report.narrator_recap.SelectedRowNameFound) {
+            throw 'Narrator speech recap did not contain the selected fixture row name.'
         }
     }
     $report.status = 'passed'
