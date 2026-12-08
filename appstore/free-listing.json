@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "status": "draft_requires_free_flavor_implementation_and_store_candidate_verification",
+  "reviewed_source_commit": "98ff42712128eb2468e96571f6e8d6d79be0d8a9",
+  "reviewed_on": "2026-12-07",
+  "implementation_issue": "https://github.com/stokaro/arcforge/issues/643",
+  "product_variant": "free_mas_unpacker",
+  "platform": "MAC_OS",
+  "bundle_id": "com.stokaro.arcforge.unpacker",
+  "bundle_id_note": "Separate free-product identity; do not reuse the paid ArcForge app record or provisioning profile.",
+  "seller": "V-Media s.r.o.",
+  "brand": "Stokaro",
+  "copyright": "2026 V-Media s.r.o.",
+  "primary_locale": "en-US",
+  "primary_category": "UTILITIES",
+  "secondary_category": "PRODUCTIVITY",
+  "bundle_category": "public.app-category.utilities",
+  "store_version": null,
+  "build_number": null,
+  "minimum_macos_version": null,
+  "verified_architectures": [],
+  "verified_application_ui_languages": [],
+  "business_model": "free_standalone_app",
+  "intended_price": 0,
+  "in_app_purchases": false,
+  "approved_territories": null,
+  "support_url": null,
+  "privacy_policy_url": null,
+  "marketing_url": null,
+  "proposed_unverified_urls": {
+    "support": "https://stokaro.com/arcforge/support",
+    "privacy_policy": "https://stokaro.com/arcforge/privacy",
+    "marketing": "https://stokaro.com/arcforge/unpacker"
+  },
+  "app_privacy_answers": null,
+  "export_compliance_determination": null,
+  "age_rating_questionnaire": null,
+  "content_rights_answers": null,
+  "intended_product_scope": {
+    "formats": ["unencrypted ZIP", "gzip-compressed TAR (.tar.gz and .tgz)"],
+    "operations": ["read-only browsing", "supported file previews", "selected extraction", "whole-archive extraction"],
+    "excluded": ["RAR", "7z", "raw TAR", "standalone gzip payloads", "other TAR compression formats", "archive encryption and decryption", "archive passwords and password storage", "archive creation", "archive update, rename and deletion", "archive Save and Save As"],
+    "verification_note": "The existing full product supplies reusable ZIP and TAR.GZ readers. The free compile-time boundary, native UI exclusions and final dependency/binary inspection are not implemented by this draft. No export-compliance answer follows automatically from the intended scope."
+  },
+  "source_basis": [
+    {
+      "path": "docs/zip-browser.md",
+      "supports": "Existing ZIP browsing, supported previews and selected/whole extraction; free-product restriction remains to be implemented."
+    },
+    {
+      "path": "docs/tar.md",
+      "supports": "Existing gzip-wrapped TAR reading, .tar.gz/.tgz recognition, bounded previews and extraction."
+    },
+    {
+      "path": "crates/core/Cargo.toml",
+      "supports": "Current shared dependencies include RAR, 7z and other codecs; a listing alone cannot exclude them from a free build."
+    }
+  ],
+  "first_party_promotion": {
+    "placement": "secondary Help or About entry",
+    "label_en": "Create archives with ArcForge",
+    "label_ru": "Создание архивов в ArcForge",
+    "destination_url": null,
+    "destination_note": "Use a valid published full-ArcForge App Store product page or neutral official documentation after reviewing the actual wording and applicable storefront rules. No universal approval of an external purchase call to action is assumed.",
+    "third_party_ad_sdk": false,
+    "tracking": false,
+    "blocks_extraction": false,
+    "unlocks_this_app": false
+  },
+  "localizations": {
+    "en-US": {
+      "name": "ArcForge Unpacker Free",
+      "subtitle": "Extract ZIP and TAR.GZ",
+      "keywords": "zip,tar,gzip,tgz,unzip,unpack,extract,files,preview",
+      "promotional_text": "Open unencrypted ZIP and TAR.GZ archives, inspect their contents, and extract the files you need on your Mac.",
+      "description": "ArcForge Unpacker Free opens unencrypted ZIP and TAR.GZ archives on your Mac. Browse their contents and extract the files and folders you need. TAR.GZ archives using the .tgz extension are supported too.\n\nCHOOSE WHAT TO EXTRACT\nUnpack an entire supported archive or select individual files and folders. Choose the destination with the macOS file panel.\n\nLOOK INSIDE FIRST\nBrowse archive folders, inspect file properties and preview supported files before extracting them. Archive browsing and previews are read-only.\n\nA FOCUSED UNPACKER\nThis app supports unencrypted ZIP and gzip-compressed TAR archives. It does not open RAR, 7z or password-protected archives, and it does not create, rename, delete or update archive contents. Your source archive stays unchanged.\n\nNEED TO CREATE ARCHIVES?\nArcForge, the full archive manager from the same developer, also supports archive creation.\n\nDeveloped by Stokaro, part of V-Media s.r.o.",
+      "whats_new": null,
+      "screenshots": []
+    },
+    "ru": {
+      "name": "ArcForge Unpacker Free",
+      "subtitle": "Распаковка ZIP и TAR.GZ",
+      "keywords": "zip,tar,gzip,tgz,архив,распаковка,файлы",
+      "promotional_text": "Открывайте незашифрованные ZIP и TAR.GZ, просматривайте содержимое и распаковывайте нужные файлы на Mac.",
+      "description": "ArcForge Unpacker Free открывает незашифрованные ZIP и TAR.GZ на Mac. Просматривайте содержимое архивов и распаковывайте нужные файлы и папки. Поддерживаются и TAR.GZ с расширением .tgz.\n\nВЫБИРАЙТЕ НУЖНЫЕ ФАЙЛЫ\nРаспакуйте поддерживаемый архив целиком или выберите отдельные файлы и папки. Укажите папку назначения через системный диалог macOS.\n\nПРОСМОТР ПЕРЕД РАСПАКОВКОЙ\nОткрывайте папки внутри архива, проверяйте свойства файлов и просматривайте поддерживаемые файлы перед распаковкой. Просмотр не изменяет архив.\n\nПРИЛОЖЕНИЕ ДЛЯ РАСПАКОВКИ\nПоддерживаются незашифрованные ZIP и TAR, сжатые gzip. Приложение не открывает RAR, 7z и архивы с паролем, не создаёт архивы и не изменяет, не переименовывает и не удаляет их содержимое. Исходный архив остаётся без изменений.\n\nНУЖНО СОЗДАВАТЬ АРХИВЫ?\nПолный архиватор ArcForge от того же разработчика также поддерживает создание архивов.\n\nРазработчик — Stokaro, проект V-Media s.r.o.",
+      "whats_new": null,
+      "screenshots": []
+    }
+  },
+  "review_notes_draft_en": "ArcForge Unpacker Free is a separate utility for unencrypted ZIP and gzip-compressed TAR (.tar.gz/.tgz). Open the supplied safe ZIP or TAR.GZ sample using File > Open, browse its entries, optionally preview a supported text/image file, then extract selected entries or the full archive into a folder selected through the native macOS panel. Source archives remain unchanged. RAR, 7z, other archive types and encrypted inputs are unsupported; there are no password prompts or archive creation/editing operations. The optional ArcForge information link describes a separate full application and does not unlock this binary. Before submission, attach verified samples, confirm the exact free build and replace this draft with its tested walkthrough; keep reviewer contact details private.",
+  "planned_screenshot_scenes": [
+    "Browse a safe unencrypted ZIP with folders and ordinary text/image files; show the actual free-product title and available actions.",
+    "Select and extract files from a TAR.GZ/.tgz fixture using the native destination panel; capture the completed result without exposing personal paths.",
+    "Preview a supported ordinary file read-only inside a permitted archive; do not show creation, editing, RAR, 7z or password features."
+  ],
+  "proposed_first_release_mode": "manual"
+}
