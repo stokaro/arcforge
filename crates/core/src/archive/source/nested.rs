@@ -462,7 +462,7 @@ fn open_split_zip(
     path: &Path,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let Some(set) = super::split_zip::open_set(
+    let Some((set, charge)) = super::split_zip::open_set(
         path,
         request.sidecars,
         request.limits,
@@ -474,7 +474,11 @@ fn open_split_zip(
     };
     let name = set.name().to_owned();
     let source: Arc<dyn ReadSource> = Arc::new(set);
-    open_detected(registry, source, &name, path, None, request)
+    let snapshot = open_detected(registry, source, &name, path, None, request)?;
+    // The snapshot holds the directory now. An open that failed gives its
+    // charge back, so a reading started again charges it once.
+    charge.keep();
+    Ok(snapshot)
 }
 
 /// The Open As choice that reads a split's parts joined (#84). The

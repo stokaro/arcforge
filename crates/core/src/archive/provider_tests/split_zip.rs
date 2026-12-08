@@ -703,6 +703,44 @@ fn a_status_change_on_another_file_of_the_set_reads_the_set_again() {
     }
 }
 
+/// A set read again charges its rewritten directory to the traversal once:
+/// what a failed reading charged is given back, so an open read again
+/// fits the metadata limit that a single open fits. Two directories and
+/// the entries' metadata of the Field set pass 5,322 bytes; one of each
+/// does not.
+#[test]
+fn a_set_read_again_charges_its_directory_once() {
+    let folder = sets();
+    let path = folder.directory.join("Field.z01");
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let open = |budget: &TraversalBudget| {
+        builtin_registry().open_request(&path, &OpenRequest::new(&policy, &limits, budget))
+    };
+    let unlimited = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    drop(open(&unlimited).unwrap());
+    let once = unlimited.usage().metadata_bytes;
+    assert!(once < 5_322, "{once}");
+
+    let limited = TraversalBudget::new(
+        TraversalLimits {
+            max_metadata_bytes: 5_322,
+            ..TraversalLimits::default()
+        },
+        &cancel,
+    );
+    let (opens, guard) = on_opens("Field.zip", touch_status);
+    let opened = open(&limited);
+    drop(guard);
+    assert_eq!(opens.changes.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        opened.map(|snapshot| snapshot.entries.len()),
+        Ok(FIELD.entries)
+    );
+    assert_eq!(limited.usage().metadata_bytes, once);
+}
+
 /// Reopening a set, as the desktop's Reopen does, reads it again from the
 /// file it was opened from; a file of it replaced by another set's makes
 /// the reopen a change.
