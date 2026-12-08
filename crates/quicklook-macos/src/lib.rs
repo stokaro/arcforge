@@ -24,8 +24,9 @@ pub fn run() -> ! {
 }
 
 /// Client-area frames of the real controller for evidence; see
-/// `examples/render_scenes.rs`. The extension does not use this.
-#[cfg(target_os = "macos")]
+/// `examples/render_scenes.rs`. The packaged extension is built without
+/// the `render-scenes` feature and has none of it.
+#[cfg(all(target_os = "macos", feature = "render-scenes"))]
 #[doc(hidden)]
 pub use macos::render::{RenderReport, RenderScene, render_scene};
 

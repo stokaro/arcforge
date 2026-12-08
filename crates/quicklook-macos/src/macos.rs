@@ -49,6 +49,7 @@ use crate::load::{load, shown_diagnostic};
 use crate::outline::{Expansion, VisibleTree, is_folder};
 use crate::text::{self, CivilTime, Formats, StateMessage};
 
+#[cfg(feature = "render-scenes")]
 pub(crate) mod render;
 
 // QLPreviewingController lives in QuickLookUI. Linking it registers the

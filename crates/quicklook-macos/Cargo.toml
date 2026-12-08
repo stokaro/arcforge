@@ -12,6 +12,15 @@ repository.workspace = true
 name = "arcforge-quicklook"
 path = "src/main.rs"
 
+[features]
+# Draws the controller into PNG files for evidence (examples/render_scenes.rs).
+# A development feature: the packaged extension is built without it.
+render-scenes = []
+
+[[example]]
+name = "render_scenes"
+required-features = ["render-scenes"]
+
 [dependencies]
 arcforge-core.workspace = true
 

@@ -23,7 +23,8 @@ exit status is nonzero when the extension is not registered or a fixture
 did not show its expected state.
 
 `--fixtures-only DIR` writes the fixtures and stops, for
-`cargo run -p arcforge-quicklook-macos --example render_scenes`.
+`cargo run -p arcforge-quicklook-macos --features render-scenes --example
+render_scenes`.
 
 Python 3.9 or later; no third-party modules.
 """

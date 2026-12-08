@@ -181,11 +181,13 @@ logged, writes `report.json` and removes what it installed. A capture needs
 an unlocked console session; a refused capture is reported as unavailable,
 and the logged state is still checked.
 
-`cargo run -p arcforge-quicklook-macos --example render_scenes -- <fixtures>
-<output>` draws the real controller into PNG files at 2× without a screen.
-These are client-area frames: no Quick Look panel, no window chrome, and an
-inactive window, so selections are gray. They show the outline, columns,
-states and appearance, not that Quick Look hosts the extension.
+`cargo run -p arcforge-quicklook-macos --features render-scenes --example
+render_scenes -- <fixtures> <output>` draws the real controller into PNG
+files at 2× without a screen. The packaged extension is built without the
+`render-scenes` development feature. These are client-area frames: no Quick
+Look panel, no window chrome, and an inactive window, so selections are
+gray. They show the outline, columns, states and appearance, not that
+Quick Look hosts the extension.
 
 The extension logs its version with each request, then the request's
 resulting state, row count, time and where the keyboard focus went, and
