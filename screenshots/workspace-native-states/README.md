@@ -110,8 +110,12 @@ byte-identical.
   record native pickers, Preview, cancellation, and original-byte
   preservation on macOS, Windows, GNOME Wayland, and Plasma Wayland.
   Their provenance and viewport dimensions are in the individual reports.
-- The [filtered-listing replays](../scoped-listing/README.md) cover Windows,
-  GNOME, and Plasma.
+- The [Windows x64 filter replay](../close-archive-search/README.md#windows-server-2025-x64)
+  records an active filter on a hidden-toolbar workspace and the two rows
+  restored by Close Search. The [Japanese-search replays](../windows-archive-search/README.md)
+  retain Unicode filtering on Windows ARM64 and Server 2022 x64. The
+  [filtered-listing replays](../scoped-listing/README.md) also verify which
+  displayed rows are exported on Windows, GNOME, and Plasma.
 - The [compact split ZIP replays](../split-zip-appledouble/compact-volume-sizes/README.md)
   show all three volume sizes and the total at a 300-point Inspector on
   macOS, both Windows architectures, and both Wayland desktops.
@@ -121,4 +125,9 @@ byte-identical.
   exercises the actual Scan for Entries action and confirms source preservation.
 - The [password prompt gallery](../rar-support/README.md) shows the native
   initial prompt, wrong-password retry, and cancellation on each platform.
-  Further state comparisons are tracked in [#40](https://github.com/stokaro/arcforge/issues/40).
+  The [Save As review replay](../zip-save-review/README.md#automated-desktop-expiration-case)
+  records the owned review and expiry while keeping both original ZIPs
+  intact. The [extraction conflict replays](../zip-extract-into/README.md)
+  verify a partial Keep Both decision with Extract disabled and no writes
+  on macOS, Windows, and Linux. Each gallery identifies its exact source,
+  real input where exercised, and the window or client area captured.
