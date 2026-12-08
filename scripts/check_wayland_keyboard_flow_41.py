@@ -112,11 +112,10 @@ def run(application, output, source):
         # of its helper PID. The main workspace is the separate arcforge root.
         return next((app for app in applications if app.name == "org.stokaro.arcforge"), None)
 
-    def activate(scope, choices, *, navigation="Tab", confirmation="Return", maximum=30):
+    def focus_choice(scope, choices, *, navigation="Tab", maximum=30):
         for _ in range(maximum):
             current = focused_names(scope())
             if any(name.rstrip(".…").casefold() in choices for name in current):
-                press(confirmation)
                 return
             press(navigation)
             # Keyboard focus events arrive after the compositor processes the key.
@@ -124,6 +123,10 @@ def run(application, output, source):
             while time.monotonic() < deadline and focused_names(scope()) == current:
                 time.sleep(0.025)
         raise AssertionError(f"Could not reach {choices} using {navigation}; focused: {focused_names(scope())}")
+
+    def activate(scope, choices, *, navigation="Tab", confirmation="Return", maximum=30):
+        focus_choice(scope, choices, navigation=navigation, maximum=maximum)
+        press(confirmation)
 
     def mark(name):
         capture(output, name)
@@ -297,8 +300,23 @@ def run(application, output, source):
                     for node in walk(workspace())
                 )
             ))
+            focus_choice(workspace, {"continue"})
+            before = focused_names(workspace())
+            press("ctrl+o")
+            # Leave time for an asynchronous portal response while observing the
+            # same focused workspace and the absence of an Open chooser.
+            until = time.monotonic() + 0.75
+            while time.monotonic() < until:
+                active = state(target.name)
+                assert active and active["surface"] == opened["surface"], (
+                    "Ctrl+O interrupted Extraction Options"
+                )
+                assert focused_names(workspace()) == before, "Ctrl+O moved focus off Continue"
+                assert not chooser(open_title), "Ctrl+O opened a second system chooser"
+                time.sleep(0.06)
+            report["open_shortcut_blocked_during_extraction_options"] = True
             mark("08-extraction-options")
-            activate(workspace, {"continue"})
+            press("Return")
             wait("the native metadata confirmation helper", gtk_alert)
             screen.wait("Native Extract confirmation", ("extract archive entries",))
             mark("09-native-extract-confirmation")
