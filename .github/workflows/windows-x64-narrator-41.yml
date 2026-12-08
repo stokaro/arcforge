@@ -1,0 +1,85 @@
+name: Replay packaged ArcForge archive status with Windows x64 Narrator
+
+on:
+  push:
+    branches: [probe/windows-x64-narrator-41]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  narrator:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      SOURCE_COMMIT: 1daac7f25d0c65b74d42696fb8dec32b2c23ca48
+      PACKAGE_SHA256: d64cda48faac3f76ab540b8ca7f8aba2e332570838d96f1ff942f5694e814bb4
+      APPLICATION_SHA256: 2668c8e50278030e6fa11b16b867cfeda53f5b8f57f7fde4c5c637ae0668fae8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48132077855
+          artifact-ids: 16202501267
+          path: ${{ runner.temp }}/published-arcforge
+      - name: Check and unpack the published x64 application
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'published-arcforge'
+          $archive = Join-Path $download "arcforge-0.1.0-dev-$env:TARGET.zip"
+          $unpacked = Join-Path $download 'unpacked'
+          $probeTarget = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+            throw 'The downloaded artifact does not contain the pinned package.'
+          }
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine $env:PACKAGE_SHA256) {
+            throw 'The published package does not match the pinned SHA-256.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
+          $bundle = Join-Path $unpacked "arcforge-0.1.0-dev-$env:TARGET"
+          $build = Get-Content -LiteralPath (Join-Path $bundle 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($build.source_commit -cne $env:SOURCE_COMMIT -or $build.source_dirty -ne $false -or
+              $build.target -cne $env:TARGET) {
+            throw 'The package must come from the clean pinned Windows x64 build.'
+          }
+          New-Item -ItemType Directory -Path $probeTarget | Out-Null
+          Move-Item -LiteralPath $bundle -Destination (Join-Path $probeTarget 'debug')
+          $app = Join-Path $probeTarget 'debug/arcforge.exe'
+          if ((Get-FileHash -LiteralPath $app).Hash -ine $env:APPLICATION_SHA256) {
+            throw 'The executable does not match the pinned application bytes.'
+          }
+          Copy-Item -LiteralPath (Join-Path $probeTarget 'debug/BUILD-INFO.json') -Destination "$env:RUNNER_TEMP/archive-status-build.json"
+      - name: Prepare the disposable desktop renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the automatic announcement and a control reading
+        env:
+          ARCFORGE_PROBE_NARRATOR_SPEECH: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/run_windows_native_desktop.ps1 -Check ArchiveStatus -Output "$env:RUNNER_TEMP/arcforge-narrator-speech"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $app = "target/$env:TARGET/debug/arcforge.exe"
+          if ((Get-FileHash -LiteralPath $app).Hash -ine $env:APPLICATION_SHA256) {
+            throw 'The extracted application bytes changed during the replay.'
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-x64-narrator-proof
+          path: |
+            ${{ runner.temp }}/arcforge-narrator-speech/*.json
+            ${{ runner.temp }}/arcforge-narrator-speech/*.log
+            ${{ runner.temp }}/archive-status-build.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove the disposable renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
