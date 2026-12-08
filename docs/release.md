@@ -128,6 +128,11 @@ preserve the input bytes. The entire replay has four minutes on CI and
 records the fixture and executable digests, source, Python version, seed,
 and results. The native package verification remains a separate gate.
 
+The [first Linux x64 corpus run](https://github.com/stokaro/arcforge/actions/runs/48122928350)
+tested source `47c36ccb4d76a97a560bf8c55324cf6ac1fe637d`. It passed
+36 CLI checks, including 24 cases where the independent reader rejected
+the changed payload. [Corpus report](https://github.com/stokaro/arcforge/actions/runs/48122928350/artifacts/16196001789)
+
 The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
 
 The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-seven successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.

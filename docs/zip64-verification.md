@@ -67,6 +67,11 @@ failure. The run covers the materialized offset and entry-count cases.
 The large logical file and disk-full cases have the separate coverage
 listed above.
 
+The [aggregate release verification](https://github.com/stokaro/arcforge/actions/runs/48115141272/job/147692730454)
+ran `verify-release --large-zip64` against the six native bundles from
+clean source `c6b6f4297f78c4b01a54957ad26aa795e2944848`. It verified all 18
+assets and required both materialized ZIP64 reports for every target.
+
 Run the materialized offset and entry-count cases with the CI workflow's
 `large_zip64` checkbox. The same cases can run against a local native package.
 
