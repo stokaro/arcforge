@@ -36,6 +36,13 @@ public static class ArcForgeImeInput
     [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 
+    public static uint ForegroundProcess()
+    {
+        uint owner;
+        GetWindowThreadProcessId(GetForegroundWindow(), out owner);
+        return owner;
+    }
+
     public static bool OwnsForeground(IntPtr window, uint process)
     {
         uint owner;
@@ -133,7 +140,13 @@ try {
     $app = Start-Process -FilePath $Application -ArgumentList ('"' + $fixture + '"') -PassThru
     $window = Wait-For 'the exact archive workspace' {
         $app.Refresh()
-        if ($app.HasExited) { throw 'ArcForge exited before opening the fixture.' }
+        if ($app.HasExited) { throw "ArcForge exited with code $($app.ExitCode) before opening the fixture." }
+        $record.observed_window_title = $app.MainWindowTitle
+        $record.foreground_owned_by_app = [ArcForgeImeInput]::OwnsForeground($app.MainWindowHandle, $app.Id)
+        $foregroundPid = [ArcForgeImeInput]::ForegroundProcess()
+        $record.observed_foreground_process = @(
+            Get-Process -Id $foregroundPid -ErrorAction SilentlyContinue | ForEach-Object ProcessName
+        )
         if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle.Contains('IME Search.zip')) {
             if (-not [ArcForgeImeInput]::OwnsForeground($app.MainWindowHandle, $app.Id)) {
                 [void][ArcForgeImeInput]::SetForegroundWindow($app.MainWindowHandle)
@@ -189,8 +202,8 @@ try {
     [ArcForgeImeInput]::Key($window, $app.Id, 0x1B, 0)
     $record.text_after_escape = Wait-For 'the committed query remains after Escape' {
         $value = Get-EditValue $searchEdit
-        $matches = @(Get-FixtureRows $root)
-        if ($value -ceq '日本' -and $matches.Count -eq 1 -and $matches[0] -ceq '日本-guide.txt') { $value }
+        $matchingRows = @(Get-FixtureRows $root)
+        if ($value -ceq '日本' -and $matchingRows.Count -eq 1 -and $matchingRows[0] -ceq '日本-guide.txt') { $value }
     }
     $record.status = 'passed'
 } catch {

@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |
-          ./scripts/probe_windows_ime_search.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/arcforge-ime-search"
+          ./scripts/run_windows_native_desktop.ps1 -Check ImeSearch -Output "$env:RUNNER_TEMP/arcforge-ime-search"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

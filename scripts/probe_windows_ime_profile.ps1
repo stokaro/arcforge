@@ -50,7 +50,13 @@ try {
         }
     )
     $imeTips = @($record.input_method_tips | Where-Object { $_ -match '^0411:\{[0-9a-f-]{36}\}\{[0-9a-f-]{36}\}$' })
-    if (!$imeTips) { throw 'The current account does not expose a Japanese Text Services input profile.' }
+    if ($imeTips.Count -ne 1) { throw 'The runner must expose exactly one Japanese Text Services input profile.' }
+    $record.stage = 'Persist initial input method for the isolated replay'
+    Set-WinDefaultInputMethodOverride -InputTip $imeTips[0]
+    $record.default_input_method = (Get-WinDefaultInputMethodOverride).InputMethodTip
+    if ($record.default_input_method -ine $imeTips[0]) {
+        throw 'The selected Japanese input profile did not become the runner default.'
+    }
     $record.stage = 'Profile available'
     $record.status = 'profile_available'
 } catch {
