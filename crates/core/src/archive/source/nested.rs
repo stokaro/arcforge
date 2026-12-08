@@ -133,6 +133,12 @@ pub struct LayerEntry {
     pub parent_snapshot: String,
     pub parent_revision: String,
     pub parent_provider: String,
+    /// The entry was encrypted in its parent, or the parent's list of
+    /// files was: this layer, and every layer inside it, was decrypted to
+    /// be read. Kept for the desktop's temporary copies; `info --json`
+    /// does not report it.
+    #[serde(skip)]
+    pub encrypted: bool,
 }
 
 impl SourceLocation {
@@ -1261,6 +1267,7 @@ fn open_nested_with(
         parent_snapshot: parent.id.clone(),
         parent_revision: parent.metadata_revision.clone(),
         parent_provider: parent.capabilities().provider.clone(),
+        encrypted: record.encrypted || parent.names_encrypted(),
     };
     let opened = open_detected(
         registry,

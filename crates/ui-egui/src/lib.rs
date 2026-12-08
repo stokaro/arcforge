@@ -4517,7 +4517,11 @@ impl ArchiveWorkspace {
         }
         match &self.quick_look_phase {
             Phase::Deciding => {
-                if !quick_look::eligible(&document.properties, entry, document.snapshot.path()) {
+                // Quick Look gets a file of the image: never one decrypted
+                // from an encrypted archive, nor from inside one (#54).
+                if document.snapshot.inside_encrypted_layer()
+                    || !quick_look::eligible(&document.properties, entry, document.snapshot.path())
+                {
                     #[cfg(feature = "native-capture")]
                     eprintln!("arcforge quick look: source is ineligible");
                     self.quick_look_phase = Phase::ArcForge;

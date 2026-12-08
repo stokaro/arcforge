@@ -399,6 +399,25 @@ impl ArchiveSnapshot {
         }
     }
 
+    /// Whether the archive's list of files is encrypted, so its names are
+    /// secret too.
+    pub fn names_encrypted(&self) -> bool {
+        self.session.metadata_properties(None).header_encrypted == Some(true)
+    }
+
+    /// Whether this archive was read from inside an encrypted one (#54):
+    /// an enclosing entry, or an enclosing archive's list of files, was
+    /// decrypted to reach it, so what it holds is as secret as that.
+    pub fn inside_encrypted_layer(&self) -> bool {
+        self.location.as_ref().is_some_and(|location| {
+            location
+                .layers
+                .iter()
+                .filter_map(|layer| layer.entry.as_ref())
+                .any(|entry| entry.encrypted)
+        })
+    }
+
     /// Whether this archive was read from a stream a native preview host
     /// lent (#94), which has no path to open again.
     pub fn is_lent(&self) -> bool {
