@@ -14,6 +14,8 @@ import zipfile
 from gi.repository import GLib
 import pyatspi
 
+from check_wayland_window_captions import window_state
+
 
 ANNOUNCEMENT = "Archive closed."
 ORCA_READY = "ORCA: Starting Atspi main event loop"
@@ -80,7 +82,13 @@ speechd.SSIPClient.speak = observe_speak
     reader_env = {
         **os.environ, "PYTHONPATH": str(diagnostics), "ARCFORGE_SPEECH_RECORD": str(speech_record),
     }
-    with (out / "orca-process.log").open("w") as orca_log, (out / "application.log").open("w") as app_log:
+    app_trace = out / "application.log"
+    orca_trace = out / "orca-process.log"
+    wayland = os.environ["XDG_SESSION_TYPE"] == "wayland"
+    if wayland:
+        reader_env.pop("DISPLAY", None)
+        reader_env["WAYLAND_DEBUG"] = "client"
+    with orca_trace.open("w") as orca_log, app_trace.open("w") as app_log:
         reader = subprocess.Popen(
             ["orca", "--debug", f"--debug-file={orca_debug}", "-e", "speech", "-d", "braille"],
             env=reader_env, stdout=orca_log, stderr=subprocess.STDOUT,
@@ -88,12 +96,20 @@ speechd.SSIPClient.speak = observe_speak
         try:
             wait_for(lambda: ORCA_READY in orca_debug.read_text(errors="replace"), reader, "Orca readiness")
             report["orca_ready"] = True
+            if wayland:
+                wait_for(lambda: "wl_compositor" in orca_trace.read_text(errors="replace"),
+                         reader, "Orca connecting to the native Wayland compositor")
+                report["orca_wayland_client"] = True
             tools = out / "empty-path"
             tools.mkdir()
             env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(out / "portable"), "PATH": str(tools)}
+            if wayland:
+                env.pop("DISPLAY", None)
+                env["WAYLAND_DEBUG"] = "client"
             app = subprocess.Popen([app_path, str(fixture)], env=env, stdout=app_log, stderr=subprocess.STDOUT)
             try:
-                replay_archive(app, fixture.name, reader, orca_debug, speech_record, report, out)
+                replay_archive(app, fixture.name, reader, orca_debug, speech_record, report, out,
+                               app_trace if wayland else None)
             finally:
                 stop(app)
                 report["fixture_unchanged"] = hashlib.sha256(fixture.read_bytes()).digest() == expected
@@ -103,7 +119,13 @@ speechd.SSIPClient.speak = observe_speak
         raise RuntimeError("The archive changed during the replay")
 
 
-def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report, out):
+def find_active_window(app, fixture_name, app_trace):
+    if app_trace is not None:
+        def active_wayland():
+            return next(((state["surface"], title) for title, state in window_state(app_trace).items()
+                         if state["keyboard_focus"]), None)
+
+        return active_wayland
     def archive_window():
         try:
             window = run_xdotool("search", "--onlyvisible", "--all", "--pid", str(app.pid), "--name", fixture_name)
@@ -113,7 +135,22 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
 
     window = wait_for(archive_window, app, "the native archive window")
     run_xdotool("windowactivate", "--sync", window)
-    report["loaded_title"] = run_xdotool("getwindowname", window)
+    def active_x11():
+        active = run_xdotool("getactivewindow")
+        return active, run_xdotool("getwindowname", active)
+
+    return active_x11
+
+
+def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report, out, app_trace):
+    active_window = find_active_window(app, fixture_name, app_trace)
+    window, title = wait_for(
+        lambda: (current := active_window()) and fixture_name in current[1] and current,
+        app, "the native archive window with keyboard focus",
+    )
+    report["loaded_title"] = title
+    if app_trace is not None:
+        report["arcforge_wayland_client"] = True
     cases = (
         ("picker-unavailable", "ctrl+o", PICKER_FAILURE, 2),
         ("picker-retry", "ctrl+o", PICKER_FAILURE, 2),
@@ -122,15 +159,19 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
     for name, shortcut, phrase, priority in cases:
         observation = {"input": shortcut, "events": []}
         report["observations"][name] = observation
-        observe_command(window, shortcut, phrase, priority, orca_debug, speech_record, observation,
+        observe_command(active_window, window, shortcut, phrase, priority, orca_debug, speech_record, observation,
                         out / f"orca-after-{name}.log")
-        observation["title_after"] = run_xdotool("getwindowname", window)
+        def expected_window():
+            current = active_window()
+            if current and current[0] == window and (fixture_name in current[1]) == (name != "close"):
+                return current
+            return None
+
+        _, observation["title_after"] = wait_for(
+            expected_window, app, f"the same focused window after {name}",
+        )
         if reader.poll() is not None:
             raise RuntimeError(f"Orca exited during {name}")
-        if (fixture_name in observation["title_after"]) != (name != "close"):
-            raise RuntimeError(f"The archive window was in an unexpected state after {name}")
-        if run_xdotool("getactivewindow") != window:
-            raise RuntimeError(f"The archive window did not retain focus after {name}")
     first, retry = (report["observations"][name]["announcement"] for name in
                     ("picker-unavailable", "picker-retry"))
     if first != retry or "arcforge-alert-gtk executable is missing" not in first:
@@ -140,11 +181,12 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
         raise RuntimeError("Speech Dispatcher reused a message across distinct native commands")
 
 
-def observe_command(window, shortcut, phrase, priority, orca_debug, speech_record, observation, log_path):
+def observe_command(active_window, window, shortcut, phrase, priority, orca_debug, speech_record, observation, log_path):
     focus = run_xdotool("getactivewindow")
     observation["focused_window"] = focus
     if focus != window:
         raise RuntimeError(f"The archive window was unfocused before {shortcut}")
+    observation["focused_window"] = focused[0]
     loop = GLib.MainLoop()
 
     def announcement(event):
