@@ -1,10 +1,10 @@
 """Approve and cancel a guarded Save requested by Close Archive on Wayland."""
 
 import argparse
+import csv
 import json
 import os
 import platform
-import re
 import struct
 import subprocess
 from pathlib import Path
@@ -51,20 +51,31 @@ def archive_output(path):
 
 
 def save_button(screen, lines):
-    """Use the Save button on the same row as Cancel, excluding Don't Save."""
+    """Recognize the highlighted Save independently of the rest of the window."""
     _, cancel_y = screen.label("cancel", lines, (290, 225, 1250, 800))
-    candidates = []
-    for line in lines:
-        previous = ""
-        for item in line:
-            word = re.sub(r"[^a-z']", "", item["text"].casefold().replace("’", "'"))
-            x = int(item["left"]) + int(item["width"]) // 2
-            y = int(item["top"]) + int(item["height"]) // 2
-            if word == "save" and previous != "don't" and 290 <= x <= 1250 and abs(cancel_y - y) <= 8:
-                candidates.append((x, y))
-            previous = word
-    assert len(candidates) == 1, f"Expected one Save button on the alert's action row: {candidates}"
-    return candidates[0]
+    left, top = 490, cancel_y - 11
+    for threshold in (45, 63, 32, 81):
+        strip = subprocess.check_output([
+            "convert", str(screen.image), "-crop", f"470x22+{left}+{top}", "+repage",
+            "-colorspace", "gray", "-auto-level", "-scale", "300%",
+            "-threshold", f"{threshold}%", "png:-",
+        ], timeout=5)
+        words = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "7", "tsv"], input=strip,
+            capture_output=True, check=True, timeout=5,
+        ).stdout.decode()
+        tokens = [row for row in csv.DictReader(words.splitlines(), delimiter="\t")
+                  if any(character.isalpha() for character in row["text"])]
+        labels = [row["text"].strip("|— ").casefold().replace("’", "'") for row in tokens]
+        if "cancel" not in labels:
+            continue
+        matches = [row for index, row in enumerate(tokens)
+                   if labels[index] == "save" and (index == 0 or labels[index - 1] != "don't")]
+        if len(matches) == 1:
+            row = matches[0]
+            return (left + (int(row["left"]) + int(row["width"]) // 2) // 3,
+                    top + (int(row["top"]) + int(row["height"]) // 2) // 3)
+    raise AssertionError("Expected one Save button on the alert's action row")
 
 
 def run(options):
