@@ -10,6 +10,12 @@
 //! and the others are named in the window's message line once it has,
 //! with the number of files the system could not find. A request of
 //! files that were all not found reports them at once and opens nothing.
+//!
+//! macOS records each open it sends in an attribute of the file, which
+//! moves the file's change time. A request that names the archive the
+//! window shows tells its snapshot when it came, so that record is no
+//! change of the archive if the window keeps it, such as when the user
+//! cancels to keep staged edits or saves them first.
 
 use std::path::{Path, PathBuf};
 
@@ -44,6 +50,11 @@ impl ArchiveWorkspace {
         unresolved: usize,
         context: &egui::Context,
     ) {
+        if let Some(document) = &self.document {
+            for path in &paths {
+                document.source.note_system_open(path);
+            }
+        }
         if paths.is_empty() {
             // Nothing to open: a request that is waiting keeps waiting.
             if unresolved > 0 {
