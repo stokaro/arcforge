@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import zipfile
@@ -47,7 +48,7 @@ def run(application, output, source):
     (portable / "settings.json").write_text(json.dumps({
         "appearance": "light",
         "window": {"width": 1040, "height": 700},
-        "pane_sizes": {"favorites": 180, "inspector": 300},
+        "pane_sizes": {"favorites": 180, "inspector": 270},
     }) + "\n")
     fixture = output / ARCHIVE
     with zipfile.ZipFile(fixture, "x") as archive:
@@ -250,6 +251,24 @@ def run(application, output, source):
             assert all(name in volume_labels for name in volumes), "Missing a split-ZIP volume label"
             assert all(label in volume_labels.casefold() for label in ("save copy", "unavailable"))
             steps["split_zip_opened_from_first_volume"] = True
+            fixture_sizes = [len(contents) for contents in volumes.values()]
+            expected_sizes = [*fixture_sizes, sum(fixture_sizes)]
+            inspector_pixels = subprocess.check_output(
+                ["convert", str(output / "10-split-zip-read-only.png"),
+                 "-crop", "293x355+947+222", "+repage", "-resize", "235%", "png:-"],
+                timeout=6,
+            )
+            inspector_text = subprocess.check_output(
+                ["tesseract", "stdin", "stdout", "--psm", "6"], input=inspector_pixels,
+                stderr=subprocess.DEVNULL, timeout=6,
+            ).decode()
+            digits = re.sub(r"(?<=\d)[, .]+(?=\d{3}\b)", "", inspector_text)
+            steps["split_zip_visible_inspector_text"] = inspector_text
+            steps["split_zip_configured_inspector_width"] = 270
+            assert all(re.search(rf"\b{size}\b", digits) for size in expected_sizes), (
+                "The compact Inspector did not visibly show every exact byte count"
+            )
+            steps["split_zip_visible_exact_bytes"] = expected_sizes
 
             keys("ctrl+o")
             wait("the OS Open chooser for the incomplete ZIP fixture", lambda: chooser(open_title))

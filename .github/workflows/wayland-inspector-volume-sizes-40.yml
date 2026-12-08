@@ -1,15 +1,15 @@
-name: Replay the packaged workspace on GNOME and Plasma Wayland
+name: Verify exact split ZIP sizes in the compact Wayland Inspector
 
 on:
   push:
-    branches: [probe/wayland-workspace-flow-40]
+    branches: [probe/wayland-inspector-volume-sizes-40]
 
 permissions:
   actions: read
   contents: read
 
 env:
-  PRODUCT_SOURCE: 42890c6e63ff777e8812b0bc990b67097d9ec4ef
+  PRODUCT_SOURCE: 81c1fb039b30a335d2b93e9a5d581f4ad379a98f
   TARGET: x86_64-unknown-linux-gnu
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: 48057816292
+          run-id: 48102630267
           name: arcforge-x86_64-unknown-linux-gnu
           path: ${{ runner.temp }}/workspace-package
       - name: Install native Wayland session and observation dependencies
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: wayland-workspace-flow-${{ matrix.desktop }}
+          name: wayland-compact-volume-sizes-${{ matrix.desktop }}
           path: |
             ${{ runner.temp }}/workspace-flow/flow/*.png
             ${{ runner.temp }}/workspace-flow/flow/*.json
