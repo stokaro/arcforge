@@ -986,3 +986,17 @@ fn packaged_zip64_rejects_an_unregistered_fixture_and_a_classic_zip_result() -> 
     assert!(validate_zip64_smoke_output(SMOKE_ZIP64_LIST, &listing).is_err());
     Ok(())
 }
+
+#[test]
+fn packaged_zip64_rejects_an_extra_empty_directory() -> Result<()> {
+    let working = Directory::new()?;
+    let fixture = zip64_smoke_fixture(include_str!("../../../tests/fixtures/python-zip64.hex"))?;
+    fs::write(working.0.join(SMOKE_ZIP64), &fixture)?;
+    let destination = working.0.join(SMOKE_ZIP64_DESTINATION);
+    fs::create_dir(&destination)?;
+    fs::write(destination.join("hello.txt"), SMOKE_ZIP64_PAYLOAD)?;
+    validate_zip64_extraction(&working.0, &fixture)?;
+    fs::create_dir(destination.join("unexpected"))?;
+    assert!(validate_zip64_extraction(&working.0, &fixture).is_err());
+    Ok(())
+}

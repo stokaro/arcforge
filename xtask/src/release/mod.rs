@@ -1008,7 +1008,11 @@ fn zip64_smoke_fixture(hex: &str) -> Result<Vec<u8>> {
 fn validate_zip64_extraction(directory: &Path, original: &[u8]) -> Result<()> {
     let destination = directory.join(SMOKE_ZIP64_DESTINATION);
     if !fs::symlink_metadata(&destination)?.is_dir()
-        || relative_files(&destination, &destination)? != BTreeSet::from(["hello.txt".into()])
+        || fs::read_dir(&destination)?
+            .take(2)
+            .collect::<std::io::Result<Vec<_>>>()?
+            .len()
+            != 1
         || read_small(
             &destination.join("hello.txt"),
             SMOKE_ZIP64_PAYLOAD.len() as u64,
@@ -1057,6 +1061,7 @@ fn validate_zip64_smoke_output(index: usize, value: &Value) -> Result<()> {
                 && report["destination_created"] == true
                 && report["completed_entries"] == json!([0])
                 && report["files_written"] == 1
+                && report["directories_created"] == 0
                 && report["bytes_written"] == size
                 && report["crc32_verified"] == true
                 && report["error"].is_null()
