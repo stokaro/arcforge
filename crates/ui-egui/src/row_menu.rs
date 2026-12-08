@@ -39,6 +39,9 @@ pub enum MenuCommand {
     OpenFolder(String),
     OpenItem(EntryId),
     OpenInDefaultApp(EntryId),
+    /// Open Archive and Open as Archive: the entry in this window, as one
+    /// more level of its navigation (#54).
+    OpenArchive(EntryId),
     /// Open With: the entry in an application the platform listed.
     OpenWith {
         entry: EntryId,
@@ -563,7 +566,12 @@ impl ArchiveWorkspace {
         match command {
             MenuCommand::Workspace(command) => self.dispatch_command(command, context),
             MenuCommand::OpenFolder(path) => self.navigate(Some(path), context),
-            MenuCommand::OpenItem(entry) => self.open_file(entry, context),
+            MenuCommand::OpenItem(entry) => self.open_file_in(
+                entry,
+                super::open_file::OpenTarget::PreferredEditor,
+                context,
+            ),
+            MenuCommand::OpenArchive(entry) => self.open_entry_as_archive(entry, context),
             MenuCommand::OpenInDefaultApp(entry) => {
                 self.open_file_in(entry, super::open_file::OpenTarget::DefaultApp, context)
             }
@@ -1054,6 +1062,28 @@ impl ArchiveWorkspace {
                         .check_entry(EntryAccess::Extract, entry.id)
                         .is_ok();
                 let preferred = self.preferred_editor(&entry.name.display);
+                // An archive by its name opens in the window first, as a
+                // double-click does; a staged change in this archive turns
+                // the command off rather than hiding it (#54).
+                let offer =
+                    arcforge_core::archive::nesting::nested_offer(&document.snapshot, entry.id);
+                let can_open_archive = self.workspace_idle()
+                    && !self.blocks_selection
+                    && self.archive_offer(entry.id).available();
+                let open_archive = (offer == arcforge_core::archive::nesting::NestedOffer::ByName)
+                    .then(|| {
+                        item(
+                            "Open Archive",
+                            can_open_archive,
+                            None,
+                            MenuCommand::OpenArchive(entry.id),
+                        )
+                    });
+                // An editor chosen for the kind is what a double-click
+                // opens, so it stays first.
+                if preferred.is_none() {
+                    entries.extend(open_archive.clone());
+                }
                 entries.push(item(
                     if preferred.is_some() {
                         "Open in Preferred Editor"
@@ -1071,6 +1101,7 @@ impl ArchiveWorkspace {
                         None,
                         MenuCommand::OpenInDefaultApp(entry.id),
                     ));
+                    entries.extend(open_archive);
                 }
                 // Finder and Explorer put Open With right below Open.
                 if self.open_with.is_some() {
@@ -1096,6 +1127,17 @@ impl ArchiveWorkspace {
                             ),
                         });
                     }
+                }
+                // Any other file may still hold an archive, which its
+                // content shows: an executable, a disk image or a file
+                // with a wrong name.
+                if offer == arcforge_core::archive::nesting::NestedOffer::ByContent {
+                    entries.push(item(
+                        "Open as Archive",
+                        can_open_archive,
+                        None,
+                        MenuCommand::OpenArchive(entry.id),
+                    ));
                 }
                 entries.push(item(
                     "Preview",

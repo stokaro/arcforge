@@ -1,0 +1,640 @@
+//! An archive inside another, opened in the same window as one more level
+//! of its navigation (#54, `docs/decisions/nested-archives.md`).
+
+use std::sync::Weak;
+
+use super::*;
+use crate::row_menu::{MenuCommand, MenuEntry};
+
+/// A fixture whose archive holds `entries`.
+fn outer_fixture(entries: &[(&[u8], &[u8])]) -> Fixture {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, stored_zip_entries(entries)).unwrap();
+    fixture
+}
+
+fn entry_id(workspace: &ArchiveWorkspace, name: &str) -> EntryId {
+    entry_ids(workspace, name)[0]
+}
+
+fn entry_ids(workspace: &ArchiveWorkspace, name: &str) -> Vec<EntryId> {
+    let ids: Vec<_> = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.name.display == name)
+        .map(|entry| entry.id)
+        .collect();
+    assert!(!ids.is_empty(), "no entry named {name}");
+    ids
+}
+
+/// The names of the entries of the level the window shows.
+fn names(workspace: &ArchiveWorkspace) -> Vec<String> {
+    workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.clone())
+        .collect()
+}
+
+fn select(workspace: &mut ArchiveWorkspace, id: EntryId, context: &egui::Context) {
+    workspace.select_row_key(&RowKey::Entry(id), egui::Modifiers::NONE, context);
+    finish_job(workspace);
+    assert_eq!(workspace.selected, Some(id));
+}
+
+fn go(workspace: &mut ArchiveWorkspace, command: WorkspaceCommand, context: &egui::Context) {
+    workspace.dispatch_command(command, context);
+    finish_job(workspace);
+}
+
+/// The folder and selection the window shows, as a level is left.
+fn shown(workspace: &ArchiveWorkspace) -> (Option<String>, Option<EntryId>, Vec<EntryId>) {
+    (
+        workspace.folder.clone(),
+        workspace.selected,
+        workspace.selected_entries.iter().copied().collect(),
+    )
+}
+
+/// The private copies the process session holds whose names contain
+/// `token`: the copy of an entry is named after it.
+fn copies_named(token: &str) -> Vec<PathBuf> {
+    let session = arcforge_core::archive::temporary::process_session().unwrap();
+    let mut found = Vec::new();
+    let mut pending = vec![session.path().to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if entry.file_name().to_string_lossy().contains(token) {
+                found.push(path);
+            }
+        }
+    }
+    found
+}
+
+fn menu_item<'a>(entries: &'a [MenuEntry], title: &str) -> Option<(&'a MenuCommand, bool)> {
+    let title = crate::new_archive::platform_case(title);
+    entries.iter().find_map(|entry| match entry {
+        MenuEntry::Item {
+            title: shown,
+            command,
+            enabled,
+            ..
+        } if *shown == title => Some((command, *enabled)),
+        _ => None,
+    })
+}
+
+fn row_menu_for(
+    workspace: &mut ArchiveWorkspace,
+    id: EntryId,
+    context: &egui::Context,
+) -> Vec<MenuEntry> {
+    select(workspace, id, context);
+    let document = workspace.document.clone().unwrap();
+    workspace.row_menu(&document, &RowKey::Entry(id))
+}
+
+fn title_chain(names: &[&str]) -> String {
+    let separator = if cfg!(windows) { " - " } else { " — " };
+    names.join(separator)
+}
+
+#[test]
+fn an_archive_opens_in_the_window_and_back_returns_to_its_folder_with_it_selected() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha"), (b"sub/b.txt", b"beta")]);
+    let fixture = outer_fixture(&[
+        (b"docs/inner.zip", &inner),
+        (b"docs/readme.txt", b"readme"),
+        (b"top.txt", b"top"),
+    ]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let parent = workspace.document.clone().unwrap();
+    workspace.navigate(Some("docs/".into()), &context);
+    finish_job(&mut workspace);
+    let inner_id = entry_id(&workspace, "docs/inner.zip");
+    select(&mut workspace, inner_id, &context);
+
+    // A double-click copies the entry on the worker; the parent stays on
+    // screen and holds still until the child opens.
+    workspace.open_file(inner_id, &context);
+    assert!(workspace.blocks_selection);
+    assert!(workspace.toolbar_state().can_cancel);
+    assert_eq!(workspace.status, "Opening “inner.zip”…");
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(workspace.levels.depth(), 1);
+    assert_eq!(names(&workspace), ["a.txt", "sub/b.txt"]);
+    assert_eq!(workspace.folder, None);
+    assert!(workspace.selected.is_none());
+    let state = workspace.toolbar_state();
+    assert_eq!(state.title, "inner.zip");
+    assert_eq!(state.subtitle, "in fixture.zip › docs");
+    assert_eq!(
+        workspace.portable_window_title(),
+        title_chain(&["inner.zip", "fixture.zip", "ArcForge"])
+    );
+    // At the child's root, Back and Enclosing Folder lead to the parent.
+    assert!(state.can_go_back);
+    assert!(state.can_go_to_enclosing_folder);
+    assert!(!state.can_go_forward);
+    assert!(
+        workspace.status.ends_with("Read-only"),
+        "{}",
+        workspace.status
+    );
+
+    workspace.navigate(Some("sub/".into()), &context);
+    finish_job(&mut workspace);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(
+        (workspace.levels.depth(), workspace.folder.clone()),
+        (1, None)
+    );
+
+    // Back at the child's root returns to the parent as it was, in the
+    // folder that holds the entry, with the entry selected and shown.
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &parent));
+    assert_eq!(
+        shown(&workspace),
+        (Some("docs/".into()), Some(inner_id), vec![inner_id])
+    );
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row_key(&parent, *row) == RowKey::Entry(inner_id));
+    assert!(row.is_some());
+    assert_eq!(workspace.reveal_keyboard_row, row);
+    let state = workspace.toolbar_state();
+    assert_eq!(
+        (state.title.as_str(), state.subtitle.as_str()),
+        ("fixture.zip", "")
+    );
+    assert_eq!(
+        workspace.portable_window_title(),
+        title_chain(&["fixture.zip", "ArcForge"])
+    );
+    assert!(state.can_go_forward);
+
+    // Forward opens the child again where it was left: at its root, with
+    // sub/ ahead.
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(
+        (workspace.levels.depth(), workspace.folder.clone()),
+        (1, None)
+    );
+    assert!(workspace.toolbar_state().can_go_forward);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(workspace.folder.as_deref(), Some("sub/"));
+
+    // Enclosing Folder climbs the child's folders, then leaves it.
+    go(
+        &mut workspace,
+        WorkspaceCommand::GoToEnclosingFolder,
+        &context,
+    );
+    assert_eq!(
+        (workspace.levels.depth(), workspace.folder.clone()),
+        (1, None)
+    );
+    go(
+        &mut workspace,
+        WorkspaceCommand::GoToEnclosingFolder,
+        &context,
+    );
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(
+        shown(&workspace),
+        (Some("docs/".into()), Some(inner_id), vec![inner_id])
+    );
+}
+
+#[test]
+fn a_child_is_read_only_and_says_why() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inner.zip", &inner)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let inner_id = entry_id(&workspace, "inner.zip");
+    select(&mut workspace, inner_id, &context);
+    assert!(workspace.toolbar_state().can_delete);
+    go(
+        &mut workspace,
+        WorkspaceCommand::OpenSelectedFolder,
+        &context,
+    );
+    assert_eq!(workspace.levels.depth(), 1);
+
+    let a = entry_id(&workspace, "a.txt");
+    select(&mut workspace, a, &context);
+    let state = workspace.toolbar_state();
+    // Reading works; every edit is off, with the reason Info gives.
+    assert!(state.can_extract_selected && state.can_test && state.can_preview);
+    assert!(!state.can_delete && !state.can_rename && !state.can_new_folder);
+    assert!(!state.can_add && !state.can_move && !state.can_edit_comment);
+    assert!(!state.can_save && !state.can_save_as && !state.can_open_as);
+    let document = workspace.document.clone().unwrap();
+    let reasons = unavailable_reasons(document.snapshot.capabilities());
+    assert!(
+        reasons
+            .iter()
+            .any(|reason| reason.starts_with("This archive is inside “")
+                && reason.contains("fixture.zip")),
+        "{reasons:?}"
+    );
+    // The row menu keeps the edit commands, turned off.
+    let menu = row_menu_for(&mut workspace, a, &context);
+    for title in ["Rename…", "New Folder", "Cut", "Delete Selected"] {
+        assert_eq!(
+            menu_item(&menu, title).map(|(_, enabled)| enabled),
+            Some(false),
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn go_open_and_the_row_menu_open_an_archive_and_other_files_keep_their_app() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inner.zip", &inner), (b"notes.txt", b"plain notes\n")]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let inner_id = entry_id(&workspace, "inner.zip");
+    let notes = entry_id(&workspace, "notes.txt");
+
+    // An archive by its name: Open Archive comes first, and Go > Open and
+    // a double-click open it in the window.
+    let menu = row_menu_for(&mut workspace, inner_id, &context);
+    assert!(matches!(
+        menu.first(),
+        Some(MenuEntry::Item {
+            command: MenuCommand::OpenArchive(id),
+            enabled: true,
+            ..
+        }) if *id == inner_id
+    ));
+    assert!(menu_item(&menu, "Open as Archive").is_none());
+    assert!(workspace.opens_in_window(inner_id));
+    assert!(workspace.toolbar_state().can_open_selected_folder);
+    workspace.run_menu_command(MenuCommand::OpenArchive(inner_id), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+
+    // Any other file goes to its app on a double-click, and Open as
+    // Archive tries its content.
+    let menu = row_menu_for(&mut workspace, notes, &context);
+    assert!(matches!(
+        menu.first(),
+        Some(MenuEntry::Item {
+            command: MenuCommand::OpenItem(id),
+            ..
+        }) if *id == notes
+    ));
+    assert_eq!(
+        menu_item(&menu, "Open as Archive").map(|(command, enabled)| (command.clone(), enabled)),
+        Some((MenuCommand::OpenArchive(notes), true))
+    );
+    assert!(menu_item(&menu, "Open Archive").is_none());
+    assert!(!workspace.opens_in_window(notes));
+    assert!(!workspace.toolbar_state().can_open_selected_folder);
+}
+
+#[test]
+fn three_levels_name_their_chain_and_the_path_bar_returns_to_any_of_them() {
+    let context = egui::Context::default();
+    let three = stored_zip_entries(&[(b"deep.txt", b"deep")]);
+    let two = stored_zip_entries(&[(b"x/three.zip", &three)]);
+    let one = stored_zip_entries(&[(b"two.zip", &two)]);
+    let fixture = outer_fixture(&[(b"a/one.zip", &one), (b"b.txt", b"b")]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.native_archive_path_bounds = Some(egui::Rect::ZERO);
+    let file = workspace.document.clone().unwrap();
+    workspace.navigate(Some("a/".into()), &context);
+    finish_job(&mut workspace);
+    let one_id = entry_id(&workspace, "a/one.zip");
+    workspace.open_entry_as_archive(one_id, &context);
+    finish_job(&mut workspace);
+    let level1 = Arc::downgrade(workspace.document.as_ref().unwrap());
+    let two_id = entry_id(&workspace, "two.zip");
+    workspace.open_entry_as_archive(two_id, &context);
+    finish_job(&mut workspace);
+    let level2 = Arc::downgrade(workspace.document.as_ref().unwrap());
+    workspace.navigate(Some("x/".into()), &context);
+    finish_job(&mut workspace);
+    let three_id = entry_id(&workspace, "x/three.zip");
+    workspace.open_entry_as_archive(three_id, &context);
+    finish_job(&mut workspace);
+    let level3 = Arc::downgrade(workspace.document.as_ref().unwrap());
+    assert_eq!(workspace.levels.depth(), 3);
+    assert_eq!(names(&workspace), ["deep.txt"]);
+
+    let state = workspace.toolbar_state();
+    assert_eq!(state.title, "three.zip");
+    assert_eq!(state.subtitle, "in fixture.zip › a › one.zip › two.zip › x");
+    assert_eq!(
+        workspace.portable_window_title(),
+        title_chain(&["three.zip", "two.zip", "one.zip", "fixture.zip", "ArcForge"])
+    );
+    let (_, parts, leaf) = workspace.native_archive_path().unwrap();
+    assert_eq!(
+        parts,
+        ["fixture.zip", "a", "one.zip", "two.zip", "x", "three.zip"]
+    );
+    assert_eq!(leaf, None);
+
+    // The folder that holds three.zip returns to it with three.zip
+    // selected and keeps it ahead.
+    workspace.open_archive_path_level(4, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 2);
+    assert_eq!(
+        shown(&workspace),
+        (Some("x/".into()), Some(three_id), vec![three_id])
+    );
+    assert!(level3.upgrade().is_none(), "a level left is released");
+    assert!(workspace.toolbar_state().can_go_forward);
+
+    // Two levels at once, to the file's folder a/ with one.zip selected.
+    workspace.open_archive_path_level(1, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &file));
+    assert_eq!(
+        shown(&workspace),
+        (Some("a/".into()), Some(one_id), vec![one_id])
+    );
+    assert!(level1.upgrade().is_none() && level2.upgrade().is_none());
+
+    // Forward goes back down the chain, each level where it was left.
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(
+        (workspace.levels.depth(), workspace.folder.clone()),
+        (1, None)
+    );
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(workspace.levels.depth(), 2);
+    assert_eq!(workspace.folder.as_deref(), Some("x/"));
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(workspace.levels.depth(), 3);
+    assert_eq!(names(&workspace), ["deep.txt"]);
+    assert!(!workspace.toolbar_state().can_go_forward);
+
+    // The file's own root is a new place: nothing is ahead any more.
+    workspace.open_archive_path_level(0, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        (workspace.levels.depth(), workspace.folder.clone()),
+        (0, None)
+    );
+    assert!(!workspace.toolbar_state().can_go_forward);
+}
+
+#[test]
+fn two_entries_with_the_same_name_open_as_different_children() {
+    let context = egui::Context::default();
+    let first = stored_zip_entries(&[(b"first.txt", b"1")]);
+    let second = stored_zip_entries(&[(b"second.txt", b"2")]);
+    let fixture = outer_fixture(&[(b"dup.zip", &first), (b"dup.zip", &second)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let ids = entry_ids(&workspace, "dup.zip");
+    assert_eq!(ids.len(), 2);
+
+    workspace.open_entry_as_archive(ids[1], &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["second.txt"]);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(shown(&workspace), (None, Some(ids[1]), vec![ids[1]]));
+    // Forward opens the entry it left, not the first one by that name.
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(names(&workspace), ["second.txt"]);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+
+    workspace.open_entry_as_archive(ids[0], &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["first.txt"]);
+    go(
+        &mut workspace,
+        WorkspaceCommand::GoToEnclosingFolder,
+        &context,
+    );
+    assert_eq!(shown(&workspace), (None, Some(ids[0]), vec![ids[0]]));
+}
+
+#[test]
+fn stop_during_a_nested_open_keeps_the_parent_as_it_was_and_no_copy() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/stopped-nested-copy.zip", &inner)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let parent = workspace.document.clone().unwrap();
+    workspace.navigate(Some("docs/".into()), &context);
+    finish_job(&mut workspace);
+    let id = entry_id(&workspace, "docs/stopped-nested-copy.zip");
+    select(&mut workspace, id, &context);
+    let generation = workspace.generation;
+
+    workspace.open_entry_as_archive(id, &context);
+    assert!(workspace.nested_opening.is_some());
+    workspace.cancel();
+    assert!(workspace.current.is_none());
+    assert!(workspace.nested_opening.is_none());
+    assert!(!workspace.blocks_selection);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(workspace.generation, generation);
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &parent));
+    assert_eq!(
+        shown(&workspace),
+        (Some("docs/".into()), Some(id), vec![id])
+    );
+    assert_eq!(
+        workspace.status,
+        "“stopped-nested-copy.zip” was not opened."
+    );
+    assert!(workspace.error.is_none());
+
+    // The one worker takes the next job only after the stopped one has
+    // returned; its reply, and the copy it made, are then dropped.
+    workspace.navigate(None, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(copies_named("stopped-nested-copy").is_empty());
+}
+
+#[test]
+fn an_entry_that_is_not_an_archive_says_why_and_keeps_the_parent() {
+    let context = egui::Context::default();
+    let fixture = outer_fixture(&[
+        (
+            b"docs/fake-nested-detect.zip",
+            b"This is plain text, not an archive at all.\n",
+        ),
+        (b"docs/empty.zip", b""),
+        (b"docs/notes.txt", b"plain notes\n"),
+    ]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let parent = workspace.document.clone().unwrap();
+    workspace.navigate(Some("docs/".into()), &context);
+    finish_job(&mut workspace);
+    let fake = entry_id(&workspace, "docs/fake-nested-detect.zip");
+    select(&mut workspace, fake, &context);
+
+    // Named as an archive, so a double-click tries it; its content decides.
+    workspace.open_file(fake, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &parent));
+    assert_eq!(
+        shown(&workspace),
+        (Some("docs/".into()), Some(fake), vec![fake])
+    );
+    assert!(
+        workspace
+            .status
+            .starts_with("“fake-nested-detect.zip” in “fixture.zip” is "),
+        "{}",
+        workspace.status
+    );
+    assert!(
+        workspace.status.contains("not an archive"),
+        "{}",
+        workspace.status
+    );
+    let alert = workspace.open_failure_alert().expect("an alert says why");
+    assert!(
+        alert.question.contains("fake-nested-detect.zip"),
+        "{alert:?}"
+    );
+    assert!(copies_named("fake-nested-detect").is_empty());
+    workspace.forget_open_failure();
+
+    // A file of another kind can be tried by its content too.
+    let notes = entry_id(&workspace, "docs/notes.txt");
+    workspace.open_entry_as_archive(notes, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(
+        workspace.status.contains("not an archive"),
+        "{}",
+        workspace.status
+    );
+    workspace.forget_open_failure();
+
+    // An empty entry holds no archive, and nothing is copied.
+    let empty = entry_id(&workspace, "docs/empty.zip");
+    workspace.open_entry_as_archive(empty, &context);
+    assert!(workspace.current.is_none());
+    assert_eq!(workspace.status, "“empty.zip” was not opened.");
+    assert!(workspace.error.as_deref().unwrap().contains("empty"));
+    assert!(!workspace.opens_in_window(empty));
+}
+
+#[test]
+fn a_staged_change_turns_open_archive_off_with_the_reason() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inner.zip", &inner), (b"top.txt", b"top")]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let top = entry_id(&workspace, "top.txt");
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(top),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.has_unsaved_changes());
+    let inner_id = entry_id(&workspace, "inner.zip");
+    let menu = row_menu_for(&mut workspace, inner_id, &context);
+    assert_eq!(
+        menu_item(&menu, "Open Archive").map(|(_, enabled)| enabled),
+        Some(false)
+    );
+    assert!(!workspace.toolbar_state().can_open_selected_folder);
+    // A double-click says why instead of handing the archive elsewhere.
+    workspace.open_file(inner_id, &context);
+    assert!(workspace.current.is_none());
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .unwrap()
+            .starts_with("Save or revert the staged changes first")
+    );
+}
+
+#[test]
+fn the_private_copy_goes_when_its_level_is_left_or_another_file_opens() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"release-nested-copy.zip", &inner)]);
+    let other = fixture.directory.join("other.zip");
+    fs::write(&other, stored_zip(b"other.txt", b"other")).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let id = entry_id(&workspace, "release-nested-copy.zip");
+
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(copies_named("release-nested-copy").len(), 1);
+    let child: Weak<PreparedDocument> = Arc::downgrade(workspace.document.as_ref().unwrap());
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert!(child.upgrade().is_none());
+    assert!(copies_named("release-nested-copy").is_empty());
+
+    // Forward copies it again; another file releases every level.
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(copies_named("release-nested-copy").len(), 1);
+    let parent = Arc::downgrade(&nested::kept_document(&workspace, 0).unwrap());
+    workspace.open(other, &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["other.txt"]);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(!workspace.toolbar_state().can_go_forward);
+    assert!(parent.upgrade().is_none());
+    assert!(copies_named("release-nested-copy").is_empty());
+}
+
+#[test]
+fn file_commands_stay_with_the_file_and_extraction_is_named_after_the_entry() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/Report 2026.zip", &inner)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert!(workspace.can_move_archive());
+    let id = entry_id(&workspace, "docs/Report 2026.zip");
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    // Moving, renaming, repairing or forgetting a password would act on
+    // the enclosing file, so a child turns them off.
+    assert!(!workspace.can_move_archive());
+    assert!(!workspace.can_forget_remembered_password());
+    let state = workspace.toolbar_state();
+    assert!(!state.can_repair && !state.can_rebuild_volumes);
+    let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+    assert_eq!(
+        default_extraction_destination(&nested::extraction_name(snapshot)),
+        fixture.directory.join("Report 2026-extracted")
+    );
+}

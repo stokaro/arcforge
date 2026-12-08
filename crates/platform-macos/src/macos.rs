@@ -1818,7 +1818,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&go, "Back", "[", Action::Back);
     target.add_menu_item(&go, "Forward", "]", Action::Forward);
     // AppKit represents the Down and Up function keys by U+F701 and U+F700.
-    target.add_menu_item(&go, "Open Folder", "\u{f701}", Action::OpenSelectedFolder);
+    // Open shows a folder, or opens an archive inside the archive (#54).
+    target.add_menu_item(&go, "Open", "\u{f701}", Action::OpenSelectedFolder);
     target.add_menu_item(
         &go,
         "Enclosing Folder",
@@ -2888,10 +2889,7 @@ impl NativeShell {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
         self.window.setDocumentEdited(state.dirty);
-        // Document apps show "Edited" under the document name in a unified
-        // title bar while changes are unsaved, next to the dot in the close
-        // button.
-        let subtitle = if state.dirty { "Edited" } else { "" };
+        let subtitle = crate::window_subtitle(state);
         if self.window.subtitle().to_string() != subtitle {
             self.window.setSubtitle(&NSString::from_str(subtitle));
         }

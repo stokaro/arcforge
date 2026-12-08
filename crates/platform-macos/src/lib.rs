@@ -632,6 +632,9 @@ pub enum ArchiveView {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct State {
     pub title: String,
+    /// Where an archive inside another is, such as "in outer.zip › docs";
+    /// empty for a file (#54).
+    pub subtitle: String,
     pub dirty: bool,
     pub can_delete: bool,
     pub can_rename: bool,
@@ -705,10 +708,23 @@ pub struct State {
     pub can_trash_archive: bool,
 }
 
+/// The window's subtitle under its title: "Edited" while changes are
+/// unsaved, as document apps show it next to the dot in the close button,
+/// and otherwise where an archive inside another is.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn window_subtitle(state: &State) -> &str {
+    if state.dirty {
+        "Edited"
+    } else {
+        &state.subtitle
+    }
+}
+
 impl Default for State {
     fn default() -> Self {
         Self {
             title: "ArcForge".into(),
+            subtitle: String::new(),
             dirty: false,
             can_delete: false,
             can_rename: false,
@@ -862,6 +878,23 @@ mod save_panel_tests {
             name_for_type("Backup.tar.gz", &types, None, 4, 6),
             "Backup.gz"
         );
+    }
+}
+
+#[cfg(test)]
+mod subtitle_tests {
+    use super::{State, window_subtitle};
+
+    /// An archive inside another says where it is under its name, and an
+    /// edited document says so instead (#54).
+    #[test]
+    fn the_subtitle_names_the_enclosing_archive_unless_edits_are_unsaved() {
+        let mut state = State::default();
+        assert_eq!(window_subtitle(&state), "");
+        state.subtitle = "in outer.zip › docs".into();
+        assert_eq!(window_subtitle(&state), "in outer.zip › docs");
+        state.dirty = true;
+        assert_eq!(window_subtitle(&state), "Edited");
     }
 }
 

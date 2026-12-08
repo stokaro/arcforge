@@ -1150,16 +1150,17 @@ pub struct NestedOpenFailure {
     pub diagnosis: Option<super::super::OpenDiagnosis>,
 }
 
-/// [`open_nested`], saying why a copy that was made did not open.
+/// [`open_nested`], saying why a copy that was made did not open. The
+/// failure is boxed: a diagnosis is large, and a failure is rare.
 pub fn open_nested_diagnosed(
     registry: &ProviderRegistry,
     parent: &ArchiveSnapshot,
     entry: EntryId,
     request: &OpenRequest<'_>,
-) -> Result<ArchiveSnapshot, NestedOpenFailure> {
+) -> Result<ArchiveSnapshot, Box<NestedOpenFailure>> {
     let mut diagnosis = None;
     open_nested_with(registry, parent, entry, request, &mut diagnosis)
-        .map_err(|error| NestedOpenFailure { error, diagnosis })
+        .map_err(|error| Box::new(NestedOpenFailure { error, diagnosis }))
 }
 
 fn open_nested_with(

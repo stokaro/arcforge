@@ -934,7 +934,7 @@ impl ProviderRegistry {
         parent: &ArchiveSnapshot,
         entry: EntryId,
         request: &super::source::OpenRequest<'_>,
-    ) -> Result<ArchiveSnapshot, super::source::NestedOpenFailure> {
+    ) -> Result<ArchiveSnapshot, Box<super::source::NestedOpenFailure>> {
         super::source::open_nested_diagnosed(self, parent, entry, request)
     }
 

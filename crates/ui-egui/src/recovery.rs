@@ -720,7 +720,10 @@ impl ArchiveWorkspace {
     /// volume set to rebuild, and no alert of an earlier check or repair is
     /// still open.
     pub(super) fn can_use_recovery(&self, ready: bool, needs: fn(RecoveryData) -> bool) -> bool {
+        // Repair and Rebuild Volumes write files beside the archive, which
+        // an archive inside another is not (#54).
         ready
+            && !self.levels.is_nested()
             && self.recovery.alert.is_none()
             && self.document.as_ref().is_some_and(|document| {
                 document

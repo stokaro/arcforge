@@ -925,7 +925,7 @@ fn the_portable_path_identifies_the_selected_entry_and_opens_a_parent_on_click()
     }
     assert_eq!(workspace.folder.as_deref(), Some("Documents/Notes/"));
     assert_eq!(
-        workspace.navigation,
+        workspace.history.steps(),
         [None, Some("Documents/Notes/".into())]
     );
 }

@@ -1211,6 +1211,20 @@ pub(super) enum Task {
         /// opens keeps the agreement; no other file has it.
         memory: Option<u64>,
     },
+    /// Open an entry of `parent` as an archive in the same window (#54):
+    /// a private copy of the entry, detected and opened as a file is.
+    OpenNested {
+        parent: Arc<PreparedDocument>,
+        entry: arcforge_core::archive::nesting::NestedEntry,
+        preferences: Option<PathBuf>,
+        mode: ViewMode,
+        /// The folder of the child to show first: where Forward left it.
+        folder: Option<String>,
+        /// A password typed for the child; otherwise the parent's is tried.
+        password: Option<ArchivePassword>,
+        /// The memory the user agreed the child's decoders may take.
+        memory: Option<u64>,
+    },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
     Unlock {
@@ -1323,6 +1337,14 @@ pub(super) enum Completed {
     },
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
+    /// An entry opened as an archive inside its parent (#54).
+    NestedOpened {
+        document: Arc<PreparedDocument>,
+        rows: Vec<ViewRow>,
+        entry: arcforge_core::archive::nesting::NestedEntry,
+        folder: Option<String>,
+        mode: ViewMode,
+    },
     /// The session took the password.
     Unlocked,
     Filenames(super::filename_review::FilenameCompleted),
@@ -1393,6 +1415,7 @@ fn sort_completed(
     use super::filename_review::FilenameCompleted;
     let (document, rows) = match completed {
         Completed::Document { document, rows, .. }
+        | Completed::NestedOpened { document, rows, .. }
         | Completed::Edited { document, rows, .. }
         | Completed::Filenames(FilenameCompleted::Applied { document, rows, .. }) => {
             (document, rows)
@@ -1781,6 +1804,94 @@ impl Drop for Worker {
     }
 }
 
+/// What a nested open needs from its task.
+struct NestedOpen<'a> {
+    parent: &'a Arc<PreparedDocument>,
+    entry: &'a arcforge_core::archive::nesting::NestedEntry,
+    preferences: Option<&'a std::path::Path>,
+    mode: ViewMode,
+    folder: Option<&'a str>,
+    password: Option<&'a ArchivePassword>,
+    memory: Option<u64>,
+}
+
+/// Open an entry of the parent as an archive (#54). The user started it
+/// and can stop it, so it has no size, read, depth or time limit; it
+/// reports the copy and the open as one open's progress. A failure other
+/// than a cancellation is a reply of its own, with why the copy did not
+/// open, so the parent stays as it was.
+fn open_nested(
+    open: &NestedOpen<'_>,
+    cancel: &CancellationToken,
+    progress: &ReportProgress,
+) -> Result<Completed, ArchiveError> {
+    let mut limits = ArchiveLimits::user_started();
+    if let Some(bytes) = open.memory {
+        limits.decoder_memory = DecoderMemory::Agreed(bytes);
+    }
+    // One traversal for this open, with the chain's cancellation; a retry
+    // after a password or a choice is a job of its own, as for a file.
+    let budget = arcforge_core::archive::source::TraversalBudget::new(
+        arcforge_core::archive::source::TraversalLimits::default(),
+        cancel,
+    );
+    let policy = FilenamePolicy::default();
+    let sink = open_progress(progress);
+    // The password the parent took is tried first, as the CLI does.
+    let inherited = open.parent.source.password_for_reopen();
+    let mut request = arcforge_core::archive::source::OpenRequest::new(&policy, &limits, &budget);
+    request.open_as = open.entry.open_as.as_deref();
+    request.password = open.password.or(inherited.as_ref());
+    request.progress = sink.clone();
+    let opened = arcforge_core::archive::builtin_registry().open_nested_diagnosed(
+        &open.parent.source,
+        open.entry.entry_id,
+        &request,
+    );
+    let snapshot = match opened {
+        Ok(snapshot) => snapshot,
+        // A stopped job, or a parent that changed on disk, is no reason
+        // about the entry: the window says so as for any job.
+        Err(failure)
+            if matches!(
+                failure.error,
+                ArchiveError::Cancelled | ArchiveError::SourceChanged
+            ) =>
+        {
+            return Err(failure.error);
+        }
+        Err(failure) => {
+            return Ok(Completed::OpenFailed(Box::new(
+                super::open_failure::OpenFailed::nested(
+                    open.parent,
+                    open.entry.clone(),
+                    *failure,
+                    open.password.map(ArchivePassword::share),
+                ),
+            )));
+        }
+    };
+    sink.report_now(preparation_sample(0, snapshot.entries.len()));
+    let document =
+        super::filename_review::load_preferences(snapshot, open.preferences, cancel, &sink)?;
+    document.agree_memory(open.memory);
+    let document = Arc::new(document);
+    // A folder Forward left that the reopened child no longer has shows
+    // its root.
+    let folder = open
+        .folder
+        .filter(|folder| document.folders.binary_search(folder).is_ok())
+        .map(str::to_owned);
+    let rows = document.view_rows("", folder.as_deref(), open.mode, &BTreeSet::new(), cancel)?;
+    Ok(Completed::NestedOpened {
+        document,
+        rows,
+        entry: open.entry.clone(),
+        folder,
+        mode: open.mode,
+    })
+}
+
 pub(super) fn execute(
     request: &Request,
     progress: &ReportProgress,
@@ -2042,6 +2153,27 @@ pub(super) fn execute(
                 mode: *mode,
             })
         }
+        Task::OpenNested {
+            parent,
+            entry,
+            preferences,
+            mode,
+            folder,
+            password,
+            memory,
+        } => open_nested(
+            &NestedOpen {
+                parent,
+                entry,
+                preferences: preferences.as_deref(),
+                mode: *mode,
+                folder: folder.as_deref(),
+                password: password.as_ref(),
+                memory: *memory,
+            },
+            &request.cancel,
+            progress,
+        ),
         Task::Unlock {
             document,
             password,

@@ -2754,14 +2754,14 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         );
         finish_job(workspace);
     };
-    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Open").0);
     assert!(!go_item(&workspace, "Enclosing Folder").0);
     workspace.select_row_key(
         &RowKey::Folder("Documents/".into()),
         Modifiers::NONE,
         &context,
     );
-    let (enabled, shortcut, open) = go_item(&workspace, "Open Folder");
+    let (enabled, shortcut, open) = go_item(&workspace, "Open");
     assert!(enabled);
     assert_eq!(shortcut, KeyboardShortcut::new(Modifiers::NONE, Key::Enter));
     workspace.dispatch_command(open, &context);
@@ -2779,7 +2779,7 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         egui::PointerButton::Primary,
         2,
     );
-    assert!(go_item(&workspace, "Open Folder").0);
+    assert!(go_item(&workspace, "Open").0);
     press(&mut workspace, 5, Key::Enter, Modifiers::NONE);
     assert_eq!(
         workspace.applied_folder.as_deref(),
@@ -2787,7 +2787,7 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
     );
     workspace.select_row_key(&RowKey::Entry(0), Modifiers::NONE, &context);
     finish_job(&mut workspace);
-    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Open").0);
     let (enabled, shortcut, _) = go_item(&workspace, "Enclosing Folder");
     assert!(enabled);
     assert_eq!(
@@ -2835,14 +2835,14 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         Modifiers::NONE,
         &context,
     );
-    assert!(go_item(&workspace, "Open Folder").0);
+    assert!(go_item(&workspace, "Open").0);
     workspace.toggle_folder("Documents/".into(), &context);
     finish_job(&mut workspace);
     assert_eq!(
         workspace.selected_folder.as_deref(),
         Some("Documents/Nested/")
     );
-    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Open").0);
     assert!(!go_item(&workspace, "Enclosing Folder").0);
 }
 
@@ -9807,6 +9807,7 @@ mod inline_rename;
 mod large_open;
 mod layout;
 mod native_paths;
+mod nested_archives;
 mod open_failure;
 mod open_with;
 mod palette;
