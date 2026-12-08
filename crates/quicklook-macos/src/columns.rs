@@ -68,8 +68,9 @@ impl Column {
             // Name gives way first, and a longer kind truncates.
             Self::Name => (300.0, 120.0),
             // Room for the widest medium-style date in US English, "May 28,
-            // 2026 at 10:58 PM", after the outline's 17-point cell spacing.
-            Self::Modified => (184.0, 90.0),
+            // 2026 at 10:58 PM" (162 points as a label), inside the cell's
+            // 2-point insets, with a little to spare for other macOS fonts.
+            Self::Modified => (170.0, 90.0),
             Self::Size | Self::Packed => (72.0, 50.0),
             Self::Ratio => (50.0, 40.0),
             Self::Kind => (150.0, 60.0),

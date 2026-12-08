@@ -858,9 +858,10 @@ impl PreviewController {
             field.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
             formats.widest_dates(&field)
         });
-        // The cell is the column less the outline's cell spacing, and the
-        // field sits 2 points inside the cell on each side (see new_cell).
-        let available = column.width() - views.outline.intercellSpacing().width - 4.0;
+        // The cell view is as wide as the column (the outline's cell spacing
+        // lies outside it), and the field sits 2 points inside the cell on
+        // each side (see new_cell).
+        let available = column.width() - 4.0;
         let style = text::date_style_for_width(available, widest);
         if formats.date_style.replace(style) == style {
             return;
