@@ -1,0 +1,279 @@
+//! The words and numbers the preview shows: cell text, the summary line
+//! and the message for each state. Numbers, sizes, dates, name order and
+//! type names come from [`Formats`], which the Windows view implements with
+//! the user's locale and the Shell, so the rules here are tested on every
+//! platform.
+
+use std::cmp::Ordering;
+
+use arcforge_core::archive::{
+    ArchivePreviewModel, EntryKind, ModifiedTime, PreviewFailure, PreviewLimit, PreviewNode,
+    PreviewState,
+};
+
+use crate::columns::Column;
+
+/// Locale and Shell services the text needs.
+pub trait Formats {
+    /// A count with the locale's digit grouping: "1,234".
+    fn count(&self, value: u64) -> String;
+    /// A size as the status bar shows it: "43 bytes", "1.21 MB".
+    fn size(&self, bytes: u64) -> String;
+    /// A size as Explorer's Size column shows it: "1 KB".
+    fn size_column(&self, bytes: u64) -> String;
+    /// The short date and time, or None when the time cannot be shown.
+    fn date(&self, time: ModifiedTime) -> Option<String>;
+    /// The order of two names, as Explorer sorts them.
+    fn compare_names(&self, a: &str, b: &str) -> Ordering;
+    /// The Shell's type name for the node: "Text Document", "File folder".
+    fn type_name(&self, node: &PreviewNode) -> String;
+}
+
+/// The packed size as a percentage of the original, truncated, as the
+/// desktop's Ratio column shows it. None for an empty or unknown size.
+pub fn ratio(original: u64, packed: u64) -> Option<u128> {
+    (u128::from(packed) * 100).checked_div(u128::from(original))
+}
+
+/// The calendar date and time of `seconds` since 1970-01-01 00:00, read
+/// without a time zone: year, month, day, hour, minute, second, for years 1
+/// to 9999. An MS-DOS time is stored this way, local to whoever wrote the
+/// archive.
+pub fn civil(seconds: i64) -> Option<(i64, u32, u32, u32, u32, u32)> {
+    let days = seconds.div_euclid(86_400);
+    let rest = seconds.rem_euclid(86_400);
+    // Howard Hinnant's days_from_civil inverse, for the proleptic
+    // Gregorian calendar.
+    let shifted = days.checked_add(719_468)?;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    if !(1..=9999).contains(&year) {
+        return None;
+    }
+    Some((
+        year,
+        month as u32,
+        day as u32,
+        (rest / 3600) as u32,
+        (rest % 3600 / 60) as u32,
+        (rest % 60) as u32,
+    ))
+}
+
+/// The text of `column` for `node`. Folders have no size of their own, as
+/// in Explorer; an inferred folder has no date because the archive records
+/// none.
+pub fn cell(node: &PreviewNode, column: Column, formats: &dyn Formats) -> String {
+    let file = node
+        .record
+        .as_ref()
+        .filter(|record| record.kind != EntryKind::Directory);
+    match column {
+        Column::Name => node.label.clone(),
+        Column::Modified => node
+            .record
+            .as_ref()
+            .and_then(|record| {
+                formats
+                    .date(record.modified_time)
+                    .or_else(|| record.modified.clone())
+            })
+            .unwrap_or_default(),
+        Column::Type => formats.type_name(node),
+        Column::Size => file
+            .and_then(|record| record.original_size)
+            .map(|size| formats.size_column(size))
+            .unwrap_or_default(),
+        Column::Packed => file
+            .and_then(|record| record.compressed_size)
+            .map(|size| formats.size_column(size))
+            .unwrap_or_default(),
+        Column::Ratio => file
+            .and_then(|record| ratio(record.original_size?, record.compressed_size?))
+            .map(|percent| format!("{percent}%"))
+            .unwrap_or_default(),
+    }
+}
+
+fn items(count: u64, formats: &dyn Formats) -> String {
+    if count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{} items", formats.count(count))
+    }
+}
+
+/// How many records of `model` are encrypted, all and visible ones.
+pub fn encrypted(model: &ArchivePreviewModel) -> (u64, u64) {
+    let mut all = 0;
+    let mut visible = 0;
+    for node in &model.nodes {
+        if node.record.as_ref().is_some_and(|record| record.encrypted) {
+            all += 1;
+            if !node.hidden {
+                visible += 1;
+            }
+        }
+    }
+    (all, visible)
+}
+
+/// The line under the outline: the items that show and their original
+/// size, how many are hidden, and whether the listing is incomplete.
+pub fn summary(model: &ArchivePreviewModel, show_hidden: bool, formats: &dyn Formats) -> String {
+    let summary = model.summary(show_hidden);
+    match model.state {
+        PreviewState::Complete | PreviewState::Empty => {
+            let visible = summary.visible;
+            let mut text = items(visible.items, formats);
+            text.push_str(", ");
+            if visible.unknown_sizes > 0 {
+                text.push_str("at least ");
+            }
+            text.push_str(&formats.size(visible.original_bytes));
+            let hidden = summary.loaded.items.saturating_sub(visible.items);
+            if !show_hidden && hidden > 0 {
+                text.push_str(&format!(", {} hidden", formats.count(hidden)));
+            }
+            let (all, visible_encrypted) = encrypted(model);
+            let encrypted = if show_hidden { all } else { visible_encrypted };
+            if encrypted > 0 {
+                text.push_str(&format!(", {} encrypted", formats.count(encrypted)));
+            }
+            text
+        }
+        PreviewState::Partial(reason) => {
+            let listed = summary.loaded.records;
+            let scope = match model.snapshot_records {
+                Some(total) => format!(
+                    "{} of {} entries listed",
+                    formats.count(listed),
+                    formats.count(total)
+                ),
+                None => format!("{} listed", items(summary.loaded.items, formats)),
+            };
+            format!("Incomplete: {scope}, {}", partial_reason(reason))
+        }
+        PreviewState::Loading | PreviewState::Unavailable(_) => String::new(),
+    }
+}
+
+fn partial_reason(reason: PreviewFailure) -> &'static str {
+    match reason {
+        PreviewFailure::Limit(PreviewLimit::Time) => "reading took longer than a preview allows",
+        PreviewFailure::Limit(_) => "the preview's limit was reached",
+        PreviewFailure::Cancelled => "reading was canceled",
+        PreviewFailure::SourceChanged => "the file changed while it was read",
+        PreviewFailure::Corrupt => "the rest is damaged",
+        PreviewFailure::Unsupported => "the rest is not supported",
+        PreviewFailure::PasswordRequired => "the rest needs a password",
+        PreviewFailure::Unreadable => "the rest could not be read",
+    }
+}
+
+/// What the preview says instead of an outline.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Message {
+    pub title: &'static str,
+    pub detail: Option<String>,
+}
+
+impl Message {
+    /// The title, then the detail after a blank line.
+    pub fn text(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{}\n\n{detail}", self.title),
+            None => self.title.to_owned(),
+        }
+    }
+}
+
+/// The message when every item of a loaded archive is hidden.
+pub fn all_hidden() -> Message {
+    Message {
+        title: "Every item in this archive is hidden.",
+        detail: Some("Select Show hidden items to see them.".to_owned()),
+    }
+}
+
+/// The message for `state`, or None when the outline shows. `diagnostic`
+/// is the bounded reason the archive did not open.
+pub fn message(state: PreviewState, diagnostic: Option<&str>) -> Option<Message> {
+    let with = |title, detail: Option<String>| {
+        Some(Message {
+            title,
+            detail: detail.filter(|detail| !detail.is_empty()),
+        })
+    };
+    let diagnostic = diagnostic.map(str::to_owned);
+    let failure = match state {
+        PreviewState::Loading => return with("Reading the archive\u{2026}", None),
+        PreviewState::Empty => return with("This archive is empty.", None),
+        PreviewState::Complete | PreviewState::Partial(_) => return None,
+        PreviewState::Unavailable(failure) => failure,
+    };
+    match failure {
+        PreviewFailure::Unsupported => with(
+            "ArcForge can't preview this archive here.",
+            Some(join(
+                diagnostic,
+                "Explorer lends a preview the file's contents, and ArcForge reads only ZIP archives that way. Open the file in ArcForge to browse it.",
+            )),
+        ),
+        PreviewFailure::PasswordRequired => with(
+            "This archive is protected by a password.",
+            Some(
+                "The preview doesn't ask for passwords. Open the file in ArcForge to enter one."
+                    .to_owned(),
+            ),
+        ),
+        PreviewFailure::Corrupt => with("This archive is damaged and can't be read.", diagnostic),
+        PreviewFailure::SourceChanged => with(
+            "The file changed while it was being read.",
+            Some("Select it again to see its current contents.".to_owned()),
+        ),
+        PreviewFailure::Limit(limit) => with(
+            "This archive is too large to preview.",
+            Some(match limit {
+                PreviewLimit::Source => join(diagnostic, ""),
+                PreviewLimit::Records | PreviewLimit::Nodes => {
+                    "It has more entries than a preview lists.".to_owned()
+                }
+                PreviewLimit::Depth => "Its folders are nested too deeply.".to_owned(),
+                PreviewLimit::Text => "Its names are longer than a preview holds.".to_owned(),
+                PreviewLimit::Work => "Its listing needs more work than a preview does.".to_owned(),
+                PreviewLimit::Time => "Reading it took longer than a preview allows.".to_owned(),
+                PreviewLimit::Totals => "Its sizes are too large to add up.".to_owned(),
+            }),
+        ),
+        PreviewFailure::Cancelled => with("The preview was canceled.", None),
+        PreviewFailure::Unreadable => with("The archive could not be read.", diagnostic),
+    }
+}
+
+/// The diagnostic, a sentence end if it lacks one, and `advice`.
+fn join(diagnostic: Option<String>, advice: &str) -> String {
+    let mut text = diagnostic.unwrap_or_default();
+    if !text.is_empty() && !text.ends_with(['.', '!', '?', '\u{2026}']) {
+        text.push('.');
+    }
+    if !text.is_empty() && !advice.is_empty() {
+        text.push(' ');
+    }
+    text.push_str(advice);
+    text
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

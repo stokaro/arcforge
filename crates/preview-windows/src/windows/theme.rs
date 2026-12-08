@@ -1,0 +1,479 @@
+//! Colors, fonts, the outline's expand glyphs and the activation context
+//! that gives the controls Common Controls 6 and the current visual style.
+
+use std::sync::OnceLock;
+
+use windows_api::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
+use windows_api::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+    CreateCompatibleDC, CreateDIBSection, CreateFontIndirectW, DIB_RGB_COLORS, DT_CENTER,
+    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, GetSysColor, HFONT,
+    HGDIOBJ, LOGFONTW, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+};
+use windows_api::Win32::System::ApplicationInstallationAndServicing::{
+    ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx,
+};
+use windows_api::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows_api::Win32::System::WindowsProgramming::{
+    ACTCTX_FLAG_HMODULE_VALID, ACTCTX_FLAG_RESOURCE_NAME_VALID,
+};
+use windows_api::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+use windows_api::Win32::UI::Controls::{
+    CloseThemeData, DrawThemeBackground, GLPS_CLOSED, GLPS_OPENED, HIMAGELIST, ILC_COLOR32,
+    ImageList_Add, ImageList_Create, ImageList_Destroy, TVP_GLYPH,
+};
+use windows_api::Win32::UI::HiDpi::{
+    GetSystemMetricsForDpi, OpenThemeDataForDpi, SystemParametersInfoForDpi,
+};
+use windows_api::Win32::UI::WindowsAndMessaging::{
+    NONCLIENTMETRICSW, SM_CXSMICON, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
+use windows_api::core::PCWSTR;
+
+use super::module;
+use super::shell::wide;
+
+/// What the host asked for through `IPreviewHandlerVisuals`.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Visuals {
+    pub background: Option<COLORREF>,
+    pub text: Option<COLORREF>,
+    pub font: Option<LOGFONTW>,
+}
+
+/// The colors the view paints with.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Palette {
+    pub background: COLORREF,
+    pub text: COLORREF,
+    /// Secondary text: the summary line.
+    pub secondary: COLORREF,
+    pub dark: bool,
+    pub high_contrast: bool,
+}
+
+fn system_color(index: windows_api::Win32::Graphics::Gdi::SYS_COLOR_INDEX) -> COLORREF {
+    // SAFETY: GetSysColor reads a system color by index.
+    COLORREF(unsafe { GetSysColor(index) })
+}
+
+fn channels(color: COLORREF) -> [u32; 3] {
+    [
+        color.0 & 0xff,
+        (color.0 >> 8) & 0xff,
+        (color.0 >> 16) & 0xff,
+    ]
+}
+
+/// The relative luminance of a color, from 0 to 1.
+fn luminance(color: COLORREF) -> f64 {
+    let [r, g, b] = channels(color).map(|channel| {
+        let value = f64::from(channel) / 255.0;
+        if value <= 0.039_28 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// `amount` of `top` over `bottom`.
+fn blend(top: COLORREF, bottom: COLORREF, amount: u32) -> COLORREF {
+    let (top, bottom) = (channels(top), channels(bottom));
+    let mix = |index: usize| (top[index] * amount + bottom[index] * (100 - amount)) / 100;
+    COLORREF(mix(0) | (mix(1) << 8) | (mix(2) << 16))
+}
+
+/// Whether the user chose the dark mode for apps in Settings.
+fn apps_use_dark() -> bool {
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let name = wide("AppsUseLightTheme");
+    let mut value = 1_u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: NUL-terminated names and a writable DWORD with its size.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::addr_of_mut!(value).cast()),
+            Some(&mut size),
+        )
+    };
+    status.is_ok() && value == 0
+}
+
+pub(super) fn high_contrast() -> bool {
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        ..HIGHCONTRASTW::default()
+    };
+    // SAFETY: The structure is writable and its size is set, as
+    // SPI_GETHIGHCONTRAST requires.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            contrast.cbSize,
+            Some(std::ptr::addr_of_mut!(contrast).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && contrast.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// The colors for `visuals`. High contrast always takes the system's
+/// colors; otherwise the host's colors win, and a dark background turns on
+/// the dark control themes.
+pub(super) fn palette(visuals: &Visuals) -> Palette {
+    if high_contrast() {
+        let background = system_color(COLOR_WINDOW);
+        return Palette {
+            background,
+            text: system_color(COLOR_WINDOWTEXT),
+            secondary: system_color(COLOR_WINDOWTEXT),
+            dark: luminance(background) < 0.5,
+            high_contrast: true,
+        };
+    }
+    // System colors do not follow the dark app mode. When the host names
+    // no colors and the user chose dark apps, use Explorer's dark list
+    // colors.
+    let (default_background, default_text) = if visuals.background.is_none() && apps_use_dark() {
+        (COLORREF(0x0019_1919), COLORREF(0x00ff_ffff))
+    } else {
+        (system_color(COLOR_WINDOW), system_color(COLOR_WINDOWTEXT))
+    };
+    let background = visuals.background.unwrap_or(default_background);
+    let text = visuals.text.unwrap_or(default_text);
+    let dark = luminance(background) < 0.5;
+    let secondary = if dark {
+        blend(text, background, 70)
+    } else {
+        let gray = system_color(COLOR_GRAYTEXT);
+        if luminance(gray) < luminance(background) {
+            blend(text, background, 62)
+        } else {
+            text
+        }
+    };
+    Palette {
+        background,
+        text,
+        secondary,
+        dark,
+        high_contrast: false,
+    }
+}
+
+/// `value` device-independent pixels at `dpi`.
+pub(super) fn scale(value: i32, dpi: u32) -> i32 {
+    let dpi = i64::from(dpi.max(96));
+    ((i64::from(value) * dpi + 48) / 96) as i32
+}
+
+/// A GDI font the view owns.
+pub(super) struct Font(pub HFONT);
+
+impl Drop for Font {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: The font was created by `font` and is no longer
+            // selected: the controls get the replacement first.
+            let _ = unsafe { DeleteObject(HGDIOBJ(self.0.0)) };
+        }
+    }
+}
+
+/// The system message font for `dpi`, which Explorer's lists use, in the
+/// host's face when it named one. The size always comes from the system
+/// for the window's DPI, so text keeps the platform size on every monitor.
+pub(super) fn font(visuals: &Visuals, dpi: u32) -> Font {
+    let mut metrics = NONCLIENTMETRICSW {
+        cbSize: std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
+        ..NONCLIENTMETRICSW::default()
+    };
+    // SAFETY: The structure is writable and its size is set.
+    let read = unsafe {
+        SystemParametersInfoForDpi(
+            SPI_GETNONCLIENTMETRICS.0,
+            metrics.cbSize,
+            Some(std::ptr::addr_of_mut!(metrics).cast()),
+            0,
+            dpi,
+        )
+    };
+    let mut logfont = metrics.lfMessageFont;
+    if read.is_err() {
+        logfont = LOGFONTW {
+            lfHeight: -scale(12, dpi),
+            ..LOGFONTW::default()
+        };
+        let face = wide("Segoe UI");
+        logfont.lfFaceName[..face.len()].copy_from_slice(&face);
+    }
+    if let Some(host) = visuals.font
+        && host.lfFaceName[0] != 0
+    {
+        logfont.lfFaceName = host.lfFaceName;
+        logfont.lfCharSet = host.lfCharSet;
+    }
+    // SAFETY: `logfont` is a complete LOGFONTW.
+    Font(unsafe { CreateFontIndirectW(&logfont) })
+}
+
+/// An image list the view owns.
+pub(super) struct ImageList(pub HIMAGELIST);
+
+impl Drop for ImageList {
+    fn drop(&mut self) {
+        // SAFETY: The list was created by `glyphs` and the list view does
+        // not own it (LVS_SHAREIMAGELISTS); it is replaced first.
+        let _ = unsafe { ImageList_Destroy(Some(self.0)) };
+    }
+}
+
+/// A 32-bit top-down DIB to draw one glyph into.
+struct Canvas {
+    dc: windows_api::Win32::Graphics::Gdi::HDC,
+    bitmap: windows_api::Win32::Graphics::Gdi::HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u32,
+    side: i32,
+}
+
+impl Canvas {
+    fn new(side: i32) -> Option<Self> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: side,
+                biHeight: -side,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..BITMAPINFOHEADER::default()
+            },
+            ..BITMAPINFO::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: A memory DC compatible with the screen, released in Drop.
+        let dc = unsafe { CreateCompatibleDC(None) };
+        if dc.is_invalid() {
+            return None;
+        }
+        // SAFETY: `info` describes a 32-bit DIB; `bits` receives its
+        // zero-filled pixels, owned by the bitmap.
+        let bitmap = match unsafe {
+            CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)
+        } {
+            Ok(bitmap) if !bits.is_null() => bitmap,
+            _ => {
+                // SAFETY: The DC created above.
+                let _ = unsafe { DeleteDC(dc) };
+                return None;
+            }
+        };
+        // SAFETY: Selects the new bitmap into the new DC; Drop restores.
+        let old = unsafe { SelectObject(dc, HGDIOBJ(bitmap.0)) };
+        Some(Self {
+            dc,
+            bitmap,
+            old,
+            bits: bits.cast(),
+            side,
+        })
+    }
+
+    fn pixels(&mut self) -> &mut [u32] {
+        let count = (self.side * self.side) as usize;
+        // SAFETY: The DIB holds side * side 32-bit pixels for the bitmap's
+        // lifetime, and `&mut self` makes this the only view of them.
+        unsafe { std::slice::from_raw_parts_mut(self.bits, count) }
+    }
+
+    /// Hand the bitmap to the image list, which copies it.
+    fn add_to(self, list: HIMAGELIST) -> bool {
+        // SAFETY: Deselect the bitmap first, as ImageList_Add requires.
+        unsafe { SelectObject(self.dc, self.old) };
+        // SAFETY: A valid list and a deselected bitmap; the list copies it.
+        unsafe { ImageList_Add(list, self.bitmap, None) >= 0 }
+    }
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        // SAFETY: Restore the DC's bitmap, then delete what `new` created.
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(HGDIOBJ(self.bitmap.0));
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+/// Draw the visual style's tree glyph, the chevron Explorer's folder tree
+/// shows. Theme bitmaps carry alpha, which AlphaBlend leaves premultiplied
+/// in the zeroed DIB, as the image list draws it.
+fn themed_glyph(window: HWND, dpi: u32, side: i32, state: i32, dark: bool) -> Option<Canvas> {
+    let class = wide(if dark {
+        "DarkMode_Explorer::TreeView"
+    } else {
+        "Explorer::TreeView"
+    });
+    // SAFETY: A NUL-terminated class list; the handle is closed below.
+    let theme = unsafe { OpenThemeDataForDpi(Some(window), PCWSTR(class.as_ptr()), dpi) };
+    if theme.is_invalid() {
+        return None;
+    }
+    let mut canvas = Canvas::new(side);
+    if let Some(canvas) = canvas.as_mut() {
+        let rect = RECT {
+            left: 0,
+            top: 0,
+            right: side,
+            bottom: side,
+        };
+        // SAFETY: A valid theme, DC and rectangle.
+        let drawn =
+            unsafe { DrawThemeBackground(theme, canvas.dc, TVP_GLYPH.0, state, &rect, None) };
+        let visible = canvas.pixels().iter().any(|pixel| pixel >> 24 != 0);
+        if drawn.is_err() || !visible {
+            // SAFETY: The theme opened above.
+            let _ = unsafe { CloseThemeData(theme) };
+            return None;
+        }
+    }
+    // SAFETY: The theme opened above.
+    let _ = unsafe { CloseThemeData(theme) };
+    canvas
+}
+
+/// Without a visual style: the Marlett arrow in the text color, with the
+/// drawn coverage as alpha.
+fn plain_glyph(dpi: u32, side: i32, expanded: bool, color: COLORREF) -> Option<Canvas> {
+    let mut canvas = Canvas::new(side)?;
+    let mut logfont = LOGFONTW {
+        lfHeight: -scale(10, dpi),
+        lfCharSet: windows_api::Win32::Graphics::Gdi::SYMBOL_CHARSET,
+        ..LOGFONTW::default()
+    };
+    let face = wide("Marlett");
+    logfont.lfFaceName[..face.len()].copy_from_slice(&face);
+    // SAFETY: A complete LOGFONTW; deleted below.
+    let marlett = unsafe { CreateFontIndirectW(&logfont) };
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: side,
+        bottom: side,
+    };
+    // Marlett "4" points right, "6" down.
+    let mut text = [if expanded {
+        u16::from(b'6')
+    } else {
+        u16::from(b'4')
+    }];
+    // SAFETY: Draw white on the zeroed DIB with the new font, then restore
+    // the DC's font and delete ours.
+    unsafe {
+        let old = SelectObject(canvas.dc, HGDIOBJ(marlett.0));
+        SetBkMode(canvas.dc, TRANSPARENT);
+        SetTextColor(canvas.dc, COLORREF(0x00ff_ffff));
+        DrawTextW(
+            canvas.dc,
+            &mut text,
+            &mut rect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        SelectObject(canvas.dc, old);
+        let _ = DeleteObject(HGDIOBJ(marlett.0));
+    }
+    let [r, g, b] = channels(color);
+    for pixel in canvas.pixels() {
+        let coverage = *pixel & 0xff;
+        *pixel = (coverage << 24)
+            | ((r * coverage / 255) << 16)
+            | ((g * coverage / 255) << 8)
+            | (b * coverage / 255);
+    }
+    Some(canvas)
+}
+
+/// The state image list for the outline: image 1 is a collapsed folder's
+/// glyph and image 2 an expanded one's, as LVIS_STATEIMAGEMASK counts them.
+pub(super) fn glyphs(window: HWND, dpi: u32, palette: &Palette) -> Option<ImageList> {
+    // SAFETY: GetSystemMetricsForDpi reads a metric.
+    let side = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) }.max(16);
+    // SAFETY: Creates a list the caller owns through ImageList.
+    let list = unsafe { ImageList_Create(side, side, ILC_COLOR32, 2, 0) };
+    if list.is_invalid() {
+        return None;
+    }
+    let list = ImageList(list);
+    for (state, expanded) in [(GLPS_CLOSED.0, false), (GLPS_OPENED.0, true)] {
+        let canvas = (!palette.high_contrast)
+            .then(|| themed_glyph(window, dpi, side, state, palette.dark))
+            .flatten()
+            .or_else(|| plain_glyph(dpi, side, expanded, palette.text))?;
+        if !canvas.add_to(list.0) {
+            return None;
+        }
+    }
+    Some(list)
+}
+
+/// The activation context of this DLL's manifest (resource 2), which names
+/// Common Controls 6. The host's own manifest decides nothing for the DLL's
+/// windows: they get version 6 only while this context is active.
+fn context() -> Option<HANDLE> {
+    static CONTEXT: OnceLock<Option<isize>> = OnceLock::new();
+    let raw = *CONTEXT.get_or_init(|| {
+        let module = module();
+        if module.is_invalid() {
+            return None;
+        }
+        let request = ACTCTXW {
+            cbSize: std::mem::size_of::<ACTCTXW>() as u32,
+            dwFlags: ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID,
+            // MAKEINTRESOURCE(2): ISOLATIONAWARE_MANIFEST_RESOURCE_ID.
+            lpResourceName: PCWSTR(std::ptr::without_provenance(2)),
+            hModule: module,
+            ..ACTCTXW::default()
+        };
+        // SAFETY: `request` names this module's manifest resource; the
+        // context lives as long as the process, as the pinned DLL does.
+        unsafe { CreateActCtxW(&request) }
+            .ok()
+            .map(|handle| handle.0 as isize)
+    });
+    raw.map(|raw| HANDLE(raw as *mut _))
+}
+
+/// The DLL's activation context while it is alive.
+pub(super) struct Activation(Option<usize>);
+
+impl Activation {
+    pub(super) fn enter() -> Self {
+        let Some(context) = context() else {
+            return Self(None);
+        };
+        let mut cookie = 0;
+        // SAFETY: A valid context; Drop deactivates it with the cookie on
+        // this thread.
+        let active = unsafe { ActivateActCtx(Some(context), &mut cookie) };
+        Self(active.is_ok().then_some(cookie))
+    }
+}
+
+impl Drop for Activation {
+    fn drop(&mut self) {
+        if let Some(cookie) = self.0 {
+            // SAFETY: The cookie from ActivateActCtx on this thread.
+            let _ = unsafe { DeactivateActCtx(0, cookie) };
+        }
+    }
+}
