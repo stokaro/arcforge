@@ -30,6 +30,7 @@ and [original artifact](https://github.com/stokaro/arcforge/actions/runs/4810320
 contain the complete report.
 
 This covers the archive search and inline rename on Plasma. The GNOME job
-on the same run recorded a literal apostrophe at the dead-key step, so the
-composition path there remains unverified. Password and preset fields and
-candidate-window interaction remain outside this replay.
+on the same run recorded a literal apostrophe at the dead-key step.
+The [later GNOME replay](../gnome-wayland-dead-keys/README.md) passed after the
+nested runner retained its international keyboard layout. Password and preset
+fields and candidate-window interaction remain outside these replays.
