@@ -2102,7 +2102,7 @@ try {
             $inProcess.shown = Get-Shown $inProcessView @()
             if (-not $inProcessChanged['copyReachedThreshold']) {
                 $Report.errors.Add("changed-in-process: the copy never held a quarter of the file ($($inProcessChanged['copyBytesBeforeWriting']) bytes).")
-            } elseif ($inProcess.shown -ne "message: $changedTitle" -or -not "$($inProcessChanged['body'])".Contains($changedAdvice)) {
+            } elseif ($inProcess.shown -ne "message: $changedTitle" -or $inProcessChanged['body'] -ne $changedAdvice) {
                 $Report.errors.Add("changed-in-process: the view shows $($inProcess.shown), not the changed state.")
             }
             if ($inProcessChanged.ContainsKey('writeError')) { $Report.errors.Add("changed-in-process: the write failed: $($inProcessChanged['writeError'])") }

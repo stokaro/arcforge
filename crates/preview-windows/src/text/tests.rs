@@ -145,8 +145,7 @@ fn each_state_has_a_truthful_message() {
         )
         .unwrap()
         .text(),
-        "The file changed while it was being read\n\nArchive source changed; reopen it before \
-         continuing. Select it again to see its current contents."
+        "The file changed while it was being read\n\nSelect it again to see its current contents."
     );
     // A limit is said in plain words; the core's diagnostic, with its
     // "archive limit exceeded:" prefix, is not shown.

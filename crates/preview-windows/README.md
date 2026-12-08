@@ -77,6 +77,32 @@ starts one background pass that removes what a crashed preview host left
 there. A larger stream shows "This archive is too large to preview." with
 its size and the limit.
 
+### A file that changes while it is read
+
+In Explorer the handler never reads a file while it changes. Explorer's
+stream keeps other writers out and gives way to them. A program that opens
+the file for writing while the preview copies it first gets a sharing
+violation. Explorer then closes its stream and unloads the handler, which
+cancels the read, and the core removes the partial copy. In the check the
+writer's next attempt, 20 ms later, succeeded. When the write is done,
+Explorer previews the file again and the pane lists the new contents. If
+no write follows, Explorer shows its own "This file can't be previewed
+because it is in use." until the file is selected again. A file that
+another program already holds open for writing is not previewed: Explorer
+shows "This file can't be previewed." and does not call the handler.
+
+A host whose stream lets writers in can change the file under the handler.
+The handler stamps the stream with `IStream::Stat`, its length and last
+write time. The core compares the stamp when the copy is done, and a read
+that ends before the length counts as a change too. NTFS moves the last
+write time with the first write, before the writer closes the file (the
+check saw it move after the first MiB), so a write that has started by the
+time the copy ends is seen then. The pane shows "The file changed while it
+was being read" with "Select it again to see its current contents.", the
+copy is removed, and the next preview reads the file as it is then, so the
+outline does not mix two versions of the file. The exceptions are under
+Limitations.
+
 ## What it shows
 
 A virtual report-view list in the Explorer visual style, with the system
@@ -114,7 +140,7 @@ message font at the window's DPI:
   the limit and the archive's size, such as "Explorer previews RAR, 7z and
   TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes)." The
   core's diagnostic is shown only for a damaged, unsupported or unreadable
-  file and one that changed while it was read.
+  file.
 
 The list's context menu has Expand or Collapse, Sort by, Expand all,
 Collapse all and Show hidden items. Every menu is a native popup menu.
@@ -177,6 +203,14 @@ key, comes before `SystemFileAssociations` in Explorer's lookup and wins.
   or Enter, and the preview pane has no command area.
 - In dark mode the check box label is drawn by the view, because Common
   Controls 6 draws it in black on any background.
+- A change that keeps both the length and the last write time is not
+  seen: a writer that puts the old time back before the copy ends, or a
+  stream whose `Stat` reports no time. Explorer's own stream keeps
+  writers out, so this applies to other hosts.
+- A private copy that runs out of the preview's time shows "This archive
+  is too large to preview" with "It has more entries or data than a
+  preview reads", because the core reports the copy's time limit as a
+  source limit rather than a time limit.
 
 ## Verification
 
@@ -190,5 +224,7 @@ it registers the DLL, selects each fixture of
 [`generate_preview_handler_fixtures.py`](../../scripts/generate_preview_handler_fixtures.py)
 in the preview pane, checks that `prevhost.exe` loaded the DLL, drives the
 outline with the keyboard, toggles hidden items, resizes the pane, selects
-files in quick succession and unregisters. The captures are in
+files in quick succession and unregisters. It also overwrites a 120 MiB
+TAR while the preview copies it, both in Explorer and with the handler
+hosted in the check's own process on a stream that lets writers in. The captures are in
 [`screenshots/native-archive-preview/windows`](../../screenshots/native-archive-preview/windows/README.md).

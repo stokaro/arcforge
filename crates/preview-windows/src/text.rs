@@ -185,7 +185,7 @@ struct FailureText {
 
 /// The body under a failure's title. Only a failure the title does not
 /// explain shows the core's diagnostic: a damaged, unsupported or
-/// unreadable file, or one that changed. A password or a limit is
+/// unreadable file. A password, a limit or a file that changed is
 /// explained in plain words instead.
 enum Detail {
     /// Nothing.
@@ -194,8 +194,6 @@ enum Detail {
     Diagnostic,
     /// Fixed advice.
     Advice(&'static str),
-    /// The diagnostic, then the advice.
-    DiagnosticThen(&'static str),
     /// The archive's size against the copy limit when that limit is what
     /// stopped it, otherwise the advice.
     Size(&'static str),
@@ -251,7 +249,9 @@ fn failure_text(failure: PreviewFailure) -> FailureText {
         PreviewFailure::SourceChanged => text(
             "The file changed while it was being read",
             "the file changed while it was read",
-            Detail::DiagnosticThen("Select it again to see its current contents."),
+            // The core's words for it, "reopen it before continuing",
+            // would only repeat the title in a CLI's terms.
+            Detail::Advice("Select it again to see its current contents."),
         ),
         PreviewFailure::Limit(limit) => text(
             "This archive is too large to preview",
@@ -368,7 +368,6 @@ pub fn message(
         Detail::Nothing => None,
         Detail::Diagnostic => Some(join(diagnostic, "")),
         Detail::Advice(advice) => Some(advice.to_owned()),
-        Detail::DiagnosticThen(advice) => Some(join(diagnostic, advice)),
         Detail::Size(advice) => Some(match source.over_copy_limit() {
             Some(length) => format!(
                 "Explorer previews RAR, 7z and TAR archives up to {}. \
