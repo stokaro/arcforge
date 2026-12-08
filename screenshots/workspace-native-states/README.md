@@ -56,28 +56,28 @@ archive-wide count at two.
 [Light artifact](https://github.com/stokaro/arcforge/actions/runs/48087141409/artifacts/16178553948) ·
 [Dark artifact](https://github.com/stokaro/arcforge/actions/runs/48087141409/artifacts/16178667909)
 
-## GNOME Wayland startup and archive flow
+## GNOME and Plasma Wayland startup and archive flow
 
 The Linux x86_64 package at 42890c6e ran in GNOME Shell 46.0 on
-Ubuntu 24.04.5 LTS. The Light frames retain the native caption, the
-Wayland desktop, and the unused margin of the 1600 × 1000 outer display.
-ArcForge ran at 1× within the 1440 × 900 compositor output.
+Ubuntu 24.04.5 LTS and KDE Plasma 6.6.7 on Ubuntu 26.04.1 LTS. The Light
+frames retain native window chrome. ArcForge ran at 1× within the
+1440 × 900 compositor output and the original 1600 × 1000 outer frames.
 
-| State | Original frame | Verified interaction |
-| --- | --- | --- |
-| Fresh start | [Empty workspace](gnome-wayland/00-fresh-start.png) | A new portable profile starts with the archive actions and empty Inspector. |
-| Loaded | [Focus after Preview](gnome-wayland/04-workspace-focus.png) | The GTK Open portal loaded the fixture. The detached Preview copied all 36 bytes, and Escape returned focus and selection to Guide.txt. |
-| Filtered | [Notes only](gnome-wayland/08-filtered-outline.png) | Search focused and typing notes reduced Outline to Notes.txt. Archive Info retained the two-entry total. |
-| Filter cleared | [Both files](gnome-wayland/09-filter-cleared.png) | Ctrl+A and Backspace cleared the focused search and restored both rows. |
+| State | GNOME Wayland | Plasma Wayland | Verified interaction |
+| --- | --- | --- | --- |
+| Fresh start | [Empty workspace](gnome-wayland/00-fresh-start.png) | [Empty workspace](plasma-wayland/00-fresh-start.png) | A new portable profile starts with the archive actions and empty Inspector. |
+| Loaded | [Focus after Preview](gnome-wayland/04-workspace-focus.png) | [Focus after Preview](plasma-wayland/04-workspace-focus.png) | The desktop's Open portal loaded the fixture. The detached Preview copied all 36 bytes, and Escape returned focus and selection to Guide.txt. |
+| Filtered | [Notes only](gnome-wayland/08-filtered-outline.png) | [Notes only](plasma-wayland/08-filtered-outline.png) | Search focused and typing notes reduced Outline to Notes.txt. Archive Info retained the two-entry total. |
+| Filter cleared | [Both files](gnome-wayland/09-filter-cleared.png) | [Both files](plasma-wayland/09-filter-cleared.png) | Ctrl+A and Backspace cleared the focused search and restored both rows. |
 
-Canceling the GTK Save As portal preserved the staged deletion. Saving on
-retry opened a new archive whose sole entry passed independent content and
-CRC checks. The original ZIP stayed byte-identical throughout. At this
-width Ratio sits at the right edge. The frames retain the actual layout.
+Canceling the GTK and KDE Save As portals preserved the staged deletion.
+Saving on retry opened a new archive whose sole entry passed independent
+content and CRC checks. The original ZIP stayed byte-identical throughout.
+At this width Ratio sits at the right edge in both desktops.
 
-[Replay](gnome-wayland/replay.json) · [Capture provenance](gnome-wayland/capture.json) ·
-[Native driver and fixture](https://github.com/stokaro/arcforge/blob/91448310dcd57f58b8213e5fd19f677f84f61fac/scripts/check_wayland_open_preview_save.py) ·
-[Original GNOME artifact](https://github.com/stokaro/arcforge/actions/runs/48091066934/artifacts/16182880003)
+- [GNOME replay](gnome-wayland/replay.json) · [Capture provenance](gnome-wayland/capture.json) · [Original artifact](https://github.com/stokaro/arcforge/actions/runs/48091066934/artifacts/16182880003)
+- [Plasma replay](plasma-wayland/replay.json) · [Capture provenance](plasma-wayland/capture.json) · [Original artifact](https://github.com/stokaro/arcforge/actions/runs/48092127415/artifacts/16181359994)
+- [Native driver and fixture](https://github.com/stokaro/arcforge/blob/804a8e46bf4254a0e2ce405982fc24ba14b5093d/scripts/check_wayland_open_preview_save.py) · [Passing CI run on both desktops](https://github.com/stokaro/arcforge/actions/runs/48092127415)
 
 ## Remaining coverage
 
@@ -88,5 +88,5 @@ width Ratio sits at the right edge. The frames retain the actual layout.
   preservation on macOS, Windows, GNOME Wayland, and Plasma Wayland.
   Their provenance and viewport dimensions are in the individual reports.
 - The [filtered-listing replays](../scoped-listing/README.md) cover Windows,
-  GNOME, and Plasma. The matched current Wayland state set and the
-  remaining password and recovery variations are open for [#40](https://github.com/stokaro/arcforge/issues/40).
+  GNOME, and Plasma. The remaining matched Wayland read-only and error
+  states, password prompts, and recovery variations are open for [#40](https://github.com/stokaro/arcforge/issues/40).
