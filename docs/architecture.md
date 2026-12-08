@@ -366,6 +366,15 @@ The archive workspace exposes operation status in a stable AccessKit live region
 
 On Ubuntu 24.04 with Openbox/X11, ArcForge announced the missing file chooser after each of two Ctrl+O presses. Both assertive announcements reached Orca 46.1, and Speech Dispatcher acknowledged each with a separate message ID. The archive window kept focus throughout. Ctrl+W then cleared the previous error and delivered the polite `Archive closed.` announcement through the same speech path. The original ZIP stayed byte-identical. The runner used an isolated PulseAudio null sink. [Native replay and reports](https://github.com/stokaro/arcforge/actions/runs/48065990858/artifacts/16168904324)
 
+The same keyboard replay passed on Ubuntu 24.04 with nested GNOME Shell
+46.0 and Orca 46.1 as native Wayland clients. The Wayland trace recorded
+the same ArcForge surface holding keyboard focus before each command.
+Orca passed both assertive chooser failures and the polite close result
+to Speech Dispatcher, which returned three different message IDs.
+ArcForge ran without an X11 display. The outer Xvfb drove input to the
+nested compositor and supplied Orca's keyboard map. The original ZIP
+stayed byte-identical. [Wayland replay and reports](https://github.com/stokaro/arcforge/actions/runs/48070301974/artifacts/16171874389)
+
 OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
 
 The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.
