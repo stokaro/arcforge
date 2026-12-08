@@ -105,10 +105,13 @@ def run(application, output, source):
         capture(output, name)
         report["frames"].append(name)
 
-    def enter_path(path, label):
+    def enter_path(path, label, title):
         press("alt+n" if is_plasma else "ctrl+l")
         type_text(path, label)
-        press("Return")
+        if is_plasma:
+            press("Return")
+        else:
+            activate(lambda: chooser(title), {"open", "select"}, navigation="shift+Tab", confirmation="space")
 
     open_title = lambda title: title == "open archive"
     save_title = lambda title: title.startswith("save ") and title.endswith(" as")
@@ -123,7 +126,7 @@ def run(application, output, source):
             press("ctrl+o")
             wait("the native Open archive chooser", lambda: chooser(open_title))
             mark("01-system-open")
-            enter_path(fixture, "original ZIP path")
+            enter_path(fixture, "original ZIP path", open_title)
             opened = wait("both archive rows with keyboard focus", lambda: (
                 state(ARCHIVE) if row(GUIDE) and row(NOTES) else None
             ))
@@ -136,6 +139,7 @@ def run(application, output, source):
             mark("02-keyboard-browse")
 
             press("ctrl+f")
+            wait("archive search entry has focus", lambda: "" in tuple(editor_values(workspace(), focused_only=True)))
             type_text("notes", "archive search")
             wait("focused archive search and the filtered Notes.txt row", lambda: (
                 "notes" in tuple(editor_values(workspace(), focused_only=True))
@@ -145,11 +149,13 @@ def run(application, output, source):
             press("ctrl+a", "BackSpace")
             wait("both rows restored after clearing search", lambda: row(GUIDE) and row(NOTES))
             press("Escape")
-            for _ in range(3):
+            wait("search entry released keyboard focus", lambda: not list(editor_values(workspace(), focused_only=True)))
+            for _ in range(2):
                 if selected(NOTES):
                     break
+                previous = selected(GUIDE), selected(NOTES)
                 press("Down")
-                wait("a keyboard-selected archive row", lambda: selected(GUIDE) or selected(NOTES))
+                wait("a changed archive row selection", lambda: (selected(GUIDE), selected(NOTES)) != previous)
             assert selected(NOTES) and not selected(GUIDE), "Expected only Notes.txt before deleting"
             press("Delete")
             wait("deletion staged in the archive view", lambda: row(GUIDE) and not row(NOTES))
@@ -164,7 +170,7 @@ def run(application, output, source):
             press("ctrl+shift+s")
             wait("the native Save As chooser on retry", lambda: chooser(save_title))
             mark("05-system-save-as")
-            press("Return")
+            activate(lambda: chooser(save_title), {"save"}, confirmation="space")
             saved = wait("the saved copy open and focused", lambda: target.is_file() and state(target.name))
             assert saved["surface"] == opened["surface"]
             with zipfile.ZipFile(target) as copy:
@@ -180,7 +186,7 @@ def run(application, output, source):
             activate(workspace, {"extract all"}, navigation="Down")
             wait("the native extraction folder chooser", lambda: chooser(folder_title))
             mark("07-extraction-chooser")
-            enter_path(destination, "extraction destination path")
+            enter_path(destination, "extraction destination path", folder_title)
             screen.wait("Extraction options", ("all entries", "continue"))
             mark("08-extraction-options")
             activate(workspace, {"continue"})
@@ -190,7 +196,7 @@ def run(application, output, source):
             press("Return")
             written = destination / GUIDE
             wait("selected folder contains the exact extracted file", lambda: (
-                written.is_file() and written.read_bytes() == CONTENTS[GUIDE]
+                written.is_file() and not written.is_symlink() and written.read_bytes() == CONTENTS[GUIDE]
             ))
             screen.wait("Extraction report", ("extraction complete", "done"))
             mark("10-extraction-complete")
@@ -202,6 +208,7 @@ def run(application, output, source):
             ))
             assert closed["surface"] == opened["surface"]
             assert list(destination.iterdir()) == [written]
+            assert written.is_file() and not written.is_symlink() and written.read_bytes() == CONTENTS[GUIDE]
             assert fixture.read_bytes() == original and target.read_bytes() == saved_bytes
             mark("11-closed")
             report.update(status="passed", source_unchanged=True, saved_copy_verified=True,
