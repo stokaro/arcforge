@@ -171,6 +171,10 @@ uses its bundled backend.
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 
+The [ZIP performance procedure](verification/zip-open-performance.md) records
+indexing, cancellation, and packaged payload checks separately from the release
+conformance gate.
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization

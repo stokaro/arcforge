@@ -1,0 +1,162 @@
+[
+  {
+    "archive": "stored.zip",
+    "sha256": "e37104fe9237b976155fd639ef42fc781eb272340e708f0f1d441f76a83934d8",
+    "file_size": 83894422,
+    "verified_entries": 1,
+    "samples": [
+      {
+        "elapsed_ms": 27.739,
+        "peak_rss_bytes": 9043968,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065348
+      },
+      {
+        "elapsed_ms": 30.141,
+        "peak_rss_bytes": 9109504,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065348
+      },
+      {
+        "elapsed_ms": 25.344,
+        "peak_rss_bytes": 8978432,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065348
+      },
+      {
+        "elapsed_ms": 34.155,
+        "peak_rss_bytes": 8962048,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065348
+      },
+      {
+        "elapsed_ms": 29.925,
+        "peak_rss_bytes": 9125888,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065348
+      }
+    ],
+    "median_ms": 29.925,
+    "median_mib_per_second": 33.42
+  },
+  {
+    "archive": "stored.zip",
+    "sha256": "e37104fe9237b976155fd639ef42fc781eb272340e708f0f1d441f76a83934d8",
+    "file_size": 83894422,
+    "verified_entries": 80,
+    "samples": [
+      {
+        "elapsed_ms": 54.818,
+        "peak_rss_bytes": 9207808,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83909804
+      },
+      {
+        "elapsed_ms": 63.615,
+        "peak_rss_bytes": 9322496,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83909804
+      },
+      {
+        "elapsed_ms": 52.346,
+        "peak_rss_bytes": 9306112,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83909804
+      },
+      {
+        "elapsed_ms": 39.161,
+        "peak_rss_bytes": 9207808,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83909804
+      },
+      {
+        "elapsed_ms": 56.228,
+        "peak_rss_bytes": 9256960,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83909804
+      }
+    ],
+    "median_ms": 54.818,
+    "median_mib_per_second": 1459.37
+  },
+  {
+    "archive": "deflate.zip",
+    "sha256": "c9f4a2e1211ce49b2f23d9d0f077d0cdde2e31df60b4ecd52487decfb32c4ee1",
+    "file_size": 83920022,
+    "verified_entries": 1,
+    "samples": [
+      {
+        "elapsed_ms": 31.919,
+        "peak_rss_bytes": 9011200,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065668
+      },
+      {
+        "elapsed_ms": 37.005,
+        "peak_rss_bytes": 9093120,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065668
+      },
+      {
+        "elapsed_ms": 40.024,
+        "peak_rss_bytes": 9158656,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065668
+      },
+      {
+        "elapsed_ms": 30.647,
+        "peak_rss_bytes": 9158656,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065668
+      },
+      {
+        "elapsed_ms": 34.586,
+        "peak_rss_bytes": 9076736,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 1065668
+      }
+    ],
+    "median_ms": 34.586,
+    "median_mib_per_second": 28.91
+  },
+  {
+    "archive": "deflate.zip",
+    "sha256": "c9f4a2e1211ce49b2f23d9d0f077d0cdde2e31df60b4ecd52487decfb32c4ee1",
+    "file_size": 83920022,
+    "verified_entries": 80,
+    "samples": [
+      {
+        "elapsed_ms": 51.898,
+        "peak_rss_bytes": 9306112,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83935404
+      },
+      {
+        "elapsed_ms": 48.742,
+        "peak_rss_bytes": 9371648,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83935404
+      },
+      {
+        "elapsed_ms": 59.33,
+        "peak_rss_bytes": 9338880,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83935404
+      },
+      {
+        "elapsed_ms": 89.498,
+        "peak_rss_bytes": 9404416,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83935404
+      },
+      {
+        "elapsed_ms": 53.17,
+        "peak_rss_bytes": 9322496,
+        "observed_scratch_bytes": 0,
+        "bytes_read": 83935404
+      }
+    ],
+    "median_ms": 53.17,
+    "median_mib_per_second": 1504.61
+  }
+]
