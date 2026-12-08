@@ -25,22 +25,61 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 public static class ArcForgeImeInput
 {
+    delegate bool WindowVisitor(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr state);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder value, int capacity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder value, int capacity);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 
-    public static uint ForegroundProcess()
+    public static uint WindowProcess(IntPtr window)
     {
-        uint owner;
-        GetWindowThreadProcessId(GetForegroundWindow(), out owner);
+        GetWindowThreadProcessId(window, out uint owner);
         return owner;
+    }
+
+    public static string Title(IntPtr window)
+    {
+        var title = new StringBuilder(240);
+        GetWindowText(window, title, title.Capacity);
+        return title.ToString();
+    }
+
+    public static IntPtr FindWorkspace(uint process, string title)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, state) => {
+            if (WindowProcess(window) != process || !IsWindowVisible(window) || Title(window) != title)
+                return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static string[] VisibleWindows(uint process)
+    {
+        var windows = new List<string>();
+        EnumWindows((window, state) => {
+            if (WindowProcess(window) == process && IsWindowVisible(window)) {
+                var name = new StringBuilder(128);
+                GetClassName(window, name, name.Capacity);
+                windows.Add(name + ": " + Title(window));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return windows.ToArray();
     }
 
     public static bool OwnsForeground(IntPtr window, uint process)
@@ -98,6 +137,8 @@ $record = [ordered]@{
     driver_commit = $env:GITHUB_SHA
 }
 $app = $null
+$window = [IntPtr]::Zero
+$workspaceTitle = "IME Search.zip - ArcForge"
 function Wait-For([string]$Description, [scriptblock]$Ready) {
     $end = [DateTime]::UtcNow.AddSeconds(12)
     do {
@@ -125,7 +166,7 @@ function Get-EditValue([System.Windows.Automation.AutomationElement]$Element = (
 function Capture-Workspace([string]$Name) {
     $outputPath = Join-Path $Output "$Name.png"
     & (Get-Command pwsh).Source -NoProfile -File "$PSScriptRoot/capture_windows_workspace.ps1" `
-        -AppProcessId $app.Id -Title $app.MainWindowTitle -Output $outputPath -IntegratedTitleBar -Passive *> (Join-Path $Output "$Name.log")
+        -AppProcessId $app.Id -Title $workspaceTitle -Output $outputPath -IntegratedTitleBar -Passive *> (Join-Path $Output "$Name.log")
     if ($LASTEXITCODE -ne 0) { throw "The workspace capture failed for $Name." }
 }
 
@@ -137,21 +178,19 @@ function Get-FixtureRows([System.Windows.Automation.AutomationElement]$Root) {
 }
 
 try {
-    $app = Start-Process -FilePath $Application -ArgumentList ('"' + $fixture + '"') -PassThru
+    $app = Start-Process -FilePath $Application -ArgumentList ('-- "' + $fixture + '"') -PassThru `
+        -RedirectStandardError (Join-Path $Output 'application-stderr.log')
     $window = Wait-For 'the exact archive workspace' {
-        $app.Refresh()
         if ($app.HasExited) { throw "ArcForge exited with code $($app.ExitCode) before opening the fixture." }
-        $record.observed_window_title = $app.MainWindowTitle
-        $record.foreground_owned_by_app = [ArcForgeImeInput]::OwnsForeground($app.MainWindowHandle, $app.Id)
-        $foregroundPid = [ArcForgeImeInput]::ForegroundProcess()
-        $record.observed_foreground_process = @(
-            Get-Process -Id $foregroundPid -ErrorAction SilentlyContinue | ForEach-Object ProcessName
-        )
-        if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle.Contains('IME Search.zip')) {
-            if (-not [ArcForgeImeInput]::OwnsForeground($app.MainWindowHandle, $app.Id)) {
-                [void][ArcForgeImeInput]::SetForegroundWindow($app.MainWindowHandle)
+        $candidate = [ArcForgeImeInput]::FindWorkspace($app.Id, $workspaceTitle)
+        $foreground = [ArcForgeImeInput]::GetForegroundWindow()
+        $record.observed_foreground_title = [ArcForgeImeInput]::Title($foreground)
+        $record.foreground_owned_by_app = [ArcForgeImeInput]::WindowProcess($foreground) -eq $app.Id
+        if ($candidate -ne [IntPtr]::Zero) {
+            if (-not [ArcForgeImeInput]::OwnsForeground($candidate, $app.Id)) {
+                [void][ArcForgeImeInput]::SetForegroundWindow($candidate)
             }
-            if ([ArcForgeImeInput]::OwnsForeground($app.MainWindowHandle, $app.Id)) { $app.MainWindowHandle }
+            if ([ArcForgeImeInput]::OwnsForeground($candidate, $app.Id)) { $candidate }
         }
     }
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
@@ -208,8 +247,11 @@ try {
     $record.status = 'passed'
 } catch {
     $record.error = $_.Exception.GetBaseException().Message
-    if ($app -and -not $app.HasExited -and $app.MainWindowTitle -and
-        [ArcForgeImeInput]::OwnsForeground($app.MainWindowHandle, $app.Id)) {
+    if ($app -and -not $app.HasExited) {
+        $record.visible_app_windows = @([ArcForgeImeInput]::VisibleWindows($app.Id))
+    }
+    if ($window -and $window -ne [IntPtr]::Zero -and
+        [ArcForgeImeInput]::OwnsForeground($window, $app.Id)) {
         try { Capture-Workspace 'failed-state' } catch { $record.failure_capture_error = $_.Exception.Message }
     }
     throw
