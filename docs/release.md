@@ -117,6 +117,17 @@ The ZIP64 input uses the committed [small ZIP64 fixture](../tests/fixtures/pytho
 
 The [reference ZIP manifest](../release/zip-fixtures.json) identifies the independent producer, classic ZIP and ZIP64 inputs, expected member names, compression and checksums, and which commands exercise each fixture. A listing verifies structure. Extraction verifies the file bytes and their registered SHA-256 digests. Native evidence embeds this manifest and labels each command that uses one of its original inputs. Release verification rejects evidence with a missing or different manifest or a mismatched fixture label.
 
+For the bounded corruption corpus, run CI with the `zip_fixture_corpus`
+input or pass an unpacked CLI to `scripts/verify_zip_corpus.py`. The job
+checks the registered classic ZIP and ZIP64 inputs, cut-short end
+records and comments, including a complete embedded end record in a
+cut-short comment, trailing data, and eight reproducible payload
+mutations per fixture entry. Python zipfile independently rejects the
+selected payload mutations. Each CLI command has five seconds and must
+preserve the input bytes. The entire replay has four minutes on CI and
+records the fixture and executable digests, source, Python version, seed,
+and results. The native package verification remains a separate gate.
+
 The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
 
 The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-seven successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.

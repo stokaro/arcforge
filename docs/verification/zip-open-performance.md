@@ -1,4 +1,4 @@
-# ZIP indexing and payload measurements on macOS ARM64
+# ZIP indexing and payload measurements
 
 The measurements use clean source
 [`add829cd`](https://github.com/stokaro/arcforge/commit/add829cd0adaebf81b4c2ce42d963e7626836971)
@@ -49,6 +49,23 @@ Fixture generation and cancellation attempts are included in those
 resource figures. Scratch samples are taken about every 250 ms and can
 miss shorter-lived files. This dispatch measures core indexing and
 cancellation. Packaged payload rates are measured separately below.
+
+The first hosted run built clean source
+`77644a3960269f5e21c003d0ef7c5a242152367b` with Rust 1.100.1.
+It used Ubuntu runner image `ubuntu24 20261129.29.1`, four logical CPUs
+on an Intel Xeon Platinum 8573C, and 16,366,484 KiB reported memory.
+[Run and raw measurements](https://github.com/stokaro/arcforge/actions/runs/48119799429/artifacts/16195750905)
+
+| Generated archive | Open | First progress | Longest progress gap | Cancel at 50% | Cancel at 95% |
+| --- | ---: | ---: | ---: | ---: | --- |
+| ZIP64, 200,000 entries with 300-byte comments | 2,427 ms | 4.2 ms | 181 ms | 64 ms | Finished before cancel |
+| Classic split ZIP, 65,000 entries across 8 parts | 453 ms | 2.2 ms | 100 ms | 8.3 ms | Finished before cancel |
+| ZIP64, 200,000 entries across 4 numbered chunks, 78 MiB | 2,495 ms | 1.8 ms | 180 ms | 83 ms | Finished before cancel |
+
+The standalone ZIP64 invocation reported a maximum RSS of 523,916 KiB and
+a largest sampled scratch allocation of 82,632,704 bytes. The two split
+cases share one invocation, which reported 606,332 KiB maximum RSS and
+255,201,280 bytes of sampled scratch allocation.
 
 ## Selective and full payload checks
 
