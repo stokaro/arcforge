@@ -63,20 +63,48 @@ def run(application, output, source):
         entry = row(name)
         return bool(entry and entry.getState().contains(pyatspi.STATE_SELECTED))
 
-    def chooser(title):
+    def chooser_node(title):
         for app in desktop:
             if app.name == "arcforge":
                 continue
             for node in walk(app):
                 if node.getRoleName() in ("file chooser", "dialog", "frame") and title(node.name.casefold()):
                     if node.getState().contains(pyatspi.STATE_SHOWING):
-                        return {"provider": app.name, "caption": node.name, "role": node.getRoleName()}
+                        return app, node
         return None
+
+    def chooser(title):
+        result = chooser_node(title)
+        if result is None:
+            return None
+        app, node = result
+        return {"provider": app.name, "caption": node.name, "role": node.getRoleName()}
+
+    def accept_chooser(title, labels):
+        def available_button():
+            result = chooser_node(title)
+            if result is None:
+                return None
+            _, dialog = result
+            return next((node for node in walk(dialog)
+                         if node.name in labels and node.getRoleName() in ("push button", "button")
+                         and node.getState().contains(pyatspi.STATE_SHOWING)
+                         and node.getState().contains(pyatspi.STATE_SENSITIVE)), None)
+
+        button = wait(f"the existing native dialog button {labels}", available_button)
+        actions = button.queryAction()
+        for index in range(actions.nActions):
+            if actions.getName(index) in ("click", "press"):
+                assert actions.doAction(index), button.name
+                return button.name
+        raise AssertionError(f"Native {button.name} button did not expose a click or press action")
+
+    open_title = lambda title: title == "open archive"
 
     def open_path():
         keys("alt+n" if is_plasma else "ctrl+l")
         xdotool("type", "--clearmodifiers", "--delay", "12", str(fixture))
-        keys("Return")
+        return accept_chooser(open_title, ("Open", "Select"))
 
     with trace.open("wb") as log:
         process = subprocess.Popen([application], env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -95,11 +123,10 @@ def run(application, output, source):
                 "input": "Alt+F and Escape to inspect the menu, Ctrl+O to open",
             }
 
-            open_title = lambda title: title == "open archive"
             steps["open_picker"] = wait("the visible OS Open archive chooser", lambda: chooser(open_title))
             assert ("kde" if is_plasma else "gtk") in steps["open_picker"]["provider"].casefold(), steps["open_picker"]
             capture(output, "02-system-open")
-            open_path()
+            steps["open_picker_button"] = open_path()
             loaded = wait("focus in the opened archive", lambda: state(ARCHIVE))
             assert loaded["surface"] == initial["surface"], (initial, loaded)
             wait("both archived files", lambda: row(GUIDE) and row(NOTES))
@@ -143,7 +170,7 @@ def run(application, output, source):
 
             keys("ctrl+shift+s")
             wait("the OS Save As chooser on retry", lambda: chooser(save_title))
-            keys("Return")
+            steps["save_picker_button"] = accept_chooser(save_title, ("Save",))
             saved = wait("the saved copy open and focused", lambda: target.is_file() and state(target.name))
             assert saved["surface"] == loaded["surface"]
             with zipfile.ZipFile(target) as copy:
