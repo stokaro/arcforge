@@ -126,6 +126,15 @@ with the independent ZIP reader. The resulting `bundle-evidence.json` is a
 workflow artifact with its own package provenance. Add `--large-zip64` to
 exercise the materialized offsets and exact entry counts. See the [ZIP64 verification procedure](zip64-verification.md#packaged-conformance).
 
+CI passes `--tar-write-evidence NEW_DIR` to check TAR, gzip, bzip2, and xz
+operations from the unpacked CLI. CPython's `tarfile` creates the ustar
+inputs and reads back the archives that ArcForge creates and renames.
+The verifier compares exact member bytes, directory inventories, and
+source hashes. It expects plain TAR to report unverified payloads and
+the compressed inputs to report verified payloads. The CLI runs with an
+empty PATH. The `native-tar-conformance` report binds these checks to the
+package digest, source, and native target.
+
 CI passes `--sevenz-write-evidence NEW_DIR` to validate the 7z that the
 unpacked CLI creates with an empty `PATH`. The independent 7-Zip reader
 extracts the named Unicode member to standard output. Verification checks its

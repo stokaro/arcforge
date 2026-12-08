@@ -166,17 +166,36 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         "build": expected_build,
         "host_target": host,
     });
+    let cli = directory.0.join(&target.cli);
     if let Some(output) = &options.zip_write_evidence {
-        verify_zip_writes(
+        let zip64_checks: &[&str] = if options.large_zip64 {
+            &["--large-offset", "--entry-count"]
+        } else {
+            &[]
+        };
+        verify_python_archive_evidence(
             root,
-            &directory.0.join(&target.cli),
+            &cli,
             &std::path::absolute(output)?,
-            options.large_zip64,
+            "scripts/verify_zip_creation.py",
+            "native-zip-write-conformance",
+            zip64_checks,
             &package,
         )?;
     }
     if let Some(output) = &options.sevenz_write_evidence {
         verify_sevenz_write(&directory.0, &std::path::absolute(output)?, &package)?;
+    }
+    if let Some(output) = &options.tar_write_evidence {
+        verify_python_archive_evidence(
+            root,
+            &cli,
+            &std::path::absolute(output)?,
+            "scripts/verify_tar_bundle.py",
+            "native-tar-conformance",
+            &[],
+            &package,
+        )?;
     }
     let evidence = json!({
         "schema_version": 1,
@@ -200,11 +219,13 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     Ok(())
 }
 
-fn verify_zip_writes(
+fn verify_python_archive_evidence(
     root: &Path,
     cli: &Path,
     output: &Path,
-    large_zip64: bool,
+    script: &str,
+    evidence_class: &str,
+    arguments: &[&str],
     package: &Value,
 ) -> Result<()> {
     let python = if cfg!(windows) { "python" } else { "python3" };
@@ -212,20 +233,18 @@ fn verify_zip_writes(
     command
         .current_dir(root)
         .args(["-E", "-B"])
-        .arg(root.join("scripts/verify_zip_creation.py"))
+        .arg(root.join(script))
         .arg("--cli")
         .arg(cli)
         .arg("--directory")
-        .arg(output);
-    if large_zip64 {
-        command.args(["--large-offset", "--entry-count"]);
-    }
+        .arg(output)
+        .args(arguments);
     crate::run(&mut command)?;
     let report_path = output.join("evidence.json");
     let report: Value = serde_json::from_slice(&read_small(&report_path, 64 * 1024)?)?;
     let evidence = json!({
         "schema_version": 1,
-        "evidence_class": "native-zip-write-conformance",
+        "evidence_class": evidence_class,
         "package": package,
         "checks": report,
     });

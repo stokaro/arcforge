@@ -280,7 +280,7 @@ jobs:
           path: ${{ runner.temp }}/arcforge-notarization/
           if-no-files-found: warn
           retention-days: 30
-      - name: Verify the unpacked development bundle and ZIP and 7z writes
+      - name: Verify the unpacked development bundle and archive conformance
         env:
           ARCFORGE_LARGE_ZIP64: ${{ inputs.large_zip64 || false }}
           ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
@@ -289,6 +289,7 @@ jobs:
             --target "$TARGET"
             --zip-write-evidence "$RUNNER_TEMP/arcforge-zip-creation"
             --sevenz-write-evidence "$RUNNER_TEMP/arcforge-sevenz-creation"
+            --tar-write-evidence "$RUNNER_TEMP/arcforge-tar-conformance"
           )
           if [[ "$ARCFORGE_LARGE_ZIP64" == "true" ]]; then
             options+=(--large-zip64)
@@ -302,6 +303,13 @@ jobs:
         with:
           name: zip-write-evidence-${{ matrix.target }}
           path: ${{ runner.temp }}/arcforge-zip-creation/bundle-evidence.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload independent TAR conformance evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tar-conformance-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-tar-conformance/bundle-evidence.json
           if-no-files-found: error
           retention-days: 14
       - name: Upload independent 7z write evidence
