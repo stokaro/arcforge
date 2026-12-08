@@ -14,6 +14,7 @@
 
 pub mod columns;
 pub mod outline;
+pub mod read_ahead;
 pub mod registration;
 pub mod text;
 

@@ -25,6 +25,7 @@ use windows_api::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows_core::AgileReference;
 
 use super::view::WM_PREVIEW_LOADED;
+use crate::read_ahead::ReadAhead;
 
 /// The latest accepted outcome, waiting for the view's thread.
 pub(super) type Mailbox = Arc<Mutex<Option<PreviewOutcome>>>;
@@ -129,7 +130,11 @@ fn read(stream: AgileReference<IStream>, ticket: &PreviewTicket) -> PreviewOutco
         }
     };
     let name = stream_name(&stream);
-    let source = match HostStream::new(Box::new(StreamReader { stream }), &name) {
+    let reader = ReadAhead::new(StreamReader {
+        stream,
+        position: None,
+    });
+    let source = match HostStream::new(Box::new(reader), &name) {
         Ok(source) => source,
         Err(error) => {
             return PreviewOutcome {
@@ -168,9 +173,13 @@ fn stream_name(stream: &IStream) -> String {
         .to_owned()
 }
 
-/// The host's stream as the core reads it: seek, then read.
+/// The host's stream as the core reads it: seek, then read. The seek is
+/// left out when the stream is already there, which saves a call into
+/// Explorer for each sequential read.
 struct StreamReader {
     stream: IStream,
+    /// Where the stream stands after the last read, when known.
+    position: Option<u64>,
 }
 
 // SAFETY: The stream is the proxy the worker resolved in the
@@ -189,10 +198,15 @@ fn filetime(time: FILETIME) -> u64 {
 
 impl HostReader for StreamReader {
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-        let offset = i64::try_from(offset)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset beyond the stream"))?;
-        // SAFETY: Seek takes a plain offset and no out pointer here.
-        unsafe { self.stream.Seek(offset, STREAM_SEEK_SET, None) }.map_err(io_error)?;
+        if self.position != Some(offset) {
+            self.position = None;
+            let target = i64::try_from(offset).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidInput, "offset beyond the stream")
+            })?;
+            // SAFETY: Seek takes a plain offset and no out pointer here.
+            unsafe { self.stream.Seek(target, STREAM_SEEK_SET, None) }.map_err(io_error)?;
+        }
+        self.position = None;
         let wanted = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
         let mut read = 0_u32;
         // SAFETY: The buffer is writable for `wanted` bytes and `read` is a
@@ -202,7 +216,9 @@ impl HostReader for StreamReader {
                 .Read(buffer.as_mut_ptr().cast(), wanted, Some(&mut read))
         };
         result.ok().map_err(io_error)?;
-        Ok((read as usize).min(buffer.len()))
+        let read = (read as usize).min(buffer.len());
+        self.position = offset.checked_add(read as u64);
+        Ok(read)
     }
 
     fn stamp(&mut self) -> io::Result<HostStamp> {
