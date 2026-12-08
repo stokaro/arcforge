@@ -403,6 +403,14 @@ The automatic result was absent from the fields read in that attempt.
 [Calibrated Narrator report](https://github.com/stokaro/arcforge/actions/runs/48083010506/artifacts/16177323559) ·
 [First attempt](https://github.com/stokaro/arcforge/actions/runs/48077421862/artifacts/16176066560)
 
+On Windows Server 2025 x64 build 26100, the same replay ran the unpacked
+application from clean source `1daac7f2`. Narrator's Speech recap recorded
+the control reading and the automatic archive close announcement. The
+window kept focus after Ctrl+W, exactly one polite live-region event
+arrived, and the archive was byte-identical.
+[Capture provenance](verification/windows-x64-narrator-close.json) ·
+[Original report](https://github.com/stokaro/arcforge/actions/runs/48144279748/artifacts/16206158062)
+
 The same ARM64 package built with the macOS 26 SDK passed on macOS
 15.8.2 (24H232) and 26.7.2 (25G332). On each desktop, an independent
 Accessibility client first found the synthetic ZIP's `notes.txt` entry.
