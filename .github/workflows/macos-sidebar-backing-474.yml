@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 env:
-  REPLAY_SOURCE: 7c0beade2165f6e060bbab6b42fd01c419e0b7fc
-  PACKAGE_RUN: 47885774809
+  REPLAY_SOURCE: 67cb3452b1c3d403114e1237bd6083eb9934a45a
+  PACKAGE_RUN: 48032399631
   TARGET: aarch64-apple-darwin
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n sidebar-material-package -D "$RUNNER_TEMP/package"
+          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n macos-appearance-candidate -D "$RUNNER_TEMP/package"
       - name: Observe AppKit materials against each native background
         run: |
           out="$RUNNER_TEMP/sidebar-material"
