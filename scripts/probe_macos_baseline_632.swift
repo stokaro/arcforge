@@ -263,6 +263,26 @@ func readProfile() -> [String: Any]? {
     return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
 }
 
+func surfaceLuma(_ name: String, x: Double, y: Double) throws -> Double {
+    let url = output.appendingPathComponent(name + ".png")
+    let data = try Data(contentsOf: url)
+    guard let bitmap = NSBitmapImageRep(data: data) else {
+        throw ReplayFailure(description: "Could not read the composed image \(name)")
+    }
+    let centerX = Int(Double(bitmap.pixelsWide) * x)
+    let centerY = Int(Double(bitmap.pixelsHigh) * y)
+    var values: [Double] = []
+    for dx in -3...3 {
+        for dy in -3...3 {
+            if let color = bitmap.colorAt(x: centerX + dx, y: centerY + dy)?.usingColorSpace(.sRGB) {
+                values.append(0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent)
+            }
+        }
+    }
+    try require(values.count == 49, "Could not read all sample pixels from \(name)")
+    return values.sorted()[24]
+}
+
 func verifyFoldersFirst(_ expected: Bool, app: AXUIElement) throws {
     let item = try viewItem(app, "Folders First")
     let marked = (string(item, "AXMenuItemMarkChar") ?? "").isEmpty == false
@@ -436,8 +456,15 @@ func run() throws {
     try quit(final)
     let archiveUnchanged = try Data(contentsOf: fixture) == originalArchive
     try require(archiveUnchanged, "The archive changed during toolbar customization")
+    let workspaceLuma = try surfaceLuma("07-reset-relaunched", x: 0.90, y: 0.42)
+    let panelLuma = try surfaceLuma("08-native-settings", x: 0.90, y: 0.42)
+    let sheetLuma = try surfaceLuma("09-reset-sheet", x: 0.71, y: 0.50)
+    let dark = appearance == "dark"
+    let aligned = (workspaceLuma < 0.5) == dark && (panelLuma < 0.5) == dark && (sheetLuma < 0.5) == dark
     let report: [String: Any] = [
-        "status": "passed", "source_commit": environment["PRODUCT_SOURCE"] ?? "unknown",
+        "status": aligned ? "passed" : "appearance mismatch",
+        "workspace_luma": workspaceLuma, "settings_luma": panelLuma, "reset_sheet_luma": sheetLuma,
+        "source_commit": environment["PRODUCT_SOURCE"] ?? "unknown",
         "appearance": appearance, "backing_scale": backingScale,
         "toolbar_layout_and_mode_persisted": true, "toolbar_defaults_persisted": true,
         "workspace_preference_persisted": true, "cancel_preserved_workspace_preference": true,
@@ -445,6 +472,7 @@ func run() throws {
     ]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         .write(to: output.appendingPathComponent("replay.json"))
+    try require(aligned, "The native Settings panel or its Reset sheet did not follow \(appearance) appearance")
 }
 
 do {
