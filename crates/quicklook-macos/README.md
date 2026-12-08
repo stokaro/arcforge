@@ -114,6 +114,8 @@ The view is native AppKit:
   The style is chosen again whenever a column resizes, which a panel resize
   causes too. The column starts wide enough for the medium style in US
   English;
+- Size and Packed Size in `NSByteCountFormatter`'s file style, with an
+  empty file's size written "Zero bytes", as Finder's list view writes it;
 - Kind as Finder writes it: LaunchServices' kind string for the extension
   ("Plain Text Document", "ZIP archive"), "Folder" and "Alias" for folders
   and links, then the content type's description, then "Document";
@@ -122,7 +124,8 @@ The view is native AppKit:
   collapse recursively, arrow keys, type-to-select on names, and multiple
   selection;
 - a status line with the visible items and their original size from the
-  shared model (`NSByteCountFormatter`, "Zero bytes" as Finder writes it),
+  shared model, in the same file style but always as a number, since the
+  size sits inside a sentence ("110,000 items, 0 bytes. Incomplete: …"),
   "at least" when some sizes are unknown and "size unknown" when none is
   known (a gzip or Brotli stream records none), hidden and encrypted counts,
   and "Incomplete" with the reason for a partial model; a truncated line

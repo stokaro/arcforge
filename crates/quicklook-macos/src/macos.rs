@@ -1432,9 +1432,11 @@ fn save_columns(settings: &Settings) {
 /// Foundation's locale-aware formatters for counts, sizes, times and kinds.
 struct NativeFormats {
     numbers: Retained<NSNumberFormatter>,
+    /// The File style with numbers only: an empty size reads "0 bytes",
+    /// as a size inside a sentence must.
     bytes: Retained<NSByteCountFormatter>,
-    /// "Zero bytes", as Finder writes an empty file's size, where the File
-    /// style alone writes "Zero KB".
+    /// "Zero bytes", as Finder's list view writes an empty file's size,
+    /// where the File style alone writes "Zero KB".
     zero_bytes: String,
     /// One formatter per [`DateStyle`], in [`DateStyle::ALL`] order.
     dates: [Retained<NSDateFormatter>; 3],
@@ -1448,6 +1450,7 @@ impl NativeFormats {
         numbers.setNumberStyle(NSNumberFormatterStyle::DecimalStyle);
         let bytes = NSByteCountFormatter::new();
         bytes.setCountStyle(NSByteCountFormatterCountStyle::File);
+        bytes.setAllowsNonnumericFormatting(false);
         let zero = NSByteCountFormatter::new();
         zero.setCountStyle(NSByteCountFormatterCountStyle::File);
         zero.setAllowedUnits(NSByteCountFormatterUnits::UseBytes);
@@ -1524,6 +1527,10 @@ impl Formats for NativeFormats {
         if value == 0 {
             return self.zero_bytes.clone();
         }
+        self.bytes_in_sentence(value)
+    }
+
+    fn bytes_in_sentence(&self, value: u64) -> String {
         self.bytes
             .stringFromByteCount(i64::try_from(value).unwrap_or(i64::MAX))
             .to_string()
@@ -1546,6 +1553,21 @@ impl Formats for NativeFormats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_in_a_sentence_is_always_a_number() {
+        // The words follow the user's language; check their shape. Only
+        // an empty size differs between a column and a sentence.
+        let formats = NativeFormats::new();
+        let empty = formats.bytes_in_sentence(0);
+        assert!(
+            empty.chars().next().is_some_and(char::is_numeric),
+            "{empty}"
+        );
+        for value in [1, 26, 6_000, 300_000, 5_000_000_000] {
+            assert_eq!(formats.bytes(value), formats.bytes_in_sentence(value));
+        }
+    }
 
     #[test]
     fn kinds_come_from_launch_services_with_a_document_fallback() {

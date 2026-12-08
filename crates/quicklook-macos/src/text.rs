@@ -17,8 +17,13 @@ pub const NO_VALUE: &str = "--";
 pub trait Formats {
     /// A count of items, with grouping separators.
     fn count(&self, value: u64) -> String;
-    /// A file size, in the platform's file-size style.
+    /// A file size standing alone, as in Finder's Size column, in the
+    /// platform's file-size style. Finder writes an empty file's size as
+    /// "Zero bytes".
     fn bytes(&self, value: u64) -> String;
+    /// A file size inside a sentence, such as the summary line: always a
+    /// number, so an empty size reads "0 bytes" in every language.
+    fn bytes_in_sentence(&self, value: u64) -> String;
     /// A modification time as recorded, without a time zone conversion.
     fn date(&self, time: &CivilTime) -> String;
     /// The platform's description of an item kind, such as Finder's Kind.
@@ -155,9 +160,11 @@ pub fn summary(
     if visible.items > 0 {
         // A gzip, Brotli or similar stream records no trustworthy size.
         match (visible.unknown_original_sizes > 0, visible.original_bytes) {
-            (false, bytes) => text.push_str(&format!(", {}", formats.bytes(bytes))),
+            (false, bytes) => text.push_str(&format!(", {}", formats.bytes_in_sentence(bytes))),
             (true, 0) => text.push_str(", size unknown"),
-            (true, bytes) => text.push_str(&format!(", at least {}", formats.bytes(bytes))),
+            (true, bytes) => {
+                text.push_str(&format!(", at least {}", formats.bytes_in_sentence(bytes)))
+            }
         }
     }
     let hidden = summary.loaded.items.saturating_sub(visible.items);
@@ -347,6 +354,13 @@ mod tests {
             value.to_string()
         }
         fn bytes(&self, value: u64) -> String {
+            if value == 0 {
+                "Zero B".to_owned()
+            } else {
+                format!("{value} B")
+            }
+        }
+        fn bytes_in_sentence(&self, value: u64) -> String {
             format!("{value} B")
         }
         fn date(&self, time: &CivilTime) -> String {
@@ -572,6 +586,27 @@ mod tests {
         );
         let tree = VisibleTree::new(&outcome.model, false);
         assert_eq!(summary(&outcome.model, &tree, false, &Plain), "1 item, 5 B");
+        Ok(())
+    }
+
+    #[test]
+    fn an_empty_size_is_a_number_in_the_summary_and_a_word_in_its_column() -> std::io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("empty.tar");
+        std::fs::write(&path, tar_with("empty.txt", b""))?;
+        let outcome = crate::load::load(
+            path,
+            &arcforge_core::archive::PreviewRequests::new().begin(),
+        );
+        assert_eq!(
+            outcome.model.state,
+            PreviewState::Complete,
+            "{:?}",
+            outcome.diagnostic
+        );
+        let tree = VisibleTree::new(&outcome.model, false);
+        assert_eq!(summary(&outcome.model, &tree, false, &Plain), "1 item, 0 B");
+        assert_eq!(size(&node(&outcome.model, "empty.txt"), &Plain), "Zero B");
         Ok(())
     }
 

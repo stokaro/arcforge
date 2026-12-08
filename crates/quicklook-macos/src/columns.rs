@@ -233,6 +233,9 @@ mod tests {
         fn bytes(&self, value: u64) -> String {
             format!("{value} B")
         }
+        fn bytes_in_sentence(&self, value: u64) -> String {
+            format!("{value} B")
+        }
         fn date(&self, time: &CivilTime) -> String {
             format!("{}", time.year)
         }
