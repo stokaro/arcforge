@@ -62,5 +62,34 @@
         }
       ]
     }
+  },
+  "split_zip": {
+    "fixture": "tests/fixtures/split-zip-sets.hex",
+    "creator": "Info-ZIP Zip",
+    "independent_reader": "Info-ZIP Zip 3.0 -s 0 followed by CPython zipfile",
+    "entry_count": 28,
+    "volumes": [
+      {
+        "name": "Field.z01",
+        "size": 65536,
+        "sha256": "02f2e57826de83455a77f5a0237209856b965d85ac5967be7dbfae01493c0572"
+      },
+      {
+        "name": "Field.z02",
+        "size": 65512,
+        "sha256": "d2cbbdeb6847e7eeadfa18e927c3d516c7a2819bc750828b1ce17e2dafba4875"
+      },
+      {
+        "name": "Field.zip",
+        "size": 1046,
+        "sha256": "dfeda0e9b2a227396973630887a2833bee703d61231451a106afc40ef9886e65"
+      }
+    ],
+    "entry": {
+      "id": 2,
+      "path": "Field Notes/readings.csv",
+      "size": 5652,
+      "sha256": "e7e271f26e4f82ee1fd6893420052b5da44540fff83efd3e227739d8ed738e2b"
+    }
   }
 }

@@ -124,7 +124,14 @@ The verifier removes previous evidence before a new attempt and writes a sidecar
 CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
 with the independent ZIP reader. The resulting `bundle-evidence.json` is a
 workflow artifact with its own package provenance. Add `--large-zip64` to
-exercise the materialized offsets and exact entry counts. See the [ZIP64 verification procedure](zip64-verification.md#packaged-conformance).
+exercise the materialized offsets and exact entry counts. A separately
+registered Info-ZIP split set checks listings from each volume, preview
+and extraction against an independently read member hash, and the
+missing, refused, and duplicate disk errors. Test verifies the restored
+set with its missing file supplied through `--sidecar`. Every split ZIP
+command runs with an empty PATH, and all original volume hashes must
+match. [ZIP fixture catalog](../release/zip-fixtures.json) ·
+[ZIP64 verification procedure](zip64-verification.md#packaged-conformance)
 
 CI passes `--tar-write-evidence NEW_DIR` to check all eight TAR creation
 variants from the unpacked CLI. The reference verifier uses CPython 3.14
