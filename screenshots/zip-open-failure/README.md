@@ -60,6 +60,20 @@ the application binary bytes.
 [Recovery workspace](macos-26-aarch64-apple-darwin/02-scanned-archive-info.png) ·
 [Capture provenance](macos-26-aarch64-apple-darwin/recovery-provenance.json)
 
+### Windows and Linux comparisons
+
+The same clean revision and `Download.zip` fixture produced the same 14-entry
+read-only result, provider, and Save copy explanation on Windows ARM64 and
+Linux x64. These are Light appearance at 1×. Windows preserves the OS frame.
+The Linux frame covers the application client under Openbox on X11. The
+separate Plasma replay below shows the actual recovery action and its native
+window.
+
+| Desktop | Original frame | Provenance |
+| --- | --- | --- |
+| Windows 11 ARM64 at 96 DPI | [962 × 641 native window](aarch64-pc-windows-msvc/02-scanned-archive-info.png) | [Capture record](aarch64-pc-windows-msvc/recovery-provenance.json) |
+| Ubuntu 24.04 x64 with Openbox on X11 | [1280 × 800 client area](x86_64-unknown-linux-gnu/02-scanned-archive-info.png) | [Capture record](x86_64-unknown-linux-gnu/recovery-provenance.json) |
+
 ## Plasma Wayland open failure and recovery
 
 The [main Linux ARM64 bundle](https://github.com/stokaro/arcforge/actions/runs/47157320129/artifacts/15752806968)

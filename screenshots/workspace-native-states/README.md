@@ -115,8 +115,8 @@ byte-identical.
 - The [compact split ZIP replays](../split-zip-appledouble/compact-volume-sizes/README.md)
   show all three volume sizes and the total at a 300-point Inspector on
   macOS, both Windows architectures, and both Wayland desktops.
-- The [macOS recovered ZIP workspace](../zip-open-failure/README.md#macos-recovery-workspace)
-  shows the read-only result after scanning. The
+- The [recovered ZIP workspace](../zip-open-failure/README.md#macos-recovery-workspace)
+  shows the same read-only result after scanning on macOS, Windows, and Linux X11. The
   [Plasma recovery replay](../zip-open-failure/README.md#plasma-wayland-open-failure-and-recovery)
   exercises the actual Scan for Entries action and confirms source preservation.
 - The [password prompt gallery](../rar-support/README.md) shows the native
