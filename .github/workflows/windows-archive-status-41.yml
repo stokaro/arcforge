@@ -1,0 +1,59 @@
+name: Observe ArcForge archive status through Windows UI Automation
+
+on:
+  push:
+    branches: [probe/windows-archive-status-41]
+
+permissions:
+  contents: read
+
+jobs:
+  archive-status:
+    name: Archive status on ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and verify the live-status workspace
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib workspace_exposes_operation_results_and_errors_through_the_live_region
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --target $env:TARGET -p arcforge
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Get-FileHash -LiteralPath "target/$env:TARGET/debug/arcforge.exe").Hash | Set-Content "$env:RUNNER_TEMP/archive-status-app.sha256"
+      - name: Prepare the capture renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Observe the live region during actual Ctrl+W input
+        run: ./scripts/run_windows_native_desktop.ps1 -Check ArchiveStatus -Output "$env:RUNNER_TEMP/arcforge-archive-status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-archive-status-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/arcforge-archive-status/*.json
+            ${{ runner.temp }}/arcforge-archive-status/*.log
+            ${{ runner.temp }}/archive-status-app.sha256
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove the capture renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
