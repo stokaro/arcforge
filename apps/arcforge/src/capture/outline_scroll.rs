@@ -109,6 +109,10 @@ impl Probe {
                 };
                 let mut event = event.clone();
                 event["pointer_points"] = json!([pointer.x, pointer.y]);
+                eprintln!(
+                    "native outline received scroll frame {}: {event}",
+                    self.index
+                );
                 self.pending = Some((event, Vec::with_capacity(FRAMES_PER_EVENT)));
             } else if !events.is_empty() {
                 return Err("unexpected extra wheel events during the native scroll test".into());
@@ -120,6 +124,10 @@ impl Probe {
                     self.pending = None;
                     let painted = Arc::new(AtomicBool::new(false));
                     self.awaiting_paint = Some((report, painted.clone()));
+                    eprintln!(
+                        "native outline waiting for paint of scroll frame {}",
+                        self.index
+                    );
                     let repaint = context.clone();
                     context.request_screenshot(move |_| {
                         painted.store(true, Ordering::Release);
