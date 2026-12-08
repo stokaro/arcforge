@@ -24,9 +24,38 @@ screen_reader=$(atspi_status Get ScreenReaderEnabled)
 printf '%s\n' "$accessibility" "$screen_reader" > "$output/atspi-status.txt"
 [[ "$accessibility" == '(<true>,)' && "$screen_reader" == '(<true>,)' ]]
 
+services=()
+trap 'kill "${services[@]}" 2>/dev/null || true' EXIT
+socket="$XDG_RUNTIME_DIR/pulse-socket"
+pulseaudio -n --daemonize=no --exit-idle-time=-1 --log-target=stderr \
+    -L "module-native-protocol-unix socket=$socket" \
+    -L "module-null-sink sink_name=arcforge_orca" > "$output/pulseaudio.log" 2>&1 &
+pulse=$!
+services+=("$pulse")
+export PULSE_SERVER="unix:$socket"
+deadline=$((SECONDS + 15))
+until pactl info > "$output/audio-server.txt" 2>/dev/null; do
+    kill -0 "$pulse"
+    test "$SECONDS" -lt "$deadline"
+    sleep 0.1
+done
+pactl set-default-sink arcforge_orca
+pactl get-default-sink >> "$output/audio-server.txt"
+timeout 10 /usr/bin/python3 - <<'SPEECH' > "$output/speech-server.txt"
+import time
+import speechd
+
+client = speechd.SSIPClient("arcforge-orca-preflight")
+client.speak("Speech server ready.")
+time.sleep(0.1)
+client.cancel()
+client.close()
+print("Speech Dispatcher accepted a spoken sentence and replied to cancellation.")
+SPEECH
+
 openbox --sm-disable > "$output/openbox.log" 2>&1 &
 wm=$!
-trap 'kill "$wm" 2>/dev/null || true' EXIT
+services+=("$wm")
 deadline=$((SECONDS + 15))
 until [[ "$(xprop -root _NET_SUPPORTING_WM_CHECK)" == *'window id #'* ]]; do
     kill -0 "$wm"
