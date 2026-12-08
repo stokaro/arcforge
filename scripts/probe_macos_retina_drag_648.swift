@@ -534,7 +534,12 @@ struct Driver {
             try await exerciseAuxiliaryWindows(app: app, mainWindow: id, output: out)
         }
         for (pane, edge) in [("files", \Frame.filesBodyEdge), ("inspector", \Frame.inspectorBodyEdge)] {
-            let samples = frames.compactMap { $0[keyPath: edge] }
+            let inputs = events.filter { $0.pane == pane }
+            guard let start = inputs.first?.uptimeSeconds, let end = inputs.last?.uptimeSeconds else {
+                throw ProbeFailure(description: "No recorded input for the \(pane) divider")
+            }
+            let samples = frames.filter { (start...end).contains($0.presentationSeconds) }
+                .compactMap { $0[keyPath: edge] }
             try require(samples.count >= 30, "Too few composed ArcForge frames exposed the \(pane) divider")
             try require((samples.max() ?? 0) - (samples.min() ?? 0) > 30, "The \(pane) divider did not visibly resize")
         }

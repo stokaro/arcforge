@@ -343,13 +343,28 @@ func sampleTransition(_ pane: Pane, opened: Bool, initial: [Double], point: CGPo
         pause(0.06)
         up.post(tap: .cghidEventTap)
     }
-    try await Task.sleep(for: .milliseconds(1450))
+    // Keep recording through slow hosted compositing and require the endpoint
+    // to remain stable before sending input to the next control.
+    let deadline = start + 5.0
+    var settledSince: Double?
+    while hostSeconds() < deadline {
+        if let latest = observer.snapshot.last, latest.presentation >= start,
+           near(latest.paneWidths[index], target) {
+            let since = settledSince ?? hostSeconds()
+            settledSince = since
+            if hostSeconds() - since >= 0.30 { break }
+        } else {
+            settledSince = nil
+        }
+        try await Task.sleep(for: .milliseconds(50))
+    }
 
     let delivered = observer.snapshot.filter { $0.received >= start }
     try require(delivered.allSatisfy { $0.presentation <= $0.received + 0.02 && $0.received - $0.presentation < 30 },
                 "The stream timestamps did not match the host clock")
     let frames = delivered.filter { $0.presentation >= start }
-    guard let final = frames.last, near(final.paneWidths[index], target) else {
+    guard let since = settledSince, hostSeconds() - since >= 0.30,
+          let final = frames.last, near(final.paneWidths[index], target) else {
         throw ProbeError(description: "\(pane.control) did not reach \(target) points; last widths \(frames.last?.paneWidths ?? [])")
     }
     var changed = [MotionFrame]()
