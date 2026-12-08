@@ -1,0 +1,283 @@
+{
+  "source_commit": "94f0a7b51c29084ba99c6d5e24564bff873a0547",
+  "target": "aarch64-apple-darwin",
+  "driver_commit": "19b6c3e2c81d04bf5786ec33a717a6c88200e5a2",
+  "job": "https://github.com/stokaro/arcforge/actions/runs/48162994446/job/147820233782",
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48162994446/artifacts/16217492098",
+  "job_conclusion": "failure",
+  "display": "Hosted virtual Retina display",
+  "initial_reduce_motion": true,
+  "restored_reduce_motion": true,
+  "fixture_sha256": "ce206d76c295d274f92f509b61ce68f9ea0987650a9b51f35f7f61603aded586",
+  "binary_sha256": "232dd118dd5c886d21e9c6597b42e560aec0dbc3dd440ef536dd0af537c47905",
+  "cases": [
+    {
+      "reduce_motion": true,
+      "operating_system": "Version 26.7.2 (Build 25G332)",
+      "backing_scale": 2,
+      "display_refresh_rate_hz": 60,
+      "toggle_window_dimensions_points": [
+        1040,
+        660
+      ],
+      "drag_window_dimensions_points": [
+        994,
+        676
+      ],
+      "toggle_issues": [],
+      "transitions": [
+        {
+          "changedFrameIntervalsMs": [],
+          "endPoints": 0,
+          "endpointDeliveredMs": 134.51841700000955,
+          "endpointPresentedMs": 133.4400420000179,
+          "inputTime": 131.632272208,
+          "intermediateWidths": [],
+          "opened": false,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Sidebar",
+          "startPoints": 220
+        },
+        {
+          "changedFrameIntervalsMs": [],
+          "endPoints": 220,
+          "endpointDeliveredMs": 110.65445799999907,
+          "endpointPresentedMs": 109.05212500000516,
+          "inputTime": 132.243260625,
+          "intermediateWidths": [],
+          "opened": true,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Sidebar",
+          "startPoints": 0
+        },
+        {
+          "changedFrameIntervalsMs": [],
+          "endPoints": 0,
+          "endpointDeliveredMs": 1253.930290999989,
+          "endpointPresentedMs": 1253.1745409999928,
+          "inputTime": 132.832155,
+          "intermediateWidths": [],
+          "opened": false,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Inspector",
+          "startPoints": 360
+        },
+        {
+          "changedFrameIntervalsMs": [],
+          "endPoints": 360,
+          "endpointDeliveredMs": 72.3370419999867,
+          "endpointPresentedMs": 70.58479200000534,
+          "inputTime": 134.552252791,
+          "intermediateWidths": [],
+          "opened": true,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Inspector",
+          "startPoints": 0
+        }
+      ],
+      "drag_input_panes": [
+        "files",
+        "inspector"
+      ],
+      "drag_observer_dropped_samples": 0
+    },
+    {
+      "reduce_motion": false,
+      "operating_system": "Version 26.7.2 (Build 25G332)",
+      "backing_scale": 2,
+      "display_refresh_rate_hz": 60,
+      "toggle_window_dimensions_points": [
+        1040,
+        660
+      ],
+      "drag_window_dimensions_points": [
+        994,
+        676
+      ],
+      "toggle_issues": [
+        "Too few intermediate widths for Sidebar closed with Reduce Motion false"
+      ],
+      "transitions": [
+        {
+          "changedFrameIntervalsMs": [
+            240.83724999999845,
+            124.13275000000112
+          ],
+          "endPoints": 0,
+          "endpointDeliveredMs": 575.9969590000082,
+          "endpointPresentedMs": 574.509833999997,
+          "inputTime": 175.410680666,
+          "intermediateWidths": [
+            11.5
+          ],
+          "opened": false,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Sidebar",
+          "startPoints": 220
+        },
+        {
+          "changedFrameIntervalsMs": [
+            99.86349999999788,
+            83.12733299999309,
+            21.310292000009667
+          ],
+          "endPoints": 220,
+          "endpointDeliveredMs": 347.09724999999025,
+          "endpointPresentedMs": 336.28204199999345,
+          "inputTime": 176.482984041,
+          "intermediateWidths": [
+            5,
+            79.5,
+            144
+          ],
+          "opened": true,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Sidebar",
+          "startPoints": 0
+        },
+        {
+          "changedFrameIntervalsMs": [
+            77.26304199999845,
+            39.70645799998351,
+            341.8425000000127,
+            23.69695900000579
+          ],
+          "endPoints": 0,
+          "endpointDeliveredMs": 1027.4723749999737,
+          "endpointPresentedMs": 1026.1847499999988,
+          "inputTime": 177.32763575,
+          "intermediateWidths": [
+            357,
+            273.5,
+            203,
+            73
+          ],
+          "opened": false,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Inspector",
+          "startPoints": 360
+        },
+        {
+          "changedFrameIntervalsMs": [
+            19.213000000007696,
+            83.19104200000993,
+            18.02537500000767,
+            97.76616699997476,
+            38.15245800001321
+          ],
+          "endPoints": 360,
+          "endpointDeliveredMs": 396.2854999999763,
+          "endpointPresentedMs": 395.0520419999748,
+          "inputTime": 178.809372458,
+          "intermediateWidths": [
+            6,
+            29,
+            130,
+            223
+          ],
+          "opened": true,
+          "oppositeWidthRangePoints": 0,
+          "pane": "Inspector",
+          "startPoints": 0
+        }
+      ],
+      "drag_input_panes": [
+        "files",
+        "inspector"
+      ],
+      "drag_observer_dropped_samples": 0
+    }
+  ],
+  "files_close_with_motion_frames": [
+    {
+      "presentation_ms_after_mouse_up": 21.09,
+      "delivery_lag_ms": 36.29,
+      "pane_analysis_cpu_ms": 0.0495,
+      "pane_widths_points": [
+        220,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 111.25,
+      "delivery_lag_ms": 4.91,
+      "pane_analysis_cpu_ms": 0.077167,
+      "pane_widths_points": [
+        220,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 130.16,
+      "delivery_lag_ms": 17.87,
+      "pane_analysis_cpu_ms": 0.100208,
+      "pane_widths_points": [
+        220,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 168.76,
+      "delivery_lag_ms": 1.97,
+      "pane_analysis_cpu_ms": 0.08325,
+      "pane_widths_points": [
+        220,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 209.54,
+      "delivery_lag_ms": 1.67,
+      "pane_analysis_cpu_ms": 0.058584,
+      "pane_widths_points": [
+        219.5,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 379.84,
+      "delivery_lag_ms": 1.21,
+      "pane_analysis_cpu_ms": 0.072125,
+      "pane_widths_points": [
+        219.5,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 450.38,
+      "delivery_lag_ms": 17.11,
+      "pane_analysis_cpu_ms": 0.049209,
+      "pane_widths_points": [
+        11.5,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 539.93,
+      "delivery_lag_ms": 2.03,
+      "pane_analysis_cpu_ms": 0.118791,
+      "pane_widths_points": [
+        11.5,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 574.51,
+      "delivery_lag_ms": 1.49,
+      "pane_analysis_cpu_ms": 0.040958,
+      "pane_widths_points": [
+        0,
+        360
+      ]
+    },
+    {
+      "presentation_ms_after_mouse_up": 598.31,
+      "delivery_lag_ms": 1.05,
+      "pane_analysis_cpu_ms": 0.212334,
+      "pane_widths_points": [
+        0,
+        360
+      ]
+    }
+  ]
+}

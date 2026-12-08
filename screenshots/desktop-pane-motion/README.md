@@ -297,3 +297,22 @@ Retina remain open for [#478](https://github.com/stokaro/arcforge/issues/478).
 
 [Reproduction workflow](https://github.com/stokaro/arcforge/blob/e032d8920cd69aa03456873cd5e451efbeb073d7/.github/workflows/macos-retina-replay-648.yml) ·
 [Original captures and logs](https://github.com/stokaro/arcforge/actions/runs/48057229025/artifacts/16165018582)
+
+### Hosted replay on the P1 candidate
+
+The [new hosted run](https://github.com/stokaro/arcforge/actions/runs/48162994446/job/147820233782)
+verified the clean `94f0a7b5` ARM64 package and the same synthetic Pane Motion
+ZIP before and after the replay. On macOS 26.7.2 at virtual Retina 2× and 60 Hz,
+all eight toggles reached the expected widths. Reduce Motion on produced zero
+intermediate widths in all four transitions. Both loaded dividers moved during
+held input with zero observer drops. The job restored the initial preference.
+
+With Reduce Motion off, only one sampled width was more than one point from
+both endpoints during Files closing. The frame widths held near 220 pt for
+380 ms after mouse-up, reached 11.5 pt at 450 ms, and reached zero at 575 ms.
+The run failed its existing intermediate-width check. The Inspector closing
+trace also recorded 341.84 ms between two changed frames. These are composed
+frames on a virtual display. Physical Retina verification remains pending.
+
+[Measured outcomes and frame excerpt](macos-retina-hosted-replay/p1-candidate-94f0a7b5.json) ·
+[Original captures and traces](https://github.com/stokaro/arcforge/actions/runs/48162994446/artifacts/16217492098)
