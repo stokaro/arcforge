@@ -188,12 +188,14 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
         "build": build,
         "host_target": target.target,
         "zip_fixtures": reference_zip_catalog().unwrap(),
+        "sevenz_fixture": reference_sevenz_catalog().unwrap(),
         "conformance": conformance_fixture(target, build, digest),
         "checks": smoke_commands(target).iter().map(|(program, arguments)| json!({
             "program": program, "arguments": arguments, "exit_code": 0,
             "empty_path": smoke_uses_empty_path(arguments),
             "reference_zip_variant": reference_zip_variant(arguments),
             "reference_zip_verification": reference_zip_verification(arguments),
+            "reference_sevenz_verification": reference_sevenz_verification(arguments),
             "stdout_sha256": "0".repeat(64)
         })).collect::<Vec<_>>()
     })
@@ -1339,5 +1341,47 @@ fn native_release_evidence_requires_the_registered_zip_variants_and_operations()
     inflated_check["checks"][SMOKE_ZIP64_LIST]["reference_zip_verification"] =
         json!("verified-payload");
     assert!(validate_evidence(&inflated_check, target, &build, &digest).is_err());
+    Ok(())
+}
+
+#[test]
+fn native_release_evidence_requires_the_registered_sevenz_fixture_and_levels() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let target = &manifest.targets[0];
+    let build = build_info(&manifest, target, Some(COMMIT), false);
+    let digest = "a".repeat(64);
+    let evidence = evidence_fixture(target, &build, &digest);
+    validate_evidence(&evidence, target, &build, &digest)?;
+
+    let catalog = reference_sevenz_catalog()?;
+    validate_reference_sevenz_catalog(&catalog, &smoke_commands(target))?;
+    reference_sevenz_bytes(&catalog)?;
+    let mut missing_producer = catalog.clone();
+    missing_producer.as_object_mut().unwrap().remove("producer");
+    assert!(validate_reference_sevenz_provenance(&missing_producer).is_err());
+    let mut wrong_command = catalog.clone();
+    let flags = wrong_command["producer"]["arguments"]
+        .as_array_mut()
+        .unwrap();
+    *flags.iter_mut().find(|arg| *arg == "-ms=on").unwrap() = json!("-ms=off");
+    assert!(validate_reference_sevenz_provenance(&wrong_command).is_err());
+    let mut wrong_payload = catalog.clone();
+    wrong_payload["entries"][4]["sha256"] = json!("f".repeat(64));
+    assert!(validate_reference_sevenz_catalog(&wrong_payload, &smoke_commands(target)).is_err());
+
+    let mut inflated = evidence.clone();
+    inflated["checks"][SMOKE_REFERENCE_SEVENZ_LIST]["reference_sevenz_verification"] =
+        json!("verified-payload");
+    assert!(
+        validate_evidence(&inflated, target, &build, &digest).is_err(),
+        "listing cannot claim that any payload was checked"
+    );
+    let mut unregistered = evidence;
+    unregistered["sevenz_fixture"]["archive_sha256"] = json!("0".repeat(64));
+    assert!(reference_sevenz_bytes(&unregistered["sevenz_fixture"]).is_err());
+    assert!(
+        validate_evidence(&unregistered, target, &build, &digest).is_err(),
+        "an unregistered 7z archive cannot supply reference fixture evidence"
+    );
     Ok(())
 }

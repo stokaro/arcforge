@@ -7,7 +7,8 @@ use sha2::{Digest, Sha256};
 
 use super::{
     SMOKE_CREATE_TEXT, SMOKE_CREATED_SEVENZ, SMOKE_REFERENCE_SEVENZ,
-    SMOKE_REFERENCE_SEVENZ_ENTRIES, SMOKE_SEVENZ_INPUT, Target, decode_smoke_fixture,
+    SMOKE_REFERENCE_SEVENZ_ENTRIES, SMOKE_SEVENZ_INPUT, Target, reference_sevenz_bytes,
+    reference_sevenz_catalog,
 };
 use crate::Result;
 
@@ -190,8 +191,7 @@ fn validate_sevenz(report: &Value) -> Result<()> {
     }
 
     let volume = &report["volume_set"];
-    let fixture =
-        decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
+    let fixture = reference_sevenz_bytes(&reference_sevenz_catalog()?)?;
     let payload = SMOKE_REFERENCE_SEVENZ_ENTRIES[4].2.as_bytes();
     if volume["reference"] != SMOKE_REFERENCE_SEVENZ
         || volume["part_lengths"] != json!([100, 100, 56])

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "provider": "sevenz-rust2",
+  "variant": "solid-lzma2",
+  "producer": {
+    "implementation": "7-Zip",
+    "version": "26.06",
+    "platform": "macOS ARM64",
+    "arguments": ["a", "-mtm=off", "-mtc=off", "-mta=off", "-m0=LZMA2", "-ms=on", "../solid.7z", "Blank.txt", "Docs", "Empty", "README.txt"]
+  },
+  "fixture": "tests/fixtures/7zip-26.06-solid.hex",
+  "archive": "arcforge-smoke-reference.7z",
+  "archive_size": 256,
+  "archive_sha256": "9295d6dcefa7f706cb1badbc8d06a441503be041e24cf82158cb95e594ce3c35",
+  "operations": {
+    "extract": "verified-payload",
+    "list": "structure",
+    "preview": "verified-payload",
+    "test": "verified-payload"
+  },
+  "preview_entry": 4,
+  "entries": [
+    {"id": 0, "path": "Docs/", "kind": "directory", "size": 0, "sha256": null},
+    {"id": 1, "path": "Empty/", "kind": "directory", "size": 0, "sha256": null},
+    {"id": 2, "path": "Blank.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    {"id": 3, "path": "Docs/Guide.txt", "kind": "file", "size": 30, "sha256": "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7"},
+    {"id": 4, "path": "README.txt", "kind": "file", "size": 30, "sha256": "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e"}
+  ]
+}
