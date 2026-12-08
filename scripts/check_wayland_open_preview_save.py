@@ -93,11 +93,19 @@ def run(application, output, source):
 
         button = wait(f"the existing native dialog button {labels}", available_button)
         actions = button.queryAction()
-        for index in range(actions.nActions):
-            if actions.getName(index) in ("click", "press"):
-                assert actions.doAction(index), button.name
+        names = [actions.getName(index) for index in range(actions.nActions)]
+        interaction = {"button": button.name, "offered_actions": names}
+        steps.setdefault("chooser_confirmations", []).append(interaction)
+        for index, name in enumerate(names):
+            if name.casefold() in ("click", "press", "activate"):
+                assert actions.doAction(index), interaction
+                interaction["input"] = f"AT-SPI {name}"
                 return button.name
-        raise AssertionError(f"Native {button.name} button did not expose a click or press action")
+        if is_plasma and button.getState().contains(pyatspi.STATE_DEFAULT):
+            keys("Return")
+            interaction["input"] = "Return on the native default button"
+            return button.name
+        raise AssertionError(f"The native chooser did not expose an actionable default button: {interaction}")
 
     open_title = lambda title: title == "open archive"
 
