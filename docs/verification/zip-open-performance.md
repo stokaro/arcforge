@@ -32,6 +32,24 @@ An operation that finished before the request yields no cancellation latency.
 The tests both passed. The numbered-chunk open reports Copying before the
 ZIP64 reading, checking, verifying, and listing phases.
 
+### Repeat the indexing measurements on Linux
+
+Run CI with the `zip_index_benchmark` input on the commit to measure.
+This dispatch runs the benchmark job on Ubuntu 24.04 x64. It sets scale 1,
+runs the two ZIP tests sequentially, and gives each invocation up to five
+minutes. On Linux, pass a new output directory to
+`bash scripts/measure_zip_index.sh output-directory`.
+
+The artifact identifies the commit, whether the source was dirty, the
+toolchain, runner image, CPU, and memory. The test logs record open duration, gaps in progress, and
+cancel-to-return latency. All three archives must open at the expected
+entry counts. The resource logs report maximum RSS for each test invocation
+and the largest sampled scratch allocation, including generated inputs.
+Fixture generation and cancellation attempts are included in those
+resource figures. Scratch samples are taken about every 250 ms and can
+miss shorter-lived files. This dispatch measures core indexing and
+cancellation. Packaged payload rates are measured separately below.
+
 ## Selective and full payload checks
 
 The unpacked ARM64 release archive had SHA-256
