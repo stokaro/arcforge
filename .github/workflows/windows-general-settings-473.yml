@@ -10,7 +10,7 @@ permissions:
 
 env:
   SOURCE: ${{ github.sha }}
-  RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+  RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
   CARGO_INCREMENTAL: 0
 
 jobs:
@@ -21,8 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { file: stable, runner: windows-2025, target: x86_64-pc-windows-msvc }
-          - { file: restored, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { file: stable, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+          - { file: restored, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
     env:
       TARGET: ${{ matrix.target }}
       ARCFORGE_REVEAL_CASE: ${{ matrix.file }}
@@ -95,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-x64-first-explorer-${{ matrix.file }}
+          name: windows-arm64-first-explorer-${{ matrix.file }}
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/replay.json

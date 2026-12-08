@@ -195,6 +195,20 @@ public static class ArchiveMenuDesktop
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
+    public static bool ClickVisibleCaption(IntPtr owner)
+    {
+        var frame = Frame(owner);
+        int x = frame.Left + frame.Width / 2;
+        int y = frame.Top + 12;
+        if (WindowFromPoint(new NativePoint(x, y)) != owner || !SetCursorPos(x, y))
+            return false;
+        if (WindowFromPoint(new NativePoint(x, y)) != owner) return false;
+        mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
+        try { Thread.Sleep(35); }
+        finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
+        return true;
+    }
+
     public static bool FrameReady(IntPtr hwnd, bool dark)
     {
         var frame = Frame(hwnd);
@@ -608,16 +622,24 @@ function Find-RecycledFixture($Shell, [string]$Path) {
 
 try {
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
-    $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
+    $privateTemp = (New-Item -ItemType Directory -Path (Join-Path $Output 'arcforge-temp')).FullName
+    $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru `
+        -Environment @{ TEMP = $privateTemp; TMP = $privateTemp }
+    $report.private_temporary_directory = $true
     $workspace = Wait-For 'the original archive workspace and row' {
         $window = [ArchiveMenuDesktop]::Find($process.Id, $originalName)
-        if ($window -eq [IntPtr]::Zero) { return }
-        if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $window) {
-            $null = [ArchiveMenuDesktop]::SetForegroundWindow($window)
-        }
-        if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $window -and (Find-Control $window $entry $row)) { $window }
+        if ($window -ne [IntPtr]::Zero -and (Find-Control $window $entry $row)) { $window }
     }
     [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
+    if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $workspace) {
+        $null = [ArchiveMenuDesktop]::SetForegroundWindow($workspace)
+        if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $workspace) {
+            $report.startup_caption_clicked = [ArchiveMenuDesktop]::ClickVisibleCaption($workspace)
+        }
+    }
+    $null = Wait-For 'foreground focus after activating the original archive' {
+        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
+    }
     $null = Wait-For 'the composed archive workspace' { [ArchiveMenuDesktop]::FrameReady($workspace, $false) }
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
