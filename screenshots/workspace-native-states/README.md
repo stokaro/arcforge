@@ -56,6 +56,29 @@ archive-wide count at two.
 [Light artifact](https://github.com/stokaro/arcforge/actions/runs/48087141409/artifacts/16178553948) ·
 [Dark artifact](https://github.com/stokaro/arcforge/actions/runs/48087141409/artifacts/16178667909)
 
+## GNOME Wayland startup and archive flow
+
+The Linux x86_64 package at 42890c6e ran in GNOME Shell 46.0 on
+Ubuntu 24.04.5 LTS. The Light frames retain the native caption, the
+Wayland desktop, and the unused margin of the 1600 × 1000 outer display.
+ArcForge ran at 1× within the 1440 × 900 compositor output.
+
+| State | Original frame | Verified interaction |
+| --- | --- | --- |
+| Fresh start | [Empty workspace](gnome-wayland/00-fresh-start.png) | A new portable profile starts with the archive actions and empty Inspector. |
+| Loaded | [Focus after Preview](gnome-wayland/04-workspace-focus.png) | The GTK Open portal loaded the fixture. The detached Preview copied all 36 bytes, and Escape returned focus and selection to Guide.txt. |
+| Filtered | [Notes only](gnome-wayland/08-filtered-outline.png) | Search focused and typing notes reduced Outline to Notes.txt. Archive Info retained the two-entry total. |
+| Filter cleared | [Both files](gnome-wayland/09-filter-cleared.png) | Ctrl+A and Backspace cleared the focused search and restored both rows. |
+
+Canceling the GTK Save As portal preserved the staged deletion. Saving on
+retry opened a new archive whose sole entry passed independent content and
+CRC checks. The original ZIP stayed byte-identical throughout. At this
+width Ratio sits at the right edge. The frames retain the actual layout.
+
+[Replay](gnome-wayland/replay.json) · [Capture provenance](gnome-wayland/capture.json) ·
+[Native driver and fixture](https://github.com/stokaro/arcforge/blob/91448310dcd57f58b8213e5fd19f677f84f61fac/scripts/check_wayland_open_preview_save.py) ·
+[Original GNOME artifact](https://github.com/stokaro/arcforge/actions/runs/48091066934/artifacts/16182880003)
+
 ## Remaining coverage
 
 - The matched empty state follows Close. The [fresh-start replays](../compact-startup-workspace/README.md)
