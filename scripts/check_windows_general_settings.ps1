@@ -806,6 +806,41 @@ try {
             Capture-Window $explorer "11-file-explorer-$method"
         }
     }
+    $report.ready_view_control = @{ status = 'not-run'; registered_window_count = 0; matching_handle = $false }
+    if (-not $report.explorer_controls.app.selected -and [ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
+        $ready = $report.ready_view_control
+        try {
+            $controlShell = New-Object -ComObject Shell.Application
+            $shellWindows = $controlShell.Windows()
+            $ready.registered_window_count = $shellWindows.Count
+            $ready.status = 'foreground-view-not-registered'
+            foreach ($shellWindow in $shellWindows) {
+                if ([long]$shellWindow.HWND -ne $explorer.ToInt64()) { continue }
+                $ready.matching_handle = $true
+                $view = $shellWindow.Document
+                if ($view.Folder.Self.Path -ine $folder) { $ready.status = 'registered-folder-mismatch'; continue }
+                $item = $view.Folder.ParseName($revealName)
+                if (-not $item -or $item.Path -ine $revealPath) { $ready.status = 'registered-item-mismatch'; continue }
+                if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $explorer -or $view.SelectedItems().Count -ne 0) {
+                    $ready.status = 'foreground-or-selection-changed'; break
+                }
+                # Select only the validated synthetic file in this still-focused folder.
+                $view.SelectItem($item, 0x19)
+                $ready.status = 'native-control-returned'
+                for ($i = 0; $i -lt 15; $i++) {
+                    $items = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
+                    if ($items -contains "$revealStem|True" -or $items -contains "$revealName|True") {
+                        $ready.status = 'selected-exact-file'; break
+                    }
+                    Start-Sleep -Milliseconds 100
+                }
+                break
+            }
+        } catch {
+            $ready.status = 'com-error'
+            $ready.hresult = $_.Exception.HResult
+        }
+    }
     if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
         [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
     }

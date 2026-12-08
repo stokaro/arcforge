@@ -1,4 +1,4 @@
-name: Verify the first Explorer selection on isolated Windows ARM64
+name: Diagnose the Explorer view registration on isolated Windows ARM64
 
 on:
   push:
@@ -95,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-arm64-isolated-first-explorer-${{ matrix.file }}
+          name: windows-arm64-explorer-registration-${{ matrix.file }}
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/replay.json
