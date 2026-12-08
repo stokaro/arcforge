@@ -284,6 +284,34 @@ public static class ArchiveMenuDesktop
         return result.ToString();
     }
 
+    public static string[] ExplorerSelection(IntPtr window, string uniqueAncestor, string folder)
+    {
+        if (window == IntPtr.Zero) return null;
+        var name = new StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        if (name.ToString() != "CabinetWClass" && name.ToString() != "ExploreWClass") return null;
+        var root = AutomationElement.FromHandle(window);
+        var files = root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.NameProperty, "Items View"));
+        if (files == null || root.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty, uniqueAncestor)) == null ||
+            root.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty, folder)) == null)
+            return null;
+
+        var result = new System.Collections.Generic.List<string>();
+        foreach (AutomationElement item in files.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))
+        {
+            if (item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object pattern))
+            {
+                var selection = (SelectionItemPattern)pattern;
+                result.Add(item.Current.Name + "|" + selection.Current.IsSelected);
+            }
+        }
+        return result.ToArray();
+    }
+
     public static bool IsOwnedFileDialog(IntPtr dialog, IntPtr owner)
     {
         var name = new StringBuilder(128);
@@ -537,16 +565,6 @@ function Find-RecycledFixture($Shell, [string]$Path) {
     }
 }
 
-function Find-ExplorerSelection($Shell, [string]$Path) {
-    foreach ($window in $Shell.Windows()) {
-        if ([IO.Path]::GetFileName([string]$window.FullName) -ine 'explorer.exe') { continue }
-        $items = $window.Document.SelectedItems()
-        if ($items.Count -eq 1 -and $items.Item(0).Path -ieq $Path) {
-            return $window
-        }
-    }
-}
-
 try {
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
@@ -664,14 +682,19 @@ try {
         [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and (Files-Row $newName)
     }
     Invoke-FilesRowCommand $newName 'Show in File Explorer' '10-native-reveal-menu'
+    $folder = [IO.Path]::GetDirectoryName($destination)
+    $fixtureLabel = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($folder))
+    $folderLabel = [IO.Path]::GetFileName($folder)
+    $destinationStem = [IO.Path]::GetFileNameWithoutExtension($destination)
     $explorer = Wait-For 'the exact restored archive selected in File Explorer' {
-        Find-ExplorerSelection $shell $destination
+        $active = [ArchiveMenuDesktop]::GetForegroundWindow()
+        $observed = @([ArchiveMenuDesktop]::ExplorerSelection($active, $fixtureLabel, $folderLabel))
+        if ($observed -contains "$destinationStem|True" -or $observed -contains "$newName|True") { $active }
     }
     $report.steps.explorer_selected_the_exact_revealed_path = $true
-    if ([ArchiveMenuDesktop]::GetForegroundWindow().ToInt64() -eq [long]$explorer.HWND) {
-        Capture-Window ([IntPtr][long]$explorer.HWND) '11-file-explorer-selected-archive'
-    }
-    $explorer.Quit()
+    $report.explorer_items = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
+    Capture-Window $explorer '11-file-explorer-selected-archive'
+    [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message
@@ -682,6 +705,12 @@ try {
             $report.active_controls = @(Read-Controls $active)
             $report.value_controls = [ArchiveMenuDesktop]::DescribeValueControls($active)
             $report.popup_labels = [ArchiveMenuDesktop]::PopupLabels($process.Id)
+            if ($report.stage -eq 'reveal') {
+                $report.explorer_items = @([ArchiveMenuDesktop]::ExplorerSelection($active, $fixtureLabel, $folderLabel))
+                if ($report.explorer_items.Count -gt 0 -and $report.explorer_items[0]) {
+                    Capture-Window $active '11-file-explorer-observed'
+                }
+            }
         }
     }
     throw
