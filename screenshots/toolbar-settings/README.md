@@ -182,3 +182,22 @@ workspace correctly and rejected the Dark Settings surfaces.
 [Light color samples](macos-delivery/1x-light/appearance.json) ·
 [Dark color samples](macos-delivery/2x-dark/appearance.json)
 [Replay and workflow](https://github.com/stokaro/arcforge/actions/runs/48027933905)
+
+### Settings and Reset follow the archive window
+
+A clean macOS 26.7.2 ARM64 package at `67cb3452` repeated the Settings path
+on a hosted 2× display. Its application sources, dependency inputs, and
+packaging code match the change at `4eaf222c`. Open the archive in Dark,
+press Command-comma, then choose **Reset Workspace Settings**. Both the
+Settings panel and the Reset sheet now follow the archive's appearance.
+The median sRGB luma was 0.16 in Settings and 0.10 in the sheet. Cancel keeps
+the preference. After confirming Reset, the archive and reopened Settings
+both follow the runner's light system appearance. The ZIP remains byte-identical.
+
+[Dark Settings](macos-delivery/2x-appearance-fixed/08-native-settings.png) ·
+[Dark Reset sheet](macos-delivery/2x-appearance-fixed/09-reset-sheet.png) ·
+[Settings after Reset](macos-delivery/2x-appearance-fixed/11-settings-after-reset.png) ·
+[Replay](macos-delivery/2x-appearance-fixed/replay.json) ·
+[Build](macos-delivery/2x-appearance-fixed/BUILD-INFO.json) ·
+[Display](macos-delivery/2x-appearance-fixed/display.json) ·
+[Native run](https://github.com/stokaro/arcforge/actions/runs/48032399631)
