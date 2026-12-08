@@ -597,6 +597,48 @@ fn the_parent_holds_still_while_an_entry_opens_as_an_archive() {
     assert_eq!(names(&workspace), ["deep.txt"]);
 }
 
+/// The controls above the list look as they act while the copy runs: Back
+/// and the level's name, which opens its root, are dimmed with the rest
+/// of the window, and lead elsewhere again once the copy has ended (#54).
+#[test]
+fn the_navigation_bar_is_dimmed_while_an_entry_opens_as_an_archive() {
+    use egui::accesskit::Role;
+
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let fixture = grandchild_fixture();
+    let (mut workspace, held) = opening_a_held_grandchild(&fixture, &context);
+    let mut frame_index = 0;
+    let mut dimmed = |workspace: &mut ArchiveWorkspace| {
+        frame_index += 1;
+        let update = super::native_workspace_frame(
+            &context,
+            workspace,
+            egui::vec2(1100.0, 680.0),
+            frame_index,
+            Vec::new(),
+        )
+        .platform_output
+        .accesskit_update
+        .expect("enabled accessibility tree");
+        ["Back", "one.zip"].map(|label| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == Role::Button && node.label() == Some(label))
+                .unwrap_or_else(|| panic!("no {label} button"))
+                .1
+                .is_disabled()
+        })
+    };
+    assert_eq!(dimmed(&mut workspace), [true, true]);
+
+    drop(held.replies);
+    workspace.poll();
+    assert!(workspace.workspace_idle());
+    assert_eq!(dimmed(&mut workspace), [false, false]);
+}
+
 /// A nested open whose worker stops without a reply ends there: the
 /// window says so and holds no trace of it, so a later Stop speaks of the
 /// job it stops (#54).

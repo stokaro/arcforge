@@ -7657,8 +7657,11 @@ impl ArchiveWorkspace {
                     let available = ui.available_width();
                     ui.set_max_width(available - folder_width.min(available * 0.5));
                 }
+                // It leads to the root as Back leads back: not while a
+                // file operation, such as the copy of an entry opening as
+                // an archive, holds the window (#54).
                 ui.add_enabled(
-                    !self.extraction_active(),
+                    self.workspace_idle(),
                     egui::Button::new(&name).frame(false).truncate(),
                 )
             })
