@@ -1,0 +1,299 @@
+{
+  "source_commit": "1daac7f25d0c65b74d42696fb8dec32b2c23ca48",
+  "target": "x86_64-pc-windows-msvc",
+  "driver_commit": "5936b78500d2777831746185fad0f214f47aa166",
+  "os": "Windows Server 2022 x64 build 20348.0",
+  "theme": "light",
+  "ui_zoom": 1,
+  "package_artifact": "https://github.com/stokaro/arcforge/actions/runs/48132077855/artifacts/16202501267",
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48171494642/artifacts/16222397159",
+  "cases": [
+    {
+      "additional_pause_ms": 0,
+      "original_report_sha256": "2db1dd4e8fd08a35df109e8c19c1b7b8ee4914f3a3bf37d29789f0c15c6d1cdc",
+      "native_edit_committed_text": "二本",
+      "search": {
+        "hiragana_switch_pause_ms": 0,
+        "preedit_value": "にほん",
+        "candidate_trail": [
+          "二本",
+          "日本"
+        ],
+        "committed_text": "日本",
+        "romaji_key_trace": [
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 295,
+            "value_read_ms_from_mode_switch": 499,
+            "focused_edit_value": "ｎ"
+          },
+          {
+            "key": "I",
+            "sent_ms_from_mode_switch": 499,
+            "value_read_ms_from_mode_switch": 704,
+            "focused_edit_value": "に"
+          },
+          {
+            "key": "H",
+            "sent_ms_from_mode_switch": 704,
+            "value_read_ms_from_mode_switch": 900,
+            "focused_edit_value": "にｈ"
+          },
+          {
+            "key": "O",
+            "sent_ms_from_mode_switch": 901,
+            "value_read_ms_from_mode_switch": 1110,
+            "focused_edit_value": "にほ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1110,
+            "value_read_ms_from_mode_switch": 1314,
+            "focused_edit_value": "にほｎ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1314,
+            "value_read_ms_from_mode_switch": 1518,
+            "focused_edit_value": "にほん"
+          }
+        ],
+        "text_after_escape": "日本",
+        "visible_matches": [
+          "日本-guide.txt"
+        ]
+      },
+      "rename": {
+        "hiragana_switch_pause_ms": 0,
+        "preedit_value": "にほん",
+        "candidate_trail": [
+          "二本",
+          "日本"
+        ],
+        "committed_text": "日本",
+        "romaji_key_trace": [
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 291,
+            "value_read_ms_from_mode_switch": 495,
+            "focused_edit_value": "ｎ"
+          },
+          {
+            "key": "I",
+            "sent_ms_from_mode_switch": 495,
+            "value_read_ms_from_mode_switch": 699,
+            "focused_edit_value": "に"
+          },
+          {
+            "key": "H",
+            "sent_ms_from_mode_switch": 699,
+            "value_read_ms_from_mode_switch": 902,
+            "focused_edit_value": "にｈ"
+          },
+          {
+            "key": "O",
+            "sent_ms_from_mode_switch": 902,
+            "value_read_ms_from_mode_switch": 1105,
+            "focused_edit_value": "にほ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1105,
+            "value_read_ms_from_mode_switch": 1308,
+            "focused_edit_value": "にほｎ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1308,
+            "value_read_ms_from_mode_switch": 1512,
+            "focused_edit_value": "にほん"
+          }
+        ],
+        "visible_after_rename": [
+          "日本",
+          "日本-guide.txt"
+        ]
+      },
+      "archive_unchanged": true,
+      "application_unchanged": true,
+      "input_desktop_restored": true
+    },
+    {
+      "additional_pause_ms": 750,
+      "original_report_sha256": "4ae39d401149bd4061f7a33f208b99890ba00991e9b7a545ce04bfaf9c64a580",
+      "native_edit_committed_text": "二本",
+      "search": {
+        "hiragana_switch_pause_ms": 750,
+        "preedit_value": "にほん",
+        "candidate_trail": [
+          "二本",
+          "日本"
+        ],
+        "committed_text": "日本",
+        "romaji_key_trace": [
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1045,
+            "value_read_ms_from_mode_switch": 1249,
+            "focused_edit_value": "ｎ"
+          },
+          {
+            "key": "I",
+            "sent_ms_from_mode_switch": 1249,
+            "value_read_ms_from_mode_switch": 1450,
+            "focused_edit_value": "に"
+          },
+          {
+            "key": "H",
+            "sent_ms_from_mode_switch": 1450,
+            "value_read_ms_from_mode_switch": 1656,
+            "focused_edit_value": "にｈ"
+          },
+          {
+            "key": "O",
+            "sent_ms_from_mode_switch": 1656,
+            "value_read_ms_from_mode_switch": 1859,
+            "focused_edit_value": "にほ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1859,
+            "value_read_ms_from_mode_switch": 2062,
+            "focused_edit_value": "にほｎ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 2062,
+            "value_read_ms_from_mode_switch": 2265,
+            "focused_edit_value": "にほん"
+          }
+        ],
+        "text_after_escape": "日本",
+        "visible_matches": [
+          "日本-guide.txt"
+        ]
+      },
+      "rename": {
+        "hiragana_switch_pause_ms": 750,
+        "preedit_value": "にほん",
+        "candidate_trail": [
+          "二本",
+          "日本"
+        ],
+        "committed_text": "日本",
+        "romaji_key_trace": [
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1049,
+            "value_read_ms_from_mode_switch": 1253,
+            "focused_edit_value": "ｎ"
+          },
+          {
+            "key": "I",
+            "sent_ms_from_mode_switch": 1253,
+            "value_read_ms_from_mode_switch": 1456,
+            "focused_edit_value": "に"
+          },
+          {
+            "key": "H",
+            "sent_ms_from_mode_switch": 1456,
+            "value_read_ms_from_mode_switch": 1660,
+            "focused_edit_value": "にｈ"
+          },
+          {
+            "key": "O",
+            "sent_ms_from_mode_switch": 1660,
+            "value_read_ms_from_mode_switch": 1863,
+            "focused_edit_value": "にほ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 1863,
+            "value_read_ms_from_mode_switch": 2067,
+            "focused_edit_value": "にほｎ"
+          },
+          {
+            "key": "N",
+            "sent_ms_from_mode_switch": 2067,
+            "value_read_ms_from_mode_switch": 2270,
+            "focused_edit_value": "にほん"
+          }
+        ],
+        "visible_after_rename": [
+          "日本",
+          "日本-guide.txt"
+        ]
+      },
+      "archive_unchanged": true,
+      "application_unchanged": true,
+      "input_desktop_restored": true
+    }
+  ],
+  "zero_additional_pause_frames": [
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        692
+      ],
+      "dpi": 96,
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "window_title": "IME Search.zip - ArcForge",
+      "file": "01-conversion-candidates.png",
+      "sha256": "246eb4eb8abc503a2b602751ae471f6c0c883fe0d432dc1d2081a4e7c83788da"
+    },
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        692
+      ],
+      "dpi": 96,
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "window_title": "IME Search.zip - ArcForge",
+      "file": "02-confirmed-search.png",
+      "sha256": "9aaa21286a0ee7159b12e60c77fd67923296fba7c498c4480313dc9fc3277299"
+    },
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        692
+      ],
+      "dpi": 96,
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "window_title": "IME Search.zip - ArcForge",
+      "file": "03-rename-conversion-candidates.png",
+      "sha256": "bc4fdf86b0387bde3c3fa48db95816b45be1dc2fc24db2da894a18789cf27edf"
+    },
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        692
+      ],
+      "dpi": 96,
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "window_title": "IME Search.zip - ArcForge",
+      "file": "04-rename-confirmed-draft.png",
+      "sha256": "87071ad88004d09dfb29cb7065d28c2992d72bdce0c07578d43636698ed0dcfc"
+    },
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        692
+      ],
+      "dpi": 96,
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "window_title": "*IME Search.zip - ArcForge",
+      "file": "05-rename-staged.png",
+      "sha256": "098ccaf08bb83c47555d271f86e57440784e9fdc7733c7990f4f89d4df6774f5"
+    }
+  ]
+}
