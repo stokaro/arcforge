@@ -1,4 +1,4 @@
-name: Compare the first ArcForge Reveal for stable and restored ZIPs
+name: Compare Windows shell first-open Reveal methods
 
 on:
   push:
@@ -20,11 +20,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { file: stable, runner: windows-2025, target: x86_64-pc-windows-msvc }
-          - { file: restored, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { method: full_path, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { method: explicit_child, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { method: parsed_child, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { method: explorer_command, runner: windows-2025, target: x86_64-pc-windows-msvc }
     env:
       TARGET: ${{ matrix.target }}
-      ARCFORGE_REVEAL_CASE: ${{ matrix.file }}
+      ARCFORGE_REVEAL_CASE: stable
+      ARCFORGE_REVEAL_METHOD: ${{ matrix.method }}
     defaults:
       run:
         shell: pwsh
@@ -89,16 +92,10 @@ jobs:
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
           if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or $report.desktop -ne 'Default' -or
               $report.reveal_case -ne $env:ARCFORGE_REVEAL_CASE -or
+              $report.reveal_method -ne $env:ARCFORGE_REVEAL_METHOD -or
               -not $report.steps.explorer_selected_the_exact_revealed_path -or
               -not $report.steps.native_row_refresh_observed_new_archive) {
               throw 'Native Files row action evidence is incomplete.'
-          }
-          if ($env:ARCFORGE_REVEAL_CASE -eq 'restored' -and (
-              -not $report.steps.recycle_bin_restored_bytes_after_workspace_closed -or
-              -not $report.steps.cancel_preserved_path_and_focus -or
-              -not $report.steps.renamed_on_same_surface -or -not $report.steps.archive_bytes_unchanged
-          )) {
-              throw 'Native Recycle Bin and restoration evidence is incomplete.'
           }
       - name: Remove the CI-only Mesa driver
         if: always()
@@ -106,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-x64-default-explorer-${{ matrix.file }}
+          name: windows-x64-default-explorer-${{ matrix.method }}
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/replay.json

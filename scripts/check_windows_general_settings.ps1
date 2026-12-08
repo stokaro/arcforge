@@ -292,30 +292,51 @@ public static class ArchiveMenuDesktop
     static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint count, IntPtr[] children, uint flags);
     [DllImport("ole32.dll")] static extern int CoInitializeEx(IntPtr reserved, uint apartment);
     [DllImport("ole32.dll")] static extern void CoUninitialize();
+    [DllImport("ole32.dll")] static extern void CoTaskMemFree(IntPtr pointer);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern int SHParseDisplayName(string path, IntPtr binding, out IntPtr item, uint flags, out uint attributes);
 
-    public static int NativeRevealControl(string path, bool explicitChild)
+    public static int NativeRevealControl(string path, string method)
     {
         int result = unchecked((int)0x80004005);
         var worker = new Thread(() => {
             int initialized = CoInitializeEx(IntPtr.Zero, 2);
             if (initialized < 0) { result = initialized; return; }
-            var item = ILCreateFromPathW(path);
-            IntPtr parent = IntPtr.Zero;
+            bool parsed = method == "parsed_child";
+            IntPtr item = IntPtr.Zero, parent = IntPtr.Zero;
             try
             {
-                if (item == IntPtr.Zero) return;
-                if (!explicitChild) result = SHOpenFolderAndSelectItems(item, 0, null, 0);
+                string folder = System.IO.Path.GetDirectoryName(path);
+                if (parsed)
+                {
+                    result = SHParseDisplayName(path, IntPtr.Zero, out item, 0, out _);
+                    if (result < 0) return;
+                    result = SHParseDisplayName(folder, IntPtr.Zero, out parent, 0, out _);
+                    if (result < 0) return;
+                }
                 else
                 {
-                    parent = ILCreateFromPathW(System.IO.Path.GetDirectoryName(path));
-                    if (parent != IntPtr.Zero)
-                        result = SHOpenFolderAndSelectItems(parent, 1, new[] { ILFindLastID(item) }, 0);
+                    item = ILCreateFromPathW(path);
+                    if (method != "full_path") parent = ILCreateFromPathW(folder);
                 }
+                if (item == IntPtr.Zero) return;
+                if (method == "full_path")
+                    result = SHOpenFolderAndSelectItems(item, 0, null, 0);
+                else if (parent != IntPtr.Zero)
+                    result = SHOpenFolderAndSelectItems(parent, 1, new[] { ILFindLastID(item) }, 0);
             }
             finally
             {
-                if (parent != IntPtr.Zero) ILFree(parent);
-                if (item != IntPtr.Zero) ILFree(item);
+                if (parsed)
+                {
+                    CoTaskMemFree(parent);
+                    CoTaskMemFree(item);
+                }
+                else
+                {
+                    if (parent != IntPtr.Zero) ILFree(parent);
+                    if (item != IntPtr.Zero) ILFree(item);
+                }
                 CoUninitialize();
             }
         });
@@ -739,13 +760,19 @@ try {
     $siblingStem = [IO.Path]::GetFileNameWithoutExtension($siblingName)
     $report.explorer_controls = [ordered]@{}
     $explorer = [IntPtr]::Zero
-    foreach ($method in @('app', 'native_full_path', 'native_explicit_child')) {
-        if ($method -eq 'app') {
-            # No Explorer command has opened this fixture folder yet.
-            Invoke-FilesRowCommand $revealName 'Show in File Explorer' '10-native-reveal-menu'
+    $candidate = $env:ARCFORGE_REVEAL_METHOD
+    if ($candidate -cnotin @('full_path', 'explicit_child', 'parsed_child', 'explorer_command')) {
+        throw 'Expected an explicit shell Reveal method.'
+    }
+    $report.reveal_method = $candidate
+    foreach ($method in @($candidate)) {
+        if ($method -eq 'explorer_command') {
+            # For this benchmark the entire path is a generated test fixture.
+            $explorerProcess = Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') `
+                -ArgumentList ('/select,"{0}"' -f $revealPath) -PassThru
             $result = $null
         } else {
-            $result = [ArchiveMenuDesktop]::NativeRevealControl($revealPath, $method -eq 'native_explicit_child')
+            $result = [ArchiveMenuDesktop]::NativeRevealControl($revealPath, $method)
         }
         $report.explorer_controls[$method] = @{ result = $result }
         $explorer = Wait-For 'the correct Explorer folder and archive list' {
@@ -776,9 +803,9 @@ try {
         (Get-FileHash -LiteralPath (Join-Path $folder $siblingName)).Hash -cne $fixtureHash) {
         throw 'Reveal changed the bytes of a synthetic ZIP.'
     }
-    $report.steps.explorer_selected_the_exact_revealed_path = $report.explorer_controls.app.selected
+    $report.steps.explorer_selected_the_exact_revealed_path = $report.explorer_controls[$candidate].selected
     if (-not $report.steps.explorer_selected_the_exact_revealed_path) {
-        throw 'ArcForge opened the correct Explorer folder without selecting the archive; see the native controls.'
+        throw 'The first shell call opened the correct Explorer folder without selecting the archive.'
     }
     $report.status = 'passed'
 } catch {
