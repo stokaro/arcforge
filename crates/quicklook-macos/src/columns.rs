@@ -117,6 +117,14 @@ fn ratio(node: &PreviewNode) -> String {
         .map_or_else(|| NO_VALUE.to_owned(), |percent| format!("{percent}%"))
 }
 
+/// Name's width that makes the shown columns end exactly at the right edge
+/// of the visible area, given where they end now, down to Name's minimum;
+/// past that the outline scrolls sideways. AppKit gives a divider drag's
+/// difference to the last column only while the columns fill the width.
+pub fn name_width_to_fill(name: f64, minimum: f64, visible: f64, columns_end: f64) -> f64 {
+    (name + visible - columns_end).max(minimum)
+}
+
 /// What a row is, for its icon and Kind text.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ItemKind<'a> {
@@ -300,5 +308,18 @@ mod tests {
             Settings::from_values(Some(Vec::new()), None, None).columns,
             [Column::Name]
         );
+    }
+
+    #[test]
+    fn name_takes_up_or_gives_back_the_width_down_to_its_minimum() {
+        // Columns that end 60 points short of the edge: Name grows by 60.
+        assert_eq!(name_width_to_fill(400.0, 120.0, 760.0, 700.0), 460.0);
+        // Columns that already fill the width stay as they are.
+        assert_eq!(name_width_to_fill(400.0, 120.0, 760.0, 760.0), 400.0);
+        // Columns past the edge: Name narrows, but not below its minimum.
+        assert_eq!(name_width_to_fill(400.0, 120.0, 760.0, 900.0), 260.0);
+        assert_eq!(name_width_to_fill(400.0, 120.0, 360.0, 900.0), 120.0);
+        // Before the first layout the visible width is zero.
+        assert_eq!(name_width_to_fill(300.0, 120.0, 0.0, 593.0), 120.0);
     }
 }

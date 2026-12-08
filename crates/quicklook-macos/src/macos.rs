@@ -44,7 +44,7 @@ use objc2_foundation::{
 };
 use objc2_uniform_type_identifiers::UTType;
 
-use crate::columns::{Column, ItemKind, Settings, item_kind};
+use crate::columns::{Column, ItemKind, Settings, item_kind, name_width_to_fill};
 use crate::load::{load, shown_diagnostic};
 use crate::outline::{Expansion, VisibleTree, is_folder};
 use crate::text::{self, CivilTime, DateStyle, Formats, StateMessage};
@@ -818,9 +818,28 @@ impl PreviewController {
         for (column, table_column) in &views.columns {
             table_column.setHidden(!settings.columns.contains(column));
         }
-        // Fit the shown columns to the width by resizing Name, down to its
-        // minimum; past that the outline scrolls sideways.
-        views.outline.sizeToFit();
+        // Fit the shown columns to the width by resizing Name alone. With
+        // every column autoresizable, sizeToFit would spread the width over
+        // all of them, so measure where the columns end instead.
+        if let Some((_, name)) = views
+            .columns
+            .iter()
+            .find(|(column, _)| *column == Column::Name)
+        {
+            let outline = &views.outline;
+            let columns_end = (0..outline.numberOfColumns())
+                .map(|index| outline.rectOfColumn(index))
+                .filter(|rect| rect.size.width > 0.0)
+                .map(|rect| rect.origin.x + rect.size.width)
+                .fold(0.0, f64::max);
+            let visible = views.scroll.contentSize().width;
+            name.setWidth(name_width_to_fill(
+                name.width(),
+                name.minWidth(),
+                visible,
+                columns_end,
+            ));
+        }
         self.update_date_style();
         for item in views.header_menu.itemArray() {
             let shown = usize::try_from(item.tag())
@@ -963,14 +982,16 @@ impl PreviewController {
             let (width, minimum) = column.widths();
             table_column.setWidth(width);
             table_column.setMinWidth(minimum);
-            // Name takes up or gives back the width, as in Finder's list
-            // view; the others keep theirs until the user drags them.
-            table_column.setResizingMask(if column == Column::Name {
+            // Every column resizes with the table, as in the list view the
+            // open and save panels share with Finder. The first-column-only
+            // style still gives a panel resize to Name alone, and a drag on
+            // a divider takes its difference from the last column, so the
+            // columns end at the panel's edge: no gap after narrowing one,
+            // and a column can be widened without scrolling sideways.
+            table_column.setResizingMask(
                 NSTableColumnResizingOptions::AutoresizingMask
-                    | NSTableColumnResizingOptions::UserResizingMask
-            } else {
-                NSTableColumnResizingOptions::UserResizingMask
-            });
+                    | NSTableColumnResizingOptions::UserResizingMask,
+            );
             if column.right_aligned() {
                 table_column
                     .headerCell()

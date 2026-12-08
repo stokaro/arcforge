@@ -407,31 +407,42 @@ fn main() {
             None,
         ),
     ];
-    // Date Modified dragged wider and narrower: the long and the short
-    // date style in the user's locale.
-    let date_widths = [
-        ("34-date-column-wide.png", 240.0),
-        ("35-date-column-narrow.png", 125.0),
+    // A drag on Date Modified's divider: wider with every column shown,
+    // narrower with the default ones. The last column gives or takes the
+    // difference, and the date style follows the width.
+    let date_drags = [
+        (
+            "34-date-column-wide.png",
+            (900.0, 480.0),
+            &all_columns,
+            70.0,
+        ),
+        (
+            "35-date-column-narrow.png",
+            (760.0, 480.0),
+            &standard,
+            -45.0,
+        ),
     ];
     let scenes = scenes
         .into_iter()
         .map(|scene| (scene, None))
-        .chain(date_widths.map(|(file, width)| {
+        .chain(date_drags.map(|(file, size, settings, distance)| {
             let scene: Scene = (
                 file,
                 "Trip Photos.zip",
-                (760.0, 480.0),
+                size,
                 false,
-                &standard,
+                settings,
                 &[],
                 None,
                 false,
                 None,
             );
-            (scene, Some(width))
+            (scene, Some(distance))
         }));
     let mut failed = false;
-    for ((file, archive, size, dark, settings, expand, recursive, hidden, select), date_width) in
+    for ((file, archive, size, dark, settings, expand, recursive, hidden, select), date_drag) in
         scenes
     {
         let archive = fixtures.join(archive);
@@ -447,7 +458,7 @@ fn main() {
             expand_recursively: recursive,
             toggle_hidden: hidden,
             select,
-            date_width,
+            drag_date_divider: date_drag,
         });
         match result {
             Ok(report) => println!(

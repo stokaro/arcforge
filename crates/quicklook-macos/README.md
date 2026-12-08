@@ -103,8 +103,10 @@ The view is native AppKit:
 - columns Name, Date Modified and Size by default, and Packed Size, Ratio
   and Kind from the header's context menu, as in Finder; Name takes up or
   gives back the panel's width, down to its minimum, after which the
-  outline scrolls sideways; a truncated name, date or kind shows in full in
-  an expansion tooltip;
+  outline scrolls sideways; dragging a divider takes the difference from
+  the last column or gives it to it, as in the list view the open and save
+  panels share with Finder, so the columns end at the panel's edge; a
+  truncated name, date or kind shows in full in an expansion tooltip;
 - Date Modified in the longest date style that fits the column, as
   Finder's list view does: long ("December 8, 2026 at 12:14 PM" in US
   English), then medium ("Dec 8, 2026 at 12:14 PM"), then short ("12/8/26,

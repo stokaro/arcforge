@@ -14,7 +14,8 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSApplicationActivationPolicy, NSAutoresizingMaskOptions, NSBackingStoreType,
     NSBitmapImageFileType, NSBitmapImageRep, NSBox, NSBoxType, NSColor, NSControlStateValueOff,
-    NSControlStateValueOn, NSDeviceRGBColorSpace, NSTitlePosition, NSWindow, NSWindowStyleMask,
+    NSControlStateValueOn, NSDeviceRGBColorSpace, NSEvent, NSEventModifierFlags, NSEventType,
+    NSResponder, NSTitlePosition, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSBundle, NSDate, NSDefaultRunLoopMode, NSDictionary, NSIndexSet, NSPoint, NSRect, NSRunLoop,
@@ -40,9 +41,9 @@ pub struct RenderScene<'a> {
     /// Click Show Hidden Items after expanding.
     pub toggle_hidden: bool,
     pub select: Option<&'a str>,
-    /// Resize Date Modified to this many points, as dragging its header
-    /// divider does.
-    pub date_width: Option<f64>,
+    /// Drag the divider at Date Modified's right edge by this many points,
+    /// to the right when positive, through the header's own tracking.
+    pub drag_date_divider: Option<f64>,
 }
 
 /// What the frame shows, as text.
@@ -160,14 +161,9 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
         // SAFETY: The checkbox's own action, with the checkbox as sender.
         let _: () = unsafe { msg_send![&*controller, toggleHiddenItems: &*views.hidden] };
     }
-    if let Some(width) = scene.date_width {
-        let column = views
-            .columns
-            .iter()
-            .find(|(column, _)| *column == Column::Modified)
-            .map(|(_, column)| column)
-            .ok_or("Date Modified is not shown")?;
-        column.setWidth(width);
+    if let Some(distance) = scene.drag_date_divider {
+        window.layoutIfNeeded();
+        drag_divider(&app, &window, views, Column::Modified, distance)?;
     }
     if let Some(label) = scene.select {
         let row = row(&controller, views, label)?;
@@ -253,6 +249,69 @@ fn row(controller: &PreviewController, views: &Views, label: &str) -> Result<isi
 }
 
 /// Runs the main run loop once, for at most `seconds`.
+/// Drag the divider at the right edge of `column`'s header by `distance`
+/// points, as a person does: the header view tracks the mouse events from
+/// the queue until the button goes up. Setting a width directly would skip
+/// what AppKit does during a drag, which gives the difference to the last
+/// column.
+fn drag_divider(
+    app: &NSApplication,
+    window: &NSWindow,
+    views: &Views,
+    column: Column,
+    distance: f64,
+) -> Result<(), String> {
+    let header = views
+        .outline
+        .headerView()
+        .ok_or("the outline has no header")?;
+    let index = views
+        .outline
+        .columnWithIdentifier(&NSString::from_str(column.key()));
+    if index < 0 {
+        return Err(format!("{} is not shown", column.title()));
+    }
+    let rect = header.headerRectOfColumn(index);
+    let start = header.convertPoint_toView(
+        NSPoint::new(
+            rect.origin.x + rect.size.width - 1.0,
+            rect.origin.y + rect.size.height / 2.0,
+        ),
+        None,
+    );
+    let event = |kind: NSEventType, x: f64| {
+        let pressure = if kind == NSEventType::LeftMouseUp {
+            0.0
+        } else {
+            1.0
+        };
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            NSPoint::new(x, start.y),
+            NSEventModifierFlags(0),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            1,
+            pressure,
+        )
+        .ok_or("AppKit did not create a mouse event")
+    };
+    const STEPS: u32 = 12;
+    for step in 1..=STEPS {
+        let x = start.x + distance * f64::from(step) / f64::from(STEPS);
+        let dragged: Retained<NSEvent> = event(NSEventType::LeftMouseDragged, x)?;
+        app.postEvent_atStart(&dragged, false);
+    }
+    let up: Retained<NSEvent> = event(NSEventType::LeftMouseUp, start.x + distance)?;
+    app.postEvent_atStart(&up, false);
+    let down: Retained<NSEvent> = event(NSEventType::LeftMouseDown, start.x)?;
+    let header: &NSResponder = &header;
+    header.mouseDown(&down);
+    Ok(())
+}
+
 fn run_loop(seconds: f64) {
     // SAFETY: Reading the Foundation run loop mode constant.
     let mode = unsafe { NSDefaultRunLoopMode };
