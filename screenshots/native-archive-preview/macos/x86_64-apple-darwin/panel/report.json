@@ -1,0 +1,2800 @@
+{
+  "capture_helper": "scripts/capture_macos_window.swift",
+  "cleanup": {
+    "app_removed": true,
+    "still_registered": []
+  },
+  "extension": {
+    "architectures": [
+      "x86_64"
+    ],
+    "bundle_id": "com.stokaro.arcforge.quicklook",
+    "declared_types": [
+      "public.zip-archive",
+      "com.pkware.zip-archive",
+      "org.7-zip.7-zip-archive",
+      "public.tar-archive",
+      "org.gnu.gnu-zip-archive",
+      "org.gnu.gnu-zip-tar-archive",
+      "public.bzip2-archive",
+      "public.tar-bzip2-archive",
+      "org.tukaani.xz-archive",
+      "org.tukaani.tar-xz-archive",
+      "public.z-archive",
+      "com.rarlab.rar-archive",
+      "com.facebook.zst-archive",
+      "com.facebook.tar-zst-archive",
+      "com.google.br-archive",
+      "org.nongnu.lzip-archive",
+      "org.tukaani.lzma-archive",
+      "net.zlib.zlib-archive"
+    ],
+    "pluginkit": [
+      {
+        "Display Name": "ArcForge Quick Look",
+        "Parent Bundle": "~/Applications/ArcForge.app",
+        "Parent Name": "ArcForge",
+        "Path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+        "Platform": "macOS",
+        "SDK": "com.apple.quicklook.preview",
+        "Short Name": "ArcForge Quick Look",
+        "Timestamp": "2026-12-08 12:28:58 +0000",
+        "UUID": "72BF368B-363C-4EA9-8683-3ECBD911E5E8",
+        "election": "+",
+        "id": "com.stokaro.arcforge.quicklook"
+      }
+    ],
+    "providers_by_type": {
+      "com.facebook.tar-zst-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.facebook.zst-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.google.br-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.pkware.zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.rarlab.rar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "net.zlib.zlib-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.7-zip.7-zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.gnu.gnu-zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.gnu.gnu-zip-tar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.nongnu.lzip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.lzma-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.tar-xz-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.xz-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.bzip2-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.tar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.tar-bzip2-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.z-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ]
+    },
+    "registered_once_from_installed_copy": true,
+    "sdk": {
+      "build": "25C58",
+      "name": "macosx26.2"
+    },
+    "signature": [
+      "Executable=~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+      "Identifier=com.stokaro.arcforge.quicklook",
+      "Format=bundle with Mach-O thin (x86_64)",
+      "CodeDirectory v=20500 size=96543 flags=0x10002(adhoc,runtime) hashes=3006+7 location=embedded",
+      "Signature=adhoc",
+      "Info.plist entries=14",
+      "TeamIdentifier=not set",
+      "Runtime Version=26.2.0",
+      "Sealed Resources version=2 rules=13 files=0",
+      "Internal requirements count=0 size=12"
+    ],
+    "version": "0.1.0 (0.1.0)"
+  },
+  "host": {
+    "machine": "x86_64",
+    "os": "macOS",
+    "os_build": "24G830",
+    "os_version": "15.7.9",
+    "screen": {
+      "console_is_this_user": true,
+      "locked": false
+    }
+  },
+  "open_in_app": {
+    "app_started": true,
+    "fixture": "Trip Photos.zip",
+    "reason": "no app window named the archive within 60 s: the desktop does not handle open-documents events yet (#56), or does not name the file in its title",
+    "status": "skipped",
+    "windows": {
+      "names": [
+        "Untitled"
+      ],
+      "screen_recording": true,
+      "status": "observed",
+      "windows": 1
+    }
+  },
+  "reselect": {
+    "first": {
+      "capture": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "process_id": 53553,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-ordinary-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4021316039998055,
+        "visible_sheet_id": null,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 523,
+          "Width": 770,
+          "X": 575,
+          "Y": 248
+        },
+        "window_id": 233,
+        "window_layer": 0
+      },
+      "closed_logged": true,
+      "fixture": "Trip Photos.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    "in_panel": {
+      "capture": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "process_id": 53728,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-ordinary-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.3842181090003578,
+        "visible_sheet_id": null,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 523,
+          "Width": 770,
+          "X": 575,
+          "Y": 248
+        },
+        "window_id": 237,
+        "window_layer": 0
+      },
+      "moved": true,
+      "next_key": {
+        "status": "pressed"
+      },
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        },
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ]
+    },
+    "passed": true,
+    "second": {
+      "capture": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "process_id": 53586,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-ordinary-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4253736199998457,
+        "visible_sheet_id": null,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 523,
+          "Width": 770,
+          "X": 575,
+          "Y": 248
+        },
+        "window_id": 235,
+        "window_layer": 0
+      },
+      "closed_logged": true,
+      "fixture": "Sample.7z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    }
+  },
+  "scenes": [
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:29:24.863 Df log[47951:1f916] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:19' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:25.560 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:29:25.608 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 46 ms, focus outline",
+          "2026-12-08 12:29:27.079 Df log[47961:1f95c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:19' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:29.827 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:29:30.498 Df log[47988:1f9cc] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:19' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 46,
+            "request": 1,
+            "rows": 11,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:29:19",
+        "status": "ran"
+      },
+      "fixture": "Trip Photos.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 47650,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 1.7265251840003657,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 27,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:29:04.464 Df log[47651:1f553] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:03' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:11.474 Df log[47790:1f6e6] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:03' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:12.787 Df arcforge-quicklook[47788:1f6d3] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:29:12.801 Df arcforge-quicklook[47788:1f6d3] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 12 ms, focus outline",
+          "2026-12-08 12:29:14.245 Df log[47807:1f74e] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:03' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:18.983 Df log[47830:1f7c3] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:03' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:29:03"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 12,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:29:37.296 Df log[48117:1fb33] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:31' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:39.772 Df log[48129:1fb76] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:39.831 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:29:39.832 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 1 ms, focus outline",
+          "2026-12-08 12:29:42.482 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:29:43.133 Df log[48252:1fca2] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 3,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:29:37",
+        "status": "ran"
+      },
+      "fixture": "Encrypted Entries.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 48091,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3558775950000381,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 37,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:29:32.328 Df log[48092:1fabf] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:31' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:33.033 Df arcforge-quicklook[48095:1face] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:29:33.040 Df arcforge-quicklook[48095:1face] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 5 ms, focus outline",
+          "2026-12-08 12:29:34.069 Df log[48102:1fafa] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:31' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:36.205 Df arcforge-quicklook[48095:1face] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:29:37.296 Df log[48117:1fb33] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:31' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:29:31"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 3,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Unavailable(Corrupt)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:29:52.037 Df log[48301:1fd86] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:50' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:52.079 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:29:52.080 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 0 ms, focus none (message shown)",
+          "2026-12-08 12:29:54.782 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:29:55.318 Df log[48413:1feb1] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:50' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 0,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(Corrupt)"
+          }
+        ],
+        "since": "2026-12-08 12:29:50",
+        "status": "ran"
+      },
+      "fixture": "Truncated.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 48258,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.41339205900021625,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 44,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:29:43.133 Df log[48252:1fca2] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:44.903 Df log[48259:1fcd1] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:43' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:45.603 Df arcforge-quicklook[48264:1fce2] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:29:45.608 Df arcforge-quicklook[48264:1fce2] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 4 ms, focus none (message shown)",
+          "2026-12-08 12:29:46.639 Df log[48269:1fd0c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:43' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:48.732 Df arcforge-quicklook[48264:1fce2] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:29:49.750 Df log[48285:1fd46] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:43' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:29:43"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 4,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Corrupt)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Empty",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:30:02.040 Df log[48452:1ff76] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:04.279 Df log[48602:200d9] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:04.327 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:04.328 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 12:30:07.077 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:07.698 Df log[48651:20178] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Empty"
+          }
+        ],
+        "since": "2026-12-08 12:30:02",
+        "status": "ran"
+      },
+      "fixture": "Empty.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 48423,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.378595181000037,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 51,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:29:57.055 Df log[48424:1feec] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:29:57.674 Df arcforge-quicklook[48425:1fef5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:29:57.680 Df arcforge-quicklook[48425:1fef5] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 5 ms, focus none (message shown)",
+          "2026-12-08 12:29:58.800 Df log[48435:1ff39] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:01.001 Df arcforge-quicklook[48425:1fef5] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:02.040 Df log[48452:1ff76] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:29:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:29:56"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 5,
+          "request": 1,
+          "rows": 0,
+          "state": "Empty"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Partial(Limit(Nodes))",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:30:16.665 Df log[48803:2032c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:15' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:16.710 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:18.214 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 1503 ms, focus outline",
+          "2026-12-08 12:30:18.397 Df log[48813:2034d] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:15' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:21.076 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:21.628 Df log[48830:203a5] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:15' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1503,
+            "request": 1,
+            "rows": 110000,
+            "state": "Partial(Limit(Nodes))"
+          }
+        ],
+        "since": "2026-12-08 12:30:15",
+        "status": "ran"
+      },
+      "fixture": "Partial.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 48663,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3844088420000844,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 58,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:30:09.499 Df log[48664:201c1] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:08' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:10.199 Df arcforge-quicklook[48665:201cb] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:11.265 Df log[48674:201fb] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:08' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:11.741 Df arcforge-quicklook[48665:201cb] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 1540 ms, focus outline",
+          "2026-12-08 12:30:14.382 Df log[48785:202eb] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:08' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:30:08"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1540,
+          "request": 1,
+          "rows": 110000,
+          "state": "Partial(Limit(Nodes))"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Unavailable(Limit(Source))",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:30:30.636 Df log[48983:2055c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:29' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:30.675 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:30.676 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 12:30:33.397 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:33.893 Df log[49001:205b5] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:29' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(Limit(Source))"
+          }
+        ],
+        "since": "2026-12-08 12:30:29",
+        "status": "ran"
+      },
+      "fixture": "Too Many.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 48842,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.36034382300022116,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 65,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:30:23.401 Df log[48843:203e5] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:22' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:24.094 Df arcforge-quicklook[48844:203ee] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:24.097 Df arcforge-quicklook[48844:203ee] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 2 ms, focus none (message shown)",
+          "2026-12-08 12:30:25.127 Df log[48953:204eb] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:22' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:27.248 Df arcforge-quicklook[48844:203ee] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:28.320 Df log[48969:20520] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:22' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:30:22"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 2,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Limit(Source))"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.7-zip.7-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:30:42.775 Df log[49149:2076e] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:41' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:42.822 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:42.824 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 12:30:45.535 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:46.060 Df log[49205:2080f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:41' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:30:41",
+        "status": "ran"
+      },
+      "fixture": "Sample.7z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 49090,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.42400112799987255,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 72,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:30:35.668 Df log[49092:2068f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:34' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:36.352 Df arcforge-quicklook[49114:206c2] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:36.361 Df arcforge-quicklook[49114:206c2] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 7 ms, focus outline",
+          "2026-12-08 12:30:37.369 Df log[49119:206ee] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:34' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:39.505 Df arcforge-quicklook[49114:206c2] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:40.559 Df log[49137:20736] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:34' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:30:34"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 7,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:30:55.149 Df log[49315:20979] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:53' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:55.196 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:55.198 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-08 12:30:57.845 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:58.462 Df log[49437:20aaa] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:53' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:30:53",
+        "status": "ran"
+      },
+      "fixture": "Sample RAR5.rar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 49277,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.5138332809997337,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 79,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:30:46.060 Df log[49205:2080f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:41' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:47.822 Df log[49278:208c1] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:46' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:48.477 Df arcforge-quicklook[49283:208d5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:30:48.482 Df arcforge-quicklook[49283:208d5] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 4 ms, focus outline",
+          "2026-12-08 12:30:49.532 Df log[49288:20907] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:46' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:30:51.733 Df arcforge-quicklook[49283:208d5] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:30:52.794 Df log[49305:20946] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:46' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:30:46"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:31:08.140 Df log[49588:20c64] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:06' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:08.162 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:08.164 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 12:31:10.878 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:11.547 Df log[49604:20ccc] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:06' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:31:06",
+        "status": "ran"
+      },
+      "fixture": "Sample RAR4.rar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 49443,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4737099250000938,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 86,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:31:00.273 Df log[49444:20adf] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:59' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:01.077 Df arcforge-quicklook[49449:20af1] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:01.084 Df arcforge-quicklook[49449:20af1] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 5 ms, focus outline",
+          "2026-12-08 12:31:02.056 Df log[49455:20b24] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:59' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:04.322 Df arcforge-quicklook[49449:20af1] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:05.385 Df log[49471:20b56] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:30:59' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:30:59"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(PasswordRequired)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:31:21.216 Df log[49826:20f2b] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:19' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:21.274 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:21.275 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 12:31:23.922 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:24.605 Df log[49848:20f90] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:19' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(PasswordRequired)"
+          }
+        ],
+        "since": "2026-12-08 12:31:19",
+        "status": "ran"
+      },
+      "fixture": "Encrypted Names.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 49616,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.43173673899991627,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 93,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:31:13.397 Df log[49617:20d08] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:12' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:14.324 Df arcforge-quicklook[49618:20d14] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:14.327 Df arcforge-quicklook[49618:20d14] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 2 ms, focus none (message shown)",
+          "2026-12-08 12:31:15.137 Df log[49659:20d9a] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:12' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:17.411 Df arcforge-quicklook[49618:20d14] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:18.518 Df log[49766:20e92] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:12' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:31:12"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 2,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(PasswordRequired)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(VolumesUnavailable)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:31:31.281 Df log[49985:2111c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:25' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:33.591 Df log[49997:21154] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:31' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:33.636 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:33.638 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 12:31:36.311 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:36.930 Df log[50017:211b8] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:31' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(VolumesUnavailable)"
+          }
+        ],
+        "since": "2026-12-08 12:31:31",
+        "status": "ran"
+      },
+      "fixture": "Volumes.part01.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 49855,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.38104405300009603,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 100,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:31:26.443 Df log[49856:20fc0] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:25' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:27.394 Df arcforge-quicklook[49860:20fd5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:27.399 Df arcforge-quicklook[49860:20fd5] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 4 ms, focus none (message shown)",
+          "2026-12-08 12:31:28.161 Df log[49866:21000] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:25' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:30.203 Df arcforge-quicklook[49860:20fd5] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:31.281 Df log[49985:2111c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:25' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:31:25"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 4,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(VolumesUnavailable)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(VolumesUnavailable)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:31:45.910 Df log[50166:21381] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:44' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:45.954 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:45.955 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 12:31:48.611 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:49.241 Df log[50187:213e8] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:44' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(VolumesUnavailable)"
+          }
+        ],
+        "since": "2026-12-08 12:31:44",
+        "status": "ran"
+      },
+      "fixture": "First Part/Volumes.part01.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 50024,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.38019174800001565,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 107,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:31:38.769 Df log[50025:211ea] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:39.492 Df arcforge-quicklook[50030:211ff] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:39.495 Df arcforge-quicklook[50030:211ff] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 2 ms, focus none (message shown)",
+          "2026-12-08 12:31:40.453 Df log[50099:212b9] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:42.571 Df arcforge-quicklook[50030:211ff] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:43.599 Df log[50156:2134f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:31:37"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 2,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(VolumesUnavailable)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.tar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:31:58.391 Df log[50333:215a5] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:58.444 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:58.446 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-08 12:32:01.259 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:01.759 Df log[50367:21628] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:31:56",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 50230,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4037695779998103,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 114,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:31:49.241 Df log[50187:213e8] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:44' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:50.993 Df log[50232:21468] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:49' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:51.686 Df arcforge-quicklook[50282:214db] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:31:51.694 Df arcforge-quicklook[50282:214db] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 7 ms, focus outline",
+          "2026-12-08 12:31:52.688 Df log[50307:2152d] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:49' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:31:54.814 Df arcforge-quicklook[50282:214db] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:31:55.852 Df log[50322:2156c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:31:49' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:31:49"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 7,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:32:11.010 Df log[50499:217b9] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:09' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:11.072 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:11.075 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-08 12:32:13.680 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:14.327 Df log[50622:218ea] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:09' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:32:09",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.gz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 50462,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4206121910001457,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 121,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:32:03.574 Df log[50463:2170b] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:04.552 Df arcforge-quicklook[50468:2171d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:04.577 Df arcforge-quicklook[50468:2171d] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 23 ms, focus outline",
+          "2026-12-08 12:32:05.257 Df log[50473:2174b] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:07.643 Df arcforge-quicklook[50468:2171d] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:08.698 Df log[50489:21780] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:32:02"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 23,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:32:24.106 Df log[50773:21aa6] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:22' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:24.155 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:24.165 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 9 ms, focus outline",
+          "2026-12-08 12:32:26.949 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:27.630 Df log[50849:21b9a] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:22' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 9,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:32:22",
+        "status": "ran"
+      },
+      "fixture": "Sample.tgz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 50628,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.34694369899989397,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 128,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:32:16.076 Df log[50629:2191a] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:15' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:16.959 Df arcforge-quicklook[50634:21930] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:16.965 Df arcforge-quicklook[50634:21930] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 5 ms, focus outline",
+          "2026-12-08 12:32:17.961 Df log[50639:2195c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:15' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:20.069 Df arcforge-quicklook[50634:21930] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:21.124 Df log[50655:21999] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:15' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:32:15"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.bzip2-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:32:36.812 Df log[51011:21d62] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:35' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:36.851 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:36.855 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 3 ms, focus outline",
+          "2026-12-08 12:32:39.535 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:40.078 Df log[51028:21dbf] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:35' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:32:35",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.bz2",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 50870,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.551057590000255,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 135,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:32:29.432 Df log[50871:21be9] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:28' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:30.100 Df arcforge-quicklook[50872:21bf4] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:30.106 Df arcforge-quicklook[50872:21bf4] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 5 ms, focus outline",
+          "2026-12-08 12:32:31.129 Df log[50881:21c29] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:28' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:33.497 Df arcforge-quicklook[50872:21bf4] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:34.597 Df log[50965:21ce9] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:28' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:32:28"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "org.tukaani.xz-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:32:49.264 Df log[51181:21f73] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:47' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:49.339 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:49.363 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 24 ms, focus outline",
+          "2026-12-08 12:32:51.916 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:52.563 Df log[51198:21fd1] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:47' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 24,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:32:47",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.xz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 51038,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.36952398999983416,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 142,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:32:40.078 Df log[51028:21dbf] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:35' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:41.924 Df log[51039:21dfb] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:40' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:42.677 Df arcforge-quicklook[51044:21e11] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:42.688 Df arcforge-quicklook[51044:21e11] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 9 ms, focus outline",
+          "2026-12-08 12:32:43.613 Df log[51051:21e3e] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:40' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:46.804 Df log[51170:21f3f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:40' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:32:40"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 9,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.facebook.zst-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:33:02.026 Df log[51350:22186] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:00' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:02.144 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:02.147 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-08 12:33:05.055 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:33:05.699 Df log[51372:221e8] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:00' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:33:00",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.zst",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 51209,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.48438554699987435,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 149,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:32:54.392 Df log[51210:2200a] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:53' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:55.283 Df arcforge-quicklook[51215:2201d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:32:55.304 Df arcforge-quicklook[51215:2201d] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 18 ms, focus outline",
+          "2026-12-08 12:32:56.070 Df log[51243:22075] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:53' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:32:58.277 Df arcforge-quicklook[51215:2201d] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:32:59.313 Df log[51340:2214f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:32:53' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:32:53"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 18,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.nongnu.lzip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:33:14.649 Df log[51518:22394] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:13' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:14.708 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:14.710 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-08 12:33:17.512 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:33:18.062 Df log[51555:22419] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:13' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:33:13",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.lz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 51442,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.41386887400039996,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 156,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:33:07.543 Df log[51444:2229a] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:06' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:08.311 Df arcforge-quicklook[51485:222f3] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:08.318 Df arcforge-quicklook[51485:222f3] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 5 ms, focus outline",
+          "2026-12-08 12:33:09.217 Df log[51491:22323] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:06' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:11.306 Df arcforge-quicklook[51485:222f3] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:33:12.380 Df log[51507:22363] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:06' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:33:06"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "com.google.br-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:33:26.859 Df log[51684:225a8] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:25' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:26.910 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:26.913 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-08 12:33:29.511 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:33:30.127 Df log[51802:226c4] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:25' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:33:25",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.br",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 51646,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3760536800000409,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 163,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:33:18.062 Df log[51555:22419] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:13' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:19.745 Df log[51647:224f3] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:18' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:20.484 Df arcforge-quicklook[51650:22507] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:20.493 Df arcforge-quicklook[51650:22507] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 7 ms, focus outline",
+          "2026-12-08 12:33:21.452 Df log[51657:22537] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:18' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:24.587 Df log[51674:2256f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:18' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:33:18"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 7,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:33:39.517 Df log[51916:2284e] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:39.578 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:39.580 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:33:42.353 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:33:42.997 Df log[52045:2299f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:33:37",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.gz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 51812,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.33569513600014034,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 170,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:33:30.127 Df log[51802:226c4] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:25' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:31.825 Df log[51813:22704] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:30' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:32.536 Df arcforge-quicklook[51814:2270d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:32.542 Df arcforge-quicklook[51814:2270d] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 4 ms, focus outline",
+          "2026-12-08 12:33:33.524 Df log[51822:22743] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:30' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:35.580 Df arcforge-quicklook[51814:2270d] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:33:36.689 Df log[51836:22776] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:30' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:33:30"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "public.bzip2-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:33:52.441 Df log[52194:22b4f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:50' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:52.495 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:52.497 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:33:55.040 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:33:55.659 Df log[52211:22ba6] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:50' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:33:50",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.bz2",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 52051,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.46194528399973933,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 177,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:33:44.825 Df log[52052:229cc] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:43' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:45.539 Df arcforge-quicklook[52057:229dd] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:45.546 Df arcforge-quicklook[52057:229dd] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 5 ms, focus outline",
+          "2026-12-08 12:33:46.495 Df log[52062:22a09] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:43' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:49.761 Df log[52078:22a3f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:43' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:33:43"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.xz-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:34:02.025 Df log[52345:22d18] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:04.167 Df log[52357:22d4d] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:04.201 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:04.202 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:34:06.737 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:07.235 Df log[52373:22da2] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:34:02",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.xz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 52221,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.313703859999805,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 184,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:33:57.421 Df log[52222:22be1] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:33:58.030 Df arcforge-quicklook[52223:22be9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:33:58.035 Df arcforge-quicklook[52223:22be9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 3 ms, focus outline",
+          "2026-12-08 12:33:59.059 Df log[52229:22c15] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:01.001 Df arcforge-quicklook[52223:22be9] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:02.025 Df log[52345:22d18] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:33:56' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:33:56"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.facebook.zst-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:34:12.067 Df log[52411:22e46] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:07' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:14.165 Df log[52514:22f2e] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:12' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:14.192 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:14.193 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:34:16.777 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:17.428 Df log[52530:22f82] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:12' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:34:12",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.zst",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 52384,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.31833710799946857,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 191,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:34:07.235 Df log[52373:22da2] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:02' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:08.962 Df log[52385:22ddc] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:07' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:09.456 Df arcforge-quicklook[52386:22de4] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:09.459 Df arcforge-quicklook[52386:22de4] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 2 ms, focus outline",
+          "2026-12-08 12:34:10.996 Df arcforge-quicklook[52386:22de4] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:12.067 Df log[52411:22e46] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:07' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:34:07"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 2,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.google.br-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:34:26.531 Df log[52681:23135] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:24' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:26.570 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:26.572 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:34:29.213 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:29.822 Df log[52698:2318a] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:24' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:34:24",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.br",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 52541,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3708217909997984,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 198,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:34:19.132 Df log[52542:22fbb] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:18' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:19.814 Df arcforge-quicklook[52543:22fc3] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:19.822 Df arcforge-quicklook[52543:22fc3] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 5 ms, focus outline",
+          "2026-12-08 12:34:20.823 Df log[52548:22fee] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:18' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:22.922 Df arcforge-quicklook[52543:22fc3] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:23.994 Df log[52666:230f3] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:18' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:34:18"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.nongnu.lzip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:34:38.725 Df log[52851:2333e] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:38.770 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:38.772 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:34:41.498 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:42.062 Df log[52867:23396] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:34:37",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.lz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 52708,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.39811870799985627,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 205,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:34:31.604 Df log[52709:231c2] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:30' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:32.275 Df arcforge-quicklook[52710:231cd] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:32.281 Df arcforge-quicklook[52710:231cd] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 4 ms, focus outline",
+          "2026-12-08 12:34:33.298 Df log[52732:2321c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:30' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:35.453 Df arcforge-quicklook[52710:231cd] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:36.506 Df log[52840:2330b] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:30' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:34:30"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.lzma-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:34:51.075 Df log[53094:23605] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:49' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:51.110 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:51.119 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 9 ms, focus outline",
+          "2026-12-08 12:34:53.810 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:54.463 Df log[53112:2365f] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:49' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 9,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:34:49",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.lzma",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 52879,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3997024150003199,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 212,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:34:42.062 Df log[52867:23396] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:37' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:43.840 Df log[52880:233d4] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:42' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:44.548 Df arcforge-quicklook[52914:23425] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:44.555 Df arcforge-quicklook[52914:23425] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 6 ms, focus outline",
+          "2026-12-08 12:34:45.521 Df log[52992:234df] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:42' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:47.615 Df arcforge-quicklook[52914:23425] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:34:48.701 Df log[53037:23565] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:42' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:34:42"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "net.zlib.zlib-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:35:01.015 Df log[53248:237d7] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:55' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:35:03.202 Df log[53260:23810] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:35:01' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:35:03.252 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:35:03.253 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:35:05.861 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:35:06.355 Df log[53375:23928] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:35:01' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:35:01",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.zz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 53225,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.39557674800016684,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 219,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:34:56.199 Df log[53226:23769] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:55' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:56.871 Df arcforge-quicklook[53227:23773] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:34:56.876 Df arcforge-quicklook[53227:23773] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 4 ms, focus outline",
+          "2026-12-08 12:34:57.876 Df log[53232:2379c] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:55' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:34:59.966 Df arcforge-quicklook[53227:23773] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:35:01.015 Df log[53248:237d7] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:34:55' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:34:55"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "public.z-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "log": [
+          "2026-12-08 12:35:15.037 Df log[53426:23a12] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:35:13' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:35:15.085 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:35:15.087 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 12:35:17.682 Df arcforge-quicklook[47952:1f928] ArcForge Quick Look: preview closed",
+          "2026-12-08 12:35:18.310 Df log[53543:23b2a] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:35:13' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-08 12:35:13",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.Z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 53387,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.38192099900061294,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 226,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-08 12:35:08.073 Df log[53388:23961] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:35:07' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:35:08.653 Df arcforge-quicklook[53390:2396d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 12:35:08.659 Df arcforge-quicklook[53390:2396d] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 4 ms, focus outline",
+          "2026-12-08 12:35:09.726 Df log[53399:239a1] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:35:07' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'",
+          "2026-12-08 12:35:12.820 Df log[53416:239df] [com.apple.log:] log run noninteractively, parent: 47109 (Python), args: '/usr/bin/log' 'show' '--style' 'compact' '--start' '2026-12-08 12:35:07' '--predicate' 'eventMessage CONTAINS \"ArcForge Quick Look:\"'"
+        ],
+        "since": "2026-12-08 12:35:07"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    }
+  ]
+}

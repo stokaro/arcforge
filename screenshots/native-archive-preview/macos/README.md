@@ -2,26 +2,122 @@
 
 The macOS [Quick Look extension](../../../crates/quicklook-macos/README.md)
 (#96) shows an archive's outline when Finder previews it. This topic has
-two kinds of evidence from one Mac: client-area frames of the extension's
-real view controller, and what the extension logged for each declared
-format inside the Quick Look sandbox.
+three kinds of evidence:
 
-No frame shows the Quick Look panel. Over ssh the Mac reported its console
-session locked, and `screencapture` and the window capture helper both
-failed with "could not create image from display" for every fixture.
-Panel captures with window chrome, Finder's Space-bar path and the
-in-panel move to the next file come from the CI step "Check the Quick Look
-extension natively" on the Apple silicon and Intel macOS runners, whose
-sessions are unlocked; until a run of that step has them, they are
-unverified and the work is part of #96, not all of it. The extension
-exists only on macOS, so there are no Windows or Linux scenes; the
-Explorer preview handler is #97.
+- [captures of the Quick Look panel](#quick-look-panel-on-the-ci-runners)
+  with its window chrome, from Finder's Space bar and from `qlmanage`, on
+  an Apple silicon and an Intel macOS CI runner;
+- what the extension logged for each declared format inside the Quick
+  Look sandbox on a shared Mac reached over ssh, whose console session
+  reported itself locked, so it could not capture the panel;
+- client-area frames of the extension's real view controller, drawn on
+  that Mac, for the states and columns the panel captures do not show.
 
-## Source and host
+The extension exists only on macOS, so there are no Windows or Linux
+scenes; the Explorer preview handler is #97.
 
-Both kinds come from `feat/quicklook-96` at `2e49e16f`, on top of
-`origin/main` at `added889`, with no local changes, built with the pinned
-Rust 1.100.1 toolchain and locked dependencies:
+## Quick Look panel on the CI runners
+
+The step "Check the Quick Look extension natively" of CI run
+[48053169307](https://github.com/stokaro/arcforge/actions/runs/48053169307)
+ran on both macOS targets of draft PR #650. The run was a pull request run
+for `f13bf199`; it built `c2fe7cf6`, GitHub's merge of `f13bf199` into
+`added889`, which already contains `added889`, so the tree is the one of
+`f13bf199`. Each job packaged ArcForge with `cargo xtask package`, signed
+ad hoc with hardened runtime, linked against the runner's macOS 26.2 SDK
+(build 25C58), and ran
+
+```sh
+python3 -B scripts/check_macos_quicklook.py --app ArcForge.app \
+  --output DIR --automation --open-in-app
+```
+
+| Target | Runner | Display | Panel |
+| --- | --- | --- | --- |
+| `aarch64-apple-darwin` | Apple silicon (arm64), macOS 15.8.2 (24H232) | 1024 × 768 at 1× | 770 × 523 points at 1× |
+| `x86_64-apple-darwin` | Intel (x86_64), macOS 15.7.9 (24G830) | 1920 × 1080 at 1× | 770 × 523 points at 1× |
+
+Both console sessions were unlocked and belonged to the account running
+the check; screen recording was already granted, and the check did not
+change it. The appearance is the default light one, and the region
+formats dates in US English. The check exited 0 on both runners.
+
+How each capture was made, as `report.json` records it:
+
+- `finder-<fixture>.png`: the check reveals and selects the fixture in
+  Finder with `osascript`, waits one second and presses Space, waits for
+  the extension's "showing request" log line for that preview, lets it
+  draw for one second, and captures the whole screen with
+  `/usr/sbin/screencapture`. The frame shows Finder's menu bar, its
+  window, the Quick Look panel with Finder's own title bar buttons
+  (Uncompress for the types Archive Utility opens, and Share), and the
+  Dock. Escape then closes the panel.
+- `reselect-1-trip-photos-zip.png` and `reselect-2-sample-7z.png`: the
+  check opens Trip Photos.zip with `qlmanage -p`, waits for the "showing
+  request" line and one second, captures the panel window with
+  `scripts/capture_macos_window.swift` (`/usr/sbin/screencapture -x -o -l`
+  with the panel's window ID: window chrome, no shadow), ends qlmanage,
+  then does the same for Sample.7z in a new panel. qlmanage adds
+  "[DEBUG]" to its panel titles and draws its own toolbar buttons; the
+  Finder frames show what users see.
+
+The committed set, unaltered from the run's artifacts, is in
+[`aarch64-apple-darwin/panel/`](aarch64-apple-darwin/panel/) and
+[`x86_64-apple-darwin/panel/`](x86_64-apple-darwin/panel/): the 29
+Finder frames, the two reselect frames, and the check's `report.json`,
+which writes the home folder as `~` and names no account. Each committed
+image was reviewed at native size: every Finder frame shows ArcForge's outline or
+state message for the fixture named in the panel's title, with the state
+the extension logged, and none shows another provider's preview, a blank
+panel or a loading panel. The `qlmanage-<fixture>.png` captures of the
+same 29 previews are left out, because a Finder frame covers every state;
+they stay in the run's artifacts while GitHub keeps them. One capture is
+dropped on both runners: `reselect-3-next-in-panel.png` should show
+Sample.7z after the right arrow key in a two-file qlmanage panel, but it
+shows Trip Photos.zip. The run counted that move because the extension
+logged a second preview, which Quick Look prepares before the panel moves
+to it; `1d6088e0` now counts the move only when the panel's title names
+the next file, so the move is unverified until a run shows it.
+
+What the panel evidence now covers for #96, on both architectures:
+
+- Finder's Space bar previews a fixture of every declared format through
+  ArcForge's extension: pluginkit listed it once, enabled, from the
+  installed copy, no other provider declares any of its 18 content types
+  on the runners, and every preview shows its expected state with version
+  `0.1.0 (0.1.0)`. The content types and states are the ones in the table
+  under [Quick Look sandbox](#quick-look-sandbox), on both runners;
+- close and reselect: Escape closes Finder's panel and the extension
+  logged "preview closed" for all 29 Finder previews on both runners, and
+  each next fixture is a new selection and a new preview; the qlmanage
+  reselect check closes one panel and shows another file in a new one;
+- keyboard focus: after every outline load, in Finder and in qlmanage,
+  the extension logged `focus outline`: the outline takes the arrow keys
+  without a click. Message states log `none (message shown)`.
+
+The frames also show two flaws outside the states. In US English the
+Date Modified column at the panel's default width cuts
+"Dec 8, 2026 at 12:14 PM" to "Dec 8, 2026 at 12:14 P…" (Encrypted
+Entries.zip and the `Trip` folders); Finder switches to a shorter date
+style when a column gets narrow, and the extension does not yet. The
+Damaged Archive reason, "The end of the ZIP archive is missing", has no
+closing period, unlike the sentence above it.
+
+The qlmanage previews logged "preview closed" for 8 of 29 previews on the
+Apple silicon runner and 23 of 29 on the Intel one. The extension logs it
+when Quick Look takes its view away, which Finder does when Escape closes
+the panel. The check ends a qlmanage panel by terminating qlmanage, and
+the system then often removes the extension process without that step.
+That was a check problem, not an extension one: `1d6088e0` requires the
+close for Finder previews and records it without requiring it for
+qlmanage ones.
+
+## Sandbox run on a shared Mac
+
+The sandbox run and the client-area frames come from `feat/quicklook-96`
+at `2e49e16f`, on top of `origin/main` at `added889`, with no local
+changes, built with the pinned Rust 1.100.1 toolchain and locked
+dependencies:
 
 - `cargo xtask package --target aarch64-apple-darwin`, a release bundle
   with SHA-256
@@ -85,13 +181,21 @@ report, with the home folder written as `~`. It exited 0:
   Sample.7z in a new panel, each Complete with its own request;
 - `open -a ArcForge.app "Trip Photos.zip"` started the app with two
   windows, whose titles macOS withholds without screen-recording
-  permission, so the check recorded it as skipped. The desktop does not
-  handle open-documents events yet, which #56 owns;
+  permission, so the check recorded it as skipped. On the CI runners,
+  which allow reading titles, the app showed one window named Untitled:
+  the desktop does not open a file handed to it by an open-documents
+  event yet;
 - 23 of the 29 closed previews logged "preview closed" before the next
   one started; Quick Look ends the extension process at its own pace.
 
-Every fixture got the content type the extension declares, including the
-types the app imports, and showed its exact expected state:
+Every fixture got a content type the extension declares, including the
+types the app imports, and showed its exact expected state. The fixtures
+reach 14 of the 18 declared types: macOS gives `.tar.bz2`, `.tar.xz` and
+`.tar.zst` files the stream types and ZIP files `public.zip-archive`, so
+`public.tar-bzip2-archive`, `org.tukaani.tar-xz-archive`,
+`com.facebook.tar-zst-archive` and `com.pkware.zip-archive` stay declared
+for files other apps label that way and were not exercised. The same holds
+on the CI runners.
 
 | Fixture | Content type | State logged by the extension |
 | --- | --- | --- |
@@ -170,10 +274,13 @@ does by default.
 
 ## Open gaps
 
-- The Quick Look panel and its title bar, Finder's Space-bar path and the
-  in-panel move to the next file have no capture from this Mac; the CI
-  step records them on both runner architectures.
-- Open in ArcForge hands the file URL to the app, which does not open it
-  yet: the desktop reads only its command line, and open-documents
-  handling is a prerequisite tracked under #56.
+- Open in ArcForge hands the file URL to the app, which starts with an
+  Untitled window instead of the archive: the desktop reads only its
+  command line. Opening documents from the system needs PR #652; until a
+  run shows the archive's window after `open -a`, the handoff is
+  unverified.
+- The move to the next file inside one Quick Look panel is unverified:
+  the one capture of it showed the first file, as above.
+- The Date Modified column cuts the time in US English at the default
+  panel width, and the Damaged Archive reason lacks its closing period.
 - Increase Contrast is unverified, as above.
