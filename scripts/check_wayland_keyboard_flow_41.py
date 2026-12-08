@@ -100,6 +100,18 @@ def run(application, output, source):
         return [node.name for node in walk(root) if node.name
                 and node.getState().contains(pyatspi.STATE_FOCUSED)]
 
+    def gtk_alert():
+        helper_pid = active_helper(process, "arcforge-alert-gtk")
+        return next((app for app in desktop if app.get_process_id() == helper_pid), None) if helper_pid else None
+
+    def gtk_actions(*labels):
+        alert = gtk_alert()
+        if not alert:
+            return False
+        actions = {node.name.rstrip(".…").casefold() for node in walk(alert)
+                   if node.name and node.getRoleName() == "push button"}
+        return actions.issuperset(labels)
+
     def activate(scope, choices, *, navigation="Tab", confirmation="Return", maximum=30):
         for _ in range(maximum):
             current = focused_names(scope())
@@ -287,21 +299,18 @@ def run(application, output, source):
             ))
             mark("08-extraction-options")
             activate(workspace, {"continue"})
-            wait("the metadata confirmation helper", lambda: active_helper(process, "arcforge-alert-gtk"))
-            screen.wait("Native Extract confirmation", ("extract archive entries", "review metadata"))
+            wait("the native metadata confirmation actions", lambda: gtk_actions("extract", "review metadata"))
+            screen.wait("Native Extract confirmation", ("extract archive entries",))
             mark("09-native-extract-confirmation")
-            press("Return")
+            activate(gtk_alert, {"extract"})
             written = destination / GUIDE
             wait("selected folder contains the exact extracted file", lambda: (
                 written.is_file() and not written.is_symlink() and written.read_bytes() == CONTENTS[GUIDE]
             ))
-            screen.wait("Extraction report", ("extraction complete", "done"))
+            wait("the native extraction report actions", lambda: gtk_actions("done", "copy destination"))
+            screen.wait("Extraction report", ("extraction complete",))
             mark("10-extraction-complete")
-            if active_helper(process, "arcforge-alert-gtk"):
-                # The owned native report uses Done as its default action.
-                press("Return")
-            else:
-                activate(workspace, {"done"})
+            activate(gtk_alert, {"done"})
             wait("same archive focused after closing the extraction report", lambda: state(target.name))
             press("ctrl+w")
             closed = wait("empty workspace with the archive closed", lambda: (
