@@ -9238,12 +9238,31 @@ fn extraction_options_keep_keyboard_focus_inside_and_return_it_on_cancel() {
 
     frame(
         &mut workspace,
+        Some((egui::Key::O, egui::Modifiers::COMMAND)),
+    );
+    assert!(
+        workspace.native_picker_request.is_none(),
+        "Open Archive must not interrupt the extraction form",
+    );
+    assert!(!workspace.toolbar_state().can_open);
+
+    frame(
+        &mut workspace,
         Some((egui::Key::Escape, egui::Modifiers::NONE)),
     );
     frame(&mut workspace, None);
     assert!(!workspace.extraction.open);
     assert!(context.memory(|memory| memory.has_focus(search)));
     assert!(workspace.worker.is_none(), "Escape performs no extraction");
+    assert!(workspace.toolbar_state().can_open);
+    frame(
+        &mut workspace,
+        Some((egui::Key::O, egui::Modifiers::COMMAND)),
+    );
+    assert!(matches!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::OpenArchive)
+    ));
 }
 
 #[test]
