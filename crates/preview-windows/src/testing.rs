@@ -1,7 +1,6 @@
 //! Fixtures for the portable tests: models read through a lent stream, as
 //! Explorer's preview host lends one, and plain formats.
 
-use std::cmp::Ordering;
 use std::io;
 
 use arcforge_core::archive::{
@@ -218,10 +217,13 @@ impl Formats for Plain {
             .map(|seconds| format!("@{seconds}"))
     }
 
-    fn compare_names(&self, a: &str, b: &str) -> Ordering {
-        a.to_lowercase()
-            .cmp(&b.to_lowercase())
-            .then_with(|| a.cmp(b))
+    /// Case-insensitive, then by case: the lowercase bytes, a NUL that
+    /// sorts before any of them, then the name's own bytes.
+    fn name_key(&self, name: &str) -> Vec<u8> {
+        let mut key = name.to_lowercase().into_bytes();
+        key.push(0);
+        key.extend_from_slice(name.as_bytes());
+        key
     }
 
     fn type_name(&self, node: &PreviewNode) -> String {

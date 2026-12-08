@@ -419,25 +419,35 @@ impl Outline {
         if let Some(order) = self.order.get(&parent) {
             return order.clone();
         }
-        let mut keyed: Vec<(usize, SortKey)> = model
+        // Every key is computed once and compared as plain values, so the
+        // order is total whatever names an archive holds.
+        let mut keyed: Vec<(usize, bool, SortKey, Vec<u8>)> = model
             .children(parent, self.show_hidden)
-            .map(|(index, node)| (index, SortKey::of(node, self.sort.column, formats)))
+            .map(|(index, node)| {
+                (
+                    index,
+                    is_folder(node),
+                    SortKey::of(node, self.sort.column, formats),
+                    formats.name_key(&node.label),
+                )
+            })
             .collect();
         let sort = self.sort;
-        keyed.sort_by(|(a, key_a), (b, key_b)| {
-            let (node_a, node_b) = (&model.nodes[*a], &model.nodes[*b]);
-            let ordered = is_folder(node_b)
-                .cmp(&is_folder(node_a))
-                .then_with(|| key_a.compare(key_b, formats))
-                .then_with(|| formats.compare_names(&node_a.label, &node_b.label));
-            let ordered = if sort.ascending {
-                ordered
-            } else {
-                ordered.reverse()
-            };
-            ordered.then(a.cmp(b))
-        });
-        let order: Vec<usize> = keyed.into_iter().map(|(index, _)| index).collect();
+        keyed.sort_by(
+            |(a, folder_a, key_a, name_a), (b, folder_b, key_b, name_b)| {
+                let ordered = folder_b
+                    .cmp(folder_a)
+                    .then_with(|| key_a.compare(key_b))
+                    .then_with(|| name_a.cmp(name_b));
+                let ordered = if sort.ascending {
+                    ordered
+                } else {
+                    ordered.reverse()
+                };
+                ordered.then(a.cmp(b))
+            },
+        );
+        let order: Vec<usize> = keyed.into_iter().map(|(index, ..)| index).collect();
         self.order.insert(parent, order.clone());
         order
     }
@@ -449,7 +459,7 @@ enum SortKey {
     Name,
     Number(Option<u128>),
     Time(Option<i64>),
-    Text(String),
+    Text(Vec<u8>),
 }
 
 impl SortKey {
@@ -466,7 +476,7 @@ impl SortKey {
                     .utc_seconds
                     .or(record.modified_time.dos_seconds)
             })),
-            Column::Type => Self::Text(formats.type_name(node)),
+            Column::Type => Self::Text(formats.name_key(&formats.type_name(node))),
             Column::Size => {
                 Self::Number(record.and_then(|record| record.original_size.map(u128::from)))
             }
@@ -479,11 +489,12 @@ impl SortKey {
         }
     }
 
-    fn compare(&self, other: &Self, formats: &dyn Formats) -> Ordering {
+    /// Keys of one column; every node of a sort has the same kind.
+    fn compare(&self, other: &Self) -> Ordering {
         match (self, other) {
             (Self::Number(a), Self::Number(b)) => a.cmp(b),
             (Self::Time(a), Self::Time(b)) => a.cmp(b),
-            (Self::Text(a), Self::Text(b)) => formats.compare_names(a, b),
+            (Self::Text(a), Self::Text(b)) => a.cmp(b),
             _ => Ordering::Equal,
         }
     }

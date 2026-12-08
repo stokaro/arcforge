@@ -4,8 +4,6 @@
 //! the user's locale and the Shell, so the rules here are tested on every
 //! platform.
 
-use std::cmp::Ordering;
-
 use arcforge_core::archive::{
     ArchivePreviewModel, EntryKind, ModifiedTime, PreviewFailure, PreviewLimit, PreviewNode,
     PreviewState,
@@ -23,8 +21,10 @@ pub trait Formats {
     fn size_column(&self, bytes: u64) -> String;
     /// The short date and time, or None when the time cannot be shown.
     fn date(&self, time: ModifiedTime) -> Option<String>;
-    /// The order of two names, as Explorer sorts them.
-    fn compare_names(&self, a: &str, b: &str) -> Ordering;
+    /// A key whose byte order is the order Explorer sorts names in. Keys
+    /// compared as bytes are a total order, which sorting requires; an
+    /// arbitrary name comparison need not be one.
+    fn name_key(&self, name: &str) -> Vec<u8>;
     /// The Shell's type name for the node: "Text Document", "File folder".
     fn type_name(&self, node: &PreviewNode) -> String;
 }
