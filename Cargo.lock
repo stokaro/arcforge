@@ -388,6 +388,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-preview-windows"
+version = "0.1.0-dev"
+dependencies = [
+ "arcforge-core",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "arcforge-quicklook-macos"
 version = "0.1.0-dev"
 dependencies = [

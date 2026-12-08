@@ -426,12 +426,27 @@ jobs:
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
+      - name: Exercise the Explorer preview handler in the preview pane
+        id: windows-preview-handler
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/check_windows_preview_handler.ps1 -Dll "target/$env:TARGET/release/arcforge_preview.dll" -Output "$env:RUNNER_TEMP/arcforge-preview-handler-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
+      - name: Upload Explorer preview handler evidence
+        if: always() && runner.os == 'Windows' && runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-handler-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-preview-handler-${{ github.run_id }}-${{ github.run_attempt }}/${{ matrix.target }}/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
       - name: Remove CI-only Windows OpenGL library before caching
         if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - name: Require the Windows native input checks
-        if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure')
+        if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure' || steps.windows-preview-handler.outcome == 'failure')
         run: exit 1
   macos-current-capture:
     if: ${{ !inputs.macos_signing_smoke }}
