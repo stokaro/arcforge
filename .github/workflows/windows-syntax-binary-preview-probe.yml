@@ -1,0 +1,95 @@
+name: Verify syntax and binary preview on Windows
+
+on:
+  push:
+    branches: [probe/windows-syntax-binary-preview-473]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      SOURCE: fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the pinned CI package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code $env:SOURCE HEAD -- apps crates xtask Cargo.toml Cargo.lock rust-toolchain.toml vendor
+          if ($LASTEXITCODE -ne 0) { throw 'The observer branch differs from the packaged product source.' }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download 47953361900 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Package download failed.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidence = Get-Content -LiteralPath (Join-Path $dist "$bundle.evidence.json") -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The Windows package hash does not match the recorded bundle.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $package = Join-Path $dist $bundle
+          $info = Get-Content -LiteralPath (Join-Path $package 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($info.source_commit -ne $env:SOURCE -or $info.source_dirty -or $info.target -ne $env:TARGET) {
+            throw 'The Windows package does not match the pinned CI source.'
+          }
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          $captureDirectory = Join-Path $target 'debug'
+          Move-Item -LiteralPath $package -Destination $captureDirectory
+          "ARCFORGE_PREVIEW_APP=$(Join-Path $captureDirectory 'arcforge.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay on an isolated Win32 desktop
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'preview-samples'
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_preview_samples_desktop.ps1 `
+            -Application $env:ARCFORGE_PREVIEW_APP -Output $output
+          $exitCode = $LASTEXITCODE
+          $log = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
+          if ($exitCode -ne 0 -or $log -notmatch 'Original desktop restored') {
+            Write-Output $log
+            $childLog = Join-Path $output 'isolated-capture-command.log'
+            if (Test-Path -LiteralPath $childLog) { Get-Content -LiteralPath $childLog }
+            throw 'The preview replay failed or left the test desktop active.'
+          }
+          $report = Get-Content -LiteralPath (Join-Path $output 'capture/replay.json') -Raw | ConvertFrom-Json
+          if ($report.source -ne $env:SOURCE -or $report.status -ne 'passed' -or
+              -not $report.hex_matched_binary_fixture -or -not $report.archive_unchanged -or
+              $report.syntax_color_pixels[0] -lt 8 -or $report.syntax_color_pixels[1] -lt 8 -or $report.stages.Count -ne 3) {
+            throw 'The preview replay did not establish the syntax, Hex, focus, and source checks.'
+          }
+      - name: Upload native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-samples-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/preview-samples/capture/*.png
+            ${{ runner.temp }}/preview-samples/capture/replay.json
+            ${{ runner.temp }}/preview-samples/*.log
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
