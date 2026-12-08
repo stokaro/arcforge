@@ -319,6 +319,7 @@ public static class ArchiveMenuDesktop
                 CoUninitialize();
             }
         });
+        worker.SetApartmentState(ApartmentState.STA);
         worker.Start();
         worker.Join();
         return result;
