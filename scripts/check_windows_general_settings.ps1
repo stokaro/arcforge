@@ -195,18 +195,33 @@ public static class ArchiveMenuDesktop
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    public static bool ClickVisibleCaption(IntPtr owner)
+    static string WindowClass(IntPtr handle)
     {
+        var name = new StringBuilder(128);
+        GetClassName(handle, name, name.Capacity);
+        return name.ToString();
+    }
+
+    public static string ClickVisibleCaption(IntPtr owner)
+    {
+        // Raise only the test process's own window. A shell window can cover
+        // the caption when the hosted desktop denies SetForegroundWindow.
+        if (!SetWindowPos(owner, IntPtr.Zero, 0, 0, 0, 0, 0x0013))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        DwmFlush();
         var frame = Frame(owner);
         int x = frame.Left + frame.Width / 2;
         int y = frame.Top + 12;
-        if (WindowFromPoint(new NativePoint(x, y)) != owner || !SetCursorPos(x, y))
-            return false;
-        if (WindowFromPoint(new NativePoint(x, y)) != owner) return false;
+        var hit = WindowFromPoint(new NativePoint(x, y));
+        if (hit != owner)
+            return $"Caption at {x},{y} is covered by {WindowClass(hit)}; foreground is {WindowClass(GetForegroundWindow())}.";
+        if (!SetCursorPos(x, y))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (WindowFromPoint(new NativePoint(x, y)) != owner) return "Caption moved before click.";
         mouse_event(0x0002u, 0, 0, 0, UIntPtr.Zero);
         try { Thread.Sleep(35); }
         finally { mouse_event(0x0004u, 0, 0, 0, UIntPtr.Zero); }
-        return true;
+        return "Clicked the visible workspace caption.";
     }
 
     public static bool FrameReady(IntPtr hwnd, bool dark)
@@ -634,7 +649,7 @@ try {
     if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $workspace) {
         $null = [ArchiveMenuDesktop]::SetForegroundWindow($workspace)
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $workspace) {
-            $report.startup_caption_clicked = [ArchiveMenuDesktop]::ClickVisibleCaption($workspace)
+            $report.startup_activation = [ArchiveMenuDesktop]::ClickVisibleCaption($workspace)
         }
     }
     $null = Wait-For 'foreground focus after activating the original archive' {
