@@ -184,7 +184,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         )?;
     }
     if let Some(output) = &options.sevenz_write_evidence {
-        verify_sevenz_write(&directory.0, &std::path::absolute(output)?, &package)?;
+        verify_sevenz_write(&directory.0, &cli, &std::path::absolute(output)?, &package)?;
     }
     if let Some(output) = &options.tar_write_evidence {
         verify_python_archive_evidence(
@@ -271,7 +271,7 @@ fn sevenz_reference_program() -> PathBuf {
     })
 }
 
-fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Result<()> {
+fn verify_sevenz_write(directory: &Path, cli: &Path, output: &Path, package: &Value) -> Result<()> {
     let source = directory.join(SMOKE_CREATED_SEVENZ);
     let archive_bytes = read_small(&source, SMOKE_SEVENZ_MAX_BYTES)?;
     let reader = sevenz_reference_program();
@@ -287,6 +287,7 @@ fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Resu
         Command::new(&reader).args(arguments),
     )?;
     let checks = sevenz_write_checks(&version, &payload, &archive_bytes)?;
+    let volume_set = verify_sevenz_volume_set(directory, cli, &reader)?;
     let program = reader
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
@@ -309,9 +310,122 @@ fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Resu
         "reader_command": { "program": program, "arguments": arguments },
         "created_archive": SMOKE_CREATED_SEVENZ,
             "checks": checks,
+            "volume_set": volume_set,
         }),
     )?;
     Ok(())
+}
+
+fn verify_sevenz_volume_set(directory: &Path, cli: &Path, reader: &Path) -> Result<Value> {
+    let source = directory.join(SMOKE_REFERENCE_SEVENZ);
+    let original = read_small(&source, SMOKE_SEVENZ_MAX_BYTES)?;
+    let digest = format!("{:x}", Sha256::digest(&original));
+    let parts = ["001", "002", "003"].map(|suffix| format!("{SMOKE_REFERENCE_SEVENZ}.{suffix}"));
+    let [first, middle, last] = parts.each_ref().map(String::as_str);
+    let invoke = |label: &str, arguments: &[&str], expected_exit| -> Result<Value> {
+        let bytes = run_bounded_native_command(
+            directory,
+            label,
+            Command::new(cli)
+                .env("PATH", "")
+                .args(arguments)
+                .arg("--json"),
+            expected_exit,
+        )?;
+        let mut response: Value = serde_json::from_slice(&bytes)?;
+        Ok(response["data"].take())
+    };
+
+    let split = invoke(
+        "7z-volume-split",
+        &["split", SMOKE_REFERENCE_SEVENZ, "--part-size", "100"],
+        0,
+    )?;
+    let lengths = parts
+        .iter()
+        .map(|part| read_small(&directory.join(part), 100).map(|data| data.len()))
+        .collect::<Result<Vec<_>>>()?;
+    let report = &split["report"];
+    if lengths != [100, 100, 56]
+        || report["written"].as_array().map(Vec::len) != Some(parts.len())
+        || report["sha256"] != digest
+    {
+        return Err(
+            "unpacked CLI did not split the independent 7z into its expected volumes".into(),
+        );
+    }
+    let independently_read = run_smoke_command(
+        directory,
+        "7z-volume-reference-extract",
+        Command::new(reader).args(["x", "-so", "-y", first, "README.txt"]),
+    )?;
+    if independently_read != SMOKE_REFERENCE_SEVENZ_ENTRIES[4].2.as_bytes() {
+        return Err(
+            "the independent 7-Zip reader returned unexpected bytes from the split set".into(),
+        );
+    }
+
+    let listing = invoke(
+        "7z-volume-original-list",
+        &["list", SMOKE_REFERENCE_SEVENZ],
+        0,
+    )?;
+    for (index, part) in parts.iter().enumerate() {
+        let opened = invoke(&format!("7z-volume-list-{index}"), &["list", part], 0)?;
+        if opened["capabilities"]["id"] != "7z" || opened["entries"] != listing["entries"] {
+            return Err(format!("unpacked CLI listed unexpected 7z entries from {part}").into());
+        }
+    }
+
+    let moved = "7z moved volume.bin";
+    fs::rename(directory.join(middle), directory.join(moved))?;
+    let missing = invoke("7z-volume-missing", &["list", last], 17)?;
+    let wrong = format!("{middle}={first}");
+    let refused = invoke(
+        "7z-volume-refused",
+        &["list", first, "--sidecar", &wrong],
+        18,
+    )?;
+    if missing["open_failure"]["kind"] != "missing_sidecar"
+        || missing["open_failure"]["reference"] != middle
+        || refused["open_failure"]["kind"] != "sidecar_denied"
+        || refused["open_failure"]["reference"] != middle
+    {
+        return Err("unpacked CLI did not name the missing and refused 7z part".into());
+    }
+    let provided = format!("{middle}={moved}");
+    let joined = "7z-volume-joined.7z";
+    let resolved = invoke(
+        "7z-volume-join",
+        &["join", last, "--sidecar", &provided, "--output", joined],
+        0,
+    )?;
+    fs::rename(directory.join(moved), directory.join(middle))?;
+    let tested = invoke("7z-volume-test", &["test", last], 0)?;
+    if tested["report"]["outcome"] != "verified"
+        || tested["report"]["whole_archive"] != true
+        || resolved["report"]["sha256"] != digest
+        || read_small(&directory.join(joined), SMOKE_SEVENZ_MAX_BYTES)? != original
+        || read_small(&source, SMOKE_SEVENZ_MAX_BYTES)? != original
+    {
+        return Err("unpacked CLI did not verify and reassemble the original 7z bytes".into());
+    }
+    for (part, expected) in parts.iter().zip(original.chunks(100)) {
+        if read_small(&directory.join(part), 100)? != expected {
+            return Err(format!("unpacked CLI changed the bytes of 7z volume {part}").into());
+        }
+    }
+    Ok(json!({
+        "reference": SMOKE_REFERENCE_SEVENZ,
+        "part_lengths": lengths,
+        "three_volume_listing": "same entries from every part",
+        "independent_reader_payload_sha256": format!("{:x}", Sha256::digest(&independently_read)),
+        "missing_middle": "missing_sidecar",
+        "refused_sidecar": "sidecar_denied",
+        "reassembled_sha256": digest,
+        "unpacked_cli_empty_path": true,
+        "source_and_parts_unchanged": true,
+    }))
 }
 
 fn sevenz_write_checks(version: &[u8], payload: &[u8], archive: &[u8]) -> Result<Value> {
@@ -845,6 +959,15 @@ fn smoke(directory: &Path, target: &Target, zip_fixtures: &Value) -> Result<Vec<
 }
 
 fn run_smoke_command(directory: &Path, name: &str, command: &mut Command) -> Result<Vec<u8>> {
+    run_bounded_native_command(directory, name, command, 0)
+}
+
+fn run_bounded_native_command(
+    directory: &Path,
+    name: &str,
+    command: &mut Command,
+    expected_exit: i32,
+) -> Result<Vec<u8>> {
     let stdout_path = directory.join(format!("{name}.stdout"));
     let stderr_path = directory.join(format!("{name}.stderr"));
     let description = format!("{:?} {:?}", command.get_program(), command.get_args());
@@ -871,14 +994,23 @@ fn run_smoke_command(directory: &Path, name: &str, command: &mut Command) -> Res
     };
     let stdout = read_small(&stdout_path, 1024 * 1024)?;
     let stderr = read_small(&stderr_path, 1024 * 1024)?;
-    if !status.success() || !stderr.is_empty() {
+    let (response, unexpected) = if expected_exit == 0 {
+        (stdout, &stderr)
+    } else {
+        (stderr, &stdout)
+    };
+    if status.code() != Some(expected_exit) || !unexpected.is_empty() {
         return Err(format!(
-            "unpacked smoke failed: {description}: {status}; {}",
-            String::from_utf8_lossy(&stderr)
+            "unpacked smoke failed: {description}: {status}, expected exit {expected_exit}; {}",
+            String::from_utf8_lossy(if unexpected.is_empty() {
+                &response
+            } else {
+                unexpected
+            })
         )
         .into());
     }
-    Ok(stdout)
+    Ok(response)
 }
 
 fn validate_sevenz_extraction(directory: &Path, created: &[u8]) -> Result<()> {

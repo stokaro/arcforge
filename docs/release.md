@@ -158,7 +158,13 @@ extracts the named Unicode member to standard output. Verification checks its
 exact bytes and confirms that the reader did not modify the archive. The
 `bundle-evidence.json` records the reader version and command, named member,
 content and created-archive digests, and the delivered package's provenance.
-The workflow artifact includes the generated archive for independent replay. This optional
+The same verifier splits the committed reference 7z into three volumes.
+The independent reader reads a known file from the set. ArcForge lists
+the same entries from each volume, names a missing middle volume, refuses
+a duplicate as its replacement, and joins the original bytes with the
+correct file supplied using `--sidecar`. It verifies the whole set
+and compares the original source and volume bytes. The workflow artifact
+includes the generated archive for independent replay. This optional
 development check uses `7zz` on macOS and `7z` on Linux. On Windows it looks
 for the installed 7-Zip under Program Files, then on `PATH`. ArcForge itself
 uses its bundled backend.
