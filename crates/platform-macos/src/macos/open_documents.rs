@@ -107,11 +107,17 @@ define_class!(
             // -g`, NSWorkspace with `activates` off). The event itself does
             // not say so in a documented way.
             pending.activated = NSApplication::sharedApplication(self.mtm()).isActive();
-            if not_files > 0 {
-                eprintln!(
-                    "arcforge: ignored {not_files} item(s) of an open request that are not files"
-                );
-            }
+            // Counts only, never names: the log shows how far a request
+            // got (received, resolved, then served or waiting).
+            eprintln!(
+                "arcforge: open request received: {} file(s), {not_files} other item(s) left out, {}",
+                pending.items.len(),
+                if pending.activated {
+                    "while active"
+                } else {
+                    "in the background"
+                }
+            );
             if pending.items.is_empty() {
                 return;
             }
@@ -304,12 +310,11 @@ fn url_path(url: &NSURL) -> Option<PathBuf> {
 fn resolve_requests(requests: Receiver<Pending>) {
     for pending in requests {
         let request = objc2::rc::autoreleasepool(|_| resolve(pending));
-        if request.unresolved > 0 {
-            eprintln!(
-                "arcforge: {} file(s) of an open request could not be found",
-                request.unresolved
-            );
-        }
+        eprintln!(
+            "arcforge: open request resolved: {} file(s) found, {} not found",
+            request.paths.len(),
+            request.unresolved
+        );
         // A request of files that are all missing still reaches the window,
         // which says so.
         deliver(request);

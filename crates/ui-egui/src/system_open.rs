@@ -47,6 +47,7 @@ impl ArchiveWorkspace {
         if paths.is_empty() {
             // Nothing to open: a request that is waiting keeps waiting.
             if unresolved > 0 {
+                eprintln!("arcforge: open request served: none of its files was found");
                 self.error = Some(not_found_message(unresolved));
                 context.request_repaint();
             }
@@ -57,6 +58,9 @@ impl ArchiveWorkspace {
         // Now, also for a window that is minimized or covered: the desktop
         // calls this from eframe's logic pass, which runs without `show`.
         self.service_system_open(context);
+        if self.system_open.is_some() {
+            eprintln!("arcforge: open request waits for the current task");
+        }
         context.request_repaint();
     }
 
@@ -93,6 +97,10 @@ impl ArchiveWorkspace {
             });
         }
         self.show_open_path = false;
+        eprintln!(
+            "arcforge: open request served: opening the first of {} file(s)",
+            paths.len() + 1
+        );
         self.open(first, context);
     }
 
