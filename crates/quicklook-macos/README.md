@@ -169,6 +169,18 @@ ignore -i <other id>` disables another; System Settings does the same. The
 [native evidence](../../screenshots/quicklook-archive-preview/README.md)
 records which provider was active.
 
+### If another app's preview appears
+
+macOS uses one Quick Look extension per file type. If another archive app,
+such as BetterZip, has its Quick Look extension turned on for ZIP, RAR, 7z,
+TAR or a compressed stream, the Space bar may show that app's preview
+instead of ArcForge's. Turn the other app's extension off, or ArcForge's
+on, in System Settings → General → Login Items & Extensions → Quick Look
+(macOS 15 and later). `pluginkit -m -p com.apple.quicklook.preview` lists
+the enabled extensions. The native check never changes another app's
+setting: when another provider serves a fixture, it fails and names that
+provider's bundle ID.
+
 ## Native evidence
 
 `scripts/check_macos_quicklook.py --app <ArcForge.app> --output <dir>`

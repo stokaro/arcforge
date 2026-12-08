@@ -9,9 +9,9 @@ developer Mac. The script
    /usr/bin/zip and /usr/bin/compress;
 2. copies the unpacked ArcForge.app to ~/Applications and registers it with
    LaunchServices and pluginkit;
-3. records each fixture's content type, the Quick Look providers pluginkit
-   lists for the declared types, whether ArcForge's is enabled, and the SDK
-   the extension records in its Info.plist;
+3. records each fixture's content type, every Quick Look provider pluginkit
+   lists for each declared type with its election, whether ArcForge's is
+   enabled, and the SDK the extension records in its Info.plist;
 4. opens each fixture with `qlmanage -p`, waits for the extension's
    "showing request" log line, captures the Quick Look panel with its
    window chrome, and records the state, version and keyboard focus the
@@ -26,7 +26,9 @@ developer Mac. The script
 A capture that macOS refuses (a locked screen, no screen-recording
 permission) is recorded as unavailable with the reason, not as a pass. The
 exit status is nonzero when the extension is not registered exactly once
-from the installed copy, a fixture did not show its expected state, a log
+from the installed copy, a fixture was not served by ArcForge (the failure
+names any other enabled provider of its type, such as another archive
+app's extension), a fixture did not show its expected state, a log
 names another version, the outline did not take the keyboard focus, or
 the second preview of the reselect check did not show.
 
@@ -201,8 +203,9 @@ def write_fixtures(directory: Path, cli: Path) -> None:
 
 
 def providers() -> list:
-    """Every Quick Look preview provider pluginkit lists, with its state."""
-    listing = run("pluginkit", "-mAvvv", "-p", "com.apple.quicklook.preview").stdout
+    """Every Quick Look preview provider pluginkit lists, with its state:
+    every version and every copy (-A -D), so a second ArcForge shows too."""
+    listing = run("pluginkit", "-m", "-A", "-D", "-vvv", "-p", "com.apple.quicklook.preview").stdout
     entries = []
     current = None
     for line in listing.splitlines():
@@ -212,7 +215,8 @@ def providers() -> list:
             current[field.group(1)] = field.group(2)
         elif stripped:
             # "+    com.example.id(1.0)" starts an entry. The optional mark is
-            # the user's election: + use, - ignore.
+            # the user's election, + use or - ignore, or = for a copy that
+            # another copy of the same extension supersedes.
             mark = stripped[0] if stripped[0] in "+-!=" else ""
             identifier = stripped.lstrip("+-!= ").split("(", 1)[0]
             current = {"id": identifier, "election": mark}
@@ -225,20 +229,36 @@ def declared_types(extension: Path) -> list:
     return json.loads(text)["NSExtension"]["NSExtensionAttributes"]["QLSupportedContentTypes"]
 
 
-def competing_providers(types: list) -> list:
-    """Other providers that declare one of ArcForge's content types."""
-    found = []
-    for entry in providers():
+def providers_by_type(types: list, entries: list) -> dict:
+    """For each of ArcForge's content types, every provider that declares
+    it, with its election: "+" turned on, "-" turned off, "=" superseded,
+    "" the default.
+    macOS uses one provider per type, so an enabled other one can serve a
+    file instead of ArcForge."""
+    table = {content_type: [] for content_type in types}
+    for entry in entries:
         path = entry.get("Path")
-        if not path or entry["id"] == BUNDLE_ID:
+        if not path:
             continue
         try:
-            shared = sorted(set(types) & set(declared_types(Path(path))))
+            declared = set(declared_types(Path(path)))
         except (subprocess.CalledProcessError, KeyError, ValueError):
             continue
-        if shared:
-            found.append({**entry, "shared_types": shared})
-    return found
+        for content_type in types:
+            if content_type in declared:
+                table[content_type].append({
+                    "id": entry["id"], "election": entry["election"], "path": path,
+                })
+    return table
+
+
+def competitors(table: dict, content_type: str) -> list:
+    """Other providers for `content_type` that are neither turned off nor
+    superseded."""
+    return sorted({
+        provider["id"] for provider in table.get(content_type, [])
+        if provider["id"] != BUNDLE_ID and provider["election"] not in ("-", "=")
+    })
 
 
 def content_type(path: Path) -> str:
@@ -547,7 +567,7 @@ def check(options, source: Path, output: Path) -> dict:
                 "signature": run("codesign", "-dvv", extension, check=False).stderr.splitlines(),
                 "declared_types": types,
                 "pluginkit": [entry for entry in providers() if entry["id"] == BUNDLE_ID],
-                "competing_providers": competing_providers(types),
+                "providers_by_type": providers_by_type(types, providers()),
                 # As the extension logs it: "version (build)".
                 "version": f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})",
                 "sdk": {"name": info.get("DTSDKName"), "build": info.get("DTSDKBuild")},
@@ -578,6 +598,9 @@ def check(options, source: Path, output: Path) -> dict:
                 elif options.automation:
                     scene["finder"] = {"status": "unavailable", "reason": blocked}
                 evaluate(scene, scene["qlmanage"]["log"], expected, report["extension"]["version"])
+                # ArcForge served the file only if its own log shows it.
+                scene["competing_providers"] = competitors(report["extension"]["providers_by_type"], kind)
+                scene["served_by_arcforge"] = bool(scene["shown"]) and scene["version_matches"]
                 report["scenes"].append(scene)
             report["reselect"] = reselect(fixtures, output, helper, options, report["extension"]["version"])
             if options.open_in_app:
@@ -633,6 +656,22 @@ def main() -> int:
     text = json.dumps(report, indent=2, sort_keys=True).replace(str(Path.home()), "~")
     (output / "report.json").write_text(text + "\n")
     registered = bool(report["extension"].get("registered_once_from_installed_copy"))
+    not_served = [
+        {"fixture": scene["fixture"], "content_type": scene["content_type"],
+         "competing_providers": scene["competing_providers"]}
+        for scene in report["scenes"] if not scene["served_by_arcforge"]
+    ]
+    for scene in not_served:
+        if scene["competing_providers"]:
+            print(
+                f"Quick Look did not use ArcForge for {scene['fixture']} ({scene['content_type']}): "
+                f"another enabled provider declares the type: {', '.join(scene['competing_providers'])}. "
+                "Turn that app's Quick Look extension off, or ArcForge's on, in System Settings > "
+                "General > Login Items & Extensions > Quick Look; this check changes no other app's settings.",
+                file=sys.stderr,
+            )
+        else:
+            print(f"ArcForge logged no preview of {scene['fixture']} ({scene['content_type']}).", file=sys.stderr)
     unexpected = [scene["fixture"] for scene in report["scenes"] if not scene["matches_expected"]]
     versions = [scene["fixture"] for scene in report["scenes"] if not scene["version_matches"]]
     focus = [scene["fixture"] for scene in report["scenes"] if not scene["focus_ok"]]
@@ -640,6 +679,7 @@ def main() -> int:
     print(json.dumps({
         "registered_once_from_installed_copy": registered,
         "sdk": report["extension"].get("sdk"),
+        "not_served_by_arcforge": not_served,
         "scenes": len(report["scenes"]),
         "unexpected": unexpected,
         "other_version": versions,
@@ -651,7 +691,7 @@ def main() -> int:
         ),
         "report": str(output / "report.json"),
     }))
-    passed = registered and reselected and not (unexpected or versions or focus)
+    passed = registered and reselected and not (not_served or unexpected or versions or focus)
     return 0 if passed else 1
 
 
