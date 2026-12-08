@@ -106,6 +106,17 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), context);
             return Ok(None);
         }
+        let width_id = crate::side_pane::capture_width_id();
+        if !self.capture_panes_settled()
+            || context.data(|data| data.get_temp::<f32>(width_id).is_some())
+        {
+            return Ok(None);
+        }
+        if self.capture_wide_inspector.is_none() {
+            self.capture_wide_inspector = Some(self.native_inspector_width);
+            context.data_mut(|data| data.insert_temp(width_id, 300.0_f32));
+            return Ok(None);
+        }
         Ok(Some(ReadyScene::SplitZip(ReadySplitZip {
             snapshot_id: document.snapshot.id.clone(),
             format: document.snapshot.capabilities().format.id.clone(),
