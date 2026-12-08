@@ -159,7 +159,7 @@ fn each_state_has_a_truthful_message() {
     assert_eq!(
         limit.detail.as_deref(),
         Some(
-            "It needs more memory or reading than a preview may use. \
+            "It has more entries or data than a preview reads. \
              Open it in ArcForge to browse it."
         )
     );

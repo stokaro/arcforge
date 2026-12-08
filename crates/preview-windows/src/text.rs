@@ -261,7 +261,7 @@ fn failure_text(failure: PreviewFailure) -> FailureText {
             },
             match limit {
                 PreviewLimit::Source => Detail::Size(
-                    "It needs more memory or reading than a preview may use. \
+                    "It has more entries or data than a preview reads. \
                      Open it in ArcForge to browse it.",
                 ),
                 PreviewLimit::Records | PreviewLimit::Nodes => Detail::Advice(
