@@ -8,7 +8,11 @@
 # prevhost.exe loaded, drives the outline with keyboard input, toggles Show
 # hidden items, resizes the pane, selects files in quick succession, and
 # unregisters. It writes preview-handler.json and unaltered PNG captures of
-# Explorer's window to -Output.
+# Explorer's window to -Output. File name extensions are on, so each
+# capture names the selected file. It fails when Explorer selected another
+# file, when the preview's rows are not as tall as Explorer's own, when a
+# column of the preview lies outside its list, or when the summary overlaps
+# the Show hidden items check box.
 #
 # It changes the user's registry and Explorer settings, so it runs only on a
 # disposable GitHub-hosted runner.
@@ -76,6 +80,14 @@ public sealed class PreviewControls
     public List<int> Glyphs = new List<int>();
     public string Status = "";
     public bool StatusVisible;
+    // The message's semibold title and its plain body; Status is both, as
+    // the message reads.
+    public string Title = "";
+    public string Body = "";
+    public List<int> ColumnWidths = new List<int>();
+    public int ListClientWidth;
+    public ArcForgePreviewPane.NativeRect SummaryRect;
+    public ArcForgePreviewPane.NativeRect HiddenRect;
     public string Summary = "";
     public bool SummaryVisible;
     public long Hidden;
@@ -110,6 +122,19 @@ public static class ArcForgePreviewPane
     public struct NativeRect { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
+    struct ShellState
+    {
+        public uint Flags;
+        public uint Win95Unused;
+        public uint Win95Unused2;
+        public int ParamSort;
+        public int SortDirection;
+        public uint Version;
+        public uint NotUsed;
+        public uint Flags2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     struct GuiThreadInfo
     {
         public uint Size, Flags;
@@ -141,6 +166,8 @@ public static class ArcForgePreviewPane
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out NativeRect rect);
+    [DllImport("shell32.dll")] static extern void SHGetSetSettings(ref ShellState state, uint mask, bool set);
     [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -198,11 +225,24 @@ public static class ArcForgePreviewPane
 
     const uint WM_GETTEXT = 0x000D, WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, BM_GETCHECK = 0x00F0, BM_CLICK = 0x00F5;
     const uint LVM_GETITEMCOUNT = 0x1004, LVM_GETNEXTITEM = 0x100C, LVM_GETHEADER = 0x101F, LVM_GETITEMSTATE = 0x102C;
+    const uint LVM_GETCOLUMNWIDTH = 0x101D;
     const uint LVM_GETITEMTEXTW = 0x1073, HDM_GETITEMCOUNT = 0x1200;
     const uint SMTO_ABORTIFHUNG = 0x0002;
     static readonly IntPtr PerMonitorAwareV2 = new IntPtr(-4);
 
     public static void UsePerMonitorCoordinates() { SetThreadDpiAwarenessContext(PerMonitorAwareV2); }
+
+    // SSF_SHOWEXTENSIONS: Explorer's "File name extensions", through the
+    // Shell, which saves the setting and tells open windows.
+    public static bool ShowExtensions(bool show)
+    {
+        var state = new ShellState();
+        SHGetSetSettings(ref state, 0x2, false);
+        bool before = (state.Flags & 0x2) != 0;
+        state.Flags = show ? state.Flags | 0x2 : state.Flags & ~0x2u;
+        SHGetSetSettings(ref state, 0x2, true);
+        return before;
+    }
 
     static string ClassOf(IntPtr window)
     {
@@ -367,6 +407,10 @@ public static class ArcForgePreviewPane
                         state.Focused = (int)Send(child, LVM_GETNEXTITEM, -1, 0x0001);
                         long header = Send(child, LVM_GETHEADER, 0, 0);
                         if (header != 0) state.Columns = (int)Send(new IntPtr(header), HDM_GETITEMCOUNT, 0, 0);
+                        for (int column = 0; column < state.Columns; column++)
+                            state.ColumnWidths.Add((int)Send(child, LVM_GETCOLUMNWIDTH, column, 0));
+                        GetClientRect(child, out NativeRect listClient);
+                        state.ListClientWidth = listClient.Right - listClient.Left;
                         IntPtr process = OpenProcess(0x0008 | 0x0010 | 0x0020, false, state.ProcessId);
                         if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenProcess for the list");
                         try
@@ -383,19 +427,25 @@ public static class ArcForgePreviewPane
                         state.Hidden = child.ToInt64();
                         state.HiddenVisible = IsWindowVisible(child);
                         state.HiddenChecked = Send(child, BM_GETCHECK, 0, 0) == 1;
+                        GetWindowRect(child, out state.HiddenRect);
                         break;
                     case 102:
                         state.SummaryVisible = IsWindowVisible(child);
                         state.Summary = Text(child);
+                        GetWindowRect(child, out state.SummaryRect);
                         break;
                     case 103:
-                        state.StatusVisible = IsWindowVisible(child);
-                        state.Status = Text(child);
+                        state.Body = IsWindowVisible(child) ? Text(child) : "";
+                        break;
+                    case 104:
+                        state.Title = IsWindowVisible(child) ? Text(child) : "";
                         break;
                 }
             }
         }
         catch (Exception error) { state.ReadError = $"{error.GetType().Name}: {error.Message}"; }
+        state.StatusVisible = state.Title.Length > 0 || state.Body.Length > 0;
+        state.Status = state.Body.Length > 0 ? (state.Title + "\n\n" + state.Body).Trim() : state.Title;
         return state;
     }
 
@@ -907,6 +957,8 @@ function Get-LowFolder {
 }
 
 $Shell = New-Object -ComObject Shell.Application
+$Advanced = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+$ExtensionsChanged = $false
 $Explorer = $null
 $Frame = 0
 $Registered = $false
@@ -974,8 +1026,14 @@ function Describe([object]$State) {
         glyphs = @($State.Glyphs)
         statusVisible = $State.StatusVisible
         status = $State.Status
+        title = $State.Title
+        body = $State.Body
+        columnWidths = @($State.ColumnWidths)
+        listClientWidth = $State.ListClientWidth
         summaryVisible = $State.SummaryVisible
         summary = $State.Summary
+        summaryRect = @($State.SummaryRect.Left, $State.SummaryRect.Top, $State.SummaryRect.Right, $State.SummaryRect.Bottom)
+        hiddenRect = @($State.HiddenRect.Left, $State.HiddenRect.Top, $State.HiddenRect.Right, $State.HiddenRect.Bottom)
         hiddenVisible = $State.HiddenVisible
         hiddenChecked = $State.HiddenChecked
         readError = $State.ReadError
@@ -1054,7 +1112,32 @@ function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
     }.GetNewClosure()
     Select-File $File
     $state = Wait-Preview -Ready $newViewReady
-    $entry = [ordered]@{ file = $File; settled = $script:Settled; preview = Describe $state }
+    # File name extensions are on, so Explorer's own name is the file's.
+    $entry = [ordered]@{
+        file = $File
+        selection = @($Explorer.Document.SelectedItems() | ForEach-Object { $_.Name })
+        settled = $script:Settled
+        preview = Describe $state
+    }
+    if (($entry.selection -join '|') -ne $File) {
+        $Report.errors.Add("$Scene`: Explorer had $($entry.selection -join ', ') selected, not $File.")
+    }
+    if ($state -and $state.ListVisible -and $state.ColumnWidths.Count -gt 0) {
+        # Every column shows in the pane: Name gives way first, and the
+        # check never sizes a column itself.
+        $total = ($state.ColumnWidths | Measure-Object -Sum).Sum
+        $entry.columnsFit = $total -le $state.ListClientWidth
+        if (-not $entry.columnsFit) {
+            $Report.errors.Add("$Scene`: the columns need $total px of the list's $($state.ListClientWidth) px.")
+        }
+    }
+    if ($state -and $state.SummaryVisible -and $state.HiddenVisible) {
+        $a = $state.SummaryRect; $b = $state.HiddenRect
+        $entry.summaryClearOfCheckBox = $a.Right -le $b.Left -or $b.Bottom -le $a.Top -or $a.Bottom -le $b.Top
+        if (-not $entry.summaryClearOfCheckBox) {
+            $Report.errors.Add("$Scene`: the summary overlaps the Show hidden items check box.")
+        }
+    }
     if ($state) {
         $entry.capture = Save-Capture $Scene
         try {
@@ -1138,6 +1221,13 @@ try {
     $null = New-Item -Path $details -Force
     Set-ItemProperty -LiteralPath $details -Name 'DetailsContainer' -Type Binary -Value ([byte[]](1, 0, 0, 0, 2, 0, 0, 0))
 
+    # File name extensions on, so each capture names the selected file.
+    $Report.hideFileExtBefore = Get-KeyValue $Advanced 'HideFileExt'
+    $Report.extensionsShownBefore = [ArcForgePreviewPane]::ShowExtensions($true)
+    $ExtensionsChanged = $true
+    $Report.hideFileExt = Get-KeyValue $Advanced 'HideFileExt'
+    if ($Report.hideFileExt -ne 0) { throw 'Explorer still hides file name extensions.' }
+
     Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$Folder`""
     $deadline = (Get-Date).AddSeconds(30)
     while (-not $Explorer -and (Get-Date) -lt $deadline) {
@@ -1218,13 +1308,17 @@ try {
     $null = Show-Scene 'Many Entries.zip' 'many-entries' { param($s) $s.ListVisible }
     $Report.scenes = $Scenes
 
-    # The preview's row pitch beside Explorer's own details view in the same
-    # window, recorded for the design review; they differ (see the crate
-    # README's limitations).
+    # The preview's rows are as tall as Explorer's own details view in the
+    # same window.
     $Report.rowPitch = [ordered]@{
-        useCompactMode = Get-KeyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'UseCompactMode'
+        useCompactMode = Get-KeyValue $Advanced 'UseCompactMode'
         explorer = [ArcForgePreviewPane]::RowPitch($Frame, 'UIItemsView')
         preview = $Scenes['zip-read-in-place'].rowPitch
+    }
+    if ($Report.rowPitch.explorer -le 0 -or $null -eq $Report.rowPitch.preview -or $Report.rowPitch.preview -le 0) {
+        $Report.errors.Add('The row pitch of Explorer or the preview could not be measured.')
+    } elseif ([Math]::Abs($Report.rowPitch.explorer - $Report.rowPitch.preview) -gt 0.5) {
+        $Report.errors.Add("The preview's rows are $($Report.rowPitch.preview) px apart, Explorer's $($Report.rowPitch.explorer) px.")
     }
 
     # Keyboard: expand and collapse the outline of the shared scene.
@@ -1366,6 +1460,13 @@ try {
     $Report.visibleWindowsAtFailure = @([ArcForgePreviewPane]::VisibleTopWindows())
 } finally {
     try { if ($Explorer) { $Explorer.Quit() } } catch { }
+    if ($ExtensionsChanged) {
+        try {
+            $null = [ArcForgePreviewPane]::ShowExtensions([bool]$Report.extensionsShownBefore)
+            if ($null -eq $Report.hideFileExtBefore) { Remove-ItemProperty -LiteralPath $Advanced -Name 'HideFileExt' -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty -LiteralPath $Advanced -Name 'HideFileExt' -Type DWord -Value $Report.hideFileExtBefore }
+        } catch { $Report.errors.Add("Restoring the file name extension setting failed: $($_.Exception.Message)") }
+    }
     Start-Sleep -Seconds 1
     if ($Registered) {
         try {

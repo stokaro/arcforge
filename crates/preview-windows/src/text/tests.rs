@@ -5,6 +5,17 @@ use arcforge_core::archive::{
 use super::*;
 use crate::testing::{Entry, Plain, fixture, hex_fixture, model, model_with, zip};
 
+/// A ZIP read in place whose length is unknown.
+const ZIP: Source = Source {
+    length: None,
+    copy_limit: arcforge_core::archive::LENT_COPY_BYTES,
+    in_place: true,
+};
+
+fn shown(state: PreviewState, diagnostic: Option<&str>) -> Option<Message> {
+    message(state, diagnostic, &ZIP, &Plain)
+}
+
 fn node<'a>(model: &'a ArchivePreviewModel, label: &str) -> &'a PreviewNode {
     model
         .nodes
@@ -68,7 +79,7 @@ fn a_partial_listing_says_it_is_incomplete_and_why() {
         summary(&model, false, &Plain),
         "Incomplete: 3 of 8 entries listed, the preview's limit was reached"
     );
-    assert_eq!(message(model.state, None), None);
+    assert_eq!(shown(model.state, None), None);
 }
 
 #[test]
@@ -77,8 +88,8 @@ fn an_empty_archive_says_so_and_has_no_outline() {
     assert_eq!(model.state, PreviewState::Empty);
     assert_eq!(summary(&model, false, &Plain), "0 items, 0 bytes");
     assert_eq!(
-        message(model.state, None).unwrap().text(),
-        "This archive is empty."
+        shown(model.state, None).unwrap().text(),
+        "This archive is empty"
     );
 }
 
@@ -97,79 +108,84 @@ fn damaged_bytes_are_reported_with_the_reason() {
         ),
         "{failure:?}"
     );
-    let shown = message(model.state, diagnostic.as_deref()).unwrap();
+    let shown = shown(model.state, diagnostic.as_deref()).unwrap();
     assert!(shown.detail.is_some(), "{shown:?}");
     assert!(summary(&model, false, &Plain).is_empty());
 }
 
 #[test]
 fn each_state_has_a_truthful_message() {
-    let unsupported = message(
+    let unsupported = shown(
         PreviewState::Unavailable(PreviewFailure::Unsupported),
         Some("unsupported archive operation: the preview host's stream cannot seek"),
     )
     .unwrap();
-    assert_eq!(unsupported.title, "ArcForge can't preview this file.");
+    assert_eq!(unsupported.title, "ArcForge can't preview this file");
     assert_eq!(
         unsupported.detail.as_deref(),
-        Some("unsupported archive operation: the preview host's stream cannot seek.")
+        Some("Unsupported archive operation: the preview host's stream cannot seek.")
     );
     assert_eq!(
-        message(PreviewState::Loading, None).unwrap().text(),
+        shown(PreviewState::Loading, None).unwrap().text(),
         "Reading the archive\u{2026}"
     );
     assert_eq!(
-        message(
+        shown(
             PreviewState::Unavailable(PreviewFailure::PasswordRequired),
             None
         )
         .unwrap()
         .title,
-        "This archive is protected by a password."
+        "This archive is protected by a password"
     );
     assert_eq!(
-        message(
+        shown(
             PreviewState::Unavailable(PreviewFailure::SourceChanged),
-            None
+            Some("archive source changed; reopen it before continuing")
         )
         .unwrap()
         .text(),
-        "The file changed while it was being read.\n\nSelect it again to see its current contents."
+        "The file changed while it was being read\n\nArchive source changed; reopen it before \
+         continuing. Select it again to see its current contents."
     );
-    let limit = message(
+    // A limit is said in plain words; the core's diagnostic, with its
+    // "archive limit exceeded:" prefix, is not shown.
+    let limit = shown(
         PreviewState::Unavailable(PreviewFailure::Limit(PreviewLimit::Source)),
-        Some("the archive has more than 100000 entries"),
+        Some("archive limit exceeded: the archive needs 2 GiB of memory"),
     )
     .unwrap();
-    assert_eq!(limit.title, "This archive is too large to preview.");
+    assert_eq!(limit.title, "This archive is too large to preview");
     assert_eq!(
         limit.detail.as_deref(),
-        Some("the archive has more than 100000 entries. Open it in ArcForge to browse it.")
-    );
-    assert_eq!(
-        message(
-            PreviewState::Unavailable(PreviewFailure::Limit(PreviewLimit::Source)),
-            None
+        Some(
+            "It needs more memory or reading than a preview may use. \
+             Open it in ArcForge to browse it."
         )
-        .unwrap()
-        .detail
-        .as_deref(),
-        Some("Open it in ArcForge to browse it.")
+    );
+    let records = shown(
+        PreviewState::Unavailable(PreviewFailure::Limit(PreviewLimit::Records)),
+        Some("archive limit exceeded: more than 100000 entries"),
+    )
+    .unwrap();
+    assert_eq!(
+        records.detail.as_deref(),
+        Some("It has more entries than a preview lists. Open it in ArcForge to browse it.")
     );
     assert_eq!(
-        message(PreviewState::Unavailable(PreviewFailure::Cancelled), None)
+        shown(PreviewState::Unavailable(PreviewFailure::Cancelled), None)
             .unwrap()
             .text(),
-        "The preview was canceled."
+        "The preview was canceled"
     );
     assert_eq!(
-        message(
+        shown(
             PreviewState::Unavailable(PreviewFailure::Unreadable),
             Some("the host refused the read")
         )
         .unwrap()
         .text(),
-        "The archive could not be read.\n\nthe host refused the read."
+        "The archive could not be read\n\nThe host refused the read."
     );
 }
 
@@ -223,7 +239,7 @@ fn an_archive_of_hidden_items_says_how_to_show_them() {
     assert_eq!(summary(&model, false, &Plain), "0 items, 0 bytes, 2 hidden");
     assert_eq!(
         all_hidden().text(),
-        "Every item in this archive is hidden.\n\nSelect Show hidden items to see them."
+        "Every item in this archive is hidden\n\nSelect Show hidden items to see them."
     );
 }
 
@@ -243,7 +259,7 @@ fn every_format_the_core_reads_previews_from_a_lent_stream() {
             PreviewState::Complete,
             "{fixture}: {diagnostic:?}"
         );
-        assert_eq!(message(model.state, diagnostic.as_deref()), None);
+        assert_eq!(shown(model.state, diagnostic.as_deref()), None);
         let shown = summary(&model, false, &Plain);
         assert!(shown.contains(" items"), "{fixture}: {shown}");
         if !expected.is_empty() {
@@ -280,21 +296,37 @@ fn a_stream_over_the_copy_limit_says_how_large_it_is() {
         PreviewState::Unavailable(PreviewFailure::Limit(PreviewLimit::Source)),
         "{diagnostic:?}"
     );
-    let shown = message(model.state, diagnostic.as_deref()).unwrap();
-    assert_eq!(shown.title, "This archive is too large to preview.");
-    let detail = shown.detail.unwrap();
-    assert!(detail.contains("268,435,457 bytes"), "{detail}");
-    assert!(detail.contains("268,435,456 bytes"), "{detail}");
+    let source = Source {
+        length: Some(len),
+        copy_limit: arcforge_core::archive::LENT_COPY_BYTES,
+        in_place: false,
+    };
+    let shown = message(model.state, diagnostic.as_deref(), &source, &Plain).unwrap();
+    assert_eq!(shown.title, "This archive is too large to preview");
+    assert_eq!(
+        shown.detail.as_deref(),
+        Some(
+            "Explorer previews RAR, 7z and TAR archives up to 268,435,456 bytes. \
+             This one is 268,435,457 bytes (268,435,457 bytes). \
+             Open it in ArcForge to browse it."
+        )
+    );
+    // A ZIP is read in place, so its size is not what stopped it.
+    let zip = Source {
+        in_place: true,
+        ..source
+    };
+    let shown = message(model.state, diagnostic.as_deref(), &zip, &Plain).unwrap();
     assert!(
-        detail.ends_with("Open it in ArcForge to browse it."),
-        "{detail}"
+        !shown.detail.unwrap_or_default().contains("bytes"),
+        "a ZIP has no copy limit"
     );
 }
 
 #[test]
 fn an_internal_error_names_where_it_stopped_within_bounds() {
     let shown = internal_error("panicked at src/windows/view.rs:1:1:\nindex out of bounds");
-    assert_eq!(shown.title, "The preview stopped on an internal error.");
+    assert_eq!(shown.title, "The preview stopped on an internal error");
     assert_eq!(
         shown.detail.as_deref(),
         Some("panicked at src/windows/view.rs:1:1:\nindex out of bounds")
@@ -307,6 +339,6 @@ fn an_internal_error_names_where_it_stopped_within_bounds() {
 
 #[test]
 fn a_failure_without_a_diagnostic_shows_only_its_title() {
-    let shown = message(PreviewState::Unavailable(PreviewFailure::Corrupt), None).unwrap();
-    assert_eq!(shown.text(), "This archive is damaged and can't be read.");
+    let damaged = shown(PreviewState::Unavailable(PreviewFailure::Corrupt), None).unwrap();
+    assert_eq!(damaged.text(), "This archive is damaged and can't be read");
 }

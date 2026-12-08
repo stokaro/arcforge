@@ -6,10 +6,17 @@
 //!   the columns Name, Date modified and Size, with Type, Packed size and
 //!   Ratio in the header's context menu. It asks for cell text only for
 //!   the rows it draws, so a large archive costs nothing up front.
+//!   Rows are as tall as Explorer's details view: the Shell's icons are
+//!   copied into a private image list whose cells have the row's height.
+//!   Name, Date modified and Size fit a narrow pane: the other columns are
+//!   as wide as their text, Name takes the rest down to a minimum, and past
+//!   that the list scrolls sideways.
 //! - A status bar line under it: the summary on the left and the "Show
 //!   hidden items" check box on the right, as Explorer's own status bar.
-//! - A centered static text in the list's place for loading, empty and
-//!   failure states.
+//!   When both do not fit on one line, the check box moves under the
+//!   summary, which wraps rather than being cut.
+//! - Centered static texts in the list's place for loading, empty and
+//!   failure states: a semibold title and a plain body.
 //!
 //! Every menu is a native popup menu. The only painting of a platform
 //! control is the check box in dark mode: Common Controls 6 draws a check
@@ -29,19 +36,19 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::{ArchivePreviewModel, PreviewState, PreviewTicket};
+use arcforge_core::archive::{
+    ArchivePreviewModel, EntryKind, ModifiedTime, PreviewState, PreviewTicket,
+};
 use windows_api::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_api::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DT_CALCRECT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
-    DT_WORDBREAK, DeleteObject, DrawFocusRect, DrawTextW, FillRect, GetDC, GetTextMetricsW, HBRUSH,
-    HDC, HGDIOBJ, InvalidateRect, PtInRect, ReleaseDC, ScreenToClient, SelectObject, SetBkColor,
-    SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT,
+    CreateSolidBrush, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK,
+    DeleteObject, DrawFocusRect, DrawTextW, FillRect, GetDC, GetTextMetricsW, HBRUSH, HDC, HGDIOBJ,
+    InvalidateRect, PtInRect, ReleaseDC, ScreenToClient, SelectObject, SetBkColor, SetBkMode,
+    SetTextColor, TEXTMETRICW, TRANSPARENT,
 };
-use windows_api::Win32::System::SystemServices::{
-    SS_CENTER, SS_ENDELLIPSIS, SS_LEFTNOWORDWRAP, SS_NOPREFIX,
-};
+use windows_api::Win32::System::SystemServices::{SS_CENTER, SS_LEFT, SS_NOPREFIX};
 use windows_api::Win32::UI::Controls::{
     BCM_GETIDEALSIZE, BP_CHECKBOX, BST_CHECKED, BST_UNCHECKED, CBS_UNCHECKEDDISABLED,
     CBS_UNCHECKEDHOT, CBS_UNCHECKEDNORMAL, CBS_UNCHECKEDPRESSED, CDDS_ITEMPREPAINT, CDDS_PREPAINT,
@@ -54,14 +61,15 @@ use windows_api::Win32::UI::Controls::{
     LVFI_SUBSTRING, LVHITTESTINFO, LVHT_ONITEMSTATEICON, LVIF_IMAGE, LVIF_INDENT, LVIF_STATE,
     LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVIS_STATEIMAGEMASK, LVITEMW,
     LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETITEMRECT,
-    LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_SETBKCOLOR, LVM_SETCALLBACKMASK, LVM_SETCOLUMNWIDTH,
-    LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMCOUNT, LVM_SETITEMSTATE,
-    LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK, LVN_GETDISPINFOW,
-    LVN_ODFINDITEMW, LVNI_FOCUSED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP,
-    LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS, LVS_SHOWSELALWAYS, LVS_SINGLESEL,
-    LVSCW_AUTOSIZE_USEHEADER, LVSICF_NOSCROLL, LVSIL_SMALL, LVSIL_STATE, NM_CLICK, NM_CUSTOMDRAW,
-    NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMHEADERW, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW,
-    NMLVFINDITEMW, OpenThemeData, SetWindowTheme, TS_DRAW, WC_BUTTONW, WC_LISTVIEWW, WC_STATICW,
+    LVM_GETITEMSPACING, LVM_GETNEXTITEM, LVM_GETSTRINGWIDTHW, LVM_INSERTCOLUMNW, LVM_SETBKCOLOR,
+    LVM_SETCALLBACKMASK, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST,
+    LVM_SETITEMCOUNT, LVM_SETITEMSTATE, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVM_SUBITEMHITTEST,
+    LVN_COLUMNCLICK, LVN_GETDISPINFOW, LVN_ODFINDITEMW, LVNI_FOCUSED, LVS_EX_DOUBLEBUFFER,
+    LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS,
+    LVS_SHOWSELALWAYS, LVS_SINGLESEL, LVSCW_AUTOSIZE_USEHEADER, LVSICF_NOSCROLL, LVSIL_SMALL,
+    LVSIL_STATE, NM_CLICK, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMITEMACTIVATE,
+    NMLISTVIEW, NMLVDISPINFOW, NMLVFINDITEMW, OpenThemeData, SetWindowTheme, TS_DRAW, WC_BUTTONW,
+    WC_LISTVIEWW, WC_STATICW,
 };
 use windows_api::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_HOSTING_BEHAVIOR_MIXED, GetDpiForWindow,
@@ -75,16 +83,16 @@ use windows_api::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWi
 use windows_api::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CS_DBLCLKS, CheckMenuRadioItem,
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, GWL_STYLE,
-    GWLP_USERDATA, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HMENU,
-    IDC_ARROW, IsWindow, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
-    MF_STRING, MSG, PostMessageW, RegisterClassExW, SM_MENUDROPALIGNMENT, SW_HIDE, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SetMenuDefaultItem, SetParent, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN,
-    TPM_RIGHTBUTTON, TrackPopupMenuEx, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_COMMAND,
-    WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DPICHANGED_AFTERPARENT, WM_ERASEBKGND,
-    WM_KEYDOWN, WM_NCDESTROY, WM_NOTIFY, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WM_THEMECHANGED,
-    WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_CONTROLPARENT,
-    WS_TABSTOP, WS_VISIBLE,
+    GWLP_USERDATA, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextW, HMENU, IDC_ARROW, IsWindow, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassExW, SM_MENUDROPALIGNMENT,
+    SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetMenuDefaultItem, SetParent, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
+    TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+    WM_CHAR, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC,
+    WM_DPICHANGED_AFTERPARENT, WM_ERASEBKGND, WM_KEYDOWN, WM_NCDESTROY, WM_NOTIFY, WM_SETFOCUS,
+    WM_SETFONT, WM_SIZE, WM_THEMECHANGED, WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS, WS_EX_CONTROLPARENT, WS_TABSTOP, WS_VISIBLE,
 };
 use windows_api::core::{PCWSTR, PWSTR, w};
 
@@ -94,8 +102,9 @@ use crate::text;
 
 use super::module;
 use super::shell::{Shell, system_small_icons, wide};
-use super::stream::Mailbox;
-use super::theme::{self, Activation, Font, ImageList, Palette, Visuals, scale};
+use super::stream::{Delivered, Mailbox};
+use super::theme::{self, Activation, Font, ImageList, Palette, RowIcons, Visuals, scale};
+use crate::text::{Formats, Message, Source};
 
 /// The worker posts this when the mailbox holds an outcome.
 pub(super) const WM_PREVIEW_LOADED: u32 = WM_APP + 0x41;
@@ -112,6 +121,7 @@ const ID_LIST: usize = 100;
 const ID_HIDDEN: usize = 101;
 const ID_SUMMARY: usize = 102;
 const ID_STATUS: usize = 103;
+const ID_TITLE: usize = 104;
 const TIMER_LOADING: usize = 1;
 /// A quick preview shows no loading text at all.
 const LOADING_DELAY_MS: u32 = 250;
@@ -222,6 +232,77 @@ fn client(window: HWND) -> RECT {
     rect
 }
 
+/// The text of a control.
+fn window_text(window: HWND) -> String {
+    let mut buffer = [0_u16; 512];
+    // SAFETY: The buffer is writable for its length.
+    let length = unsafe { GetWindowTextW(window, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..usize::try_from(length).unwrap_or(0).min(buffer.len())])
+}
+
+/// Name's narrowest width, at 96 DPI, before the list scrolls sideways.
+const NAME_MIN_WIDTH: i32 = 96;
+
+/// The texts of `column` that may be its widest: the longest size and
+/// ratio, every distinct type name, and a date with two-digit fields. A
+/// date's width barely depends on its value, so one sample stands for all
+/// rather than formatting every record's date.
+fn widest_texts(loaded: Option<&Loaded>, column: Column, formats: &dyn Formats) -> Vec<String> {
+    let Some(loaded) = loaded else {
+        return Vec::new();
+    };
+    let files = || {
+        loaded
+            .model
+            .nodes
+            .iter()
+            .filter_map(|node| node.record.as_ref())
+            .filter(|record| record.kind != EntryKind::Directory)
+    };
+    match column {
+        Column::Name => Vec::new(),
+        Column::Modified => {
+            // 2026-12-28 22:58, read as recorded.
+            let sample = ModifiedTime {
+                utc_seconds: None,
+                dos_seconds: Some(1_798_498_680),
+            };
+            formats.date(sample).into_iter().collect()
+        }
+        Column::Type => {
+            let mut names: Vec<String> = Vec::new();
+            for node in &loaded.model.nodes {
+                let name = formats.type_name(node);
+                if !names.contains(&name) {
+                    names.push(name);
+                    if names.len() >= 64 {
+                        break;
+                    }
+                }
+            }
+            names
+        }
+        Column::Size => files()
+            .filter_map(|record| record.original_size)
+            .max()
+            .map(|size| formats.size_column(size))
+            .into_iter()
+            .collect(),
+        Column::Packed => files()
+            .filter_map(|record| record.compressed_size)
+            .max()
+            .map(|size| formats.size_column(size))
+            .into_iter()
+            .collect(),
+        Column::Ratio => files()
+            .filter_map(|record| text::ratio(record.original_size?, record.compressed_size?))
+            .max()
+            .map(|percent| format!("{percent}%"))
+            .into_iter()
+            .collect(),
+    }
+}
+
 fn key_down(key: windows_api::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
     // SAFETY: GetKeyState reads this thread's keyboard state.
     unsafe { GetKeyState(i32::from(key.0)) < 0 }
@@ -248,6 +329,7 @@ impl Drop for Brush {
 struct Loaded {
     model: ArchivePreviewModel,
     diagnostic: Option<String>,
+    source: Source,
 }
 
 struct State {
@@ -255,6 +337,8 @@ struct State {
     palette: Palette,
     dpi: u32,
     font: Option<Font>,
+    /// The semibold face for a message's title.
+    title_font: Option<Font>,
     font_height: i32,
     glyphs: Option<ImageList>,
     brush: Brush,
@@ -264,13 +348,16 @@ struct State {
     columns: Vec<Column>,
     /// Column widths in pixels at `dpi`, once known.
     widths: HashMap<Column, i32>,
-    /// Name fills the free width until the user resizes it.
-    name_sized: bool,
+    /// The columns fit the pane until the user sizes one.
+    user_sized: bool,
+    /// The widest text of each column but Name, in pixels at the current
+    /// font, measured once per model and font.
+    text_widths: HashMap<Column, i32>,
     loading_shown: bool,
     /// The status line under the list shows.
     bar: bool,
     /// The message in the list's place, when one shows.
-    message: Option<String>,
+    message: Option<Message>,
 }
 
 struct View {
@@ -279,6 +366,8 @@ struct View {
     header: HWND,
     hidden: HWND,
     summary: HWND,
+    /// A message's title, above `status`, its body.
+    title: HWND,
     status: HWND,
     ticket: PreviewTicket,
     mailbox: Mailbox,
@@ -290,6 +379,10 @@ struct View {
     failed: Cell<bool>,
     /// When the list last asked for a type-ahead match.
     searched: Cell<Option<Instant>>,
+    /// The Shell's image list of small icons, which the view copies from.
+    system_icons: Option<windows_api::Win32::UI::Controls::HIMAGELIST>,
+    /// The icons copied into row-height cells, which the list draws.
+    icons: RefCell<Option<RowIcons>>,
 }
 
 /// The view behind `window`, kept alive for the caller.
@@ -448,12 +541,20 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
         WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
         ID_HIDDEN,
     )?;
+    // The summary wraps when the bar is too narrow for it; it is never cut.
     let summary = child(
         window,
         WC_STATICW,
         w!(""),
-        WINDOW_STYLE(SS_LEFTNOWORDWRAP.0 | SS_ENDELLIPSIS.0 | SS_NOPREFIX.0),
+        WINDOW_STYLE(SS_LEFT.0 | SS_NOPREFIX.0),
         ID_SUMMARY,
+    )?;
+    let title = child(
+        window,
+        WC_STATICW,
+        w!(""),
+        WINDOW_STYLE(SS_CENTER.0 | SS_NOPREFIX.0),
+        ID_TITLE,
     )?;
     let status = child(
         window,
@@ -470,9 +571,6 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
         styles as isize,
     );
     send(list, LVM_SETCALLBACKMASK, LVIS_STATEIMAGEMASK.0 as usize, 0);
-    if let Some(icons) = system_small_icons() {
-        send(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, icons.0);
-    }
     let header = HWND(send(list, LVM_GETHEADER, 0, 0) as *mut c_void);
 
     // SAFETY: Reads the window's DPI.
@@ -487,6 +585,7 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
         header,
         hidden,
         summary,
+        title,
         status,
         ticket,
         mailbox: Arc::clone(&mailbox),
@@ -496,6 +595,7 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
             palette,
             dpi,
             font: None,
+            title_font: None,
             font_height: 16,
             glyphs: None,
             brush: Brush::new(palette.background),
@@ -503,7 +603,8 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
             outline: Outline::new(show_hidden, sort),
             columns: Vec::new(),
             widths: HashMap::new(),
-            name_sized: false,
+            user_sized: false,
+            text_widths: HashMap::new(),
             loading_shown: false,
             bar: false,
             message: None,
@@ -511,6 +612,8 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
         swallow: Cell::new(None),
         failed: Cell::new(false),
         searched: Cell::new(None),
+        system_icons: system_small_icons(),
+        icons: RefCell::new(None),
     });
     send(
         hidden,
@@ -723,6 +826,8 @@ impl View {
             WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
                 let state = self.state.try_borrow().ok()?;
                 let control = HWND(lparam.0 as *mut c_void);
+                // The title reads in the text color; the body and the
+                // summary in the secondary one.
                 let color = if control == self.summary || control == self.status {
                     state.palette.secondary
                 } else {
@@ -822,12 +927,10 @@ impl View {
                 match header.code {
                     NM_CUSTOMDRAW => self.header_draw(lparam),
                     HDN_ENDTRACKW | HDN_DIVIDERDBLCLICKW => {
-                        // SAFETY: These notifications carry an NMHEADERW.
-                        let item = unsafe { (*(lparam.0 as *const NMHEADERW)).iItem };
-                        if item == 0
-                            && let Ok(mut state) = self.state.try_borrow_mut()
-                        {
-                            state.name_sized = true;
+                        // The user sized a column: the widths are theirs
+                        // from now on, and a resize no longer fits them.
+                        if let Ok(mut state) = self.state.try_borrow_mut() {
+                            state.user_sized = true;
                         }
                         None
                     }
@@ -867,16 +970,15 @@ impl View {
             return;
         }
         self.stop_loading_timer();
-        let message = text::internal_error(detail).text();
+        let message = text::internal_error(detail);
         if let Ok(mut state) = self.state.try_borrow_mut() {
             state.bar = false;
             state.message = Some(message.clone());
         }
-        set_text(self.status, &message);
+        self.show_message(Some(&message));
         show(self.list, false);
         show(self.summary, false);
         show(self.hidden, false);
-        show(self.status, true);
         self.layout();
     }
 
@@ -887,12 +989,15 @@ impl View {
 
     /// Take the worker's outcome if its ticket is still current.
     fn loaded(&self) {
-        let outcome = self
+        let delivered = self
             .mailbox
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let Some(outcome) = outcome.and_then(|outcome| self.ticket.accept(outcome)) else {
+        let Some(Delivered { outcome, source }) = delivered else {
+            return;
+        };
+        let Some(outcome) = self.ticket.accept(outcome) else {
             return;
         };
         let (show_hidden, sort) =
@@ -900,7 +1005,8 @@ impl View {
         {
             let Ok(mut state) = self.state.try_borrow_mut() else {
                 // Busy: keep the outcome and try again on a later message.
-                *self.mailbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+                *self.mailbox.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(Delivered { outcome, source });
                 post_loaded(self.window);
                 return;
             };
@@ -911,7 +1017,9 @@ impl View {
             state.loaded = Some(Loaded {
                 model: outcome.model,
                 diagnostic: outcome.diagnostic,
+                source,
             });
+            state.text_widths.clear();
         }
         self.refresh_content();
         if self.row_count() > 0 && self.focused().is_none() {
@@ -945,9 +1053,15 @@ impl View {
                 None => (
                     state
                         .loading_shown
-                        .then(|| text::message(PreviewState::Loading, None))
-                        .flatten()
-                        .map(|message| message.text()),
+                        .then(|| {
+                            text::message(
+                                PreviewState::Loading,
+                                None,
+                                &Source::default(),
+                                &self.shell,
+                            )
+                        })
+                        .flatten(),
                     String::new(),
                     false,
                     false,
@@ -959,18 +1073,20 @@ impl View {
                             (None, summary, true, true)
                         }
                         PreviewState::Complete | PreviewState::Partial(_) => {
-                            (Some(text::all_hidden().text()), summary, false, true)
+                            (Some(text::all_hidden()), summary, false, true)
                         }
-                        PreviewState::Empty => (
-                            text::message(PreviewState::Empty, None).map(|message| message.text()),
-                            summary,
-                            false,
-                            false,
-                        ),
                         state => (
-                            text::message(state, loaded.diagnostic.as_deref())
-                                .map(|message| message.text()),
-                            String::new(),
+                            text::message(
+                                state,
+                                loaded.diagnostic.as_deref(),
+                                &loaded.source,
+                                &self.shell,
+                            ),
+                            if state == PreviewState::Empty {
+                                summary
+                            } else {
+                                String::new()
+                            },
                             false,
                             false,
                         ),
@@ -983,9 +1099,8 @@ impl View {
         };
         send(self.list, LVM_SETITEMCOUNT, count, 0);
         set_text(self.summary, &summary);
-        set_text(self.status, message.as_deref().unwrap_or(""));
+        self.show_message(message.as_ref());
         show(self.list, list);
-        show(self.status, message.is_some());
         show(self.summary, !summary.is_empty());
         show(self.hidden, check);
         self.layout();
@@ -995,14 +1110,14 @@ impl View {
 
     /// Colors, fonts, glyphs and themes for the current DPI and visuals.
     fn apply_style(&self) {
-        let (palette, font, glyphs) = {
+        let (palette, font, title_font, dpi) = {
             let Ok(state) = self.state.try_borrow() else {
                 return;
             };
             let palette = theme::palette(&state.visuals);
             let font = theme::font(&state.visuals, state.dpi);
-            let glyphs = theme::glyphs(self.list, state.dpi, &palette);
-            (palette, font, glyphs)
+            let title_font = theme::title_font(&state.visuals, state.dpi);
+            (palette, font, title_font, state.dpi)
         };
         let (list_theme, header_theme, check_theme) = if palette.high_contrast {
             (w!("Explorer"), w!("ItemsView"), PCWSTR::null())
@@ -1030,36 +1145,93 @@ impl View {
             palette.background.0 as isize,
         );
         send(self.list, LVM_SETTEXTCOLOR, 0, palette.text.0 as isize);
-        if let Some(glyphs) = &glyphs {
-            send(
-                self.list,
-                LVM_SETIMAGELIST,
-                LVSIL_STATE as usize,
-                glyphs.0.0,
-            );
-        }
         for control in [self.list, self.hidden, self.summary, self.status] {
             send(control, WM_SETFONT, font.0.0 as usize, 1);
         }
+        send(self.title, WM_SETFONT, title_font.0.0 as usize, 1);
+        let (glyphs, icons) = self.fit_rows(dpi, &palette);
         let font_height = self.measure_font(&font);
-        // The controls use the new font and glyphs now; the old ones can go.
+        // The controls use the new fonts and images now; the old ones can go.
+        match self.icons.try_borrow_mut() {
+            Ok(mut current) => *current = icons,
+            Err(_) => std::mem::forget(icons),
+        }
         if let Ok(mut state) = self.state.try_borrow_mut() {
             state.palette = palette;
             state.brush = Brush::new(palette.background);
             state.font = Some(font);
+            state.title_font = Some(title_font);
             state.font_height = font_height;
+            state.text_widths.clear();
             if glyphs.is_some() {
                 state.glyphs = glyphs;
             }
         } else {
-            // The controls hold the new font and glyphs; leak them rather
+            // The controls hold the new fonts and glyphs; leak them rather
             // than delete what is still drawn with.
             std::mem::forget(font);
+            std::mem::forget(title_font);
             std::mem::forget(glyphs);
         }
         self.layout();
         // SAFETY: Repaints the whole view.
         let _ = unsafe { InvalidateRect(Some(self.window), None, true) };
+    }
+
+    /// Give the list its expand glyphs and icons in cells as tall as
+    /// Explorer's details-view rows, where that height is known. Common
+    /// Controls makes a report-view row as tall as its font or its tallest
+    /// image, plus padding, and offers no other way to set it, so the
+    /// images carry the height: each icon and glyph is centered in a cell
+    /// of the row's height and the list keeps drawing its own rows. The
+    /// cell height is adjusted until the list reports the row height, a
+    /// few times at most, and never exceeds the target row.
+    fn fit_rows(&self, dpi: u32, palette: &Palette) -> (Option<ImageList>, Option<RowIcons>) {
+        let target = theme::explorer_row(dpi);
+        let mut height = 0;
+        let mut applied: (Option<ImageList>, Option<RowIcons>) = (None, None);
+        for _ in 0..4 {
+            let glyphs = theme::glyphs(self.list, dpi, palette, height);
+            let icons = self
+                .system_icons
+                .and_then(|system| RowIcons::new(system, height));
+            if let Some(icons) = &icons {
+                send(
+                    self.list,
+                    LVM_SETIMAGELIST,
+                    LVSIL_SMALL as usize,
+                    icons.handle().0,
+                );
+            }
+            if let Some(glyphs) = &glyphs {
+                send(
+                    self.list,
+                    LVM_SETIMAGELIST,
+                    LVSIL_STATE as usize,
+                    glyphs.0.0,
+                );
+            }
+            let image = glyphs
+                .as_ref()
+                .map_or(0, ImageList::height)
+                .max(icons.as_ref().map_or(0, RowIcons::height));
+            // The list holds the new images; the previous attempt can go.
+            applied = (glyphs, icons);
+            let Some(target) = target else {
+                break;
+            };
+            // HIWORD of the small-view spacing is the list's row height.
+            let pitch = (send(self.list, LVM_GETITEMSPACING, 1, 0) >> 16) as i32 & 0xffff;
+            if pitch == 0 || pitch == target || image == 0 {
+                break;
+            }
+            let next = (image + target - pitch).clamp(1, target);
+            if next == image {
+                break;
+            }
+            height = next;
+        }
+        applied
     }
 
     fn measure_font(&self, font: &Font) -> i32 {
@@ -1194,9 +1366,21 @@ impl View {
         }
     }
 
+    /// Show `message` in the list's place: its title and its body.
+    fn show_message(&self, message: Option<&Message>) {
+        let (title, body) = match message {
+            Some(message) => (message.title, message.detail.as_deref().unwrap_or("")),
+            None => ("", ""),
+        };
+        set_text(self.title, title);
+        set_text(self.status, body);
+        show(self.title, !title.is_empty());
+        show(self.status, !body.is_empty());
+    }
+
     /// Place the controls for the current size and DPI.
     fn layout(&self) {
-        let (dpi, font_height, bar, name_sized, columns, message) = {
+        let (dpi, font_height, bar, user_sized, columns, message) = {
             let Ok(state) = self.state.try_borrow() else {
                 return;
             };
@@ -1204,7 +1388,7 @@ impl View {
                 state.dpi,
                 state.font_height,
                 state.bar,
-                state.name_sized,
+                state.user_sized,
                 state.columns.clone(),
                 state.message.clone(),
             )
@@ -1212,81 +1396,201 @@ impl View {
         let area = client(self.window);
         let (width, height) = (area.right - area.left, area.bottom - area.top);
         let margin = scale(8, dpi);
+        let padding = scale(6, dpi);
+        let gap = scale(12, dpi);
+        let inner = (width - 2 * margin).max(0);
+        let check = visible(self.hidden);
         let mut ideal = SIZE::default();
-        if visible(self.hidden) {
+        if check {
             send_with(self.hidden, BCM_GETIDEALSIZE, 0, &mut ideal);
         }
-        let bar_height = if bar {
-            font_height.max(ideal.cy) + 2 * scale(6, dpi)
+        let summary = if visible(self.summary) {
+            window_text(self.summary)
         } else {
-            0
+            String::new()
         };
-        let list_height = (height - bar_height).max(0);
-        place(self.list, 0, 0, width, list_height);
+        let summary_width = self.text_size(&summary, false, None).cx;
+        let beside = if check { ideal.cx + gap } else { 0 };
+        let mut list_height = height;
         if bar {
-            let check_width = if visible(self.hidden) { ideal.cx } else { 0 };
-            let check_x = width - margin - check_width;
-            place(
-                self.hidden,
-                check_x,
-                list_height + (bar_height - ideal.cy) / 2,
-                check_width,
-                ideal.cy,
-            );
-            place(
-                self.summary,
-                margin,
-                list_height + (bar_height - font_height) / 2,
-                (check_x - 2 * margin).max(0),
-                font_height,
-            );
+            // A pixel of slack, so the static's own line breaking cannot
+            // wrap a summary that measured as fitting.
+            if summary_width + scale(2, dpi) <= inner - beside {
+                // One line: the summary on the left, the check box on the
+                // right, as Explorer's status bar.
+                let bar_height = font_height.max(ideal.cy) + 2 * padding;
+                list_height = (height - bar_height).max(0);
+                let check_x = width - margin - ideal.cx;
+                place(
+                    self.hidden,
+                    check_x,
+                    list_height + (bar_height - ideal.cy) / 2,
+                    ideal.cx,
+                    ideal.cy,
+                );
+                place(
+                    self.summary,
+                    margin,
+                    list_height + (bar_height - font_height) / 2,
+                    (inner - beside).max(0),
+                    font_height,
+                );
+            } else {
+                // Too narrow for both: the summary, wrapped if it must
+                // be, and the check box under it. Nothing is cut.
+                let summary_height = self.text_size(&summary, false, Some(inner)).cy;
+                let spacing = if check && summary_height > 0 {
+                    scale(4, dpi)
+                } else {
+                    0
+                };
+                let bar_height = summary_height + spacing + ideal.cy + 2 * padding;
+                list_height = (height - bar_height).max(0);
+                place(
+                    self.summary,
+                    margin,
+                    list_height + padding,
+                    inner,
+                    summary_height,
+                );
+                place(
+                    self.hidden,
+                    margin,
+                    list_height + padding + summary_height + spacing,
+                    ideal.cx.min(inner),
+                    ideal.cy,
+                );
+            }
         }
+        place(self.list, 0, 0, width, list_height);
         if let Some(message) = message {
             let side = scale(24, dpi);
             let text_width = (width - 2 * side).max(scale(80, dpi));
-            let text_height = self.measure_text(&message, text_width);
-            let top = ((list_height - text_height) / 3).max(side);
-            place(self.status, side, top, text_width, text_height);
+            let title_height = self.text_size(message.title, true, Some(text_width)).cy;
+            let body = message.detail.as_deref().unwrap_or("");
+            let body_height = if body.is_empty() {
+                0
+            } else {
+                self.text_size(body, false, Some(text_width)).cy
+            };
+            let spacing = if body_height > 0 { scale(6, dpi) } else { 0 };
+            let block = title_height + spacing + body_height;
+            let top = ((list_height - block) / 3).max(side);
+            place(self.title, side, top, text_width, title_height);
+            place(
+                self.status,
+                side,
+                top + title_height + spacing,
+                text_width,
+                body_height,
+            );
         }
-        if !name_sized && !columns.is_empty() {
-            let others: i32 = (1..columns.len())
-                .map(|index| send(self.list, LVM_GETCOLUMNWIDTH, index, 0) as i32)
-                .sum();
-            let inner = client(self.list).right;
-            let name = (inner - others).max(scale(120, dpi));
-            send(self.list, LVM_SETCOLUMNWIDTH, 0, name as isize);
+        if !user_sized && !columns.is_empty() {
+            self.fit_widths(&columns, dpi);
         }
     }
 
-    fn measure_text(&self, value: &str, width: i32) -> i32 {
-        let Ok(state) = self.state.try_borrow() else {
-            return 0;
+    /// Fit the columns to the list's width: every column but Name as wide
+    /// as its widest text and its header, Name the rest down to a minimum,
+    /// past which the list scrolls sideways.
+    fn fit_widths(&self, columns: &[Column], dpi: u32) {
+        let widths: Vec<i32> = columns
+            .iter()
+            .map(|column| match column {
+                Column::Name => 0,
+                column => self.text_width(*column, dpi),
+            })
+            .collect();
+        let others: i32 = widths.iter().sum();
+        let inner = client(self.list).right;
+        let name = (inner - others).max(scale(NAME_MIN_WIDTH, dpi));
+        for (index, (column, width)) in columns.iter().zip(widths).enumerate() {
+            let width = if *column == Column::Name { name } else { width };
+            if send(self.list, LVM_GETCOLUMNWIDTH, index, 0) as i32 != width {
+                send(self.list, LVM_SETCOLUMNWIDTH, index, width as isize);
+            }
+        }
+    }
+
+    /// The width `column` needs for its header and its widest text, in
+    /// the list's font, kept until the model or the font changes.
+    fn text_width(&self, column: Column, dpi: u32) -> i32 {
+        if let Some(width) = self
+            .state
+            .try_borrow()
+            .ok()
+            .and_then(|state| state.text_widths.get(&column).copied())
+        {
+            return width;
+        }
+        let samples = match self.state.try_borrow() {
+            Ok(state) => widest_texts(state.loaded.as_ref(), column, &self.shell),
+            Err(_) => Vec::new(),
         };
-        let Some(font) = state.font.as_ref() else {
-            return state.font_height * 4;
+        let measure = |value: &str| -> i32 {
+            let value = wide(value);
+            send(self.list, LVM_GETSTRINGWIDTHW, 0, value.as_ptr() as isize) as i32
+        };
+        // The list pads a cell's text by 6 px on each side and the header
+        // its title by a little more.
+        let content = samples
+            .iter()
+            .map(|value| measure(value))
+            .max()
+            .unwrap_or(0)
+            + scale(14, dpi);
+        let header = measure(column.title()) + scale(18, dpi);
+        let width = content.max(header);
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.text_widths.insert(column, width);
+        }
+        width
+    }
+
+    /// The size of `value` in the view's font, or its title font, on one
+    /// line or wrapped at `wrap` pixels.
+    fn text_size(&self, value: &str, title: bool, wrap: Option<i32>) -> SIZE {
+        if value.is_empty() {
+            return SIZE::default();
+        }
+        let Ok(state) = self.state.try_borrow() else {
+            return SIZE::default();
+        };
+        let font = if title {
+            state.title_font.as_ref()
+        } else {
+            state.font.as_ref()
+        };
+        let Some(font) = font else {
+            return SIZE {
+                cx: 0,
+                cy: state.font_height * 2,
+            };
         };
         let mut buffer: Vec<u16> = value.encode_utf16().collect();
         let mut rect = RECT {
             left: 0,
             top: 0,
-            right: width,
+            right: wrap.unwrap_or(0),
             bottom: 0,
         };
-        // SAFETY: A DC of this window with our font selected while
+        let format = match wrap {
+            Some(_) => DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
+            None => DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+        };
+        // SAFETY: A DC of this window with the font selected while
         // measuring; DT_CALCRECT only writes `rect`.
         unsafe {
             let dc = GetDC(Some(self.window));
             let old = SelectObject(dc, HGDIOBJ(font.0.0));
-            DrawTextW(
-                dc,
-                &mut buffer,
-                &mut rect,
-                DT_CALCRECT | DT_WORDBREAK | DT_CENTER | DT_NOPREFIX,
-            );
+            DrawTextW(dc, &mut buffer, &mut rect, format);
             SelectObject(dc, old);
             ReleaseDC(Some(self.window), dc);
         }
-        rect.bottom - rect.top + state.font_height / 2
+        SIZE {
+            cx: rect.right - rect.left,
+            cy: rect.bottom - rect.top,
+        }
     }
 
     fn notify(&self, lparam: LPARAM) -> Option<LRESULT> {
@@ -1355,7 +1659,11 @@ impl View {
         }
         if item.iSubItem == 0 {
             if item.mask.contains(LVIF_IMAGE) {
-                item.iImage = self.shell.icon(node);
+                let system = self.shell.icon(node);
+                item.iImage = match self.icons.try_borrow_mut() {
+                    Ok(mut icons) => icons.as_mut().map_or(-1, |icons| icons.index(system)),
+                    Err(_) => -1,
+                };
             }
             if item.mask.contains(LVIF_INDENT) {
                 item.iIndent = row.depth as i32;
@@ -1457,6 +1765,8 @@ impl View {
         };
         if let Some(summary) = summary {
             set_text(self.summary, &summary);
+            // A longer summary may no longer fit beside the check box.
+            self.layout();
         }
     }
 
@@ -1605,7 +1915,7 @@ impl View {
             );
         }
         if let Ok(mut state) = self.state.try_borrow_mut() {
-            state.name_sized = true;
+            state.user_sized = true;
         }
         self.remember_widths();
     }

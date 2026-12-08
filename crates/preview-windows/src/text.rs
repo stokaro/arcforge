@@ -183,7 +183,10 @@ struct FailureText {
     detail: Detail,
 }
 
-/// The line under a failure's title.
+/// The body under a failure's title. Only a failure the title does not
+/// explain shows the core's diagnostic: a damaged, unsupported or
+/// unreadable file, or one that changed. A password or a limit is
+/// explained in plain words instead.
 enum Detail {
     /// Nothing.
     Nothing,
@@ -193,7 +196,33 @@ enum Detail {
     Advice(&'static str),
     /// The diagnostic, then the advice.
     DiagnosticThen(&'static str),
+    /// The archive's size against the copy limit when that limit is what
+    /// stopped it, otherwise the advice.
+    Size(&'static str),
 }
+
+/// What the preview knows about the file besides the model.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Source {
+    /// The length the host's stream reported, if it reported one.
+    pub length: Option<u64>,
+    /// The most a preview copies of an archive it cannot read in place.
+    pub copy_limit: u64,
+    /// ZIP is read in place, so the copy limit does not apply to it.
+    pub in_place: bool,
+}
+
+impl Source {
+    /// The stream's length when it is over the copy limit and the archive
+    /// had to be copied.
+    fn over_copy_limit(&self) -> Option<u64> {
+        self.length
+            .filter(|&length| !self.in_place && length > self.copy_limit)
+    }
+}
+
+/// How to browse an archive the preview cannot show in full.
+const OPEN_IT: &str = "Open it in ArcForge to browse it.";
 
 fn failure_text(failure: PreviewFailure) -> FailureText {
     let text = |title, partial, detail| FailureText {
@@ -203,63 +232,76 @@ fn failure_text(failure: PreviewFailure) -> FailureText {
     };
     match failure {
         PreviewFailure::Unsupported => text(
-            "ArcForge can't preview this file.",
+            "ArcForge can't preview this file",
             "the rest is not supported",
             Detail::Diagnostic,
         ),
         PreviewFailure::PasswordRequired => text(
-            "This archive is protected by a password.",
+            "This archive is protected by a password",
             "the rest needs a password",
             Detail::Advice(
                 "The preview doesn't ask for passwords. Open the file in ArcForge to enter one.",
             ),
         ),
         PreviewFailure::Corrupt => text(
-            "This archive is damaged and can't be read.",
+            "This archive is damaged and can't be read",
             "the rest is damaged",
             Detail::Diagnostic,
         ),
         PreviewFailure::SourceChanged => text(
-            "The file changed while it was being read.",
+            "The file changed while it was being read",
             "the file changed while it was read",
-            Detail::Advice("Select it again to see its current contents."),
+            Detail::DiagnosticThen("Select it again to see its current contents."),
         ),
         PreviewFailure::Limit(limit) => text(
-            "This archive is too large to preview.",
+            "This archive is too large to preview",
             match limit {
                 PreviewLimit::Time => "reading took longer than a preview allows",
                 _ => "the preview's limit was reached",
             },
             match limit {
-                PreviewLimit::Source => Detail::DiagnosticThen("Open it in ArcForge to browse it."),
-                PreviewLimit::Records | PreviewLimit::Nodes => {
-                    Detail::Advice("It has more entries than a preview lists.")
-                }
-                PreviewLimit::Depth => Detail::Advice("Its folders are nested too deeply."),
-                PreviewLimit::Text => Detail::Advice("Its names are longer than a preview holds."),
-                PreviewLimit::Work => {
-                    Detail::Advice("Its listing needs more work than a preview does.")
-                }
-                PreviewLimit::Time => {
-                    Detail::Advice("Reading it took longer than a preview allows.")
-                }
-                PreviewLimit::Totals => Detail::Advice("Its sizes are too large to add up."),
+                PreviewLimit::Source => Detail::Size(
+                    "It needs more memory or reading than a preview may use. \
+                     Open it in ArcForge to browse it.",
+                ),
+                PreviewLimit::Records | PreviewLimit::Nodes => Detail::Advice(
+                    "It has more entries than a preview lists. Open it in ArcForge to browse it.",
+                ),
+                PreviewLimit::Depth => Detail::Advice(
+                    "Its folders are nested deeper than a preview shows. \
+                     Open it in ArcForge to browse it.",
+                ),
+                PreviewLimit::Text => Detail::Advice(
+                    "Its names are longer than a preview holds. Open it in ArcForge to browse it.",
+                ),
+                PreviewLimit::Work => Detail::Advice(
+                    "Listing it needs more work than a preview does. \
+                     Open it in ArcForge to browse it.",
+                ),
+                PreviewLimit::Time => Detail::Advice(
+                    "Reading it took longer than a preview allows. \
+                     Open it in ArcForge to browse it.",
+                ),
+                PreviewLimit::Totals => Detail::Advice(
+                    "Its sizes are too large to add up. Open it in ArcForge to browse it.",
+                ),
             },
         ),
         PreviewFailure::Cancelled => text(
-            "The preview was canceled.",
+            "The preview was canceled",
             "reading was canceled",
             Detail::Nothing,
         ),
         PreviewFailure::Unreadable => text(
-            "The archive could not be read.",
+            "The archive could not be read",
             "the rest could not be read",
             Detail::Diagnostic,
         ),
     }
 }
 
-/// What the preview says instead of an outline.
+/// What the preview says instead of an outline: a title in the
+/// semibold face, as Explorer's own empty states, and a plain body.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Message {
     pub title: &'static str,
@@ -286,7 +328,7 @@ pub fn internal_error(detail: &str) -> Message {
         None => detail.to_owned(),
     };
     Message {
-        title: "The preview stopped on an internal error.",
+        title: "The preview stopped on an internal error",
         detail: (!detail.is_empty()).then_some(detail),
     }
 }
@@ -294,14 +336,20 @@ pub fn internal_error(detail: &str) -> Message {
 /// The message when every item of a loaded archive is hidden.
 pub fn all_hidden() -> Message {
     Message {
-        title: "Every item in this archive is hidden.",
+        title: "Every item in this archive is hidden",
         detail: Some("Select Show hidden items to see them.".to_owned()),
     }
 }
 
 /// The message for `state`, or None when the outline shows. `diagnostic`
-/// is the bounded reason the archive did not open.
-pub fn message(state: PreviewState, diagnostic: Option<&str>) -> Option<Message> {
+/// is the bounded reason the archive did not open, `source` what is known
+/// about the file.
+pub fn message(
+    state: PreviewState,
+    diagnostic: Option<&str>,
+    source: &Source,
+    formats: &dyn Formats,
+) -> Option<Message> {
     let with = |title, detail: Option<String>| {
         Some(Message {
             title,
@@ -311,7 +359,7 @@ pub fn message(state: PreviewState, diagnostic: Option<&str>) -> Option<Message>
     let diagnostic = diagnostic.map(str::to_owned);
     let failure = match state {
         PreviewState::Loading => return with("Reading the archive\u{2026}", None),
-        PreviewState::Empty => return with("This archive is empty.", None),
+        PreviewState::Empty => return with("This archive is empty", None),
         PreviewState::Complete | PreviewState::Partial(_) => return None,
         PreviewState::Unavailable(failure) => failure,
     };
@@ -321,13 +369,29 @@ pub fn message(state: PreviewState, diagnostic: Option<&str>) -> Option<Message>
         Detail::Diagnostic => Some(join(diagnostic, "")),
         Detail::Advice(advice) => Some(advice.to_owned()),
         Detail::DiagnosticThen(advice) => Some(join(diagnostic, advice)),
+        Detail::Size(advice) => Some(match source.over_copy_limit() {
+            Some(length) => format!(
+                "Explorer previews RAR, 7z and TAR archives up to {}. \
+                 This one is {} ({} bytes). {OPEN_IT}",
+                formats.size(source.copy_limit),
+                formats.size(length),
+                formats.count(length),
+            ),
+            None => advice.to_owned(),
+        }),
     };
     with(text.title, detail)
 }
 
-/// The diagnostic, a sentence end if it lacks one, and `advice`.
+/// The diagnostic as a sentence, with a capital and an end, then `advice`.
 fn join(diagnostic: Option<String>, advice: &str) -> String {
-    let mut text = diagnostic.unwrap_or_default();
+    let diagnostic = diagnostic.unwrap_or_default();
+    let diagnostic = diagnostic.trim();
+    let mut characters = diagnostic.chars();
+    let mut text: String = characters
+        .next()
+        .map(|first| first.to_uppercase().chain(characters).collect())
+        .unwrap_or_default();
     if !text.is_empty() && !text.ends_with(['.', '!', '?', '\u{2026}']) {
         text.push('.');
     }

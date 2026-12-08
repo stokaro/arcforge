@@ -25,9 +25,16 @@ use windows_core::AgileReference;
 
 use super::view::post_loaded;
 use crate::read_ahead::ReadAhead;
+use crate::text::Source;
+
+/// An accepted outcome and what the worker learned about the file.
+pub(super) struct Delivered {
+    pub outcome: PreviewOutcome,
+    pub source: Source,
+}
 
 /// The latest accepted outcome, waiting for the view's thread.
-pub(super) type Mailbox = Arc<Mutex<Option<PreviewOutcome>>>;
+pub(super) type Mailbox = Arc<Mutex<Option<Delivered>>>;
 
 /// Start reading `stream` for `ticket` and post the outcome to `window`.
 pub(super) fn start(
@@ -43,8 +50,9 @@ pub(super) fn start(
     let spawned = std::thread::Builder::new()
         .name("ArcForge preview".into())
         .spawn(move || {
+            let mut source = unknown_source();
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                read(stream, &worker_ticket)
+                read(stream, &worker_ticket, &mut source)
             }))
             .unwrap_or_else(|_| {
                 let detail = super::take_panic().unwrap_or_default();
@@ -54,7 +62,7 @@ pub(super) fn start(
                     format!("the preview stopped on an internal error: {detail}"),
                 )
             });
-            deliver(&worker_ticket, outcome, &worker_mailbox, target);
+            deliver(&worker_ticket, outcome, source, &worker_mailbox, target);
         });
     if let Err(error) = spawned {
         let outcome = failed(
@@ -62,15 +70,30 @@ pub(super) fn start(
             PreviewFailure::Unreadable,
             format!("the preview could not start reading: {error}"),
         );
-        deliver(&ticket, outcome, &mailbox, target);
+        deliver(&ticket, outcome, unknown_source(), &mailbox, target);
     }
 }
 
-fn deliver(ticket: &PreviewTicket, outcome: PreviewOutcome, mailbox: &Mailbox, target: isize) {
+/// The source before the stream says anything about itself.
+fn unknown_source() -> Source {
+    Source {
+        length: None,
+        copy_limit: PreviewLimits::default().lent_copy_bytes,
+        in_place: false,
+    }
+}
+
+fn deliver(
+    ticket: &PreviewTicket,
+    outcome: PreviewOutcome,
+    source: Source,
+    mailbox: &Mailbox,
+    target: isize,
+) {
     let Some(outcome) = ticket.accept(outcome) else {
         return;
     };
-    *mailbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+    *mailbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(Delivered { outcome, source });
     post_loaded(HWND(target as *mut c_void));
 }
 
@@ -103,7 +126,11 @@ impl Drop for Apartment {
     }
 }
 
-fn read(stream: AgileReference<IStream>, ticket: &PreviewTicket) -> PreviewOutcome {
+fn read(
+    stream: AgileReference<IStream>,
+    ticket: &PreviewTicket,
+    source: &mut Source,
+) -> PreviewOutcome {
     // Declared first, dropped last: every interface below is released
     // while the apartment is still joined.
     let _apartment = Apartment::enter();
@@ -119,10 +146,15 @@ fn read(stream: AgileReference<IStream>, ticket: &PreviewTicket) -> PreviewOutco
             );
         }
     };
-    let name = stream_name(&stream);
+    let (name, length) = stream_facts(&stream);
+    // Only ZIP is read in place; the core copies other formats first.
+    source.length = length;
+    source.in_place = name
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("zip"));
     let reader = ReadAhead::new(StreamReader { stream });
-    let source = match HostStream::new(Box::new(reader), &name) {
-        Ok(source) => source,
+    let lent = match HostStream::new(Box::new(reader), &name) {
+        Ok(lent) => lent,
         Err(error) => {
             return PreviewOutcome {
                 generation: ticket.generation(),
@@ -134,30 +166,39 @@ fn read(stream: AgileReference<IStream>, ticket: &PreviewTicket) -> PreviewOutco
     // A format read only from a file is copied first.
     super::temporary::prepare();
     load_preview(
-        PreviewSource::Lent(source),
+        PreviewSource::Lent(lent),
         ticket,
-        &PreviewLimits::default(),
+        &PreviewLimits {
+            lent_copy_bytes: source.copy_limit,
+            ..PreviewLimits::default()
+        },
     )
 }
 
-/// The host's name for the stream, without folders. It is shown, never
-/// opened.
-fn stream_name(stream: &IStream) -> String {
+/// The host's name for the stream, without folders, and its length. The
+/// name is shown and its extension read, never opened.
+fn stream_facts(stream: &IStream) -> (String, Option<u64>) {
     let mut stat = STATSTG::default();
     // SAFETY: `stat` is writable; with STATFLAG_DEFAULT the stream may
     // allocate `pwcsName` with CoTaskMemAlloc, which is freed below.
-    if unsafe { stream.Stat(&mut stat, STATFLAG_DEFAULT) }.is_err() || stat.pwcsName.is_null() {
-        return "archive".to_owned();
+    if unsafe { stream.Stat(&mut stat, STATFLAG_DEFAULT) }.is_err() {
+        return ("archive".to_owned(), None);
+    }
+    let length = Some(stat.cbSize);
+    if stat.pwcsName.is_null() {
+        return ("archive".to_owned(), length);
     }
     // SAFETY: The stream returned a NUL-terminated name.
     let name = String::from_utf16_lossy(unsafe { stat.pwcsName.as_wide() });
     // SAFETY: The name came from CoTaskMemAlloc and is not used again.
     unsafe { CoTaskMemFree(Some(stat.pwcsName.0 as *const c_void)) };
-    name.rsplit(['\\', '/'])
+    let base = name
+        .rsplit(['\\', '/'])
         .next()
         .filter(|base| !base.is_empty())
         .unwrap_or("archive")
-        .to_owned()
+        .to_owned();
+    (base, length)
 }
 
 /// The host's stream as the core reads it: seek, then read. The seek
