@@ -320,6 +320,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      # Registers the packaged extension in this login session, previews a
+      # fixture of every declared format with qlmanage and Finder, captures
+      # the Quick Look panel, and removes what it installed.
+      - name: Check the Quick Look extension natively
+        if: endsWith(matrix.target, '-apple-darwin')
+        run: |
+          rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k dist/arcforge-*-"$TARGET".zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          python3 -B scripts/check_macos_quicklook.py \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"/ArcForge.app \
+            --output "$RUNNER_TEMP/arcforge-quicklook" \
+            --automation --open-in-app
+      - name: Upload Quick Look evidence
+        if: always() && endsWith(matrix.target, '-apple-darwin')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quicklook-evidence-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-quicklook/
+          if-no-files-found: error
+          retention-days: 14
       - name: Capture real native GUI scenes on Linux
         if: runner.os == 'Linux'
         env:
