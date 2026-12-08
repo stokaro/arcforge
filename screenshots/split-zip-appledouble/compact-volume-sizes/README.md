@@ -41,3 +41,21 @@ bytes before starting the separate Outline scroll check. The compact scene
 completed and its original hashes match the artifact. The job later failed
 when the Outline scroll check did not report frame 10.
 [Native artifact](https://github.com/stokaro/arcforge/actions/runs/48134995029/artifacts/16200399065)
+
+## Windows native windows
+
+Scene 95 on Windows 11 ARM64 (build 26200.9974) measured the Inspector
+at 300 logical points. The original 962 × 641 frame includes the native
+window chrome at 96 DPI, 1× app zoom, and Light appearance. The first
+volume wraps, and all four exact byte counts and the single read-only
+message are visible. The composed frame and the client measurement
+match the hashes from the completed capture.
+[Original frame](windows-11-arm64.png) · [Capture provenance](windows-11-arm64.json) ·
+[Native artifact](https://github.com/stokaro/arcforge/actions/runs/48134995029/artifacts/16205575544)
+
+The Windows Server 2025 x64 replay (build 26100.33828) completed on the
+same source. The original 962 × 641 frame shows the same four byte counts
+with the Inspector measured at 300 logical points, at 96 DPI, 1× app
+zoom, and Light appearance.
+[Original frame](windows-server-2025-x64.png) · [Capture provenance](windows-server-2025-x64.json) ·
+[Native artifact](https://github.com/stokaro/arcforge/actions/runs/48134995029/artifacts/16204462950)
