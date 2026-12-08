@@ -208,7 +208,24 @@ fn validate_sevenz(report: &Value) -> Result<()> {
     Ok(())
 }
 
-fn validate_tar(checks: &Value) -> Result<()> {
+pub(super) fn tar_fixture_catalog() -> Result<Value> {
+    let catalog: Value = serde_json::from_str(include_str!("../../../release/tar-fixtures.json"))?;
+    if catalog["schema_version"] != 1
+        || catalog["provider"] != "tar"
+        || catalog["producer"]["name"] != "CPython tarfile"
+        || catalog["producer"]["generator"] != "scripts/verify_tar_bundle.py"
+        || catalog["producer"]["recorded_version"]
+            .as_str()
+            .is_none_or(str::is_empty)
+    {
+        return Err("invalid TAR fixture catalog".into());
+    }
+    Ok(catalog)
+}
+
+pub(super) fn validate_tar(checks: &Value) -> Result<()> {
+    let catalog = tar_fixture_catalog()?;
+    let layouts = &catalog["uncompressed_layouts"];
     let version_keys = [
         "version",
         "node_version",
@@ -237,6 +254,7 @@ fn validate_tar(checks: &Value) -> Result<()> {
             &checks["variants"][variant],
             variant,
             "tar-ustar",
+            &layouts["tar-ustar"],
             tested,
             variant != "tar.br",
         )?;
@@ -246,6 +264,7 @@ fn validate_tar(checks: &Value) -> Result<()> {
             &checks["extended_headers"][layout],
             layout,
             capability,
+            &layouts[capability],
             "unverified",
             true,
         )?;
@@ -254,7 +273,7 @@ fn validate_tar(checks: &Value) -> Result<()> {
 }
 
 // The independently generated inputs in scripts/verify_tar_bundle.py use
-// fixed payloads. Compressed archive digests may vary by encoder and host.
+// fixed payloads. Wrapper digests may vary by encoder and host.
 pub(super) fn tar_fixture(capability: &str) -> (Vec<String>, Value, Value) {
     let report_path = "Field Notes/Report.txt";
     let mut files = BTreeMap::from([
@@ -296,9 +315,18 @@ fn validate_tar_case(
     case: &Value,
     name: &str,
     capability: &str,
+    reference: &Value,
     test: &str,
     rewritable: bool,
 ) -> Result<()> {
+    let uncompressed = !name.starts_with("tar.");
+    if reference["bytes"].as_u64().is_none_or(|bytes| bytes == 0)
+        || !is_sha256(&reference["sha256"])
+        || &case["uncompressed_reference"] != reference
+        || uncompressed && case["reference_sha256"] != reference["sha256"]
+    {
+        return Err(format!("wrong TAR reference fixture for {name}").into());
+    }
     let (entries, original, rewritten) = tar_fixture(capability);
     if case["capability"] != capability
         || case["preserved_source"] != true

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "provider": "tar",
+  "producer": {
+    "name": "CPython tarfile",
+    "recorded_version": "3.15.2",
+    "generator": "scripts/verify_tar_bundle.py"
+  },
+  "uncompressed_layouts": {
+    "tar-ustar": {
+      "sha256": "e28f98fce5987f6f760f71cf1a9d5e82142e4b1eba35b760e50942ead59afea6",
+      "bytes": 10240
+    },
+    "tar-pax": {
+      "sha256": "53fc688a6581876036682bf65fb6dac921fe481665b6a153525fe681a01719d2",
+      "bytes": 10240
+    },
+    "tar-gnu": {
+      "sha256": "17f6d0b00c1e9411aa5a11ae495a28043a68ba72dac1dea3916243ba5c66ed9b",
+      "bytes": 10240
+    }
+  }
+}
