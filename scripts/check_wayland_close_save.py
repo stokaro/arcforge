@@ -99,6 +99,7 @@ def run(options):
         screen = Observation(app, output, report)
         desktop = pyatspi.Registry.getDesktop(0)
         original_name = OLD.decode()
+        renamed_row = f"{NEW}, Renamed from {original_name}"
         close_prompt = ("save the changes", "don't save", "cancel")
         guard_prompt = ("save these archive changes", "cancel")
 
@@ -135,7 +136,7 @@ def run(options):
             report["last_stage"] = "confirm the typed name in the inline editor"
             wait("the entered filename in the focused editor", lambda: focused_editor_has(NEW))
             keys("Return")
-            wait("the staged renamed row", lambda: table_row(NEW) and not table_row(original_name))
+            wait("the staged renamed row", lambda: table_row(renamed_row) and not table_row(original_name))
             capture("01-staged-rename")
             assert fixture.read_bytes() == original
 
@@ -153,7 +154,7 @@ def run(options):
             keys("Escape")
             screen.wait("Save cancellation status", ("changes were not saved",), guard_prompt[:1])
             wait("focus back in the original archive", workspace_focus)
-            wait("the staged rename survived", lambda: table_row(NEW) and not table_row(original_name))
+            wait("the staged rename survived", lambda: table_row(renamed_row) and not table_row(original_name))
             capture("04-canceled-save-kept-draft")
             assert not active_helper(app, options.helper) and fixture.read_bytes() == original
             report["cancel_kept_staged_rename_and_source"] = True
