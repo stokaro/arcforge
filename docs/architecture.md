@@ -403,15 +403,16 @@ The automatic result was absent from the fields read in that attempt.
 [Calibrated Narrator report](https://github.com/stokaro/arcforge/actions/runs/48083010506/artifacts/16177323559) ·
 [First attempt](https://github.com/stokaro/arcforge/actions/runs/48077421862/artifacts/16176066560)
 
-On hosted macOS 26.7.2 ARM64, an independent Accessibility client first
-found the synthetic ZIP's `notes.txt` entry in the ArcForge accessibility
-tree. Command-W changed the window title to `Untitled` and posted one
-`AXAnnouncementRequested` notification with the polite priority (50) and the
+The same ARM64 package built with the macOS 26 SDK passed on macOS
+15.8.2 (24H232) and 26.7.2 (25G332). On each desktop, an independent
+Accessibility client first found the synthetic ZIP's `notes.txt` entry.
+Command-W changed the window title to `Untitled` and posted one
+`AXAnnouncementRequested` notification with polite priority (50) and the
 text `Archive closed.` The ArcForge window kept focus and the ZIP stayed
-byte-identical. An AppKit reference app exercised the same observer APIs
-before the ArcForge run. VoiceOver speech and the macOS 15 application
-replay remain open.
-[macOS 26 AX report and package identity](https://github.com/stokaro/arcforge/actions/runs/48077755697/artifacts/16177426598)
+byte-identical. An AppKit reference app exercised the observer APIs
+before each ArcForge replay. VoiceOver speech remains open.
+[macOS 15 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16178736153) ·
+[macOS 26 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16177708902)
 
 OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
 
