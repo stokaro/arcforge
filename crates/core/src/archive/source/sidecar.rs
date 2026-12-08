@@ -240,7 +240,7 @@ impl SidecarSeal {
     fn admits(&self, found: &Self, file: &std::fs::File) -> bool {
         self.key == found.key
             && (self.stamp == found.stamp
-                || launch_services_opened(file, self.opened.get(), &self.stamp, &found.stamp))
+                || launch_services_opened(file, &self.opened.starts(), &self.stamp, &found.stamp))
     }
 }
 

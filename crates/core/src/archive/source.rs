@@ -50,7 +50,7 @@ pub use nested::{
 };
 #[cfg(all(test, target_os = "macos"))]
 pub(in crate::archive) use nested::{OpenStep, OpenStepGuard, on_open_step_for_tests};
-pub(in crate::archive) use nested::{open_detected, open_host, watch_opened_at};
+pub(in crate::archive) use nested::{open_detected, open_host, open_opened_at};
 pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{

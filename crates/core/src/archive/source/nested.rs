@@ -207,15 +207,19 @@ pub(in crate::archive) fn open_host(
     // attempt, a private copy and, for a split, the readings tried.
     let before = request.budget.usage().read_bytes;
     // Launch Services records the date of the open the user asked for, so
-    // every attempt, and an open inside this one, counts from the first.
+    // every attempt, and an open inside this one, counts from the first,
+    // and every stamp they keep learns that start once the outermost open
+    // returns.
+    let outer = open_opened_at();
     let started = open_started().or_else(now_nanos);
+    let opened_at = outer.clone().unwrap_or_default();
     let mut attempt = 1;
     let snapshot = loop {
         // The selected file as it is before the attempt, and every file
         // the attempt opens, the other volumes of a set among them, as it
         // was when first opened.
         let selected = Stamped::at(path).ok();
-        let watch = OpenWatch::start(started);
+        let watch = OpenWatch::start(started, opened_at.clone());
         // A file named as a numbered part of a byte split may be one, or a
         // file of its own that happens to have such a name.
         let opened = match super::SplitName::parse(path) {
@@ -230,21 +234,24 @@ pub(in crate::archive) fn open_host(
                 request.budget.check()?;
                 // Nothing of a failed attempt is kept, so the file is read
                 // again as it is now, under the same budget.
-                if !only_launch_services_moved(selected.iter().chain(&watched.files), started) {
+                if !only_launch_services_moved(
+                    selected.iter().chain(&watched.files),
+                    started.as_slice(),
+                ) {
                     return Err(ArchiveError::SourceChanged);
                 }
                 attempt += 1;
             }
-            opened => {
-                if opened.is_ok() {
-                    returned(watched.opened, started);
-                }
-                break opened?;
-            }
+            opened => break opened?,
         }
     };
+    if outer.is_none()
+        && let Some(started) = started
+    {
+        opened_at.set(started);
+    }
     let read = request.budget.usage().read_bytes.saturating_sub(before);
-    Ok(snapshot.with_opened_read(read))
+    Ok(snapshot.with_opened_read(read).with_opened_at(opened_at))
 }
 
 /// A file an open read: its path, identity and stamp when the open first
@@ -279,7 +286,7 @@ impl Stamped {
     }
 
     /// What changed since, for an open that started at `opened`.
-    fn moved(&self, opened: Option<i128>) -> Moved {
+    fn moved(&self, opened: &[i128]) -> Moved {
         let Ok(file) = super::open_regular(&self.path) else {
             return Moved::File;
         };
@@ -303,7 +310,7 @@ impl Stamped {
 /// unchanged or changed only by that record, and at least one changed.
 fn only_launch_services_moved<'a>(
     read: impl IntoIterator<Item = &'a Stamped>,
-    opened: Option<i128>,
+    opened: &[i128],
 ) -> bool {
     let mut recorded = false;
     for file in read {
@@ -323,8 +330,8 @@ struct Watched {
     files: Vec<Stamped>,
     /// When the open started, in nanoseconds since 1970.
     started: Option<i128>,
-    /// What the stamps the attempt kept learn when it returns.
-    opened: Vec<OpenedAt>,
+    /// What every stamp the open keeps learns when it returns.
+    opened: OpenedAt,
 }
 
 thread_local! {
@@ -333,20 +340,19 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Records each host file opened on this thread, each stamp kept, and when
-/// the open started, until it is finished or dropped. The opens of one attempt run on the thread
-/// that started it. A watch started inside another keeps its files from
-/// the outer one.
+/// Records each host file opened on this thread and when the open started,
+/// until it is finished or dropped. The opens of one attempt run on the
+/// thread that started it.
 struct OpenWatch {
     outer: Option<Watched>,
 }
 
 impl OpenWatch {
-    fn start(started: Option<i128>) -> Self {
+    fn start(started: Option<i128>, opened: OpenedAt) -> Self {
         let watched = Watched {
             files: Vec::new(),
             started,
-            opened: Vec::new(),
+            opened,
         };
         Self {
             outer: WATCHED.with(|cell| cell.borrow_mut().replace(watched)),
@@ -379,27 +385,15 @@ fn open_started() -> Option<i128> {
     })
 }
 
-/// Tell the stamps an open kept when it started, now that it has returned,
-/// or, inside another open, when that one returns.
-fn returned(opened: Vec<OpenedAt>, started: Option<i128>) {
-    WATCHED.with(|watched| match watched.borrow_mut().as_mut() {
-        Some(outer) => outer.opened.extend(opened),
-        None => {
-            if let Some(started) = started {
-                opened.iter().for_each(|opened| opened.set(started));
-            }
-        }
-    });
-}
-
-/// Have the open running on this thread, if any, set `opened` when it
+/// What the stamps of the open running on this thread learn when it
 /// returns.
-pub(in crate::archive) fn watch_opened_at(opened: &OpenedAt) {
+pub(in crate::archive) fn open_opened_at() -> Option<OpenedAt> {
     WATCHED.with(|watched| {
-        if let Some(watched) = watched.borrow_mut().as_mut() {
-            watched.opened.push(opened.clone());
-        }
-    });
+        watched
+            .borrow()
+            .as_ref()
+            .map(|watched| watched.opened.clone())
+    })
 }
 
 /// Note that an open on this thread opened `file` from `path` and stamped

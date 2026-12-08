@@ -963,9 +963,9 @@ fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
 
 /// Launch Services' record of an open is the only change of status taken
 /// as no change of the file: a last-used date written since the stamp,
-/// near the open and near the new change time, with the length and
-/// modification time unchanged. A change of permissions is a change on
-/// every system.
+/// within a second of the open's start on either side and at most a
+/// second before the new change time, with the length and modification
+/// time unchanged. A change of permissions is a change on every system.
 #[test]
 fn only_launch_services_record_of_the_open_is_no_change_of_the_file() {
     use crate::archive::provider::{SourceStamp, launch_services_opened, now_nanos};
@@ -975,12 +975,12 @@ fn only_launch_services_record_of_the_open_is_no_change_of_the_file() {
     let case = |name: &str, change: &dyn Fn(&Path)| {
         let path = folder.write(name, b"AAAA");
         let file = open_regular(&path).unwrap();
-        let opened = now_nanos();
+        let opened = now_nanos().unwrap();
         let kept = SourceStamp::of(&file).unwrap();
         change(&path);
         let current = SourceStamp::of(&file).unwrap();
         assert_ne!(current, kept, "{name}");
-        launch_services_opened(&file, opened, &kept, &current)
+        launch_services_opened(&file, &[opened], &kept, &current)
     };
     assert!(!case("permissions.bin", &touch_status));
     assert_eq!(case("recorded.bin", &record_open), RECORDS_OPENS);
@@ -991,21 +991,21 @@ fn only_launch_services_record_of_the_open_is_no_change_of_the_file() {
     let kept = SourceStamp::of(&file).unwrap();
     touch_status(&path);
     let current = SourceStamp::of(&file).unwrap();
-    assert!(!launch_services_opened(&file, now_nanos(), &kept, &current));
+    let now = now_nanos().unwrap();
+    assert!(!launch_services_opened(&file, &[now], &kept, &current));
     #[cfg(target_os = "macos")]
     {
         use std::time::SystemTime;
-        let attribute = |path: &Path| {
-            std::thread::sleep(Duration::from_millis(20));
-            rustix::fs::lsetxattr(
-                path,
-                "com.example.arcforge-test",
-                b"mark",
-                rustix::fs::XattrFlags::empty(),
-            )
-            .unwrap();
+        let attribute = |name: &'static str, value: &'static [u8]| {
+            move |path: &Path| {
+                std::thread::sleep(Duration::from_millis(20));
+                rustix::fs::lsetxattr(path, name, value, rustix::fs::XattrFlags::empty()).unwrap();
+            }
         };
-        assert!(!case("another attribute.bin", &attribute));
+        assert!(!case(
+            "another attribute.bin",
+            &attribute("com.example.arcforge-test", b"mark")
+        ));
         let old = |path: &Path| record_open_at(path, SystemTime::now() - Duration::from_secs(60));
         assert!(!case("old date.bin", &old));
         // Recorded, then the file grew.
@@ -1018,25 +1018,129 @@ fn only_launch_services_record_of_the_open_is_no_change_of_the_file() {
                 .write_all(b"B")
                 .unwrap();
         }));
-        // A date new for the stamp but long before the new change time.
+        // A date later than the write that set the new change time.
+        let future = |path: &Path| {
+            std::thread::sleep(Duration::from_millis(20));
+            record_open_at(path, SystemTime::now() + Duration::from_millis(300));
+        };
+        assert!(!case("future date.bin", &future));
+        // Values that are not a timespec of 16 bytes with nanoseconds below
+        // a second, under the attribute's own name.
+        let fresh = |nanos: i64| {
+            let since = SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap();
+            let mut value = i64::try_from(since.as_secs())
+                .unwrap()
+                .to_ne_bytes()
+                .to_vec();
+            value.extend_from_slice(&nanos.to_ne_bytes());
+            value
+        };
+        let date = "com.apple.lastuseddate#PS";
+        for (name, value) in [
+            ("eight bytes.bin", fresh(0)[..8].to_vec()),
+            ("seventeen bytes.bin", [fresh(0), vec![0]].concat()),
+            ("twenty-four bytes.bin", [fresh(0), vec![0; 8]].concat()),
+            ("a second of nanoseconds.bin", fresh(1_000_000_000)),
+            ("more nanoseconds.bin", fresh(i64::MAX)),
+            ("negative nanoseconds.bin", fresh(-1)),
+        ] {
+            let value: &'static [u8] = Vec::leak(value);
+            assert!(!case(name, &attribute(date, value)), "{name}");
+        }
+        // A date new for the stamp but three seconds before the new change
+        // time.
         let path = folder.write("late write.bin", b"AAAA");
         let file = open_regular(&path).unwrap();
         let ten_seconds = 10_000_000_000;
+        let three_seconds = 3_000_000_000;
         let kept = SourceStamp::of(&file).unwrap().changed_earlier(ten_seconds);
-        let opened = now_nanos().map(|now| now - ten_seconds);
+        let now = now_nanos().unwrap();
         record_open_at(&path, SystemTime::now() - Duration::from_secs(3));
         let current = SourceStamp::of(&file).unwrap();
-        assert!(!launch_services_opened(&file, opened, &kept, &current));
-        // The same write, with a date near it, is a record of the open.
+        assert!(!launch_services_opened(
+            &file,
+            &[now - three_seconds],
+            &kept,
+            &current
+        ));
+        // A date near the write, for an open that started then, is a record
+        // of it.
         record_open(&path);
         let current = SourceStamp::of(&file).unwrap();
-        assert!(launch_services_opened(&file, opened, &kept, &current));
-        // A date long before the open started.
-        let later = now_nanos().map(|now| now + ten_seconds);
-        assert!(!launch_services_opened(&file, later, &kept, &current));
-        // And no open at all.
-        assert!(!launch_services_opened(&file, None, &kept, &current));
+        let now = now_nanos().unwrap();
+        assert!(launch_services_opened(&file, &[now], &kept, &current));
+        // Not of an open that started more than a second earlier, such as
+        // another application's open long after ArcForge's.
+        let earlier = now - 1_500_000_000;
+        assert!(!launch_services_opened(&file, &[earlier], &kept, &current));
+        assert!(!launch_services_opened(
+            &file,
+            &[now - ten_seconds],
+            &kept,
+            &current
+        ));
+        // Nor of one that started more than a second later.
+        assert!(!launch_services_opened(
+            &file,
+            &[now + 1_500_000_000],
+            &kept,
+            &current
+        ));
+        // Of either of two opens, when it is near one of them.
+        assert!(launch_services_opened(
+            &file,
+            &[now - ten_seconds, now],
+            &kept,
+            &current
+        ));
+        // And not without an open.
+        assert!(!launch_services_opened(&file, &[], &kept, &current));
     }
+}
+
+/// The attribute is a `struct timespec`: exactly 16 bytes, 64-bit seconds
+/// and then nanoseconds below a second, in the machine's byte order.
+#[test]
+fn a_last_used_date_is_a_timespec_of_sixteen_bytes() {
+    use crate::archive::provider::timespec_nanos;
+    let value = |seconds: i64, nanos: i64| [seconds.to_ne_bytes(), nanos.to_ne_bytes()].concat();
+    assert_eq!(
+        timespec_nanos(&value(1_796_751_381, 267_639_041)),
+        Some(1_796_751_381_267_639_041)
+    );
+    assert_eq!(timespec_nanos(&value(0, 999_999_999)), Some(999_999_999));
+    for nanos in [1_000_000_000, i64::MAX, -1] {
+        assert_eq!(
+            timespec_nanos(&value(1_796_751_381, nanos)),
+            None,
+            "{nanos}"
+        );
+    }
+    let sixteen = value(1_796_751_381, 0);
+    for length in [0, 8, 15] {
+        assert_eq!(timespec_nanos(&sixteen[..length]), None, "{length}");
+    }
+    for extra in [1, 8] {
+        let longer = [sixteen.clone(), vec![0; extra]].concat();
+        assert_eq!(timespec_nanos(&longer), None, "{}", 16 + extra);
+    }
+}
+
+/// A stamp kept outside an open, such as by a file opened again after the
+/// open returned, takes no record of Launch Services: on macOS the record
+/// is a change of it too.
+#[test]
+fn a_host_file_opened_after_the_open_takes_no_record() {
+    let folder = Folder::new();
+    let path = folder.write("later.zip", &zip(&[("a.txt", b"first")]));
+    let budget = budget();
+    let snapshot = open(&path, &budget, None).unwrap();
+    let host = HostFile::open_selected(&path).unwrap();
+    record_open(&path);
+    assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
+    drop(snapshot);
 }
 
 /// A nested archive keeps working when Launch Services records the open

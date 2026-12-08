@@ -41,7 +41,7 @@ use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime};
 
 use same_file::Handle;
@@ -584,45 +584,47 @@ impl SourceStamp {
 #[cfg(target_os = "macos")]
 const LAST_USED_DATE: &str = "com.apple.lastuseddate#PS";
 
-/// How far before the open, and before its own write, the date Launch
-/// Services records may be. On the macOS 15 runners the write followed the
-/// date by at most 4 ms, and the date came up to 103 ms before ArcForge's
+/// How far the date Launch Services records may be from the start of the
+/// open it records, on either side, and how long before its own write it
+/// may be. On the macOS 15 runners the write followed the date by at most
+/// 4 ms, and the date came between 103 ms before and 66 ms after ArcForge's
 /// open started; on a heavily loaded Mac the write followed it by 257 ms.
 #[cfg(target_os = "macos")]
 const LAST_USED_SLACK_NANOS: i128 = 1_000_000_000;
 
 /// Whether `file` went from the stamp `kept` to `current` only because
-/// Launch Services recorded the open that started at `opened`
+/// Launch Services recorded an open that started at one of `opened`
 /// (nanoseconds since 1970). That needs the same length and modification
 /// time, and a [`LAST_USED_DATE`] that is new: later than the change time
-/// of `kept`, so written since, at most [`LAST_USED_SLACK_NANOS`] before
-/// the open started, and at most that before the change time of `current`,
-/// which its write set. Anything else, a change of permissions or of
-/// another attribute among them, is a change of the file, and so is every
-/// change on other systems and outside an open. The caller checks the
-/// file's identity.
+/// of `kept`, so written since, within [`LAST_USED_SLACK_NANOS`] of the
+/// start of such an open, and at most that before the change time of
+/// `current`, which its write set, never after it. Anything else, a change
+/// of permissions or of another attribute among them, a later open by
+/// another application, and every change on other systems or outside an
+/// open, is a change of the file. The caller checks the file's identity.
 pub(in crate::archive) fn launch_services_opened(
     file: &File,
-    opened: Option<i128>,
+    opened: &[i128],
     kept: &SourceStamp,
     current: &SourceStamp,
 ) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let (Some(opened), Some(before), Some(after)) = (opened, kept.changed, current.changed)
-        else {
+        let (Some(before), Some(after)) = (kept.changed, current.changed) else {
             return false;
         };
-        if !kept.same_length_and_modified(current) {
+        if opened.is_empty() || !kept.same_length_and_modified(current) {
             return false;
         }
         let Some(used) = last_used_date(file) else {
             return false;
         };
         before < used
-            && opened - LAST_USED_SLACK_NANOS <= used
             && used <= after
             && after - used <= LAST_USED_SLACK_NANOS
+            && opened
+                .iter()
+                .any(|&start| (start - used).abs() <= LAST_USED_SLACK_NANOS)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -631,17 +633,26 @@ pub(in crate::archive) fn launch_services_opened(
     }
 }
 
-/// The date in the open file's [`LAST_USED_DATE`], in nanoseconds since
-/// 1970, when it holds a valid timespec. The attribute is read from the
-/// descriptor, so from the file stamped and never through a link.
+/// The date in the open file's [`LAST_USED_DATE`], when it holds a valid
+/// timespec. The attribute is read from the descriptor, so from the file
+/// stamped and never through a link.
 #[cfg(target_os = "macos")]
 fn last_used_date(file: &File) -> Option<i128> {
     // One byte more than a timespec, so a longer value is not taken.
     let mut value = [0_u8; 17];
     let length = rustix::fs::fgetxattr(file, LAST_USED_DATE, &mut value[..]).ok()?;
-    let (seconds, rest) = value.get(..length)?.split_first_chunk::<8>()?;
-    let nanos = <[u8; 8]>::try_from(rest).ok()?;
-    let (seconds, nanos) = (i64::from_ne_bytes(*seconds), i64::from_ne_bytes(nanos));
+    timespec_nanos(value.get(..length)?)
+}
+
+/// A `struct timespec` of 64-bit seconds and nanoseconds in the machine's
+/// byte order, in nanoseconds since 1970: exactly 16 bytes, with
+/// nanoseconds below a second.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(in crate::archive) fn timespec_nanos(value: &[u8]) -> Option<i128> {
+    let value: &[u8; 16] = value.try_into().ok()?;
+    let (seconds, nanos) = value.split_at(8);
+    let seconds = i64::from_ne_bytes(seconds.try_into().ok()?);
+    let nanos = i64::from_ne_bytes(nanos.try_into().ok()?);
     (0..1_000_000_000)
         .contains(&nanos)
         .then(|| i128::from(seconds) * 1_000_000_000 + i128::from(nanos))
@@ -656,27 +667,55 @@ pub(in crate::archive) fn now_nanos() -> Option<i128> {
 }
 
 /// When the open that took a stamp started, in nanoseconds since 1970,
-/// known once that open has returned. Until then a change of the file
-/// makes the open read it again ([`super::source::open_host`]); after it,
-/// Launch Services' record of the open is no change of the file.
+/// known once that open has returned, and when the system asked ArcForge
+/// to open the same file again since ([`Self::reopened_at`]). One is
+/// shared by every stamp and seal an open keeps. Until the open returns a
+/// change of the file makes the open read it again
+/// ([`super::source::open_host`]); after it, Launch Services' record of
+/// one of these opens is no change of the file.
 #[derive(Clone, Debug, Default)]
-pub(in crate::archive) struct OpenedAt(Arc<OnceLock<i128>>);
+pub(in crate::archive) struct OpenedAt(Arc<Mutex<Vec<i128>>>);
+
+/// How many open starts an [`OpenedAt`] keeps: the latest, and the one
+/// before it, whose record may still land.
+const OPEN_STARTS: usize = 2;
 
 impl OpenedAt {
-    /// One the open running on this thread sets when it returns. Outside
-    /// an open it is never set.
+    /// The one of the open running on this thread, which sets it when it
+    /// returns. Outside an open, one that is never set.
     pub(in crate::archive) fn watched() -> Self {
-        let opened = Self::default();
-        super::source::watch_opened_at(&opened);
-        opened
+        super::source::open_opened_at().unwrap_or_default()
     }
 
+    fn lock(&self) -> MutexGuard<'_, Vec<i128>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The open that started at `started` returned.
     pub(in crate::archive) fn set(&self, started: i128) {
-        let _ = self.0.set(started);
+        let mut starts = self.lock();
+        if starts.is_empty() {
+            starts.push(started);
+        }
     }
 
-    pub(in crate::archive) fn get(&self) -> Option<i128> {
-        self.0.get().copied()
+    /// The system asked ArcForge to open the file again at `at`, such as
+    /// from Finder, after the open returned. Before that, or for stamps
+    /// kept outside an open, nothing changes.
+    pub(in crate::archive) fn reopened_at(&self, at: i128) {
+        let mut starts = self.lock();
+        if starts.is_empty() {
+            return;
+        }
+        if starts.len() == OPEN_STARTS {
+            starts.remove(0);
+        }
+        starts.push(at);
+    }
+
+    /// The starts of the opens whose record is no change.
+    pub(in crate::archive) fn starts(&self) -> Vec<i128> {
+        self.lock().clone()
     }
 }
 
@@ -725,7 +764,7 @@ impl KeptStamp {
         current: &SourceStamp,
     ) -> bool {
         let kept = self.lock();
-        *kept != *current && launch_services_opened(file, self.opened.get(), &kept, current)
+        *kept != *current && launch_services_opened(file, &self.opened.starts(), &kept, current)
     }
 
     /// Whether `current`, a stamp of the open `file`, is the kept one, or
@@ -736,7 +775,7 @@ impl KeptStamp {
         if *kept == *current {
             return true;
         }
-        if launch_services_opened(file, self.opened.get(), &kept, current) {
+        if launch_services_opened(file, &self.opened.starts(), &kept, current) {
             current.clone_into(&mut kept);
             return true;
         }
@@ -1849,11 +1888,14 @@ fn check_source_identity(
 }
 
 /// Check the open session's file before or after reading it, as
-/// [`check_source_identity`] does with its kept stamp. A file that is the
-/// one opened and changed only by Launch Services' record of an open
-/// ([`launch_services_opened`]) is taken as unchanged once its directory
-/// and end records read the same: the stamp is refreshed and the check
-/// passes.
+/// [`check_source_identity`] does with its kept stamp. A single file that
+/// is the one opened and changed only by Launch Services' record of an
+/// open ([`launch_services_opened`]) is taken as unchanged once its
+/// directory and end records read the same: the stamp is refreshed and the
+/// check passes. A failure to read the stamp or the records, a limit among
+/// them, leaves the change a change; only a cancel is told as one. The
+/// volumes of a set take the record in their own stamps
+/// ([`KeptStamp::admits`]).
 fn check_session_source(
     reader: &mut BudgetReader,
     source: &SourceState,
@@ -1866,14 +1908,20 @@ fn check_session_source(
     let Some(file) = reader.file() else {
         return checked;
     };
-    let current = SourceStamp::of(file)?;
+    let Ok(current) = SourceStamp::of(file) else {
+        return checked;
+    };
     let named = super::source::identity_at(&source.path).ok();
     if !source.stamp.opened_by_launch_services(file, &current)
         || SourceStamp::of_path(&source.path).ok().as_ref() != Some(&current)
         || named.as_ref() != source.identity.as_ref()
-        || metadata_fingerprint(reader, &source.footer, &|_, _| {})? != source.fingerprint
     {
         return checked;
+    }
+    match metadata_fingerprint(reader, &source.footer, &|_, _| {}) {
+        Ok(fingerprint) if fingerprint == source.fingerprint => {}
+        Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
+        Ok(_) | Err(_) => return checked,
     }
     source.stamp.refresh(current);
     reader.check()
