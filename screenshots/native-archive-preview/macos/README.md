@@ -6,7 +6,7 @@ three kinds of evidence:
 
 - [captures of the Quick Look panel](#quick-look-panel-on-the-ci-runners)
   with its window chrome, from Finder's Space bar and from `qlmanage`, on
-  an Apple silicon and an Intel macOS CI runner;
+  Apple silicon and Intel macOS CI runners;
 - what the extension logged for each declared format inside the Quick
   Look sandbox on a shared Mac reached over ssh, whose console session
   reported itself locked, so it could not capture the panel;
@@ -18,14 +18,16 @@ scenes; the Explorer preview handler is #97.
 
 ## Quick Look panel on the CI runners
 
-The step "Check the Quick Look extension natively" of CI run
-[48053169307](https://github.com/stokaro/arcforge/actions/runs/48053169307)
-ran on both macOS targets of draft PR #650. The run was a pull request run
-for `f13bf199`; it built `c2fe7cf6`, GitHub's merge of `f13bf199` into
-`added889`, which already contains `added889`, so the tree is the one of
-`f13bf199`. Each job packaged ArcForge with `cargo xtask package`, signed
-ad hoc with hardened runtime, linked against the runner's macOS 26.2 SDK
-(build 25C58), and ran
+The panel captures come from probe run
+[48101197739](https://github.com/stokaro/arcforge/actions/runs/48101197739),
+which ran the native Quick Look check three times in a row on two fresh
+runners per target. It was a push run of `probe/quicklook-96-2` at
+`2f39e35d`: `feat/quicklook-96` at `89bcc572` plus
+`.github/workflows/quicklook-96-probe.yml`, a workflow that exists only on
+that branch. Each job packaged that commit with `cargo xtask package`, as
+CI does (`BUILD-INFO.json` names `2f39e35d`, not dirty), signed ad hoc
+with hardened runtime, linked against the macOS 26.2 SDK (build 25C58) of
+the runner's Xcode 26.3, and ran the CI step's command once per pass:
 
 ```sh
 python3 -B scripts/check_macos_quicklook.py --app ArcForge.app \
@@ -34,13 +36,13 @@ python3 -B scripts/check_macos_quicklook.py --app ArcForge.app \
 
 | Target | Runner | Display | Panel |
 | --- | --- | --- | --- |
-| `aarch64-apple-darwin` | Apple silicon (arm64), macOS 15.8.2 (24H232) | 1024 × 768 at 1× | 770 × 523 points at 1× |
-| `x86_64-apple-darwin` | Intel (x86_64), macOS 15.7.9 (24G830) | 1920 × 1080 at 1× | 770 × 523 points at 1× |
+| `aarch64-apple-darwin` | Apple silicon (arm64), macOS 15.8.2 (24H232), image `macos-15-arm64` 20261130.0572.1 | 1024 × 768 at 1× | 770 × 523 points at 1× |
+| `x86_64-apple-darwin` | Intel (x86_64), macOS 15.7.9 (24G830), image `macos-15` 20260824.0482.1 | 1920 × 1080 at 1× | 770 × 523 points at 1× |
 
-Both console sessions were unlocked and belonged to the account running
-the check; screen recording was already granted, and the check did not
-change it. The appearance is the default light one, and the region
-formats dates in US English. The check exited 0 on both runners.
+All four console sessions were unlocked and belonged to the account
+running the check; screen recording was already granted, and the check did
+not change it. The appearance is the default light one, and the region
+formats dates in US English. All 12 passes exited 0.
 
 How each capture was made, as `report.json` records it:
 
@@ -60,24 +62,32 @@ How each capture was made, as `report.json` records it:
   then does the same for Sample.7z in a new panel. qlmanage adds
   "[DEBUG]" to its panel titles and draws its own toolbar buttons; the
   Finder frames show what users see.
+- `reselect-3-next-in-panel-before-key.png` and
+  `reselect-3-next-in-panel.png`: the check opens Trip Photos.zip and
+  Sample.7z in one qlmanage panel, which shows the first file with arrow
+  buttons for the second, captures the panel, presses the right arrow key
+  through System Events, waits up to 15 s for the panel's title to name
+  Sample.7z, and captures it again. The title is read from each capture
+  with Vision text recognition (`capture_macos_window.swift
+  --recognize-text`): the panel draws its title, but its window-server
+  name is empty and System Events read no text from it. On both runners
+  the title read "[DEBUG] Trip Photos.zip" before the key and
+  "[DEBUG] Sample.7z" after it; `report.json` keeps every text read.
 
-The committed set, unaltered from the run's artifacts, is in
+The committed set, unaltered from the artifacts of runner 1, pass 1, is in
 [`aarch64-apple-darwin/panel/`](aarch64-apple-darwin/panel/) and
 [`x86_64-apple-darwin/panel/`](x86_64-apple-darwin/panel/): the 29
-Finder frames, the two reselect frames, and the check's `report.json`,
+Finder frames, the four reselect frames, and the check's `report.json`,
 which writes the home folder as `~` and names no account. Each committed
-image was reviewed at native size: every Finder frame shows ArcForge's outline or
-state message for the fixture named in the panel's title, with the state
-the extension logged, and none shows another provider's preview, a blank
-panel or a loading panel. The `qlmanage-<fixture>.png` captures of the
-same 29 previews are left out, because a Finder frame covers every state;
-they stay in the run's artifacts while GitHub keeps them. One capture is
-dropped on both runners: `reselect-3-next-in-panel.png` should show
-Sample.7z after the right arrow key in a two-file qlmanage panel, but it
-shows Trip Photos.zip. The run counted that move because the extension
-logged a second preview, which Quick Look prepares before the panel moves
-to it; `1d6088e0` now counts the move only when the panel's title names
-the next file, so the move is unverified until a run shows it.
+image was reviewed at native size: every Finder frame shows ArcForge's
+outline or state message for the fixture named in the panel's title, with
+the state the extension logged, and none shows another provider's
+preview, a blank panel or a loading panel. Dates show in full in the US
+English medium style ("Dec 8, 2026 at 4:19 PM"), and the Damaged Archive
+reason ends with a period. The `qlmanage-<fixture>.png` captures of the
+same 29 previews, the warm-up frames and the other passes are left out,
+because a Finder frame covers every state; they stay in the run's
+artifacts while GitHub keeps them.
 
 What the panel evidence now covers for #96, on both architectures:
 
@@ -88,31 +98,84 @@ What the panel evidence now covers for #96, on both architectures:
   `0.1.0 (0.1.0)`. The content types and states are the ones in the table
   under [Quick Look sandbox](#quick-look-sandbox), on both runners;
 - close and reselect: Escape closes Finder's panel and the extension
-  logged "preview closed" for all 29 Finder previews on both runners, and
+  logged "preview closed" for all 29 Finder previews in every pass, and
   each next fixture is a new selection and a new preview; the qlmanage
   reselect check closes one panel and shows another file in a new one;
+- the move inside one panel: in the two-file qlmanage panel the right
+  arrow key moves from Trip Photos.zip to Sample.7z, read from the panel's
+  title in all 12 passes. The extension's log alone cannot show the move:
+  Quick Look prepares the neighboring file in a second view controller
+  before the panel moves to it, and after the move prepares Trip
+  Photos.zip again as the new neighbor. Finder's panel with several
+  selected files is not exercised;
 - keyboard focus: after every outline load, in Finder and in qlmanage,
   the extension logged `focus outline`: the outline takes the arrow keys
   without a click. Message states log `none (message shown)`.
 
-These captures predate `ba3c78cd` and `3b1232a0`, which fix two flaws
-they show. In US English the Date Modified column at the panel's default
-width cut "Dec 8, 2026 at 12:14 PM" to "Dec 8, 2026 at 12:14 P…"
-(Encrypted Entries.zip and the `Trip` folders); the column now starts
-wide enough for the medium style and changes between the long, medium
-and short styles as it is resized, as Finder's list view does (frames 34
-and 35 below). The Damaged Archive reason, "The end of the ZIP archive is
-missing", had no closing period; every reason now ends with one. The next
-CI run replaces these captures.
+The qlmanage previews logged "preview closed" for 8 to 16 of 29 previews
+per pass on the Apple silicon runners and 22 to 26 on the Intel ones. The
+extension logs it when Quick Look takes its view away, which Finder does
+when Escape closes the panel. The check ends a qlmanage panel by
+terminating qlmanage, and the system then often removes the extension
+process without that step, so the check requires the close for Finder
+previews and records it without requiring it for qlmanage ones.
 
-The qlmanage previews logged "preview closed" for 8 of 29 previews on the
-Apple silicon runner and 23 of 29 on the Intel one. The extension logs it
-when Quick Look takes its view away, which Finder does when Escape closes
-the panel. The check ends a qlmanage panel by terminating qlmanage, and
-the system then often removes the extension process without that step.
-That was a check problem, not an extension one: `1d6088e0` requires the
-close for Finder previews and records it without requiring it for
-qlmanage ones.
+### Timing and the warm-up
+
+Before the judged previews, each pass previews a copy of Trip Photos.zip
+named Warm Up.zip, once with qlmanage and once in Finder. The check
+requires it to show but does not judge it with the fixtures, so the
+extension's cold start on a fresh runner is measured and kept apart.
+Seconds from qlmanage's start to the extension's log lines, over the six
+passes per target:
+
+| Preview | Apple silicon | Intel |
+| --- | --- | --- |
+| Warm-up, first pass on each fresh runner, to "showing request" | 1.72 and 1.97 | 7.30 and 3.69 |
+| Warm-up, later passes, to "showing request" | 0.17 to 0.48 | 0.16 to 0.58 |
+| Judged qlmanage previews, to "preparing request" | 0.03 to 1.00 | 0.11 to 1.68 |
+| Judged qlmanage previews, to "showing request" | at most 1.57 | at most 8.05 |
+
+Partial.zip is the slowest judged preview in every pass: the extension's
+own load of its 60,000 entries took 0.6 to 0.9 s on Apple silicon and 1.2
+to 1.7 s on Intel, except 7.6 s in the first pass on one fresh Intel
+runner. The check waits up to 60 s for each preview. Finder times are
+measured from the moment `osascript` returns after pressing Space, so a
+few are slightly negative; the highest was 2.18 s, again Partial.zip in
+that first Intel pass.
+
+### The stalled qlmanage preview
+
+CI run
+[48075685691](https://github.com/stokaro/arcforge/actions/runs/48075685691)
+failed on Intel only: its first qlmanage preview, Trip Photos.zip, never
+showed. The extension logged nothing in the 60 s wait, the check found no
+qlmanage window and fell back to a full-screen capture, and the other 28
+qlmanage previews and all 29 Finder previews passed. That run kept no
+system log. Probe run
+[48095012094](https://github.com/stokaro/arcforge/actions/runs/48095012094),
+which ran the check from `af8e0e31` against that CI run's packages, met
+the same failure once in 11 passes, on Sample RAR4.rar in the middle of a
+pass on Intel, and kept the system log: qlmanage asked for the
+extension, launchd started it, the extension passed its sandbox setup,
+received Quick Look's request and opened its view connection, and then
+both processes logged only idle housekeeping until the check ended
+qlmanage a minute later. The extension's main thread kept running its
+event loop, so it was waiting for Quick Look, not busy in ArcForge's
+code; Quick Look never asked it to prepare the preview. A slow cold start does not explain
+either miss, since the slowest cold start measured is 7.3 s, and neither
+does a cached or thumbnail path, since no panel window existed. No Finder
+preview stalled.
+
+Since `2445127a` the extension logs "building the view" when Quick Look
+first asks it for its view, so a preview with no extension line at all
+never reached ArcForge's code. Since `89bcc572`, when a qlmanage preview
+logs no extension line and qlmanage is still running with no window and
+no crash report, the check keeps that attempt's capture and system log
+under `-stalled` names, starts the preview once more, and lists the
+fixture in `qlmanage_stalls_started_again`. A preview that reached the
+extension and then failed still fails the check. Run 48101197739 had no
+stall in its 12 passes.
 
 ## Sandbox run on a shared Mac
 
@@ -312,9 +375,13 @@ does by default.
   command line. Opening documents from the system needs PR #652; until a
   run shows the archive's window after `open -a`, the handoff is
   unverified.
-- The move to the next file inside one Quick Look panel is unverified:
-  the one capture of it showed the first file, as above.
-- The panel captures from run 48053169307 predate the date style and
-  sentence fixes of `ba3c78cd` and `3b1232a0`; the next run replaces
-  them.
 - Increase Contrast is unverified, as above.
+- Partial.zip's summary reads "110,000 items, Zero bytes. Incomplete: …":
+  Foundation's "Zero bytes", which the extension writes for an empty size
+  as Finder does, keeps its capital in the middle of the sentence.
+- The qlmanage stall is in Quick Look, not in ArcForge, and is started
+  again rather than fixed. It was seen twice on Intel runners, never on
+  Apple silicon and never in Finder; a second stall of the same preview
+  still fails the check.
+- Finder times start when `osascript` returns, not when Space is pressed,
+  so they can understate the wait by a fraction of a second.
