@@ -1085,7 +1085,12 @@ as GNOME applications say. The drawn **Theme** pop-up in the drawn Settings
 window is gone (#166); the native Settings window (#142) can add the same
 choice later. The choice is saved in the settings file and applied to the
 native window, so the macOS title bar, toolbar, menus and sheets and the
-Windows title bar and Win32 context menus match the content. On Linux the
+Windows title bar and Win32 context menus match the content. On macOS,
+Settings uses the workspace as its AppKit appearance source. Its review
+sheets use the owning window as their source. AppKit observes the source's
+effective appearance, including when Reset restores System.
+[AppKit appearance source](https://developer.apple.com/documentation/appkit/nswindow/appearancesource)
+On Linux the
 portal's `color-scheme` is the system appearance; the GTK alert helper gets
 an explicit light or dark choice as an argument, and zenity's alert gets the
 appearance through its environment. Windows task dialogs have no dark style

@@ -177,7 +177,7 @@ The 2× functional replay also exposed a visual defect on this checkout.
 With Dark selected in ArcForge, a median sRGB luma sample was 0.28 in the
 archive workspace, 1.00 in [Settings](macos-delivery/2x-dark/08-native-settings.png),
 and 0.96 in the Reset sheet. In Light, all three surfaces were in the range
-0.96–1.00. The same sampler classified both Light captures and the Dark
+0.96–1.00. The same sampler classified all three Light surfaces and the Dark
 workspace correctly and rejected the Dark Settings surfaces.
 [Light color samples](macos-delivery/1x-light/appearance.json) ·
 [Dark color samples](macos-delivery/2x-dark/appearance.json)
