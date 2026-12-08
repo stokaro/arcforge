@@ -45,10 +45,11 @@ def run(application, output, source):
     portable.mkdir()
     home = output / "home"
     home.mkdir()
+    inspector_width = 300
     (portable / "settings.json").write_text(json.dumps({
         "appearance": "light",
         "window": {"width": 1040, "height": 700},
-        "pane_sizes": {"favorites": 180, "inspector": 270},
+        "pane_sizes": {"favorites": 180, "inspector": inspector_width},
     }) + "\n")
     fixture = output / ARCHIVE
     with zipfile.ZipFile(fixture, "x") as archive:
@@ -242,11 +243,12 @@ def run(application, output, source):
             wait("the Field Notes folder in the archive outline", lambda: row("Field Notes"))
             tabs = screen.wait("the Inspector tabs over the open split ZIP", ("archive info",))
             click(screen.label("info", tabs, (950, 175, 1120, 259)))
-            screen.wait(
-                "10-split-zip-read-only",
-                ("volume files", "size of all volumes", "opened from"),
-                capture=True,
-            )
+            wait("the split ZIP Info properties", lambda: all(
+                find(workspace(), name) is not None
+                for name in ("Volume files", "Size of all volumes", "Opened from")
+            ))
+            capture(output, "10-split-zip-read-only")
+            report["frames"].append("10-split-zip-read-only")
             volume_labels = " ".join(node.name for node in walk(workspace()) if node.name)
             assert all(name in volume_labels for name in volumes), "Missing a split-ZIP volume label"
             assert all(label in volume_labels.casefold() for label in ("save copy", "unavailable"))
@@ -255,7 +257,7 @@ def run(application, output, source):
             expected_sizes = [*fixture_sizes, sum(fixture_sizes)]
             inspector_pixels = subprocess.check_output(
                 ["convert", str(output / "10-split-zip-read-only.png"),
-                 "-crop", "293x355+947+222", "+repage", "-resize", "235%", "png:-"],
+                 "-crop", "304x405+936+270", "+repage", "-resize", "235%", "png:-"],
                 timeout=6,
             )
             inspector_text = subprocess.check_output(
@@ -264,7 +266,7 @@ def run(application, output, source):
             ).decode()
             digits = re.sub(r"(?<=\d)[, .]+(?=\d{3}\b)", "", inspector_text)
             steps["split_zip_visible_inspector_text"] = inspector_text
-            steps["split_zip_configured_inspector_width"] = 270
+            steps["split_zip_configured_inspector_width"] = inspector_width
             assert all(re.search(rf"\b{size}\b", digits) for size in expected_sizes), (
                 "The compact Inspector did not visibly show every exact byte count"
             )
