@@ -3267,7 +3267,9 @@ fn workspace_exposes_operation_results_and_errors_through_the_live_region() {
 
     let context = egui::Context::default();
     context.enable_accesskit();
+    let fixture = Fixture::new(b"selected.txt");
     let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
         status: "Extraction complete".into(),
         ..ArchiveWorkspace::default()
     };
@@ -3287,7 +3289,7 @@ fn workspace_exposes_operation_results_and_errors_through_the_live_region() {
                 && node.role() != Role::TextRun
         });
         let (id, node) = announcements.next().expect("the status is accessible");
-        assert_eq!((node.role(), node.live()), (role, live));
+        assert_eq!((node.role(), node.live()), (role, live), "{label}");
         assert!(
             announcements.next().is_none(),
             "the status is exposed only once"
@@ -3324,6 +3326,15 @@ fn workspace_exposes_operation_results_and_errors_through_the_live_region() {
     assert_ne!(
         frame(&mut workspace, 4, error, Role::Alert, Some(Live::Assertive)),
         id
+    );
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(workspace.document.is_none());
+    frame(
+        &mut workspace,
+        5,
+        "Archive closed.",
+        Role::Status,
+        Some(Live::Polite),
     );
 }
 
