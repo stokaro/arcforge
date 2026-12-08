@@ -8,6 +8,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 
 if [[ ${4:-} != inner ]]; then
     export DISPLAY=:86 XDG_SESSION_TYPE=wayland LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1
+    export XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=intl
     export XDG_RUNTIME_DIR="$output/runtime" XDG_CONFIG_HOME="$output/config"
     export XDG_DATA_HOME="$output/data" XDG_CACHE_HOME="$output/cache"
     install -d -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
@@ -40,6 +41,7 @@ export MUTTER_DEBUG_DUMMY_MODE_SPECS=1440x900 WAYLAND_DISPLAY=arcforge-test
 gnome-shell --version > "$output/versions.txt"
 dpkg-query -W libmutter-14-0 gnome-session-bin libegl-mesa0 fonts-cantarell >> "$output/versions.txt"
 cat /etc/os-release >> "$output/versions.txt"
+gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us+intl')]"
 gsettings set org.gnome.desktop.interface enable-animations false
 gsettings set org.gnome.mutter auto-maximize false
 gsettings set org.gnome.desktop.screensaver lock-enabled false

@@ -1,8 +1,8 @@
-name: Replay the packaged workspace on GNOME and Plasma Wayland
+name: Verify dead-key composition on GNOME and Plasma Wayland
 
 on:
   push:
-    branches: [probe/wayland-workspace-flow-40]
+    branches: [probe/wayland-dead-keys-41]
 
 permissions:
   actions: read
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: wayland-workspace-flow-${{ matrix.desktop }}
+          name: wayland-dead-keys-${{ matrix.desktop }}
           path: |
             ${{ runner.temp }}/workspace-flow/flow/*.png
             ${{ runner.temp }}/workspace-flow/flow/*.json

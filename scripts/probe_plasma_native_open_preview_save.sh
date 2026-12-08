@@ -8,6 +8,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 
 if [[ ${4:-} != inner ]]; then
     export DISPLAY=:86 XDG_SESSION_TYPE=wayland LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1
+    export XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=intl
     export XDG_RUNTIME_DIR="$output/runtime" XDG_CONFIG_HOME="$output/config"
     export XDG_DATA_HOME="$output/data" XDG_CACHE_HOME="$output/cache"
     export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6
@@ -36,6 +37,9 @@ kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$scheme"
 kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle Breeze
 kwriteconfig6 --file kdeglobals --group Icons --key Theme breeze
 kwriteconfig6 --file kwinrc --group Windows --key Placement Centered
+kwriteconfig6 --file kxkbrc --group Layout --key Use true
+kwriteconfig6 --file kxkbrc --group Layout --key LayoutList us
+kwriteconfig6 --file kxkbrc --group Layout --key VariantList intl
 
 processes=()
 trap 'if (("${#processes[@]}" > 0)); then kill "${processes[@]}" 2>/dev/null || true; fi' EXIT

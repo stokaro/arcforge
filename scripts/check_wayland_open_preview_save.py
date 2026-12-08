@@ -271,6 +271,55 @@ def run(application, output, source):
             assert incomplete.read_bytes() == incomplete_bytes and fixture.read_bytes() == source_bytes
             assert all((output / name).read_bytes() == data for name, data in volumes.items())
             steps["split_zip_and_incomplete_sources_unchanged"] = True
+
+            def focused_value(expected):
+                return expected in tuple(editor_values(workspace(), focused_only=True))
+
+            keys("ctrl+o")
+            wait("the OS Open chooser for the composition fixture", lambda: chooser(open_title))
+            open_path()
+            wait("the clean ZIP and both rows before composition", lambda: state(ARCHIVE) and row(GUIDE) and row(NOTES))
+            keys("ctrl+f")
+            wait("the empty archive search field", lambda: focused_value(""))
+            xdotool("type", "--clearmodifiers", "--delay", "12", "caf")
+            wait("the ASCII search prefix", lambda: focused_value("caf"))
+            keys("apostrophe")
+            assert focused_value("caf"), "The dead key inserted punctuation before completing composition"
+            keys("e")
+            wait("the exact composed search query café", lambda: focused_value("café"))
+            assert not row(GUIDE) and not row(NOTES), "The query did not reach the archive filter"
+            capture(output, "12-composed-search")
+            steps["composed_search"] = "café"
+            keys("ctrl+a", "BackSpace")
+            wait("both rows after clearing the composed search", lambda: focused_value("") and row(GUIDE) and row(NOTES))
+
+            keys("ctrl+o")
+            wait("the OS Open chooser before inline rename", lambda: chooser(open_title))
+            open_path()
+            wait("the archive window after reopening", lambda: state(ARCHIVE) and row(GUIDE) and row(NOTES))
+            keys("Down")
+            wait("Guide.txt selected from the keyboard", lambda: selected(GUIDE))
+            keys("F2")
+            wait("the focused Guide.txt rename editor", lambda: focused_value(GUIDE))
+            keys("ctrl+a")
+            xdotool("type", "--clearmodifiers", "--delay", "12", "caf")
+            wait("the ASCII rename prefix", lambda: focused_value("caf"))
+            keys("apostrophe")
+            assert focused_value("caf"), "The rename editor committed a dead key prematurely"
+            keys("e")
+            wait("the exact composed rename stem café", lambda: focused_value("café"))
+            xdotool("type", "--clearmodifiers", "--delay", "12", ".txt")
+            wait("the focused café.txt draft before Return", lambda: focused_value("café.txt"))
+            assert row(GUIDE) and not row("café.txt"), "Composition staged an edit before Return"
+            capture(output, "13-composed-rename-draft")
+            keys("Return")
+            wait("the staged Unicode filename", lambda: row("café.txt") and not row(GUIDE))
+            assert selected("café.txt") and fixture.read_bytes() == source_bytes
+            capture(output, "14-composed-rename-staged")
+            keys("ctrl+z")
+            wait("the original selection and name after Undo", lambda: selected(GUIDE) and not row("café.txt"))
+            assert fixture.read_bytes() == source_bytes
+            steps["composed_rename"] = {"name": "café.txt", "undone": True, "source_unchanged": True}
             report["status"] = "passed"
         except Exception as error:
             report["reason"] = str(error)
