@@ -108,6 +108,26 @@ Escape reached the native AppKit progress sheet and canceled its worker
 while the destination was checked. The archive and destination stayed
 unchanged. [Keyboard result and gallery](../../screenshots/zip-extract-into/README.md#extraction-progress-and-cancellation)
 
+## Integrated native controls
+
+The six release targets and the bundle verifier passed for clean source
+`ca5a5fa324f27a0ac117b2b1571aec1d4d6a7c5e`.
+[Complete CI run](https://github.com/stokaro/arcforge/actions/runs/48108157775)
+
+The macOS 26.7.2 ARM64 capture shows the Extract options in an AppKit
+sheet owned by the archive window. The Windows Server 2025 x64 capture
+at 96 DPI shows the separate native extraction conflict dialog. In the
+recorded case, the first row is set to Keep both and Extract is disabled
+while the second row has no decision. The capture manifests confirm the
+executables kept the same hashes throughout both replays.
+[AppKit original](https://github.com/stokaro/arcforge/actions/runs/48108157775/artifacts/16188843859)
+· [Windows original](https://github.com/stokaro/arcforge/actions/runs/48108157775/artifacts/16192682375)
+
+The same macOS job delivered touch and momentum events to the foreground
+archive, scrolled the Outline to its end, then recorded a return toward
+the start. Keyboard action coverage and spoken output are recorded
+separately in this verification record.
+
 ## Extraction progress screen-reader replays
 
 On the isolated Windows 11 ARM64 desktop, Narrator started with the owned
