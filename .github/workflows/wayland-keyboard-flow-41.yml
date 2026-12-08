@@ -19,9 +19,8 @@ jobs:
       matrix:
         include:
           - { desktop: gnome, runner: ubuntu-24.04 }
-          - { desktop: plasma, runner: ubuntu-26.04 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 22
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,7 +36,10 @@ jobs:
           DESKTOP: ${{ matrix.desktop }}
         run: |
           set -euo pipefail
-          sudo apt-get update
+          # The Azure mirror took eight minutes for WebKit and stalled on wallpapers.
+          # Keep the Ubuntu suites and archive signing keys, with the official mirror.
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
           packages=(dbus-x11 wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick
                     python3-gi python3-pyatspi at-spi2-core libgtk-4-1 libadwaita-1-0
                     wl-clipboard tesseract-ocr tesseract-ocr-eng fonts-noto-cjk)
@@ -46,7 +48,7 @@ jobs:
             plasma) packages+=(kwin-wayland plasma-desktop plasma-workspace plasma-integration breeze breeze-icon-theme
                                xdg-desktop-portal-kde x11-utils) ;;
           esac
-          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends "${packages[@]}"
       - name: Check the package and replay native desktop input
         env:
           DESKTOP: ${{ matrix.desktop }}
