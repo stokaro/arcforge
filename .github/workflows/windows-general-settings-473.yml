@@ -9,7 +9,7 @@ permissions:
   actions: read
 
 env:
-  SOURCE: 34d194ba02156b473b0352a270383fc1ab89eacd
+  SOURCE: 42890c6e63ff777e8812b0bc990b67097d9ec4ef
 
 jobs:
   win32:
@@ -36,7 +36,7 @@ jobs:
           name: arcforge-aarch64-pc-windows-msvc
           path: ${{ runner.temp }}/package
           github-token: ${{ github.token }}
-          run-id: 47960960726
+          run-id: 48057816292
       - name: Verify the release package and copy its unchanged executable to the capture directory
         run: |
           $package = Join-Path $env:RUNNER_TEMP 'package'

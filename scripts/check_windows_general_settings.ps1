@@ -75,6 +75,13 @@ public static class ArchiveMenuDesktop
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+
+    public static bool Minimize(IntPtr hwnd)
+    {
+        const int swMinimize = 6;
+        return ShowWindowAsync(hwnd, swMinimize);
+    }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -586,7 +593,7 @@ function Dismiss-HostedRunnerSetup {
     return $observation
 }
 
-function Close-HostedRunnerSetup {
+function Minimize-HostedRunnerSetup {
     $setup = 'Windows.UI.Core.CoreWindow / WWAHost / Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
     $window = [ArchiveMenuDesktop]::GetForegroundWindow()
     $before = [ArcForgeCaptureDesktop]::Foreground()
@@ -596,18 +603,22 @@ function Close-HostedRunnerSetup {
         return $observation
     }
 
-    # Close only the identified setup window through the usual system shortcut.
-    # This leaves the fixture folder unopened for the first Reveal command.
-    [ArchiveMenuDesktop]::Key($window, 0x73, 0x12)
+    # Minimize only the identified runner setup window. Keep this replay on
+    # Default and leave the fixture folder unopened for the first Reveal.
+    $observation.requested = [ArchiveMenuDesktop]::Minimize($window)
+    if (-not $observation.requested) {
+        $observation.outcome = 'minimize-request-failed'
+        return $observation
+    }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
         Start-Sleep -Milliseconds 125
         $observation.after = [ArcForgeCaptureDesktop]::Foreground()
     } while ($observation.after -in @($setup, 'none') -and $clock.Elapsed.TotalSeconds -lt 6)
     $observation.outcome = if ($observation.after -in @($setup, 'none')) {
-        'system-close-did-not-return-to-the-desktop'
+        'minimize-did-not-return-to-the-desktop'
     } else {
-        'system-close-changed-foreground'
+        'minimize-changed-foreground'
     }
     return $observation
 }
@@ -715,7 +726,7 @@ try {
     if ($ExpectedDesktop -ceq 'Default') {
         $report.stage = 'check runner setup'
         $report.runner_setup = Dismiss-HostedRunnerSetup
-        $report.runner_setup_close = Close-HostedRunnerSetup
+        $report.runner_setup_minimize = Minimize-HostedRunnerSetup
         $report.stage = 'launch'
     }
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
