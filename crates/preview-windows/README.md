@@ -84,14 +84,33 @@ message font at the window's DPI:
 
 - the columns Name, Date modified and Size. Type, Packed size and Ratio are
   in the header's context menu, which also offers "Size all columns to
-  fit". A click on a header sorts by it; folders stay first.
+  fit". A click on a header sorts by it; folders stay first. The columns
+  fit the pane: each column but Name is as wide as its widest text and its
+  header, Name takes the rest down to 96 px at 100%, and past that the list
+  scrolls sideways. The fit follows the pane until the user sizes a column.
+- rows as tall as Explorer's details view beside the pane on Windows 11
+  and Server 2025 without Compact view: 28 px at 100% and 37 px at 125%.
+  Explorer does not scale its row in proportion; both measured heights are
+  the message font's height (15 and 20 px) plus 6 and 7 px, each scaled
+  and rounded, and the handler uses that rule. A report-view list takes
+  its row height from its font and images, so the Shell's small icons are
+  copied into a private image list whose cells have the row's height,
+  each icon centered, and the expand glyphs use the same height.
 - indentation by depth, the tree's own expand glyphs, and the Shell's small
   icon for each name.
 - a status line under the list: the summary on the left ("7 items, 26 bytes,
-  4 hidden") and the "Show hidden items" check box on the right.
+  4 hidden") and the "Show hidden items" check box on the right. When they
+  do not fit on one line together, the check box moves under the summary,
+  which wraps rather than being cut.
 - a centered message instead of the list while reading (after 250 ms), and
   for an empty, damaged, unsupported, password-protected or too large
-  archive.
+  archive: a title in the semibold face of the message font, as Explorer's
+  own empty states, and a plain body. A limit is said in plain words; when
+  the 256 MiB copy limit stopped a format read from a copy, the body names
+  the limit and the archive's size, such as "Explorer previews RAR, 7z and
+  TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes)." The
+  core's diagnostic is shown only for a damaged, unsupported or unreadable
+  file and one that changed while it was read.
 
 The list's context menu has Expand or Collapse, Sort by, Expand all,
 Collapse all and Show hidden items. Every menu is a native popup menu.
@@ -139,23 +158,17 @@ key, comes before `SystemFileAssociations` in Explorer's lookup and wins.
   a state image.
 - Column, sort and hidden-item choices last while the preview host process
   runs and are not saved.
-- The Shell's small icons come from the system image list, which uses the
-  system DPI; on a monitor with another scale they are resampled.
+- The Shell's small icons come from the system image list at the preview
+  host's system DPI and are copied at that size. At 100% and 125% on the
+  runners they were the same size as the icons in Explorer's own list; on
+  a second monitor with another scale they would keep the system size,
+  which was not tested.
 - A child window gets no `WM_SETTINGCHANGE`, so a theme or high contrast
   change applies to the next preview, not the one on screen.
-- Rows are the list view's own height, 19 px at 100%, where Explorer's
-  details view beside the pane uses 28 px on Windows 11 and Server 2025.
-  A report-view list takes its row height only from its font and images.
-  Taller expand glyph images made the rows 28 px, but Common Controls then
-  drew the system's 16 px small icons at the row height, which showed
-  parts of neighboring icons, and top-aligned them
-  ([probe run](https://github.com/stokaro/arcforge/actions/runs/48052481082)).
-  Matching Explorer needs a private icon list with each Shell icon
-  centered in a taller image, and owner drawing is ruled out.
-- In Explorer's default 299 px pane, Name and Date modified fill the
-  width and the right-aligned Size column is reached by scrolling
-  sideways. A long summary, such as "6 items, at least 16 bytes, 2
-  hidden", is cut short beside the check box.
+- Explorer's row height was measured at 100% and 125% only, the scales a
+  1024 × 768 runner display offers; the rule above is not checked at 150%
+  and more. With Compact view and on Windows 10 the list keeps Common
+  Controls' row height, which was not compared with Explorer there.
 - No "Open in ArcForge" button: Explorer opens the file with a double-click
   or Enter, and the preview pane has no command area.
 - In dark mode the check box label is drawn by the view, because Common
