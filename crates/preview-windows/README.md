@@ -152,6 +152,10 @@ key, comes before `SystemFileAssociations` in Explorer's lookup and wins.
   ([probe run](https://github.com/stokaro/arcforge/actions/runs/48052481082)).
   Matching Explorer needs a private icon list with each Shell icon
   centered in a taller image, and owner drawing is ruled out.
+- In Explorer's default 299 px pane, Name and Date modified fill the
+  width and the right-aligned Size column is reached by scrolling
+  sideways. A long summary, such as "6 items, at least 16 bytes, 2
+  hidden", is cut short beside the check box.
 - No "Open in ArcForge" button: Explorer opens the file with a double-click
   or Enter, and the preview pane has no command area.
 - In dark mode the check box label is drawn by the view, because Common
