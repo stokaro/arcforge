@@ -1,0 +1,1342 @@
+{
+  "capture_helper": "scripts/capture_macos_window.swift",
+  "cleanup": {
+    "app_removed": true,
+    "still_registered": []
+  },
+  "extension": {
+    "architectures": [
+      "arm64"
+    ],
+    "bundle_id": "com.stokaro.arcforge.quicklook",
+    "declared_types": [
+      "public.zip-archive",
+      "com.pkware.zip-archive",
+      "org.7-zip.7-zip-archive",
+      "public.tar-archive",
+      "org.gnu.gnu-zip-archive",
+      "org.gnu.gnu-zip-tar-archive",
+      "public.bzip2-archive",
+      "public.tar-bzip2-archive",
+      "org.tukaani.xz-archive",
+      "org.tukaani.tar-xz-archive",
+      "public.z-archive",
+      "com.rarlab.rar-archive",
+      "com.facebook.zst-archive",
+      "com.facebook.tar-zst-archive",
+      "com.google.br-archive",
+      "org.nongnu.lzip-archive",
+      "org.tukaani.lzma-archive",
+      "net.zlib.zlib-archive"
+    ],
+    "pluginkit": [
+      {
+        "Display Name": "ArcForge Quick Look",
+        "Parent Bundle": "~/Applications/ArcForge.app",
+        "Parent Name": "ArcForge",
+        "Path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+        "Platform": "macOS",
+        "SDK": "com.apple.quicklook.preview",
+        "Short Name": "ArcForge Quick Look",
+        "Timestamp": "2026-12-08 13:28:13 +0000",
+        "UUID": "1BFEFAE1-0188-4948-9625-490DA5EF6305",
+        "election": "+",
+        "id": "com.stokaro.arcforge.quicklook"
+      }
+    ],
+    "providers_by_type": {
+      "com.facebook.tar-zst-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.facebook.zst-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.google.br-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.pkware.zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.rarlab.rar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "net.zlib.zlib-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.7-zip.7-zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.gnu.gnu-zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.gnu.gnu-zip-tar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.nongnu.lzip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.lzma-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.tar-xz-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.xz-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.bzip2-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.tar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.tar-bzip2-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.z-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ]
+    },
+    "registered_once_from_installed_copy": true,
+    "sdk": {
+      "build": "26B118",
+      "name": "macosx27.2"
+    },
+    "signature": [
+      "Executable=~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+      "Identifier=com.stokaro.arcforge.quicklook",
+      "Format=bundle with Mach-O thin (arm64)",
+      "CodeDirectory v=20500 size=22431 flags=0x10002(adhoc,runtime) hashes=690+7 location=embedded",
+      "Signature=adhoc",
+      "Info.plist entries=14",
+      "TeamIdentifier=not set",
+      "Runtime Version=27.2.0",
+      "Sealed Resources version=2 rules=13 files=0",
+      "Internal requirements count=0 size=12",
+      "Total signatures=1",
+      "Chosen signature=1"
+    ],
+    "version": "0.1.0 (0.1.0)"
+  },
+  "host": {
+    "machine": "arm64",
+    "os": "macOS",
+    "os_build": "26B131",
+    "os_version": "27.2.1",
+    "screen": {
+      "console_is_this_user": true,
+      "locked": true
+    }
+  },
+  "open_in_app": {
+    "app_started": true,
+    "fixture": "Trip Photos.zip",
+    "reason": "window titles need screen-recording permission, so the opened file could not be seen",
+    "status": "skipped",
+    "windows": {
+      "names": [],
+      "screen_recording": false,
+      "status": "observed",
+      "windows": 2
+    }
+  },
+  "reselect": {
+    "first": {
+      "capture": {
+        "reason": "could not create image from display",
+        "status": "unavailable"
+      },
+      "closed_logged": true,
+      "fixture": "Trip Photos.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    "passed": true,
+    "second": {
+      "capture": {
+        "reason": "could not create image from display",
+        "status": "unavailable"
+      },
+      "closed_logged": true,
+      "fixture": "Sample.7z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 0,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    }
+  },
+  "scenes": [
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Trip Photos.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:17.674 Df arcforge-quicklook[85894:40fba3] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:17.677 Df arcforge-quicklook[85894:40fba3] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 1 ms, focus outline",
+          "2026-12-08 14:28:20.969 Df arcforge-quicklook[85894:40fba3] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:28:16"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Encrypted Entries.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:24.723 Df arcforge-quicklook[85916:40fd26] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:24.730 Df arcforge-quicklook[85916:40fd26] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 6 ms, focus outline",
+          "2026-12-08 14:28:26.360 Df arcforge-quicklook[85916:40fd26] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:28:23"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 3,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Unavailable(Corrupt)",
+      "fixture": "Truncated.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:31.016 Df arcforge-quicklook[85941:40fe28] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:31.018 Df arcforge-quicklook[85941:40fe28] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 14:28:33.730 Df arcforge-quicklook[85941:40fe28] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:28:28"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 1,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Corrupt)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Empty",
+      "fixture": "Empty.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:36.750 Df arcforge-quicklook[85968:40ff41] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:36.752 Df arcforge-quicklook[85968:40ff41] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 14:28:38.177 Df arcforge-quicklook[85968:40ff41] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:28:35"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 1,
+          "request": 1,
+          "rows": 0,
+          "state": "Empty"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Partial(Limit(Nodes))",
+      "fixture": "Partial.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:41.836 Df arcforge-quicklook[85983:40ffc7] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:42.154 Df arcforge-quicklook[85983:40ffc7] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 317 ms, focus outline",
+          "2026-12-08 14:28:46.049 Df arcforge-quicklook[85983:40ffc7] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:28:40"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 317,
+          "request": 1,
+          "rows": 110000,
+          "state": "Partial(Limit(Nodes))"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Unavailable(Limit(Source))",
+      "fixture": "Too Many.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:50.349 Df arcforge-quicklook[86015:410190] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:50.349 Df arcforge-quicklook[86015:410190] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 0 ms, focus none (message shown)",
+          "2026-12-08 14:28:51.675 Df arcforge-quicklook[86015:410190] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:28:48"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 0,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Limit(Source))"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "org.7-zip.7-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.7z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:54.953 Df arcforge-quicklook[86052:4102ad] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:54.955 Df arcforge-quicklook[86052:4102ad] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline"
+        ],
+        "since": "2026-12-08 14:28:53"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample RAR5.rar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:28:59.498 Df arcforge-quicklook[86088:4103cc] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:28:59.514 Df arcforge-quicklook[86088:4103cc] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 15 ms, focus outline",
+          "2026-12-08 14:29:00.892 Df arcforge-quicklook[86088:4103cc] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:28:58"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 15,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample RAR4.rar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:04.020 Df arcforge-quicklook[86139:41055c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:04.022 Df arcforge-quicklook[86139:41055c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 14:29:05.357 Df arcforge-quicklook[86139:41055c] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:02"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(PasswordRequired)",
+      "fixture": "Encrypted Names.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:08.416 Df arcforge-quicklook[86187:4106e9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:08.424 Df arcforge-quicklook[86187:4106e9] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 8 ms, focus none (message shown)"
+        ],
+        "since": "2026-12-08 14:29:07"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 8,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(PasswordRequired)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(VolumesUnavailable)",
+      "fixture": "Volumes.part01.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:12.815 Df arcforge-quicklook[86250:41089a] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:12.816 Df arcforge-quicklook[86250:41089a] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-08 14:29:14.165 Df arcforge-quicklook[86250:41089a] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:11"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 1,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(VolumesUnavailable)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(VolumesUnavailable)",
+      "fixture": "First Part/Volumes.part01.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:17.282 Df arcforge-quicklook[86320:410a87] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:17.283 Df arcforge-quicklook[86320:410a87] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 0 ms, focus none (message shown)",
+          "2026-12-08 14:29:18.811 Df arcforge-quicklook[86320:410a87] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:15"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 0,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(VolumesUnavailable)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.tar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:21.856 Df arcforge-quicklook[86351:410bb5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:21.858 Df arcforge-quicklook[86351:410bb5] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 14:29:23.343 Df arcforge-quicklook[86351:410bb5] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:20"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tar.gz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:26.668 Df arcforge-quicklook[86409:410dc2] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:26.670 Df arcforge-quicklook[86409:410dc2] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 14:29:28.047 Df arcforge-quicklook[86409:410dc2] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:25"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tgz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:31.699 Df arcforge-quicklook[86442:410ed2] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:31.710 Df arcforge-quicklook[86442:410ed2] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 9 ms, focus outline",
+          "2026-12-08 14:29:34.854 Df arcforge-quicklook[86442:410ed2] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:29"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 9,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.bzip2-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tar.bz2",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:37.838 Df arcforge-quicklook[86462:410f69] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:37.840 Df arcforge-quicklook[86462:410f69] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 14:29:39.330 Df arcforge-quicklook[86462:410f69] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:36"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.xz-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tar.xz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:42.578 Df arcforge-quicklook[86499:411094] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:42.593 Df arcforge-quicklook[86499:411094] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 14 ms, focus outline",
+          "2026-12-08 14:29:45.851 Df arcforge-quicklook[86499:411094] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:41"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 14,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.facebook.zst-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tar.zst",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:48.949 Df arcforge-quicklook[86517:41114d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:48.956 Df arcforge-quicklook[86517:41114d] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline",
+          "2026-12-08 14:29:50.378 Df arcforge-quicklook[86517:41114d] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:47"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.nongnu.lzip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tar.lz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:53.932 Df arcforge-quicklook[86538:41122c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:53.934 Df arcforge-quicklook[86538:41122c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 14:29:55.352 Df arcforge-quicklook[86538:41122c] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:52"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.google.br-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Sample.tar.br",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:29:58.306 Df arcforge-quicklook[86557:4112b1] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:29:58.308 Df arcforge-quicklook[86557:4112b1] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-08 14:29:59.719 Df arcforge-quicklook[86557:4112b1] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:29:57"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.gz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:02.665 Df arcforge-quicklook[86570:411326] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:02.672 Df arcforge-quicklook[86570:411326] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 6 ms, focus outline",
+          "2026-12-08 14:30:04.083 Df arcforge-quicklook[86570:411326] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:01"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.bzip2-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.bz2",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:07.057 Df arcforge-quicklook[86612:411415] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:07.058 Df arcforge-quicklook[86612:411415] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 0 ms, focus outline",
+          "2026-12-08 14:30:08.462 Df arcforge-quicklook[86612:411415] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:05"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 0,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.xz-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.xz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:11.419 Df arcforge-quicklook[86670:41153c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:11.421 Df arcforge-quicklook[86670:41153c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 0 ms, focus outline",
+          "2026-12-08 14:30:12.863 Df arcforge-quicklook[86670:41153c] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:10"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 0,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.facebook.zst-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.zst",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:15.934 Df arcforge-quicklook[86717:41166c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:15.936 Df arcforge-quicklook[86717:41166c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 14:30:17.364 Df arcforge-quicklook[86717:41166c] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:14"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.google.br-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.br",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:21.227 Df arcforge-quicklook[86738:41170d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:21.229 Df arcforge-quicklook[86738:41170d] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 14:30:24.132 Df arcforge-quicklook[86738:41170d] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:19"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.nongnu.lzip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.lz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:27.224 Df arcforge-quicklook[86773:41181b] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:27.226 Df arcforge-quicklook[86773:41181b] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 14:30:28.596 Df arcforge-quicklook[86773:41181b] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:25"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.lzma-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.lzma",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:32.294 Df arcforge-quicklook[86792:4118c0] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:32.296 Df arcforge-quicklook[86792:4118c0] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-08 14:30:33.789 Df arcforge-quicklook[86792:4118c0] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:30"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "net.zlib.zlib-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.zz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:36.944 Df arcforge-quicklook[86807:41196e] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:36.946 Df arcforge-quicklook[86807:41196e] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 0 ms, focus outline",
+          "2026-12-08 14:30:38.328 Df arcforge-quicklook[86807:41196e] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:35"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 0,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.z-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "fixture": "Readme.txt.Z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "reason": "could not create image from display",
+          "status": "unavailable"
+        },
+        "log": [
+          "2026-12-08 14:30:41.515 Df arcforge-quicklook[86831:411a44] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-08 14:30:41.522 Df arcforge-quicklook[86831:411a44] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 6 ms, focus outline",
+          "2026-12-08 14:30:42.955 Df arcforge-quicklook[86831:411a44] ArcForge Quick Look: preview closed"
+        ],
+        "since": "2026-12-08 14:30:40"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    }
+  ]
+}

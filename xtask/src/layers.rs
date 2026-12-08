@@ -35,6 +35,7 @@ fn layer(name: &str) -> Option<i8> {
         | "arcforge-platform-windows"
         | "arcforge-platform-linux"
         | "arcforge-alert-gtk"
+        | "arcforge-quicklook-macos"
         | "arcforge-preview-windows"
         | "arcforge-cli" => Some(1),
         "arcforge" => Some(2),
@@ -61,6 +62,7 @@ fn is_ui(name: &str) -> bool {
                 | "arcforge-platform-windows"
                 | "arcforge-platform-linux"
                 | "arcforge-alert-gtk"
+                | "arcforge-quicklook-macos"
                 | "arcforge-preview-windows"
                 | "objc2-app-kit"
         )

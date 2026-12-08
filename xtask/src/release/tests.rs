@@ -104,6 +104,13 @@ fn executable(target: &str, path: &Path) -> Vec<u8> {
     bytes
 }
 
+fn fixture_sdk() -> crate::package::quicklook::Sdk {
+    crate::package::quicklook::Sdk {
+        version: "26.2".into(),
+        build: "25C57".into(),
+    }
+}
+
 fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> Result<String> {
     let staging = Directory::new()?;
     for filename in [
@@ -168,6 +175,23 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         fs::write(
             staging.0.join("ArcForge.app/Contents/Info.plist"),
             crate::package::macos_bundle_info_plist(),
+        )?;
+        for relative in crate::package::quicklook::bundle_files() {
+            let destination = staging.0.join(relative);
+            fs::create_dir_all(destination.parent().unwrap())?;
+            fs::write(&destination, b"fixture signature")?;
+        }
+        let extension = staging.0.join(crate::package::quicklook::APPEX);
+        fs::write(
+            extension.join("Contents/Info.plist"),
+            crate::package::quicklook::info_plist(&fixture_sdk()),
+        )?;
+        let executable_path = extension
+            .join("Contents/MacOS")
+            .join(crate::package::quicklook::EXECUTABLE);
+        fs::write(
+            &executable_path,
+            executable(&target.target, &executable_path),
         )?;
     }
     fs::create_dir_all(dist)?;
@@ -577,6 +601,51 @@ fn signed_macos_inventory_allows_only_the_complete_signature_additions() -> Resu
     fs::remove_file(unexpected)?;
     fs::remove_file(unpacked.0.join(macos_signing::EXTRA_FILES[2]))?;
     assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
+    Ok(())
+}
+
+#[test]
+fn macos_bundle_requires_the_quick_look_extension_and_its_contract() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    fixture_root(&root)?;
+    for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
+        let target = manifest.target(target)?;
+        let expected = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &expected)?;
+        let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
+        let extension = unpacked.0.join(crate::package::quicklook::APPEX);
+        let plist = extension.join("Contents/Info.plist");
+        fs::write(
+            &plist,
+            crate::package::quicklook::info_plist(&fixture_sdk()).replace("11.0", "10.15"),
+        )?;
+        assert!(crate::package::quicklook::inspect(&unpacked.0, &target.target).is_err());
+        // A plist that does not record its SDK is refused too.
+        fs::write(
+            &plist,
+            crate::package::quicklook::info_plist(&fixture_sdk()).replace("DTSDKName", "DTSDK"),
+        )?;
+        assert!(crate::package::quicklook::inspect(&unpacked.0, &target.target).is_err());
+        fs::write(
+            &plist,
+            crate::package::quicklook::info_plist(&fixture_sdk()),
+        )?;
+        let wrong = if target.target.starts_with("aarch64") {
+            "x86_64-apple-darwin"
+        } else {
+            "aarch64-apple-darwin"
+        };
+        assert!(crate::package::quicklook::inspect(&unpacked.0, wrong).is_err());
+        fs::remove_file(
+            extension
+                .join("Contents/MacOS")
+                .join(crate::package::quicklook::EXECUTABLE),
+        )?;
+        assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
+    }
     Ok(())
 }
 

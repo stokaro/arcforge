@@ -130,6 +130,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26, Windows, and Linux |
 | [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
 | [macOS metadata in archives](macos-archive-metadata/README.md) | Extraction review and report, the metadata choice, and Finder metadata in the Inspector on macOS, Windows, and Linux |
+| [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
 | [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 

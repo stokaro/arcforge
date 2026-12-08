@@ -138,7 +138,7 @@ pub fn summary(model: &ArchivePreviewModel, show_hidden: bool, formats: &dyn For
             let visible = summary.visible;
             let mut text = items(visible.items, formats);
             text.push_str(", ");
-            if visible.unknown_sizes > 0 {
+            if visible.unknown_original_sizes > 0 {
                 text.push_str("at least ");
             }
             text.push_str(&formats.size(visible.original_bytes));
@@ -296,6 +296,16 @@ fn failure_text(failure: PreviewFailure) -> FailureText {
             "The archive could not be read",
             "the rest could not be read",
             Detail::Diagnostic,
+        ),
+        // Explorer lends the handler the selected file only, so the other
+        // volumes of a set, or a file it needs beside it, are out of reach.
+        PreviewFailure::VolumesUnavailable => text(
+            "This archive continues in other volumes",
+            "the other volumes could not be read",
+            Detail::Advice(
+                "The preview reads only the selected file. \
+                 Open it in ArcForge to read all of its volumes.",
+            ),
         ),
     }
 }

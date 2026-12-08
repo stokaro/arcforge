@@ -1,0 +1,47 @@
+[package]
+name = "arcforge-quicklook-macos"
+description = "ArcForge Quick Look preview extension: an archive outline in Finder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The extension executable inside ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex.
+[[bin]]
+name = "arcforge-quicklook"
+path = "src/main.rs"
+
+[features]
+# Draws the controller into PNG files for evidence (examples/render_scenes.rs).
+# A development feature: the packaged extension is built without it.
+render-scenes = []
+
+[[example]]
+name = "render_scenes"
+required-features = ["render-scenes"]
+
+[dependencies]
+arcforge-core.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "=0.6.2"
+dispatch2 = "=0.3.1"
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSAccessibility", "NSActionCell", "NSAccessibilityConstants", "NSAccessibilityProtocols", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSColor", "NSControl", "NSEvent", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageCell", "NSImageRep", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSNib", "NSOutlineView", "NSParagraphStyle", "NSProgressIndicator", "NSResponder", "NSRunningApplication", "NSScrollView", "NSStackView", "NSTableCellView", "NSTableColumn", "NSTableHeaderCell", "NSTableHeaderView", "NSTableView", "NSText", "NSTextField", "NSTextFieldCell", "NSUserInterfaceItemIdentification", "NSUserInterfaceLayout", "NSView", "NSViewController", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-uniform-type-identifiers"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSByteCountFormatter", "NSCoder", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSError", "NSFormatter", "NSGeometry", "NSIndexSet", "NSNotification", "NSNumberFormatter", "NSObject", "NSRunLoop", "NSString", "NSTimeZone", "NSURL", "NSUserDefaults", "NSValue"] }
+objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false, features = ["std", "UTType"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+# The private macos module is the only native FFI boundary. It documents and
+# locally permits the objc2 class, selector, block and framework-entry calls;
+# portable code denies unsafe code. See README.md.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

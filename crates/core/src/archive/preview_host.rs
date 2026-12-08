@@ -10,14 +10,15 @@
 //! model, and drops the source before it returns, so a lent stream is
 //! released as soon as its request ends.
 
-use std::path::PathBuf;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::preview_model::bounded_diagnostic;
 use super::{
-    ArchiveLimits, ArchivePreviewModel, CancellationToken, FilenamePolicy, HostStream,
-    PreviewFailure, PreviewModelLimits, build_archive_preview, open_archive_for_preview,
-    open_lent_archive,
+    ArchiveError, ArchiveLimits, ArchivePreviewModel, CancellationToken, FilenamePolicy,
+    HostStream, OpenFailure, PreviewFailure, PreviewModelLimits, build_archive_preview,
+    diagnose_open, open_archive_for_preview, open_lent_archive,
 };
 
 /// Where a preview's bytes come from.
@@ -168,27 +169,58 @@ impl PreviewTicket {
     }
 }
 
+/// The diagnostic of a request whose reader panicked. The panic's own
+/// message may hold a path or an entry name, and a host may log the
+/// diagnostic.
+pub const PANIC_DIAGNOSTIC: &str = "the archive reader stopped unexpectedly";
+
 /// Open `source` and build its model, for `ticket`. Run it on a worker
 /// thread. The source, and any private copy of it, is dropped before this
 /// returns. A path is never copied: a split's parts are not joined. A lent
 /// stream is read in place (ZIP) or copied within `lent_copy_bytes`.
+///
+/// A panic in a provider or the host's reader is contained here: the
+/// request ends `Unavailable(Unreadable)` with [`PANIC_DIAGNOSTIC`], and a
+/// host never waits on a worker that is gone.
 pub fn load_preview(
+    source: PreviewSource,
+    ticket: &PreviewTicket,
+    limits: &PreviewLimits,
+) -> PreviewOutcome {
+    let generation = ticket.generation();
+    // Nothing the closure touches is used after a panic: the source is
+    // moved in and dropped while unwinding, and the ticket and limits are
+    // only read.
+    catch_unwind(AssertUnwindSafe(|| open_and_build(source, ticket, limits))).unwrap_or_else(|_| {
+        PreviewOutcome {
+            generation,
+            model: ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
+            diagnostic: Some(PANIC_DIAGNOSTIC.to_owned()),
+        }
+    })
+}
+
+fn open_and_build(
     source: PreviewSource,
     ticket: &PreviewTicket,
     limits: &PreviewLimits,
 ) -> PreviewOutcome {
     let policy = FilenamePolicy::default();
     let cancel = ticket.cancellation();
-    let opened = match source {
-        PreviewSource::Path(path) => {
-            open_archive_for_preview(&path, &policy, &limits.archive, cancel)
-        }
-        PreviewSource::Lent(stream) => open_lent_archive(
-            stream,
-            &policy,
-            &limits.archive,
-            limits.lent_copy_bytes,
-            cancel,
+    let (opened, path) = match source {
+        PreviewSource::Path(path) => (
+            open_archive_for_preview(&path, &policy, &limits.archive, cancel),
+            Some(path),
+        ),
+        PreviewSource::Lent(stream) => (
+            open_lent_archive(
+                stream,
+                &policy,
+                &limits.archive,
+                limits.lent_copy_bytes,
+                cancel,
+            ),
+            None,
         ),
     };
     match opened {
@@ -197,10 +229,41 @@ pub fn load_preview(
             model: build_archive_preview(&snapshot, ticket.generation(), &limits.model, cancel),
             diagnostic: None,
         },
-        Err(error) => PreviewOutcome {
-            generation: ticket.generation(),
-            model: ArchivePreviewModel::unavailable(PreviewFailure::from_archive_error(&error)),
-            diagnostic: Some(bounded_diagnostic(&error)),
-        },
+        Err(error) => {
+            let (failure, diagnostic) = failed_open(path.as_deref(), &error);
+            PreviewOutcome {
+                generation: ticket.generation(),
+                model: ArchivePreviewModel::unavailable(failure),
+                diagnostic: Some(diagnostic),
+            }
+        }
+    }
+}
+
+/// The state and reason of a failed open. A provider refuses a ZIP whose
+/// end is missing as a layout it does not read; the file's content, which
+/// the application's open alert reads too, shows that it is damaged. Only a
+/// path can be read again: a lent stream is gone with its open, and keeps
+/// the provider's class.
+fn failed_open(path: Option<&Path>, error: &ArchiveError) -> (PreviewFailure, String) {
+    let failure = PreviewFailure::from_archive_error(error);
+    let path = path.filter(|_| {
+        matches!(
+            failure,
+            PreviewFailure::Unsupported | PreviewFailure::Unreadable
+        )
+    });
+    let Some(path) = path else {
+        return (failure, bounded_diagnostic(error));
+    };
+    match diagnose_open(path, error).failure {
+        OpenFailure::Incomplete => (
+            PreviewFailure::Corrupt,
+            "the end of the ZIP archive is missing".to_owned(),
+        ),
+        OpenFailure::Damaged { problem } | OpenFailure::BrokenArchive { problem, .. } => {
+            (PreviewFailure::Corrupt, bounded_diagnostic(&problem))
+        }
+        _ => (failure, bounded_diagnostic(error)),
     }
 }

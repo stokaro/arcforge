@@ -1,0 +1,437 @@
+//! The Quick Look preview extension inside the macOS application bundle.
+//!
+//! `ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex` holds the
+//! `arcforge-quicklook-macos` executable. App extensions must be sandboxed,
+//! and the sandbox entitlement lives in the code signature, so even the
+//! development bundle is signed: ad hoc, by `scripts/macos_sign.py ad-hoc`,
+//! which signs in the order and with the hardened runtime of Developer ID
+//! signing (the bundled CLI, then the extension with its entitlements, then
+//! the application).
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use crate::Result;
+
+pub(crate) const PACKAGE: &str = "arcforge-quicklook-macos";
+pub(crate) const EXECUTABLE: &str = "arcforge-quicklook";
+pub(crate) const APPEX: &str = "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex";
+pub(crate) const BUNDLE_ID: &str = "com.stokaro.arcforge.quicklook";
+pub(crate) const PRINCIPAL_CLASS: &str = "ArcForgeQuickLookPreviewController";
+/// The app's minimum until #58 publishes one: the oldest macOS on Apple
+/// silicon. See docs/decisions/native-preview-hosts.md.
+pub(crate) const MINIMUM_SYSTEM: &str = "11.0";
+pub(crate) const ENTITLEMENTS: &str = "crates/quicklook-macos/ArcForgeQuickLook.entitlements";
+/// The committed entitlements, which a signed extension must carry exactly.
+const COMMITTED_ENTITLEMENTS: &str =
+    include_str!("../../../crates/quicklook-macos/ArcForgeQuickLook.entitlements");
+/// Every type of a format the core opens by path. The first eleven are
+/// declared by macOS itself (checked with `mdls -name kMDItemContentType`
+/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`].
+pub(crate) const CONTENT_TYPES: [&str; 18] = [
+    "public.zip-archive",
+    "com.pkware.zip-archive",
+    "org.7-zip.7-zip-archive",
+    "public.tar-archive",
+    "org.gnu.gnu-zip-archive",
+    "org.gnu.gnu-zip-tar-archive",
+    "public.bzip2-archive",
+    "public.tar-bzip2-archive",
+    "org.tukaani.xz-archive",
+    "org.tukaani.tar-xz-archive",
+    "public.z-archive",
+    "com.rarlab.rar-archive",
+    "com.facebook.zst-archive",
+    "com.facebook.tar-zst-archive",
+    "com.google.br-archive",
+    "org.nongnu.lzip-archive",
+    "org.tukaani.lzma-archive",
+    "net.zlib.zlib-archive",
+];
+
+/// Types macOS 27.2 does not declare: their extensions get a dynamic type,
+/// which no Quick Look extension can name. The app imports them, so they
+/// stay owned by their formats. RAR, Zstandard and Brotli use the
+/// identifiers other archive apps import. Neither `.taz` nor `.tlz` is
+/// declared: `.tar.Z` and `.tar.lz` take the type of their last suffix.
+/// (identifier, description, extensions, MIME type)
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
+    (
+        "com.rarlab.rar-archive",
+        "RAR Archive",
+        &["rar"],
+        Some("application/vnd.rar"),
+    ),
+    (
+        "com.facebook.zst-archive",
+        "Zstandard Archive",
+        &["zst"],
+        Some("application/zstd"),
+    ),
+    (
+        "com.facebook.tar-zst-archive",
+        "Zstandard Compressed TAR Archive",
+        &["tzst"],
+        None,
+    ),
+    ("com.google.br-archive", "Brotli Archive", &["br"], None),
+    (
+        "org.nongnu.lzip-archive",
+        "Lzip Archive",
+        &["lz"],
+        Some("application/x-lzip"),
+    ),
+    (
+        "org.tukaani.lzma-archive",
+        "LZMA Archive",
+        &["lzma"],
+        Some("application/x-lzma"),
+    ),
+    ("net.zlib.zlib-archive", "Zlib Archive", &["zz"], None),
+];
+
+/// The app's `UTImportedTypeDeclarations` entry.
+pub(crate) fn imported_types_plist() -> String {
+    let declarations: String = IMPORTED_TYPES
+        .iter()
+        .map(|(identifier, description, extensions, mime)| {
+            let extensions: String = extensions
+                .iter()
+                .map(|extension| format!("<string>{extension}</string>"))
+                .collect();
+            let mime = mime.map_or(String::new(), |mime| {
+                format!("<key>public.mime-type</key><string>{mime}</string>")
+            });
+            format!(
+                "<dict><key>UTTypeConformsTo</key><array><string>public.data</string><string>public.archive</string></array><key>UTTypeDescription</key><string>{description}</string><key>UTTypeIdentifier</key><string>{identifier}</string><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array>{extensions}</array>{mime}</dict></dict>"
+            )
+        })
+        .collect();
+    format!("<key>UTImportedTypeDeclarations</key><array>{declarations}</array>\n")
+}
+const APP: &str = "ArcForge.app";
+
+/// Files the extension and the ad hoc signature add to a macOS bundle.
+pub(crate) fn bundle_files() -> [String; 4] {
+    [
+        format!("{APPEX}/Contents/Info.plist"),
+        format!("{APPEX}/Contents/MacOS/{EXECUTABLE}"),
+        format!("{APPEX}/Contents/_CodeSignature/CodeResources"),
+        format!("{APP}/Contents/_CodeSignature/CodeResources"),
+    ]
+}
+
+/// The macOS SDK the extension is linked against, recorded as Xcode does
+/// in `DTSDKName` and `DTSDKBuild`, so a report can say which SDK built
+/// the extension that was tested.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Sdk {
+    /// Such as `26.2`.
+    pub version: String,
+    /// Such as `25C57`.
+    pub build: String,
+}
+
+impl Sdk {
+    /// The SDK `xcrun` selects for macOS, which rustc's linker uses too.
+    pub(crate) fn current() -> Result<Self> {
+        let query = |flag: &str| -> Result<String> {
+            let output = Command::new("xcrun")
+                .args(["--sdk", "macosx", flag])
+                .output()
+                .map_err(|error| format!("xcrun {flag}: {error}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "xcrun {flag} failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )
+                .into());
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        };
+        let sdk = Self {
+            version: query("--show-sdk-version")?,
+            build: query("--show-sdk-build-version")?,
+        };
+        if !sdk.valid() {
+            return Err(format!("xcrun reported an unexpected macOS SDK: {sdk:?}").into());
+        }
+        Ok(sdk)
+    }
+
+    fn valid(&self) -> bool {
+        let version = !self.version.is_empty()
+            && self
+                .version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+        let build =
+            !self.build.is_empty() && self.build.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        version && build
+    }
+
+    /// The SDK a delivered Info.plist records, if it records a valid one.
+    pub(crate) fn from_plist(plist: &str) -> Option<Self> {
+        let value = |key: &str| {
+            let start = plist.find(&format!("<key>{key}</key><string>"))? + key.len() + 19;
+            let length = plist[start..].find("</string>")?;
+            Some(plist[start..start + length].to_owned())
+        };
+        let sdk = Self {
+            version: value("DTSDKName")?.strip_prefix("macosx")?.to_owned(),
+            build: value("DTSDKBuild")?,
+        };
+        sdk.valid().then_some(sdk)
+    }
+}
+
+pub(crate) fn info_plist(sdk: &Sdk) -> String {
+    let version = crate::release::VERSION;
+    let numeric_version = version
+        .split_once('-')
+        .map_or(version, |(number, _)| number);
+    let types: String = CONTENT_TYPES
+        .iter()
+        .map(|content_type| format!("<string>{content_type}</string>"))
+        .collect();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleDevelopmentRegion</key><string>en</string>\n<key>CFBundleDisplayName</key><string>ArcForge Quick Look</string>\n<key>CFBundleExecutable</key><string>{EXECUTABLE}</string>\n<key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>\n<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n<key>CFBundleName</key><string>ArcForgeQuickLook</string>\n<key>CFBundlePackageType</key><string>XPC!</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>DTSDKBuild</key><string>{sdk_build}</string>\n<key>DTSDKName</key><string>macosx{sdk_version}</string>\n<key>LSMinimumSystemVersion</key><string>{MINIMUM_SYSTEM}</string>\n<key>NSExtension</key><dict>\n<key>NSExtensionAttributes</key><dict>\n<key>QLIsDataBasedPreview</key><false/>\n<key>QLSupportedContentTypes</key><array>{types}</array>\n<key>QLSupportsSearchableItems</key><false/>\n</dict>\n<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>\n<key>NSExtensionPrincipalClass</key><string>{PRINCIPAL_CLASS}</string>\n</dict>\n</dict></plist>\n",
+        sdk_build = sdk.build,
+        sdk_version = sdk.version,
+    )
+}
+
+/// Place the extension executable and its Info.plist in the staged app.
+pub(crate) fn stage(binary_dir: &Path, staging: &Path, target: &str) -> Result<()> {
+    let source = binary_dir.join(EXECUTABLE);
+    crate::package::verify_packaged_binary(&source, target)?;
+    let contents = staging.join(APPEX).join("Contents");
+    fs::create_dir_all(contents.join("MacOS"))?;
+    fs::copy(&source, contents.join("MacOS").join(EXECUTABLE))?;
+    fs::write(contents.join("Info.plist"), info_plist(&Sdk::current()?))?;
+    Ok(())
+}
+
+/// Sign the development bundle ad hoc through the one signing path,
+/// `scripts/macos_sign.py`: the order, hardened runtime and checks of
+/// Developer ID signing, with no credentials. `--sign-macos` later
+/// replaces these signatures.
+pub(crate) fn sign_ad_hoc(root: &Path, staging: &Path) -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        return Err("a macOS bundle is signed ad hoc with codesign on a macOS host".into());
+    }
+    crate::run(
+        Command::new("python3")
+            .current_dir(root)
+            .arg("-B")
+            .arg(root.join("scripts/macos_sign.py"))
+            .arg("ad-hoc")
+            .arg(staging),
+    )?;
+    verify_signatures(staging)
+}
+
+/// Check the delivered extension: its Info.plist and architecture. This
+/// runs on any host; the signature check needs macOS.
+pub(crate) fn inspect(directory: &Path, target: &str) -> Result<()> {
+    let contents = directory.join(APPEX).join("Contents");
+    let plist = contents.join("Info.plist");
+    let text =
+        fs::read_to_string(&plist).map_err(|error| format!("{}: {error}", plist.display()))?;
+    let Some(sdk) = Sdk::from_plist(&text) else {
+        return Err("Quick Look extension Info.plist does not record its macOS SDK".into());
+    };
+    if text != info_plist(&sdk) {
+        return Err("Quick Look extension Info.plist differs from the package contract".into());
+    }
+    crate::package::verify_binary(&contents.join("MacOS").join(EXECUTABLE), target)
+}
+
+/// Verify the signatures of the app and the nested extension, and that the
+/// extension carries exactly the committed entitlements: the App Sandbox,
+/// and nothing that was not reviewed.
+pub(crate) fn verify_signatures(directory: &Path) -> Result<()> {
+    codesign(&[
+        "--verify".as_ref(),
+        "--deep".as_ref(),
+        "--strict".as_ref(),
+        "--verbose=2".as_ref(),
+        directory.join(APP).as_os_str(),
+    ])?;
+    codesign(&[
+        "--verify".as_ref(),
+        "--strict".as_ref(),
+        "--verbose=2".as_ref(),
+        directory.join(APPEX).as_os_str(),
+    ])?;
+    let output = Command::new("codesign")
+        .args(["--display", "--entitlements", "-", "--xml"])
+        .arg(directory.join(APPEX))
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "codesign could not read the extension's entitlements: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
+    let signed = String::from_utf8_lossy(&output.stdout);
+    if !sandboxed(&signed) {
+        return Err(
+            "the Quick Look extension is not signed with the App Sandbox entitlement".into(),
+        );
+    }
+    if entitlement_entries(&signed) != entitlement_entries(COMMITTED_ENTITLEMENTS) {
+        return Err(format!(
+            "the Quick Look extension's signed entitlements differ from {ENTITLEMENTS}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The keys and values of an entitlements plist without its layout:
+/// codesign prints the plist in its own layout, with keys sorted as the
+/// committed file has them.
+fn entitlement_entries(plist: &str) -> Option<String> {
+    let compact: String = plist.split_whitespace().collect();
+    let start = compact.find("<dict>")? + "<dict>".len();
+    let end = compact.rfind("</dict>")?;
+    (start <= end).then(|| compact[start..end].to_owned())
+}
+
+fn sandboxed(entitlements: &str) -> bool {
+    let compact: String = entitlements.split_whitespace().collect();
+    compact.contains("<key>com.apple.security.app-sandbox</key><true/>")
+}
+
+fn codesign(arguments: &[&std::ffi::OsStr]) -> Result<()> {
+    let output = Command::new("codesign").args(arguments).output()?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "codesign {} failed: {}",
+            arguments
+                .iter()
+                .map(|argument| argument.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sdk() -> Sdk {
+        Sdk {
+            version: "26.2".into(),
+            build: "25C57".into(),
+        }
+    }
+
+    #[test]
+    fn the_extension_plist_records_its_sdk_and_only_a_valid_one() {
+        let plist = info_plist(&sdk());
+        assert!(plist.contains("<key>DTSDKBuild</key><string>25C57</string>"));
+        assert!(plist.contains("<key>DTSDKName</key><string>macosx26.2</string>"));
+        assert_eq!(Sdk::from_plist(&plist), Some(sdk()));
+        for (version, build) in [
+            ("", "25C57"),
+            ("26..2", "25C57"),
+            ("26.2", ""),
+            ("26.2", "25C<57"),
+        ] {
+            let odd = Sdk {
+                version: version.into(),
+                build: build.into(),
+            };
+            assert!(!odd.valid(), "{odd:?}");
+            assert_eq!(Sdk::from_plist(&info_plist(&odd)), None, "{odd:?}");
+        }
+    }
+
+    #[test]
+    fn signed_entitlements_match_the_committed_file_exactly() {
+        let committed = entitlement_entries(COMMITTED_ENTITLEMENTS);
+        assert!(committed.is_some());
+        // codesign's own layout of the same plist.
+        let printed = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"https://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.files.user-selected.read-only</key><true/></dict></plist>";
+        assert_eq!(entitlement_entries(printed), committed);
+        let widened = printed.replace(
+            "</dict></plist>",
+            "<key>com.apple.security.network.client</key><true/></dict></plist>",
+        );
+        assert_ne!(entitlement_entries(&widened), committed);
+        assert_eq!(entitlement_entries("Executable=/somewhere"), None);
+    }
+
+    #[test]
+    fn extension_plist_declares_the_quick_look_contract() {
+        let plist = info_plist(&sdk());
+        for required in [
+            "<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>",
+            "<key>NSExtensionPrincipalClass</key><string>ArcForgeQuickLookPreviewController</string>",
+            "<key>QLSupportedContentTypes</key><array><string>public.zip-archive</string><string>com.pkware.zip-archive</string><string>org.7-zip.7-zip-archive</string>",
+            "<string>com.rarlab.rar-archive</string>",
+            "<string>org.gnu.gnu-zip-tar-archive</string>",
+            "<key>QLSupportsSearchableItems</key><false/>",
+            "<key>QLIsDataBasedPreview</key><false/>",
+            "<key>CFBundleIdentifier</key><string>com.stokaro.arcforge.quicklook</string>",
+            "<key>CFBundlePackageType</key><string>XPC!</string>",
+            "<key>CFBundleExecutable</key><string>arcforge-quicklook</string>",
+            "<key>LSMinimumSystemVersion</key><string>11.0</string>",
+        ] {
+            assert!(plist.contains(required), "missing {required}");
+        }
+        assert!(
+            crate::package::macos_bundle_info_plist()
+                .contains("<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>"),
+            "the extension ID extends the app's"
+        );
+    }
+
+    #[test]
+    fn the_app_imports_every_declared_type_macos_lacks() {
+        let app = crate::package::macos_bundle_info_plist();
+        assert_eq!(
+            app.matches("<key>UTTypeIdentifier</key>").count(),
+            IMPORTED_TYPES.len()
+        );
+        for (identifier, _, extensions, _) in IMPORTED_TYPES {
+            assert!(
+                CONTENT_TYPES.contains(&identifier),
+                "{identifier} is previewed"
+            );
+            assert!(app.contains(&format!("<string>{identifier}</string>")));
+            for extension in extensions {
+                assert!(app.contains(&format!("<string>{extension}</string>")));
+            }
+        }
+        // The app imports types; it does not claim to open them.
+        assert!(!app.contains("CFBundleDocumentTypes"));
+        assert!(!app.contains("UTExportedTypeDeclarations"));
+    }
+
+    #[test]
+    fn the_committed_entitlements_sandbox_the_extension_and_grant_nothing_else() -> Result<()> {
+        let entitlements = fs::read_to_string(crate::workspace_root()?.join(ENTITLEMENTS))?;
+        assert!(sandboxed(&entitlements));
+        let compact: String = entitlements.split_whitespace().collect();
+        // Read-only access to files the user picks, as Xcode's Quick Look
+        // template has; no network, no writes, no other files.
+        assert!(
+            compact.contains("<key>com.apple.security.files.user-selected.read-only</key><true/>")
+        );
+        assert_eq!(entitlements.matches("<key>").count(), 2);
+        assert!(!sandboxed(
+            "<key>com.apple.security.app-sandbox</key><false/>"
+        ));
+        Ok(())
+    }
+}

@@ -1,6 +1,6 @@
 # Release bundle contract
 
-ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds are unsigned. Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence; installers, installation/upgrade behavior and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
+ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence; installers, installation/upgrade behavior and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
 ## macOS distribution channels
 
@@ -43,6 +43,36 @@ probe uses the separate `com.stokaro.arcforge.signing-probe` identifier.
 Linux desktop integration retains `org.stokaro.arcforge`; stored-password
 service names and internal native-control identifiers are independent of the
 macOS bundle ID.
+
+### Quick Look extension
+
+The macOS application contains a Quick Look preview extension (#96) at
+`ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex`, with bundle ID
+`com.stokaro.arcforge.quicklook`, for every archive format the core opens
+by path. Its executable is built from `crates/quicklook-macos` for the
+bundle's architecture, and its Info.plist is written by the packager, with
+the macOS SDK it was linked against (`DTSDKName`, `DTSDKBuild`, from `xcrun
+--show-sdk-version` and `--show-sdk-build-version`). The
+application's Info.plist imports the content types macOS does not declare
+(RAR, Zstandard, Brotli, lzip, LZMA and zlib), so files with those
+suffixes get a type the extension can name. It declares no document types:
+ArcForge does not become a handler for them. The [extension README](../crates/quicklook-macos/README.md)
+records the contract.
+
+An app extension must run in App Sandbox, and the entitlement is part of
+the code signature, so the development bundle is signed ad hoc without
+credentials by `scripts/macos_sign.py ad-hoc`, the path Developer ID
+signing takes, with hardened runtime: the embedded CLI, then the extension
+with `crates/quicklook-macos/ArcForgeQuickLook.entitlements`, then the
+application. The standalone CLI is copied from the signed embedded CLI.
+This adds `_CodeSignature/CodeResources` to the extension and to the
+application; a Developer ID bundle has the same layout plus its ticket and
+report. Native `verify-package` compares the extension's Info.plist
+with the contract, checks its architecture, runs `codesign --verify --deep
+--strict` on the application and `codesign --verify --strict` on the
+extension, and requires the extension's signed entitlements to equal the
+committed file, App Sandbox included. An ad hoc signature identifies no developer; Gatekeeper treats
+the bundle as unsigned when it is downloaded.
 
 ### Application icon
 
@@ -161,9 +191,14 @@ normal bundle layout, then runs `scripts/macos_sign.py`. The helper creates a
 private temporary directory and keychain, imports the identity, and signs the
 embedded CLI before the outer application bundle, with hardened runtime and a
 secure timestamp. The standalone CLI is copied from the signed embedded CLI,
-so both copies remain byte-identical. The current bundle has no additional
-dynamic libraries or nested frameworks; adding executable components must
-update this explicit signing and inventory contract.
+so both copies remain byte-identical. The Quick Look extension is signed with
+the same identity, hardened runtime, a secure timestamp and its own
+entitlements after the CLI and before the application, so notarization of
+the bundle covers it. `python3 scripts/macos_sign.py ad-hoc DIR` runs the
+same signing order and checks with the ad hoc identity and no credentials;
+`cargo xtask package` signs every macOS development bundle this way.
+The bundle has no dynamic libraries or nested frameworks; adding executable
+components must update this explicit signing and inventory contract.
 
 The helper submits a temporary `ditto` ZIP containing both the application and
 the standalone CLI. It records the submission ID before waiting, requires
@@ -175,18 +210,20 @@ keychain and credential files are removed on success, exceptions and handled
 termination. GitHub-hosted runners are ephemeral; no credential directory is
 uploaded as an artifact.
 
-The signed bundle adds exactly three files to the unsigned layout:
+The signed bundle replaces the ad hoc resource seals of the development
+layout and adds exactly two files to it:
 
 - `MACOS-SIGNING.json`, with the source build metadata, Apple submission ID,
-  `Accepted` status, team ID and hashes of the signed binaries and ticket files.
-- `ArcForge.app/Contents/_CodeSignature/CodeResources`, the resource seal.
+  `Accepted` status, team ID and hashes of the signed binaries, the
+  extension's executable and resource seal, and the ticket files.
 - `ArcForge.app/Contents/CodeResources`, the stapled ticket.
 
 The final stored ZIP preserves these regular files. Its checksum and native
 command evidence are generated only after signing and stapling. Native
 `verify-package` checks the hashes, runs `codesign --verify --deep --strict`,
 validates each executable's Developer ID, team, hardened runtime and timestamp,
-then runs `stapler validate` and Gatekeeper assessment on the extracted app.
+the extension's included, requires the App Sandbox entitlement in the
+extension's signature, then runs `stapler validate` and Gatekeeper assessment on the extracted app.
 It also runs the existing twenty-four command checks from the extracted bundle.
 This verifies the actual shipped ZIP, including preservation of its ticket.
 
