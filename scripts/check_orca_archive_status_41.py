@@ -88,9 +88,13 @@ speechd.SSIPClient.speak = observe_speak
     if wayland:
         reader_env.pop("DISPLAY", None)
         reader_env["WAYLAND_DEBUG"] = "client"
+    reader_command = ["orca", "--debug", f"--debug-file={orca_debug}", "-e", "speech", "-d", "braille"]
+    if wayland:
+        # GNOME can start its own Orca when the session enables the screen reader.
+        reader_command.append("--replace")
     with orca_trace.open("w") as orca_log, app_trace.open("w") as app_log:
         reader = subprocess.Popen(
-            ["orca", "--debug", f"--debug-file={orca_debug}", "-e", "speech", "-d", "braille"],
+            reader_command,
             env=reader_env, stdout=orca_log, stderr=subprocess.STDOUT,
         )
         try:
@@ -126,6 +130,7 @@ def find_active_window(app, fixture_name, app_trace):
                          if state["keyboard_focus"]), None)
 
         return active_wayland
+
     def archive_window():
         try:
             window = run_xdotool("search", "--onlyvisible", "--all", "--pid", str(app.pid), "--name", fixture_name)
@@ -135,6 +140,7 @@ def find_active_window(app, fixture_name, app_trace):
 
     window = wait_for(archive_window, app, "the native archive window")
     run_xdotool("windowactivate", "--sync", window)
+
     def active_x11():
         active = run_xdotool("getactivewindow")
         return active, run_xdotool("getwindowname", active)
@@ -182,9 +188,8 @@ def replay_archive(app, fixture_name, reader, orca_debug, speech_record, report,
 
 
 def observe_command(active_window, window, shortcut, phrase, priority, orca_debug, speech_record, observation, log_path):
-    focus = run_xdotool("getactivewindow")
-    observation["focused_window"] = focus
-    if focus != window:
+    focused = active_window()
+    if focused is None or focused[0] != window:
         raise RuntimeError(f"The archive window was unfocused before {shortcut}")
     observation["focused_window"] = focused[0]
     loop = GLib.MainLoop()
