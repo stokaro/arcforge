@@ -28,13 +28,15 @@ X-GNOME-Autostart-Phase=DisplayServer
 X-GNOME-Autostart-Notify=false
 OnlyShowIn=GNOME;
 EOF
-    Xvfb "$DISPLAY" -screen 0 1600x1000x24 -dpi 96 -nolisten tcp > "$output/xvfb.log" 2>&1 &
+    Xvfb "$DISPLAY" -screen 0 1600x1000x24 -dpi 96 -nolisten tcp -noreset > "$output/xvfb.log" 2>&1 &
     xvfb=$!
     trap 'kill "$xvfb" 2>/dev/null || true' EXIT
     timeout 15 bash -c 'until xdotool getdisplaygeometry >/dev/null 2>&1; do sleep .15; done'
-    # Mutter's nested backend also reads the outer X server's keymap.
+    # Keep the outer XKB layout when setxkbmap disconnects before Mutter starts.
     setxkbmap -layout us -variant intl
     setxkbmap -query > "$output/outer-keymap.txt"
+    grep -Eq '^layout:[[:space:]]+us$' "$output/outer-keymap.txt"
+    grep -Eq '^variant:[[:space:]]+intl$' "$output/outer-keymap.txt"
     dbus-run-session -- bash "$0" "$app" "$output" "$source" inner
     exit
 fi
