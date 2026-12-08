@@ -1347,6 +1347,49 @@ A separate ZIP reader checks the saved payload and CRC.
 
 The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record five actual Linux captures: workspace, selected destination, completion, existing-destination rejection, and cancellation with retained output. Native interaction and an independent file-content check accompany the images. They preserve extraction behavior evidence for their recorded source snapshots. Their text toolbar menus, thin typography and narrow inspector are known visual defects identified by the owner; the captures are not a full-parity sign-off or the target appearance for future work.
 
+### Loaded workspace review for #40
+
+The three native jobs below completed on clean main `94e81b59`. Each opened
+`workspace-demo.zip` in Light at 1×, selected `Documents/Guide.txt`, and
+recorded the same 170-byte CRC32-verified preview. The pane measurements
+come from the captured viewport reports. In each case the three widths are
+approximately 18% / 49% / 33% of the client width.
+
+| Desktop | Client size | Files / archive / Inspector (pt) | Regular / semibold weight | Original job artifact |
+| --- | --- | --- | --- | --- |
+| macOS 26.7.2 ARM64 | 1280 × 800 | 230.4 / 627.2 / 422.4 | System Font 400 / 590 | [AppKit windows and native sheets](https://github.com/stokaro/arcforge/actions/runs/48035214413/artifacts/16155224167) |
+| Windows Server 2025 x64 | 960 × 640 | 172.8 / 470.4 / 316.8 | Segoe UI 400 / 600 | [Win32 windows and client states](https://github.com/stokaro/arcforge/actions/runs/48035214413/artifacts/16159056831) |
+| Linux x64, Openbox X11 | 1280 × 800 | 230.4 / 627.2 / 422.4 | Open Sans 400 / 600 | [X11 client states and system dialogs](https://github.com/stokaro/arcforge/actions/runs/48035214413/artifacts/16157622915) |
+
+- **Titlebar and controls.** AppKit places the live archive name with the
+  grouped actions. Windows keeps the caption with `File`, `Edit`, `View`,
+  `Go`, and `Help`, above the command strip. The Openbox capture shows the
+  client menu and commands, and its displayed archive name is in the path
+  bar. The [Wayland desktop review](../../.research/skills/arcforge-native-ui-ux/references/platform-verification.md#desktop-presentation-review-for-476)
+  records compositor chrome and focused commands on GNOME and Plasma.
+- **Rows and selection.** The metadata yields row heights of 20 pt on
+  macOS, 24 pt on Windows, and 28 pt on Linux X11. The row highlight spans
+  the archive table, and alternating stripes continue below the final
+  entry. At the 960 pt Windows sample the Ratio header meets the right
+  viewport edge. [Windows horizontal access at 125%](../../screenshots/desktop-workspace/windows-11-layout-125/README.md)
+- **Inspector and preview.** The selected name heads the text preview in
+  all three frames. The verification line precedes the payload, and the
+  property list and collapsed filename metadata sit below it. The shared
+  input and CRC result establish that the panes show the same archive entry.
+- **Related states.** The same native job artifacts include a staged rename
+  (`13-staged-rename`), read-only split ZIP Info (`95-split-zip-info`), archive
+  open progress (`105-archive-search-status`), and the post-save workspace
+  (`09-saved-copy`). The independently driven [Open, preview, and Save
+  replays](../../screenshots/native-archive-workflow/README.md) cover picker
+  ownership and focus recovery. The [filtered listing
+  replays](../../screenshots/scoped-listing/README.md) cover the visible
+  matching rows and output on the named Windows and Wayland desktops.
+
+This review covers each named presentation dimension for the sampled loaded
+workspace. A matched current set of interaction replays across all of the
+startup, filtered, password, and recovery variants for [#40](https://github.com/stokaro/arcforge/issues/40)
+remains open.
+
 ## Recording a design decision
 
 **Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
