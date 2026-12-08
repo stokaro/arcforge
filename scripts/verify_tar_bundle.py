@@ -10,6 +10,7 @@ import io
 import json
 import lzma
 import os
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -17,17 +18,6 @@ import tarfile
 import zlib
 
 
-FORMATS = {
-    "tar": (bytes, bytes),
-    "tar.gz": (lambda data: gzip.compress(data, mtime=0), gzip.decompress),
-    "tar.bz2": (bz2.compress, bz2.decompress),
-    "tar.xz": (lzma.compress, lzma.decompress),
-    "tar.zst": (
-        lambda data: zstd.compress(data, options={zstd.CompressionParameter.checksum_flag: 1}),
-        zstd.decompress,
-    ),
-    "tar.zz": (zlib.compress, zlib.decompress),
-}
 DIRECTORIES = ("Field Notes", "Field Notes/Empty")
 FILES = {"Field Notes/Report.txt": b"ArcForge synthetic TAR payload.\n",
          "Field Notes/Sample.bin": bytes(range(256))}
@@ -42,6 +32,73 @@ def require(condition, message):
     if not condition:
         raise AssertionError(message)
 
+
+# The generated lzip inputs and the packaged writer's output are single
+# version-1 members. CPython's liblzma provides the raw LZMA1 codec.
+# The lzip framing is described in https://datatracker.ietf.org/doc/draft-diaz-lzip/13/
+LZIP_HEADER = b"LZIP\x01"
+LZIP_TRAILER = struct.Struct("<IQQ")
+MAX_REFERENCE_TAR = 64 * 1024
+
+
+def lzip_encode(data):
+    dictionary_log = 12
+    filters = [{"id": lzma.FILTER_LZMA1, "dict_size": 1 << dictionary_log}]
+    payload = lzma.compress(data, format=lzma.FORMAT_RAW, filters=filters)
+    member = LZIP_HEADER + bytes([dictionary_log]) + payload
+    return member + LZIP_TRAILER.pack(zlib.crc32(data), len(data), len(member) + LZIP_TRAILER.size)
+
+
+def lzip_decode(member):
+    header_size = len(LZIP_HEADER) + 1
+    require(member.startswith(LZIP_HEADER) and len(member) > header_size + LZIP_TRAILER.size,
+            "Expected one version-1 lzip member")
+    dictionary_code = member[len(LZIP_HEADER)]
+    dictionary_log = dictionary_code & 31
+    require(12 <= dictionary_log <= 23, "lzip dictionary is outside the fixture's supported range")
+    base_size = 1 << dictionary_log
+    dictionary_size = base_size - (base_size // 16) * (dictionary_code >> 5)
+    require(dictionary_size >= 4096, "Invalid lzip dictionary size")
+    crc, data_size, member_size = LZIP_TRAILER.unpack(member[-LZIP_TRAILER.size:])
+    require(member_size == len(member) and data_size <= MAX_REFERENCE_TAR, "Invalid lzip trailer sizes")
+    filters = [{"id": lzma.FILTER_LZMA1, "dict_size": dictionary_size}]
+    codec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=filters)
+    data = codec.decompress(member[header_size:-LZIP_TRAILER.size], max_length=MAX_REFERENCE_TAR + 1)
+    require(codec.eof and not codec.unused_data and len(data) == data_size
+            and zlib.crc32(data) == crc, "lzip trailer or payload does not match")
+    return data
+
+
+def brotli_codec(method, data):
+    # The runner's Node.js provides an independent Brotli codec without
+    # adding a dependency to the shipped ArcForge application.
+    script = """
+        const fs = require("node:fs");
+        const zlib = require("node:zlib");
+        const input = fs.readFileSync(0);
+        const output = zlib[process.argv[1]](input, { maxOutputLength: Number(process.argv[2]) });
+        process.stdout.write(output);
+    """
+    process = subprocess.run(["node", "-e", script, method, str(MAX_REFERENCE_TAR)],
+                             input=data, capture_output=True, timeout=30)
+    require(process.returncode == 0 and not process.stderr, f"Reference Brotli: {process.stderr!r}")
+    return process.stdout
+
+
+FORMATS = {
+    "tar": (bytes, bytes),
+    "tar.gz": (lambda data: gzip.compress(data, mtime=0), gzip.decompress),
+    "tar.bz2": (bz2.compress, bz2.decompress),
+    "tar.xz": (lzma.compress, lzma.decompress),
+    "tar.zst": (
+        lambda data: zstd.compress(data, options={zstd.CompressionParameter.checksum_flag: 1}),
+        zstd.decompress,
+    ),
+    "tar.lz": (lzip_encode, lzip_decode),
+    "tar.br": (lambda data: brotli_codec("brotliCompressSync", data),
+               lambda data: brotli_codec("brotliDecompressSync", data)),
+    "tar.zz": (zlib.compress, zlib.decompress),
+}
 
 def write_reference(path, encode):
     payloads = io.BytesIO()
@@ -84,12 +141,14 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
     original = digest(reference.read_bytes())
     independent_read(reference, decode, FILES)
 
-    def invoke(*args, expected_exit=0):
+    def invoke(*args, expected_exit=0, error_response=False):
         process = subprocess.run([cli, *args], env={**os.environ, "PATH": ""},
                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-        require(process.returncode == expected_exit and not process.stderr,
+        response, unexpected = (process.stderr, process.stdout) if error_response else (
+            process.stdout, process.stderr)
+        require(process.returncode == expected_exit and not unexpected,
                 f"{args[0]} {variant}: exit {process.returncode}: {process.stdout!r} {process.stderr!r}")
-        return json.loads(process.stdout)["data"]
+        return json.loads(response)["data"]
 
     listing = invoke("list", reference, "--json")
     require(listing["capabilities"]["id"] == "tar-ustar", f"Wrong capability for {variant}")
@@ -109,9 +168,8 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
                 f"Wrong preview result for {variant}: {name}")
         previewed[name] = digest(payload)
 
-    # Bare ustar has a header checksum only. Compressed streams can
-    # additionally verify the contents through the wrapper's checksum.
-    checks_payload = variant != "tar"
+    # Bare ustar checks headers and Brotli carries no payload checksum.
+    checks_payload = variant not in ("tar", "tar.br")
     tested = invoke("test", reference, "--json", expected_exit=0 if checks_payload else 11)["report"]
     expected_outcome = "verified" if checks_payload else "unverified"
     expected_result = "verified" if checks_payload else "unsupported"
@@ -124,7 +182,7 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
     truncated = workspace / f"truncated.{variant}"
     reference_bytes = reference.read_bytes()
     cut_at = (len(DIRECTORIES) + 1) * tarfile.BLOCKSIZE + 8
-    if checks_payload:
+    if variant != "tar":
         cut_at = len(reference_bytes) // 2
     truncated_bytes = reference_bytes[:cut_at]
     require(len(truncated_bytes) < len(reference_bytes), f"Invalid truncation for {variant}")
@@ -149,18 +207,27 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
     created_hashes = independent_read(created, decode, FILES)
 
     entry_id = names["Field Notes/Report.txt"]["id"]
-    report = invoke("rename", reference, "--entry", str(entry_id), "--name", "Renamed.txt",
-                    "--output", renamed, "--json")
-    require(report["entries_renamed"] == 1, f"Rename did not publish a new {variant}")
-    renamed_files = FILES.copy()
-    renamed_files["Field Notes/Renamed.txt"] = renamed_files.pop("Field Notes/Report.txt")
-    renamed_hashes = independent_read(renamed, decode, renamed_files)
+    rename_args = ("rename", reference, "--entry", str(entry_id), "--name", "Renamed.txt",
+                   "--output", renamed, "--json")
+    if variant == "tar.br":
+        error = invoke(*rename_args, expected_exit=4, error_response=True)["error"]
+        require(error["kind"] == "unsupported" and "Brotli stream" in error["detail"] and not renamed.exists(),
+                "Brotli rename should refuse to create an edited archive")
+        renamed_hashes = None
+        rename_outcome = "unsupported"
+    else:
+        report = invoke(*rename_args)
+        require(report["entries_renamed"] == 1, f"Rename did not publish a new {variant}")
+        renamed_files = FILES.copy()
+        renamed_files["Field Notes/Renamed.txt"] = renamed_files.pop("Field Notes/Report.txt")
+        renamed_hashes = independent_read(renamed, decode, renamed_files)
+        rename_outcome = "verified"
     require(digest(reference.read_bytes()) == original, f"Modified the original {variant}")
     return {"reference_sha256": original, "preserved_source": True,
             "entries": sorted(names), "previewed": previewed, "test": tested["outcome"],
             "truncated_input": damaged["outcome"],
             "extracted": {name: digest(payload) for name, payload in FILES.items()},
-            "created": created_hashes, "renamed": renamed_hashes}
+            "created": created_hashes, "rename": rename_outcome, "renamed": renamed_hashes}
 
 
 def main():
@@ -180,7 +247,12 @@ def main():
               for variant, (encode, decode) in FORMATS.items()}
     require(all((inputs / name).read_bytes() == data for name, data in FILES.items()),
             "Creating the archive changed its input files")
+    node_version, brotli_version = subprocess.check_output(
+        ["node", "-p", "[process.versions.node, process.versions.brotli].join(' ')"],
+        text=True, timeout=30,
+    ).split()
     report = {"independent_implementation": "CPython tarfile", "version": sys.version.split()[0],
+              "node_version": node_version, "brotli_version": brotli_version,
               "zstandard_version": zstd.zstd_version, "zlib_version": zlib.ZLIB_RUNTIME_VERSION,
               "empty_cli_path": True, "preserved_create_inputs": True, "variants": checks}
     (out / "evidence.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

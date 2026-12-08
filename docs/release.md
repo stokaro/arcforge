@@ -126,18 +126,22 @@ with the independent ZIP reader. The resulting `bundle-evidence.json` is a
 workflow artifact with its own package provenance. Add `--large-zip64` to
 exercise the materialized offsets and exact entry counts. See the [ZIP64 verification procedure](zip64-verification.md#packaged-conformance).
 
-CI passes `--tar-write-evidence NEW_DIR` to check uncompressed TAR and
-the gzip, bzip2, xz, Zstandard, and zlib wrappers from the unpacked CLI.
-This optional verifier requires CPython 3.14 or newer. Its `tarfile`
-module creates the ustar inputs and reads the archives that ArcForge
-creates and renames. The standard library encodes and decodes each
-compressed wrapper independently of ArcForge.
+CI passes `--tar-write-evidence NEW_DIR` to check all eight TAR creation
+variants from the unpacked CLI. The reference verifier uses CPython 3.14
+or newer to produce ustar fixtures and read the archives ArcForge writes.
+Python supplies the gzip, bzip2, xz, Zstandard, and zlib codecs and the
+raw LZMA1 codec for a single lzip member. It uses Node.js for the
+independent Brotli codec. [Lzip format](https://datatracker.ietf.org/doc/draft-diaz-lzip/13/) ·
+[Node.js Brotli API](https://nodejs.org/api/zlib.html#zlibbrotlicompresssyncbuffer-options)
+
 The verifier compares text and binary previews, exact extracted and
 rewritten member bytes, directory inventories, and source hashes. It
-also requires each deliberately truncated input to report damage. It expects plain TAR to report unverified payloads and
-the compressed inputs to report verified payloads. The CLI runs with an
-empty PATH. The `native-tar-conformance` report binds these checks to the
-package digest, source, and native target.
+requires each truncated input to report damage. Test reports the
+payloads in plain TAR or Brotli TAR as unverified, and the verifier
+requires Brotli rename to report the read-only reason and leave no
+output. The CLI runs with an empty PATH. The `native-tar-conformance`
+report binds these checks to the package digest, source, and native
+target.
 
 CI passes `--sevenz-write-evidence NEW_DIR` to validate the 7z that the
 unpacked CLI creates with an empty `PATH`. The independent 7-Zip reader
