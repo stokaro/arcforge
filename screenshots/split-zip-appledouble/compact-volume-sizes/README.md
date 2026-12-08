@@ -42,6 +42,18 @@ completed and its original hashes match the artifact. The job later failed
 when the Outline scroll check did not report frame 10.
 [Native artifact](https://github.com/stokaro/arcforge/actions/runs/48134995029/artifacts/16200399065)
 
+### Inspector width restored between scenes
+
+The integrated macOS 26.7.2 ARM64 run at `9b4ff3e9` recorded the same
+300-point Split ZIP frame byte for byte. The later Finder metadata scene
+returned to 422.40625 points. The narrow dark metadata scene reached 280
+points, then the AppleDouble file scene returned to 422.40625 points.
+The separate native Outline scroll check reported presentation for
+all 19 scroll events in the same completed job.
+[Narrow dark frame](macos-26-metadata-narrow-dark.png) ·
+[Measured scene widths](macos-26-inspector-widths.json) ·
+[Original native capture artifact](https://github.com/stokaro/arcforge/actions/runs/48143626493/artifacts/16207619624)
+
 ## Windows native windows
 
 Scene 95 on Windows 11 ARM64 (build 26200.9974) measured the Inspector
