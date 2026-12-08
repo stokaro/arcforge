@@ -1103,17 +1103,16 @@ fn a_file_whose_status_keeps_changing_while_it_opens_fails_with_source_changed()
 #[test]
 fn a_file_rewritten_or_replaced_while_it_opens_fails_at_once() {
     let bytes = zip(&[("a.txt", b"first")]);
-    let rewrite = {
-        let bytes = bytes.clone();
-        move |path: &Path| {
-            std::thread::sleep(Duration::from_millis(20));
-            fs::OpenOptions::new()
-                .write(true)
-                .open(path)
-                .unwrap()
-                .write_all(&bytes)
-                .unwrap();
-        }
+    // The same bytes written over themselves.
+    let rewrite = |path: &Path| {
+        let bytes = fs::read(path).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .write_all(&bytes)
+            .unwrap();
     };
     let lengthen = |path: &Path| {
         let modified = fs::metadata(path).unwrap().modified().unwrap();
@@ -1133,10 +1132,11 @@ fn a_file_rewritten_or_replaced_while_it_opens_fails_at_once() {
             .unwrap();
         fs::rename(&copy, path).unwrap();
     };
-    let changes: [(&str, Box<dyn Fn(&Path)>); 3] = [
-        ("rewritten", Box::new(rewrite)),
-        ("lengthened", Box::new(lengthen)),
-        ("replaced", Box::new(replace)),
+    type Change = fn(&Path);
+    let changes: [(&str, Change); 3] = [
+        ("rewritten", rewrite),
+        ("lengthened", lengthen),
+        ("replaced", replace),
     ];
     for (how, change) in changes {
         let folder = Folder::new();
