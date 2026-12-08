@@ -483,6 +483,54 @@ public static class ArcForgePreviewPane
         return watch.ElapsedMilliseconds;
     }
 
+    /// Write the bytes of `source` over the open `output` from its start,
+    /// noting the file's last write time before, after the first MiB and
+    /// after the last, and when the write started and ended on `clock`.
+    /// The handle stays open.
+    public static Dictionary<string, object> WriteObserved(System.IO.FileStream output, string source, System.Diagnostics.Stopwatch clock)
+    {
+        var result = new Dictionary<string, object>();
+        string target = output.Name;
+        result["modifiedBefore"] = System.IO.File.GetLastWriteTimeUtc(target).ToString("o");
+        result["startedAt"] = clock.ElapsedMilliseconds;
+        using (var input = new System.IO.FileStream(source, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read))
+        {
+            if (input.Length != output.Length) throw new InvalidOperationException("The two versions differ in length.");
+            output.Position = 0;
+            var buffer = new byte[1 << 20];
+            int read;
+            bool first = true;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                output.Write(buffer, 0, read);
+                if (first)
+                {
+                    output.Flush(true);
+                    result["modifiedAfterFirstMiB"] = System.IO.File.GetLastWriteTimeUtc(target).ToString("o");
+                    first = false;
+                }
+            }
+            output.Flush(true);
+        }
+        result["endedAt"] = clock.ElapsedMilliseconds;
+        result["modifiedAfterWriting"] = System.IO.File.GetLastWriteTimeUtc(target).ToString("o");
+        return result;
+    }
+
+    /// `WriteObserved` through a handle of its own, closed afterward.
+    public static Dictionary<string, object> OverwriteObserved(string target, string source, System.Diagnostics.Stopwatch clock)
+    {
+        Dictionary<string, object> result;
+        using (var output = new System.IO.FileStream(target, System.IO.FileMode.Open, System.IO.FileAccess.Write,
+            System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+        {
+            result = WriteObserved(output, source, clock);
+        }
+        result["closedAt"] = clock.ElapsedMilliseconds;
+        result["modifiedAfterClose"] = System.IO.File.GetLastWriteTimeUtc(target).ToString("o");
+        return result;
+    }
+
     /// Overwrite as `Overwrite` does, trying again every 20 ms while
     /// another handle keeps writers out, for at most `milliseconds`.
     public static Dictionary<string, object> OverwriteRetrying(string target, string source, int milliseconds)
@@ -512,8 +560,8 @@ public static class ArcForgePreviewPane
         return result;
     }
 
-    /// The texts UI Automation finds in `frame` that speak of a preview:
-    /// Explorer's own messages in the preview pane.
+    /// Explorer's own messages in the preview pane, as UI Automation finds
+    /// them in `frame`: "This file can't be previewed ..." and the like.
     public static List<string> PaneTexts(long frame)
     {
         var texts = new List<string>();
@@ -523,7 +571,9 @@ public static class ArcForgePreviewPane
         foreach (AutomationElement item in found)
         {
             string name = item.Current.Name;
-            if (!string.IsNullOrEmpty(name) && name.IndexOf("preview", StringComparison.OrdinalIgnoreCase) >= 0) texts.Add(name);
+            if (!string.IsNullOrEmpty(name) &&
+                (name.IndexOf("previewed", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 name.IndexOf("no preview", StringComparison.OrdinalIgnoreCase) >= 0)) texts.Add(name);
         }
         return texts;
     }
@@ -1031,6 +1081,25 @@ public static class ArcForgePreviewPane
         }
     }
 
+    [DllImport("user32.dll")]
+    static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint milliseconds, uint wakeMask, uint flags);
+
+    /// Dispatch each message as it arrives, for `milliseconds`, as a host's
+    /// message loop does. The stream this process opens is bound to this
+    /// apartment, so every read the worker makes waits for this loop.
+    static void PumpPromptly(int milliseconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            PumpPending();
+            long left = milliseconds - clock.ElapsedMilliseconds;
+            if (left <= 0) break;
+            // QS_ALLINPUT, MWMO_INPUTAVAILABLE
+            MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, (uint)left, 0x04FF, 0x0004);
+        }
+    }
+
     /// The view below `host` once it shows an outline or a message other
     /// than the loading one, pumping messages for at most `milliseconds`.
     static PreviewControls Settle(IntPtr host, int milliseconds)
@@ -1039,13 +1108,13 @@ public static class ArcForgePreviewPane
         PreviewControls state = null;
         while (watch.ElapsedMilliseconds < milliseconds)
         {
-            Pump(50);
+            PumpPromptly(50);
             state = Read(host.ToInt64(), 40);
             if (state != null && string.IsNullOrEmpty(state.ReadError) &&
                 ((state.ListVisible && state.Rows > 0) ||
                  (state.StatusVisible && !string.IsNullOrEmpty(state.Status) && !state.Status.StartsWith("Reading the archive"))))
             {
-                Pump(400);
+                PumpPromptly(400);
                 return Read(host.ToInt64(), 40);
             }
         }
@@ -1080,27 +1149,36 @@ public static class ArcForgePreviewPane
             step = "SetWindow";
             preview.SetWindow(host, ref rect);
             step = "DoPreview";
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             preview.DoPreview();
+            System.Threading.Tasks.Task<Dictionary<string, object>> writing = null;
             if (replacement != null)
             {
                 step = "waiting for the copy";
                 long threshold = new System.IO.FileInfo(file).Length / 4;
-                var watch = System.Diagnostics.Stopwatch.StartNew();
                 long copied = -1;
-                while (watch.ElapsedMilliseconds < 15000 && copied < threshold)
+                while (clock.ElapsedMilliseconds < 15000 && copied < threshold)
                 {
-                    PumpPending();
+                    PumpPromptly(1);
                     copied = Math.Max(copied, LargestFile(sessions));
-                    if (copied < threshold) Thread.Sleep(1);
                 }
                 report["copyBytesBeforeWriting"] = copied;
                 report["copyReachedThreshold"] = copied >= threshold;
+                // The write runs beside the copy, on another thread, while
+                // this one keeps the host's message loop going.
                 step = "overwriting the file";
-                report["overwriteMilliseconds"] = Overwrite(file, replacement);
-                report["copyBytesAfterWriting"] = LargestFile(sessions);
+                writing = System.Threading.Tasks.Task.Run(() => OverwriteObserved(file, replacement, clock));
             }
             step = "waiting for the view";
             var state = Settle(host, 30000);
+            report["viewSettledAt"] = clock.ElapsedMilliseconds;
+            if (writing != null)
+            {
+                step = "waiting for the write";
+                while (!writing.IsCompleted) PumpPromptly(10);
+                if (writing.IsFaulted) report["writeError"] = writing.Exception.InnerException.Message;
+                else report["write"] = writing.Result;
+            }
             if (state != null)
             {
                 report["listVisible"] = state.ListVisible;
@@ -1115,8 +1193,8 @@ public static class ArcForgePreviewPane
             step = "capturing the host window";
             report["capture"] = Capture(host.ToInt64(), path, state != null ? state.Window : 0, state != null ? panePath : null);
             step = "waiting for the copy folder";
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            while (LargestFile(sessions) >= 0 && clock.ElapsedMilliseconds < 5000) Pump(50);
+            var emptying = System.Diagnostics.Stopwatch.StartNew();
+            while (LargestFile(sessions) >= 0 && emptying.ElapsedMilliseconds < 5000) PumpPromptly(50);
             report["copyFolderEmptied"] = LargestFile(sessions) < 0;
             step = "Unload";
             preview.Unload();
@@ -1949,6 +2027,53 @@ try {
             $Report.errors.Add("changed-file-again: selected again, the pane shows $($change.again), not the 12 parts of version 2.")
         }
 
+        # A writer that has the file open before Explorer reads it, then
+        # writes while the preview copies it.
+        Select-File 'Vacation Photos.zip'
+        $null = Wait-Preview -Ready { param($s) $s.ListVisible }
+        & python -I (Join-Path $PSScriptRoot 'generate_preview_handler_fixtures.py') --changing $changing $version2
+        if ($LASTEXITCODE -ne 0) { throw 'Could not write the changing TAR again.' }
+        Start-Sleep -Seconds 1
+        $open = [ordered]@{}
+        $change.writerOpen = $open
+        $writer = [IO.FileStream]::new($changing, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]'ReadWrite, Delete')
+        try {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $duringOpen = {
+                $threshold = [long]($change.bytes / 4)
+                $open.copyBytesBeforeWriting = [ArcForgePreviewPane]::WaitForCopy($sessions, $threshold, 8000)
+                $open.copyReachedThreshold = $open.copyBytesBeforeWriting -ge $threshold
+                if ($open.copyReachedThreshold) {
+                    $open.write = [ArcForgePreviewPane]::WriteObserved($writer, $version2, $clock)
+                    $writer.Dispose()
+                    $open.closedAt = $clock.ElapsedMilliseconds
+                    $open.modifiedAfterClose = (Get-Item -LiteralPath $changing).LastWriteTimeUtc.ToString('o')
+                }
+            }
+            $null = Show-Scene 'Changing.tar' 'changed-with-writer-open' { param($s) $s.ListVisible -or $s.StatusVisible } -During $duringOpen
+            $final = Read-Preview
+            $open.explorerText = @([ArcForgePreviewPane]::PaneTexts($Frame))
+            $open.final = Describe $final
+            $open.shown = Get-Shown $final $open.explorerText
+        } finally {
+            $writer.Dispose()
+        }
+        if ($open.shown -eq 'both versions') {
+            $Report.errors.Add('changed-with-writer-open: the outline mixes both versions.')
+        }
+        if ($open.write -and $open.shown -eq 'version 1') {
+            $Report.errors.Add('changed-with-writer-open: the file was overwritten during the copy, yet the pane still lists version 1.')
+        }
+        if (-not $open.write -and $open.shown -in 'version 2', 'other rows') {
+            $Report.errors.Add("changed-with-writer-open: the file was not written, yet the pane shows $($open.shown).")
+        }
+        $deadline = (Get-Date).AddSeconds(5)
+        while ([ArcForgePreviewPane]::LargestFile($sessions) -ge 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        $open.copyFolderEmptied = [ArcForgePreviewPane]::LargestFile($sessions) -lt 0
+        if (-not $open.copyFolderEmptied) {
+            $Report.errors.Add("changed-with-writer-open: the preview copy folder still holds files: $((Get-LowFolder) -join ', ').")
+        }
+
         # The same change in a host that lets writers in: this process
         # hosts the handler on a stream that denies no one, so the write
         # lands while the copy runs.
@@ -1971,14 +2096,15 @@ try {
         $inProcessAgain = $hosted['again']
         if ($inProcessChanged) {
             if ($inProcessChanged.ContainsKey('error')) { $Report.errors.Add("changed-in-process: $($inProcessChanged['error'])") }
-            $changedNames = @(if ($inProcessChanged['listVisible']) { $inProcessChanged['names'] })
-            $mixed = @($changedNames | Where-Object { $_ -like 'Version 1 - *' }).Count -and @($changedNames | Where-Object { $_ -like 'Version 2 - *' }).Count
-            if ($mixed) { $Report.errors.Add('changed-in-process: the outline mixes both versions.') }
+            $inProcessView = [pscustomobject]@{ ListVisible = $inProcessChanged['listVisible']; Names = @($inProcessChanged['names'])
+                StatusVisible = $inProcessChanged['statusVisible']; Title = $inProcessChanged['title'] }
+            $inProcess.shown = Get-Shown $inProcessView @()
             if (-not $inProcessChanged['copyReachedThreshold']) {
                 $Report.errors.Add("changed-in-process: the copy never held a quarter of the file ($($inProcessChanged['copyBytesBeforeWriting']) bytes).")
-            } elseif (-not ($inProcessChanged['statusVisible'] -and $inProcessChanged['title'] -eq $changedTitle -and "$($inProcessChanged['body'])".Contains($changedAdvice))) {
-                $Report.errors.Add("changed-in-process: the view shows title '$($inProcessChanged['title'])' and $($changedNames.Count) rows, not the changed state.")
+            } elseif ($inProcess.shown -ne "message: $changedTitle" -or -not "$($inProcessChanged['body'])".Contains($changedAdvice)) {
+                $Report.errors.Add("changed-in-process: the view shows $($inProcess.shown), not the changed state.")
             }
+            if ($inProcessChanged.ContainsKey('writeError')) { $Report.errors.Add("changed-in-process: the write failed: $($inProcessChanged['writeError'])") }
             if (-not $inProcessChanged['copyFolderEmptied']) { $Report.errors.Add('changed-in-process: the spoiled copy was not removed.') }
         }
         if ($inProcessAgain) {
