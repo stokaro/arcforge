@@ -43,7 +43,33 @@ Openbox centers the dialog on the ArcForge window, which a check by hand
 showed; the capture crops to the dialog.
 
 Under KDE Plasma on X11 the same question is a kdialog box in the Plasma
-style (#206). No CI job runs Plasma, so there is no capture of it here.
+style (#206). The Wayland replay below uses the installed Breeze helper.
+
+## Guarded Save when closing on Wayland
+
+In the packaged app, rename `Guide.txt` to `Revised.txt` in the synthetic
+`Close Save.zip` and press Ctrl+W. Click **Save** in the close prompt. The
+separate review describes the Unicode Path field that the rename removes.
+Press Escape to check that the workspace regains focus, the draft rename
+remains, and the archive stays byte-identical. Repeat Close and confirm
+both dialogs. The workspace closes the archive and keeps keyboard focus.
+A ZIP reader verifies the two entry payloads and their CRCs, the archive
+comment, and removal of the Unicode Path field from both headers.
+
+| Desktop | Close prompt | Save review | After Escape | Saved and closed | Replay |
+| --- | --- | --- | --- | --- | --- |
+| Plasma 6.6.7, light | [PNG](plasma-6.6.7/light/02-native-close-prompt.png) | [PNG](plasma-6.6.7/light/03-guarded-save.png) | [PNG](plasma-6.6.7/light/04-canceled-save-kept-draft.png) | [PNG](plasma-6.6.7/light/07-saved-and-closed.png) | [JSON](plasma-6.6.7/light/replay.json) |
+
+The Plasma frames show the compositor desktop, window decorations, and the
+installed Breeze helper. The output was 1440 × 900 at 1× in a 1600 × 1000
+capture and the configured ArcForge window was 1140 × 740. The app came from
+the x64 Ubuntu 26.04 [release artifact](https://github.com/stokaro/arcforge/actions/runs/47953361900)
+for merge checkout `fd86f23d3ca2f17f1675302fab1396c2fd5dcbf9`. The
+[replay source and workflow](https://github.com/stokaro/arcforge/tree/7291a47ba709b1b5306565a514c3edc8598759e7)
+created the fixture with Python, sent real clicks and keys to nested KWin, and
+captured the original frames in [run 48020478830](https://github.com/stokaro/arcforge/actions/runs/48020478830).
+That run also attempted GNOME and dark Plasma, where the visual observer stopped
+at the first visible Save button. Both attempts remain unverified in that run.
 
 ## Capture details
 
