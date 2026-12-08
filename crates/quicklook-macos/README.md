@@ -233,8 +233,9 @@ Look panel, no window chrome, and an inactive window, so selections are
 gray. They show the outline, columns, states and appearance, not that
 Quick Look hosts the extension.
 
-The extension logs its version with each request, then the request's
-resulting state, row count, time and where the keyboard focus went, and
+The extension logs when Quick Look first asks it for its view, its
+version with each request, then the request's resulting state, row
+count, time and where the keyboard focus went, and
 Open in ArcForge results as an error domain and code, never file names or
 error descriptions, with `syslog(3)`:
 the unified log shows `NSLog` text from a sandboxed extension as

@@ -299,6 +299,9 @@ define_class!(
         /// The view is built in code; there is no nib to load.
         #[unsafe(method(loadView))]
         fn load_view(&self) {
+            // The first step Quick Look asks of the extension's own code: a
+            // preview that logs nothing at all never reached it.
+            log("building the view");
             let root = self.build_view();
             self.setView(&root);
             self.setPreferredContentSize(PREFERRED_SIZE);
