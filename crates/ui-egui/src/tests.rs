@@ -9142,6 +9142,32 @@ fn storage_full_reports_render_failure_and_placement() {
 }
 
 #[test]
+fn native_extraction_form_leaves_workspace_keyboard_focus_intact() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        show_search: true,
+        ..Default::default()
+    };
+    workspace.set_native_extraction_form_attached(true);
+    let search = egui::Id::unique("archive_search");
+    let size = egui::vec2(1100.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    context.memory_mut(|memory| memory.request_focus(search));
+    native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+    assert!(context.memory(|memory| memory.has_focus(search)));
+
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    assert!(workspace.extraction.open);
+    native_workspace_frame(&context, &mut workspace, size, 3, Vec::new());
+    native_workspace_frame(&context, &mut workspace, size, 4, Vec::new());
+
+    assert!(context.memory(|memory| memory.top_modal_layer().is_none()));
+    assert!(context.memory(|memory| memory.has_focus(search)));
+}
+
+#[test]
 fn extraction_options_keep_keyboard_focus_inside_and_return_it_on_cancel() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
