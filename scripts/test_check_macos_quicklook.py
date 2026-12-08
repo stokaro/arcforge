@@ -89,15 +89,50 @@ class ProviderTests(unittest.TestCase):
 
 
 class PanelTests(unittest.TestCase):
+    def test_the_panel_title_is_read_through_accessibility(self):
+        listing = completed("[DEBUG] Sample.7z\nmissing value\n\n7 items\n")
+        with patch.object(check, "run", return_value=listing):
+            self.assertEqual(check.panel_texts(1), {"status": "observed", "texts": ["[DEBUG] Sample.7z", "7 items"]})
+
     def test_the_move_is_seen_in_the_panel_title(self):
-        names = {"status": "observed", "names": ["[DEBUG] Sample.7z"]}
-        with patch.object(check, "window_names", return_value=names):
-            self.assertTrue(check.wait_for_title(None, 1, "Sample.7z", 5)["shows"])
+        texts = {"status": "observed", "texts": ["[DEBUG] Sample.7z"]}
+        with patch.object(check, "panel_texts", return_value=texts):
+            self.assertTrue(check.wait_for_title(1, "Sample.7z", 5)["shows"])
 
     def test_an_unreadable_title_stops_the_wait_without_a_move(self):
-        names = {"status": "unavailable", "reason": "no screen-recording permission"}
-        with patch.object(check, "window_names", return_value=names):
-            self.assertFalse(check.wait_for_title(None, 1, "Sample.7z", 5)["shows"])
+        texts = {"status": "unavailable", "reason": "not allowed assistive access"}
+        with patch.object(check, "panel_texts", return_value=texts):
+            self.assertFalse(check.wait_for_title(1, "Sample.7z", 5)["shows"])
+
+    def test_a_move_fails_only_when_the_first_title_was_read(self):
+        first = {"status": "observed", "texts": ["[DEBUG] Trip Photos.zip"]}
+        stayed = {"status": "observed", "texts": ["[DEBUG] Trip Photos.zip"], "shows": False}
+        went = {"status": "observed", "texts": ["[DEBUG] Sample.7z"], "shows": True}
+        untitled = {"status": "observed", "texts": [""]}
+        self.assertTrue(check.moved(first, went, "Trip Photos.zip"))
+        self.assertFalse(check.moved(first, stayed, "Trip Photos.zip"))
+        self.assertIsNone(check.moved(untitled, {**untitled, "shows": False}, "Trip Photos.zip"))
+        self.assertIsNone(check.moved(first, {"status": "unavailable"}, "Trip Photos.zip"))
+
+
+class WarmUpTests(unittest.TestCase):
+    def test_times_are_measured_from_the_launch(self):
+        start = check.log_time(PREPARING) - 2.5
+        self.assertEqual(check.timings([PREPARING, SHOWN], start), {
+            "preparing_after_seconds": 2.5, "shown_after_seconds": 2.51,
+        })
+        self.assertEqual(check.timings([], start), {
+            "preparing_after_seconds": None, "shown_after_seconds": None,
+        })
+
+    def test_only_a_miss_before_the_extension_started_is_retried(self):
+        quiet = {"extension_launched": False, "extension_processes": [], "crash_reports": []}
+        self.assertTrue(check.host_miss({"log": [], "diagnosis": quiet}))
+        self.assertFalse(check.host_miss({"log": [PREPARING, SHOWN]}))
+        self.assertFalse(check.host_miss({"log": [], "diagnosis": {**quiet, "extension_launched": True}}))
+        self.assertFalse(check.host_miss({"log": [], "diagnosis": {**quiet, "extension_processes": [42]}}))
+        self.assertFalse(check.host_miss({"log": [], "diagnosis": {**quiet, "crash_reports": ["a.ips"]}}))
+        self.assertFalse(check.host_miss({"log": [PREPARING], "diagnosis": quiet}))
 
 
 if __name__ == "__main__":

@@ -12,27 +12,38 @@ developer Mac. The script
 3. records each fixture's content type, every Quick Look provider pluginkit
    lists for each declared type with its election, whether ArcForge's is
    enabled, and the SDK the extension records in its Info.plist;
-4. opens each fixture with `qlmanage -p`, waits for the extension's
+4. previews a copy of one fixture that is not judged, with qlmanage and,
+   with --automation, in Finder: the first preview after registration
+   starts Quick Look in the host and the extension for the first time.
+   It records how long that took and keeps the system log of it. When
+   qlmanage shows nothing and never asks for the extension, it starts
+   qlmanage once more;
+5. opens each fixture with `qlmanage -p`, waits for the extension's
    "showing request" log line, captures the Quick Look panel with its
    window chrome, and records the state, version and keyboard focus the
-   extension logged;
-5. closes a preview and opens another, and with --automation also moves
-   to the next file inside one panel and presses Space on a file in Finder;
-6. with --open-in-app, opens a fixture with `open -a` and records whether
+   extension logged and how many seconds after the launch it logged
+   them. A preview that does not show leaves the system log of it, what
+   windows qlmanage had and whether the extension ran;
+6. closes a preview and opens another, and with --automation also moves
+   to the next file inside one panel, reading the panel's title through
+   the accessibility interface, and presses Space on a file in Finder;
+7. with --open-in-app, opens a fixture with `open -a` and records whether
    the app shows it, or why that was not observed;
-7. writes report.json next to the PNG files;
-8. unregisters and deletes what it installed, also after a failure.
+8. writes report.json next to the PNG files;
+9. unregisters and deletes what it installed, also after a failure.
 
 A capture that macOS refuses (a locked screen, no screen-recording
 permission) is recorded as unavailable with the reason, not as a pass. The
 exit status is nonzero when the extension is not registered exactly once
-from the installed copy, a fixture was not served by ArcForge (the failure
-names any other enabled provider of its type, such as another archive
-app's extension), a fixture did not show its expected state, a log
-names another version, the outline did not take the keyboard focus, the
-second preview of the reselect check did not show, or, with --automation,
-a Finder preview did not show its expected state or the extension did not
-log its close after Escape.
+from the installed copy, the warm-up preview did not show, a fixture was
+not served by ArcForge (the failure names any other enabled provider of
+its type, such as another archive app's extension), a fixture did not
+show its expected state, a log names another version, the outline did
+not take the keyboard focus, the second preview of the reselect check
+did not show, or, with --automation, a Finder preview did not show its
+expected state, the extension did not log its close after Escape, or the
+panel named the first file before the right arrow key and not the next
+one after it.
 
 The extension logs "preview closed" when Quick Look takes its view away.
 Finder does that when Escape closes the panel. The qlmanage panels here
@@ -78,6 +89,40 @@ LOG_PREFIX = "ArcForge Quick Look:"
 PASSWORD = "fixture-password"
 SHOWING = re.compile(r"showing request (\d+): state (\S+), (\d+) rows, (\d+) ms, focus (.+)$")
 PREPARING = re.compile(r"preparing request (\d+), version (.+)$")
+# What the system logged around a preview that did not show: qlmanage,
+# the extension and the services that launch, check and scan it.
+SYSTEM_LOG_PREDICATE = (
+    'process == "qlmanage" OR process == "arcforge-quicklook" OR process == "pkd" '
+    'OR process == "syspolicyd" OR process == "XprotectService" OR process == "amfid" '
+    'OR process == "QuickLookUIService" OR process == "filecoordinationd" '
+    'OR eventMessage CONTAINS[c] "arcforge" OR eventMessage CONTAINS "qlmanage"'
+)
+# The title and the static texts of a process's windows, read through the
+# accessibility interface. The Quick Look panel leaves its window-server
+# name empty, so the window list cannot tell which file it shows.
+PANEL_TEXTS = """
+on run argv
+    set targetPid to (item 1 of argv) as integer
+    set found to {}
+    tell application "System Events"
+        set target to first process whose unix id is targetPid
+        repeat with panel in (windows of target)
+            try
+                set end of found to ((name of panel) as text)
+            end try
+            try
+                repeat with element in (entire contents of panel)
+                    try
+                        if (role of element) is "AXStaticText" then set end of found to ((value of element) as text)
+                    end try
+                end repeat
+            end try
+        end repeat
+    end tell
+    set AppleScript's text item delimiters to linefeed
+    return found as text
+end run
+"""
 
 # Fixture, and the exact state the extension logs for it inside the Quick
 # Look sandbox.
@@ -293,9 +338,12 @@ def capture(png: Path, helper: Path | None, pid: int | None) -> dict:
             report = {"status": "unavailable", "reason": result.stderr.strip()}
         if report.get("status") == "captured":
             return report
+        fallback = {"window_capture": report.get("reason") or report.get("status")}
+    else:
+        fallback = {}
     result = run("/usr/sbin/screencapture", "-x", png, check=False, timeout=30)
     if result.returncode == 0 and png.exists():
-        return {"status": "captured", "capture_kind": "full-screen", "native_window_chrome": True}
+        return {"status": "captured", "capture_kind": "full-screen", "native_window_chrome": True, **fallback}
     return {
         "status": "unavailable",
         "reason": (result.stderr.strip() or f"screencapture exited {result.returncode}"),
@@ -329,6 +377,71 @@ def now_for_log() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def log_time(line: str) -> float | None:
+    """The time of a compact `log show` line, in seconds since the epoch."""
+    try:
+        return time.mktime(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S")) + float(line[19:23])
+    except ValueError:
+        return None
+
+
+def timings(lines: list, start: float) -> dict:
+    """Seconds from `start` (qlmanage's launch or the Space key) to the
+    extension's first "preparing" and "showing" lines, as measured, so a
+    report shows how close a preview came to the wait's bound."""
+    measured = {}
+    for key, pattern in (("preparing_after_seconds", PREPARING), ("shown_after_seconds", SHOWING)):
+        stamps = [log_time(line) for line in lines if pattern.search(line)]
+        stamps = [stamp for stamp in stamps if stamp is not None]
+        measured[key] = round(stamps[0] - start, 2) if stamps else None
+    return measured
+
+
+def extension_processes() -> list:
+    listing = run("pgrep", "-x", EXTENSION_PROCESS, check=False).stdout
+    return [int(pid) for pid in listing.split()]
+
+
+def system_log(since: str, path: Path, launched: float) -> dict:
+    """Write what the system logged since `since` about qlmanage, the
+    extension and the services that launch it to `path`, and say whether
+    the extension was launched or crashed."""
+    result = run(
+        "/usr/bin/log", "show", "--style", "compact", "--start", since,
+        "--predicate", SYSTEM_LOG_PREDICATE, check=False, timeout=300,
+    )
+    path.write_text(result.stdout)
+    lines = result.stdout.splitlines()
+    reports = Path.home() / "Library/Logs/DiagnosticReports"
+    crashes = sorted(
+        report.name for report in reports.glob(f"{EXTENSION_PROCESS}*")
+        if report.stat().st_mtime >= launched - 1
+    ) if reports.is_dir() else []
+    return {
+        "system_log": path.name,
+        "system_log_lines": len(lines),
+        # RunningBoard names each extension process it launches for a host.
+        "extension_launched": any(f"xpcservice<{BUNDLE_ID}" in line for line in lines),
+        "crash_reports": crashes,
+    }
+
+
+def host_miss(result: dict) -> bool:
+    """Whether a qlmanage preview that did not show ended before qlmanage
+    asked for the extension: the extension logged nothing, was not
+    launched, is not running and left no crash report. Starting qlmanage
+    again is a fair retry only then; an extension that started and showed
+    nothing is ArcForge's failure."""
+    diagnosis = result.get("diagnosis")
+    return (
+        diagnosis is not None
+        and not result["log"]
+        and not diagnosis.get("extension_launched")
+        and not diagnosis.get("extension_processes")
+        and not diagnosis.get("crash_reports")
+    )
+
+
 def shown_requests(lines: list) -> list:
     """The "showing request" lines, parsed."""
     shown = []
@@ -360,15 +473,30 @@ def wait_for_shown(since: str, count: int, timeout: float) -> list:
         time.sleep(1)
 
 
-def wait_for_title(helper: Path | None, pid: int, name: str, timeout: float) -> dict:
-    """The window names of `pid` once one contains `name`, or the last
-    names seen when `timeout` seconds passed."""
+def panel_texts(pid: int) -> dict:
+    """The title and static texts of `pid`'s windows, as the accessibility
+    interface reports them (needs Accessibility access, as the key presses
+    do)."""
+    script = [part for line in PANEL_TEXTS.strip().splitlines() for part in ("-e", line)]
+    try:
+        result = run("osascript", *script, pid, check=False, timeout=30)
+    except subprocess.TimeoutExpired:
+        return {"status": "unavailable", "reason": "System Events did not answer within 30 s"}
+    if result.returncode != 0:
+        return {"status": "unavailable", "reason": result.stderr.strip()}
+    texts = [text for text in result.stdout.splitlines() if text and text != "missing value"]
+    return {"status": "observed", "texts": texts}
+
+
+def wait_for_title(pid: int, name: str, timeout: float) -> dict:
+    """The panel texts of `pid` once one contains `name`, or the last texts
+    seen when `timeout` seconds passed."""
     deadline = time.monotonic() + min(timeout, 15)
     while True:
-        names = window_names(helper, pid)
-        names["shows"] = any(name in title for title in names.get("names", []))
-        if names["shows"] or names.get("status") != "observed" or time.monotonic() >= deadline:
-            return names
+        texts = panel_texts(pid)
+        texts["shows"] = any(name in text for text in texts.get("texts", []))
+        if texts["shows"] or texts.get("status") != "observed" or time.monotonic() >= deadline:
+            return texts
         time.sleep(0.5)
 
 
@@ -381,9 +509,13 @@ def stop(process: subprocess.Popen) -> None:
         process.wait()
 
 
-def quick_look(paths: list, png: Path, helper: Path | None, options, keys: bool = False) -> dict:
+def quick_look(
+    paths: list, png: Path, helper: Path | None, options, keys: bool = False, keep_log: bool = False,
+) -> dict:
     """Preview `paths` in one qlmanage panel. With `keys`, press the right
-    arrow once the first is shown, which moves the panel to the next file."""
+    arrow once the first is shown, which moves the panel to the next file.
+    A preview that does not show within the wait, or any with `keep_log`,
+    leaves the system's log of it next to its capture."""
     since = now_for_log()
     time.sleep(1)
     viewer = subprocess.Popen(
@@ -391,10 +523,19 @@ def quick_look(paths: list, png: Path, helper: Path | None, options, keys: bool 
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    launched = time.time()
     result = {"since": since}
     try:
         lines = wait_for_shown(since, 1, options.timeout)
+        if not shown_requests(lines):
+            # The state when the wait ended, before qlmanage is stopped.
+            result["diagnosis"] = {
+                "qlmanage_running": viewer.poll() is None,
+                "windows": window_names(helper, viewer.pid),
+                "extension_processes": extension_processes(),
+            }
         if keys and shown_requests(lines):
+            result["before_key"] = panel_texts(viewer.pid)
             # The key goes to the frontmost process, which a panel started
             # from a script is not; bring qlmanage forward first.
             pressed = run(
@@ -414,7 +555,7 @@ def quick_look(paths: list, png: Path, helper: Path | None, options, keys: bool 
                 # Quick Look prepares the next file before the panel moves
                 # to it, so a second log line does not show the move; the
                 # panel's title does.
-                result["titles"] = wait_for_title(helper, viewer.pid, paths[-1].name, options.timeout)
+                result["titles"] = wait_for_title(viewer.pid, paths[-1].name, options.timeout)
         # Let the outline draw before the capture.
         time.sleep(options.settle)
         result["capture"] = capture(png, helper, viewer.pid)
@@ -422,6 +563,10 @@ def quick_look(paths: list, png: Path, helper: Path | None, options, keys: bool 
         stop(viewer)
     time.sleep(1)
     result["log"] = log_lines(since)
+    result.update(timings(result["log"], launched))
+    if keep_log or "diagnosis" in result:
+        logged = system_log(since, png.with_suffix(".system.log"), launched)
+        result.setdefault("diagnosis", {}).update(logged)
     return result
 
 
@@ -437,6 +582,7 @@ def finder_quick_look(path: Path, png: Path, options) -> dict:
         tell application "System Events" to keystroke space
     '''
     result = run("osascript", "-e", script, check=False, timeout=60)
+    pressed = time.time()
     if result.returncode != 0:
         return {"since": since, "status": "unavailable", "reason": result.stderr.strip()}
     wait_for_shown(since, 1, options.timeout)
@@ -454,6 +600,7 @@ def finder_quick_look(path: Path, png: Path, options) -> dict:
         "shown": shown_requests(lines),
         # Escape closes Finder's panel the ordinary way.
         "closed_logged": any("preview closed" in line for line in lines),
+        **timings(lines, pressed),
     }
 
 
@@ -551,18 +698,61 @@ def reselect(fixtures: Path, output: Path, helper: Path | None, options, version
     )
     if options.automation:
         panel = quick_look([first, second], output / "reselect-3-next-in-panel.png", helper, options, keys=True)
-        shown = shown_requests(panel["log"])
+        before = panel.get("before_key", {})
         titles = panel.get("titles", {})
         result["in_panel"] = {
             "next_key": panel.get("next_key"),
-            "shown": shown,
+            "shown": shown_requests(panel["log"]),
+            "log": panel["log"],
+            "before_key": before,
             "titles": titles,
             "capture": panel["capture"],
-            # Moved only when the panel names the second file. Without a
-            # title to read the move stays unverified.
-            "moved": bool(titles.get("shows")) if titles.get("status") == "observed" else None,
+            "moved": moved(before, titles, first.name),
         }
     return result
+
+
+def moved(before: dict, after: dict, first: str) -> bool | None:
+    """Whether the panel went to the next file: it named the first file
+    before the key and names the next one after it. When the panel's texts
+    could not be read, or never named the first file, the move is
+    unverified (None) rather than failed."""
+    if after.get("shows"):
+        return True
+    if any(first in text for text in before.get("texts", [])) and after.get("status") == "observed":
+        return False
+    return None
+
+
+def warm_up(fixture: Path, output: Path, helper: Path | None, options) -> dict:
+    """Preview a fixture that is not judged before the scenes are.
+
+    The first preview after registration starts Quick Look in the host and
+    the extension for the first time, and is slower than every later one;
+    Finder's first preview is too. The scenes judge the previews after it,
+    and this one records how long the start took. A qlmanage that showed
+    nothing and never asked for the extension is started once more; an
+    extension that started and showed nothing is not retried."""
+    attempts = []
+    for attempt in (1, 2):
+        result = quick_look(
+            [fixture], output / f"warm-up-qlmanage-{attempt}.png", helper, options, keep_log=True,
+        )
+        attempts.append(result)
+        if not host_miss(result):
+            break
+    last = attempts[-1]
+    shown = shown_requests(last["log"])
+    warmed = {
+        "fixture": fixture.name,
+        "qlmanage": attempts,
+        "attempts": len(attempts),
+        "host_misses": sum(host_miss(attempt) for attempt in attempts),
+        "shown": bool(shown) and shown[-1]["state"] == "Complete",
+    }
+    if options.automation:
+        warmed["finder"] = finder_quick_look(fixture, output / "warm-up-finder.png", options)
+    return warmed
 
 
 def check(options, source: Path, output: Path) -> dict:
@@ -618,6 +808,10 @@ def check(options, source: Path, output: Path) -> dict:
                 len(entries) == 1
                 and Path(entries[0].get("Path", "")).resolve() == extension.resolve()
             )
+            warm = scratch / "warm-up"
+            warm.mkdir()
+            shutil.copyfile(fixtures / "Trip Photos.zip", warm / "Warm Up.zip")
+            report["warm_up"] = warm_up(warm / "Warm Up.zip", output, helper, options)
             blocked = None
             for name, expected in SCENES:
                 path = fixtures / name
@@ -722,6 +916,22 @@ def main() -> int:
     versions = [scene["fixture"] for scene in report["scenes"] if not scene["version_matches"]]
     focus = [scene["fixture"] for scene in report["scenes"] if not scene["focus_ok"]]
     reselected = bool(report.get("reselect", {}).get("passed"))
+    warm = report.get("warm_up", {})
+    if not warm.get("shown"):
+        print(
+            f"The first preview after registration ({warm.get('fixture')}) did not show ArcForge's "
+            f"outline in {warm.get('attempts', 0)} qlmanage launch(es); the system log of each is "
+            "next to its warm-up capture.",
+            file=sys.stderr,
+        )
+    moved_in_panel = report.get("reselect", {}).get("in_panel", {}).get("moved")
+    if moved_in_panel is False:
+        print("The right arrow key did not move the qlmanage panel to the next file.", file=sys.stderr)
+    measured = [
+        scene[host].get("shown_after_seconds")
+        for scene in report["scenes"] for host in ("qlmanage", "finder") if host in scene
+    ]
+    measured = [seconds for seconds in measured if seconds is not None]
     finder_failed = [
         scene["fixture"] for scene in report["scenes"]
         if "passed" in scene.get("finder", {}) and not scene["finder"]["passed"]
@@ -737,14 +947,24 @@ def main() -> int:
         "reselect_passed": reselected,
         "finder_not_shown_or_not_closed": finder_failed,
         "finder_ran": sum(scene.get("finder", {}).get("status") == "ran" for scene in report["scenes"]),
-        "moved_in_panel": report.get("reselect", {}).get("in_panel", {}).get("moved"),
+        "moved_in_panel": moved_in_panel,
+        "warm_up": {
+            "shown": warm.get("shown"),
+            "qlmanage_attempts": warm.get("attempts"),
+            "host_misses": warm.get("host_misses"),
+            "qlmanage_shown_after_seconds": [
+                attempt.get("shown_after_seconds") for attempt in warm.get("qlmanage", [])
+            ],
+            "finder_shown_after_seconds": warm.get("finder", {}).get("shown_after_seconds"),
+        },
+        "slowest_scene_shown_after_seconds": max(measured, default=None),
         "open_in_app": report.get("open_in_app", {}).get("status", "not-run"),
         "captures": sum(
             scene["qlmanage"]["capture"].get("status") == "captured" for scene in report["scenes"]
         ),
         "report": str(output / "report.json"),
     }))
-    passed = registered and reselected and not (
+    passed = registered and reselected and bool(warm.get("shown")) and moved_in_panel is not False and not (
         not_served or unexpected or versions or focus or finder_failed
     )
     return 0 if passed else 1
