@@ -63,11 +63,14 @@ impl Column {
     /// Initial and minimum widths in points.
     pub fn widths(self) -> (f64, f64) {
         match self {
+            // With every column shown, the default 760-point panel leaves
+            // Name about 185 points and Kind room for "Plain Text Document";
+            // Name gives way first, and a longer kind truncates.
             Self::Name => (300.0, 120.0),
-            Self::Modified => (170.0, 90.0),
-            Self::Size | Self::Packed => (80.0, 50.0),
-            Self::Ratio => (56.0, 40.0),
-            Self::Kind => (130.0, 60.0),
+            Self::Modified => (150.0, 90.0),
+            Self::Size | Self::Packed => (72.0, 50.0),
+            Self::Ratio => (50.0, 40.0),
+            Self::Kind => (150.0, 60.0),
         }
     }
 

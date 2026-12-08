@@ -71,10 +71,10 @@ SCENES = [
     ("Sample RAR4.rar", "Complete"),
     ("Encrypted Names.rar", "Unavailable(PasswordRequired)"),
     # Quick Look grants the extension the previewed file only, so the core
-    # cannot open the other volumes (seen on macOS 27.2.1).
-    ("Volumes.part01.rar", "Unavailable(Unreadable)"),
+    # cannot open the other volumes; the preview says so and offers ArcForge.
+    ("Volumes.part01.rar", "Unavailable(VolumesUnavailable)"),
     # The same state without the sandbox: the other volumes are missing.
-    ("First Part/Volumes.part01.rar", "Unavailable(Unreadable)"),
+    ("First Part/Volumes.part01.rar", "Unavailable(VolumesUnavailable)"),
     ("Sample.tar", "Complete"),
     ("Sample.tar.gz", "Complete"),
     ("Sample.tgz", "Complete"),

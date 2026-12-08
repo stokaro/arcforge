@@ -4,7 +4,7 @@
 //! view implements with Foundation's locale-aware formatters.
 
 use arcforge_core::archive::{
-    ArchivePreviewModel, EntryKind, PreviewFailure, PreviewLimit, PreviewNode, PreviewState,
+    ArchivePreviewModel, PreviewFailure, PreviewLimit, PreviewNode, PreviewState,
 };
 
 use crate::columns::ItemKind;
@@ -32,6 +32,9 @@ pub struct StateMessage {
     pub detail: &'static str,
     /// Show a progress indicator with the message.
     pub busy: bool,
+    /// Offer Open in ArcForge under the message: the application can do
+    /// what the preview cannot, such as ask for a password or a volume.
+    pub open: bool,
 }
 
 /// The message for a model state, or `None` when the outline is shown.
@@ -43,6 +46,7 @@ pub fn state_message(state: PreviewState) -> Option<StateMessage> {
                 title: "Loading Archive Contents…",
                 detail: "",
                 busy: true,
+                open: false,
             });
         }
         PreviewState::Empty => (
@@ -55,6 +59,14 @@ pub fn state_message(state: PreviewState) -> Option<StateMessage> {
         title,
         detail,
         busy: false,
+        open: matches!(
+            state,
+            PreviewState::Unavailable(
+                PreviewFailure::PasswordRequired
+                    | PreviewFailure::Limit(_)
+                    | PreviewFailure::VolumesUnavailable
+            )
+        ),
     })
 }
 
@@ -84,9 +96,11 @@ fn unavailable(reason: PreviewFailure) -> (&'static str, &'static str) {
             "Preview Canceled",
             "Loading the archive contents was canceled.",
         ),
-        PreviewFailure::Unreadable | PreviewFailure::VolumesUnavailable => {
-            ("Can’t Read Archive", "ArcForge couldn’t read this file.")
-        }
+        PreviewFailure::Unreadable => ("Can’t Read Archive", "ArcForge couldn’t read this file."),
+        PreviewFailure::VolumesUnavailable => (
+            "Other Volumes Needed",
+            "This archive continues in other volumes, which Quick Look can’t read. Open it in ArcForge to read all of its volumes.",
+        ),
     }
 }
 
@@ -95,6 +109,7 @@ pub const ALL_HIDDEN: StateMessage = StateMessage {
     title: "No Visible Items",
     detail: "This archive contains only hidden items. Select Show Hidden Items to see them.",
     busy: false,
+    open: false,
 };
 
 /// Why a partial list stopped, completing "The list is incomplete: …".
@@ -107,9 +122,8 @@ fn partial_reason(reason: PreviewFailure) -> &'static str {
         PreviewFailure::Corrupt => "the rest of the archive is damaged",
         PreviewFailure::PasswordRequired => "the rest of the list is encrypted",
         PreviewFailure::Unsupported => "the rest of the archive is not supported",
-        PreviewFailure::Unreadable | PreviewFailure::VolumesUnavailable => {
-            "the rest of the archive couldn’t be read"
-        }
+        PreviewFailure::Unreadable => "the rest of the archive couldn’t be read",
+        PreviewFailure::VolumesUnavailable => "the other volumes couldn’t be read",
     }
 }
 
@@ -139,13 +153,8 @@ pub fn summary(
         plural(visible.items, "item", "items")
     );
     if visible.items > 0 {
-        // A gzip, Brotli or similar stream records no trustworthy size. The
-        // model's unknown_sizes also counts unknown packed sizes, which a
-        // compressed TAR has for every member, so look at original sizes.
-        match (
-            original_size_unknown(model, show_hidden),
-            visible.original_bytes,
-        ) {
+        // A gzip, Brotli or similar stream records no trustworthy size.
+        match (visible.unknown_original_sizes > 0, visible.original_bytes) {
             (false, bytes) => text.push_str(&format!(", {}", formats.bytes(bytes))),
             (true, 0) => text.push_str(", size unknown"),
             (true, bytes) => text.push_str(&format!(", at least {}", formats.bytes(bytes))),
@@ -171,28 +180,6 @@ pub fn summary(
         }
     }
     text
-}
-
-/// Whether a shown file or link has no recorded original size.
-fn original_size_unknown(model: &ArchivePreviewModel, show_hidden: bool) -> bool {
-    let mut pending: Vec<usize> = model
-        .children(None, show_hidden)
-        .map(|(index, _)| index)
-        .collect();
-    while let Some(index) = pending.pop() {
-        let node = &model.nodes[index];
-        if node.record.as_ref().is_some_and(|record| {
-            record.kind != EntryKind::Directory && record.original_size.is_none()
-        }) {
-            return true;
-        }
-        pending.extend(
-            model
-                .children(Some(index), show_hidden)
-                .map(|(index, _)| index),
-        );
-    }
-    false
 }
 
 /// The detail line of a state: its explanation, and the core's reason
@@ -406,34 +393,94 @@ mod tests {
             state_detail(limit, "Too large.", Some("archive limit")),
             "Too large."
         );
+        // The core names the missing file, which may sit in another folder;
+        // the message says what to do instead.
+        let volumes = PreviewState::Unavailable(PreviewFailure::VolumesUnavailable);
+        assert_eq!(
+            state_detail(volumes, "Open it.", Some("Field.z02 is missing")),
+            "Open it."
+        );
+    }
+
+    /// CRC-32 (IEEE), for the gzip trailer below.
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in data {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    /// A gzip stream of `data` in stored deflate blocks.
+    fn gzip_stored(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+        let chunks: Vec<&[u8]> = data.chunks(0xffff).collect();
+        for (index, chunk) in chunks.iter().enumerate() {
+            out.push(u8::from(index + 1 == chunks.len()));
+            let length = u16::try_from(chunk.len()).unwrap();
+            out.extend_from_slice(&length.to_le_bytes());
+            out.extend_from_slice(&(!length).to_le_bytes());
+            out.extend_from_slice(chunk);
+        }
+        out.extend_from_slice(&crc32(data).to_le_bytes());
+        out.extend_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
+        out
+    }
+
+    /// A USTAR archive with one file.
+    fn tar_with(name: &str, content: &[u8]) -> Vec<u8> {
+        let mut header = [0u8; 512];
+        let field = |header: &mut [u8; 512], at: usize, text: &str| {
+            header[at..at + text.len()].copy_from_slice(text.as_bytes());
+        };
+        field(&mut header, 0, name);
+        field(&mut header, 100, "0000644\0");
+        field(&mut header, 108, "0000000\0");
+        field(&mut header, 116, "0000000\0");
+        field(&mut header, 124, &format!("{:011o}\0", content.len()));
+        field(&mut header, 136, "14533463000\0");
+        field(&mut header, 148, "        ");
+        header[156] = b'0';
+        field(&mut header, 257, "ustar\0");
+        field(&mut header, 263, "00");
+        let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+        field(&mut header, 148, &format!("{sum:06o}\0 "));
+        let mut out = header.to_vec();
+        out.extend_from_slice(content);
+        out.resize(out.len().next_multiple_of(512) + 1024, 0);
+        out
     }
 
     #[test]
-    fn only_an_unknown_original_size_makes_the_total_a_bound() {
-        // A compressed TAR records each member's size but no packed size.
-        let mut model = preview_fixture();
-        for node in &mut model.nodes {
-            if let Some(record) = node.record.as_mut() {
-                record.compressed_size = None;
-            }
-        }
-        let tree = VisibleTree::new(&model, false);
-        assert_eq!(
-            summary(&model, &tree, false, &Plain),
-            "7 items, 26 B, 4 hidden"
+    fn a_compressed_tar_records_exact_sizes_without_packed_ones() -> std::io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("notes.tar.gz");
+        std::fs::write(&path, gzip_stored(&tar_with("notes.txt", b"hello")))?;
+        let outcome = crate::load::load(
+            path,
+            &arcforge_core::archive::PreviewRequests::new().begin(),
         );
-        let readme = model
-            .nodes
-            .iter_mut()
-            .find(|node| node.label == "Readme.txt")
-            .and_then(|node| node.record.as_mut())
-            .expect("the fixture has Readme.txt");
-        readme.original_size = None;
         assert_eq!(
-            summary(&model, &tree, false, &Plain),
-            "7 items, at least 26 B, 4 hidden",
-            "the total still counts the 4 bytes recorded before"
+            outcome.model.state,
+            PreviewState::Complete,
+            "{:?}",
+            outcome.diagnostic
         );
+        let counts = outcome.model.summary(false).visible;
+        assert_eq!(
+            counts.unknown_packed_sizes, 1,
+            "TAR inside gzip has no packed size"
+        );
+        let tree = VisibleTree::new(&outcome.model, false);
+        assert_eq!(summary(&outcome.model, &tree, false, &Plain), "1 item, 5 B");
+        Ok(())
     }
 
     #[test]
@@ -486,12 +533,24 @@ mod tests {
             ),
             (PreviewFailure::Cancelled, "Preview Canceled"),
             (PreviewFailure::Unreadable, "Can’t Read Archive"),
+            (PreviewFailure::VolumesUnavailable, "Other Volumes Needed"),
         ];
         for (reason, title) in cases {
             let message = state_message(PreviewState::Unavailable(reason)).unwrap();
             assert_eq!(message.title, title);
             assert!(!message.busy);
             assert!(!message.detail.is_empty());
+            // Open in ArcForge is offered where the application can go on.
+            let offered = matches!(
+                reason,
+                PreviewFailure::PasswordRequired
+                    | PreviewFailure::Limit(_)
+                    | PreviewFailure::VolumesUnavailable
+            );
+            assert_eq!(message.open, offered, "{reason:?}");
+            if offered {
+                assert!(message.detail.contains("in ArcForge"), "{reason:?}");
+            }
         }
     }
 

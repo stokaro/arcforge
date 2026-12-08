@@ -25,15 +25,16 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSControlStateValueOff,
-    NSControlStateValueOn, NSControlTextEditingDelegate, NSFont, NSFontWeightSemibold, NSImage,
-    NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSMenu,
-    NSMenuItem, NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSProgressIndicator,
+    NSControlStateValueOn, NSControlTextEditingDelegate, NSFont, NSFontWeightRegular,
+    NSFontWeightSemibold, NSImage, NSImageScaling, NSImageSymbolConfiguration, NSImageSymbolScale,
+    NSImageView, NSLayoutAttribute, NSLayoutConstraint, NSLineBreakMode, NSMenu, NSMenuItem,
+    NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSProgressIndicator,
     NSProgressIndicatorStyle, NSRunningApplication, NSScrollView, NSStackView,
     NSStackViewDistribution, NSStackViewGravity, NSTableCellView, NSTableColumn,
-    NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
-    NSTableViewStyle, NSTextAlignment, NSTextField, NSUserInterfaceItemIdentification,
-    NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWorkspace,
-    NSWorkspaceOpenConfiguration,
+    NSTableColumnResizingOptions, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource,
+    NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
+    NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView, NSViewController,
+    NSWorkspace, NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSByteCountFormatter, NSByteCountFormatterCountStyle,
@@ -69,6 +70,28 @@ unsafe extern "C" {
 }
 
 const LOG_USER_NOTICE: c_int = (1 << 3) | 5;
+
+#[link(name = "CoreServices", kind = "framework")]
+unsafe extern "C" {
+    /// LaunchServices' kind string for a file type or extension: Finder's
+    /// Kind, such as "Plain Text Document" where the content type's own
+    /// description is "text". Deprecated since macOS 10.10, and still the
+    /// only interface that gives Finder's string without a file on disk.
+    /// The string follows the Create rule; `CFStringRef` is toll-free
+    /// bridged to `NSString`.
+    fn LSCopyKindStringForTypeInfo(
+        in_type: u32,
+        in_creator: u32,
+        in_extension: *const NSString,
+        out_kind_string: *mut *mut NSString,
+    ) -> i32;
+}
+
+/// HFS file types LaunchServices names: a folder, and an alias, which is
+/// what Finder calls a symbolic link in Kind.
+const FOLDER_FILE_TYPE: u32 = u32::from_be_bytes(*b"fold");
+const ALIAS_FILE_TYPE: u32 = u32::from_be_bytes(*b"alis");
+const UNKNOWN: u32 = 0;
 
 /// Record a lifecycle step in the unified log, where Console and
 /// `log show --predicate 'process == "arcforge-quicklook"'` find it. Steps
@@ -166,6 +189,8 @@ struct Views {
     spinner: Retained<NSProgressIndicator>,
     title: Retained<NSTextField>,
     detail: Retained<NSTextField>,
+    /// Open in ArcForge under a message the application can act on.
+    action: Retained<NSButton>,
     summary: Retained<NSTextField>,
     hidden: Retained<NSButton>,
     open: Retained<NSButton>,
@@ -184,6 +209,7 @@ impl Drop for Views {
             self.outline.setDelegate(None);
             self.hidden.setTarget(None);
             self.open.setTarget(None);
+            self.action.setTarget(None);
         }
         for item in self.header_menu.itemArray() {
             // SAFETY: Clearing a menu item's weak target.
@@ -617,8 +643,13 @@ impl PreviewController {
                 title,
                 detail,
                 busy,
+                open,
             }) => {
                 views.message.setHidden(false);
+                // One Open in ArcForge at a time: under the message, or in
+                // the bar.
+                views.action.setHidden(!open);
+                views.open.setHidden(open);
                 views.title.setStringValue(&NSString::from_str(title));
                 let diagnostic = self.ivars().diagnostic.borrow();
                 let detail = text::state_detail(model.state, detail, diagnostic.as_deref());
@@ -635,6 +666,8 @@ impl PreviewController {
             }
             None => {
                 views.message.setHidden(true);
+                views.action.setHidden(true);
+                views.open.setHidden(false);
                 // SAFETY: Stopping the indeterminate indicator; a nil sender.
                 unsafe { views.spinner.stopAnimation(None) };
             }
@@ -696,9 +729,6 @@ impl PreviewController {
         if let Some(field) = unsafe { cell.textField() } {
             let value = NSString::from_str(&text);
             field.setStringValue(&value);
-            if column == Column::Name {
-                field.setToolTip(Some(&value));
-            }
         }
         if column == Column::Name {
             // SAFETY: As above.
@@ -706,8 +736,13 @@ impl PreviewController {
                 image.setImage(Some(&self.icon(item_kind(node))));
             }
             let encrypted = node.record.as_ref().is_some_and(|record| record.encrypted);
-            if let Some(lock) = cell.viewWithTag(LOCK_TAG) {
-                lock.setHidden(!encrypted);
+            // SAFETY: The lock's superview is its box, made in new_cell and
+            // owned by the cell's stack.
+            let lock_box = cell
+                .viewWithTag(LOCK_TAG)
+                .and_then(|lock| unsafe { lock.superview() });
+            if let Some(lock_box) = lock_box {
+                lock_box.setHidden(!encrypted);
             }
         }
         Retained::into_super(cell)
@@ -740,6 +775,9 @@ impl PreviewController {
         for (column, table_column) in &views.columns {
             table_column.setHidden(!settings.columns.contains(column));
         }
+        // Fit the shown columns to the width by resizing Name, down to its
+        // minimum; past that the outline scrolls sideways.
+        views.outline.sizeToFit();
         for item in views.header_menu.itemArray() {
             let shown = usize::try_from(item.tag())
                 .ok()
@@ -827,6 +865,14 @@ impl PreviewController {
             let (width, minimum) = column.widths();
             table_column.setWidth(width);
             table_column.setMinWidth(minimum);
+            // Name takes up or gives back the width, as in Finder's list
+            // view; the others keep theirs until the user drags them.
+            table_column.setResizingMask(if column == Column::Name {
+                NSTableColumnResizingOptions::AutoresizingMask
+                    | NSTableColumnResizingOptions::UserResizingMask
+            } else {
+                NSTableColumnResizingOptions::UserResizingMask
+            });
             if column.right_aligned() {
                 table_column
                     .headerCell()
@@ -896,9 +942,23 @@ impl PreviewController {
         message.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         message.setAlignment(NSLayoutAttribute::CenterX);
         message.setSpacing(6.0);
+        // SAFETY: openInArcForge: is defined on this class and takes the
+        // button as sender; Views clears the target.
+        let action = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str("Open in ArcForge"),
+                Some(self),
+                Some(sel!(openInArcForge:)),
+                mtm,
+            )
+        };
+        action.setEnabled(containing_app().is_some());
+        action.setHidden(true);
         message.addArrangedSubview(&spinner);
         message.addArrangedSubview(&title);
         message.addArrangedSubview(&detail);
+        message.addArrangedSubview(&action);
+        message.setCustomSpacing_afterView(14.0, &detail);
 
         let separator = NSBox::new(mtm);
         separator.setBoxType(NSBoxType::Separator);
@@ -909,6 +969,8 @@ impl PreviewController {
         )));
         summary.setTextColor(Some(&NSColor::secondaryLabelColor()));
         summary.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        // A summary cut off at the controls shows in full on hover.
+        summary.setAllowsExpansionToolTips(true);
         summary.setContentCompressionResistancePriority_forOrientation(
             1.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
@@ -1005,6 +1067,7 @@ impl PreviewController {
             spinner,
             title,
             detail,
+            action,
             summary,
             hidden,
             open,
@@ -1029,6 +1092,8 @@ fn new_cell(
         1.0,
         objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
     );
+    // A truncated name, date or kind shows in full on hover, as in Finder.
+    field.setAllowsExpansionToolTips(true);
     // SAFETY: The outlet is unretained; the field is added to the cell's
     // view tree below and lives as long as the cell.
     unsafe { cell.setTextField(Some(&field)) };
@@ -1060,11 +1125,35 @@ fn new_cell(
         ) {
             lock.setImage(Some(&symbol));
         }
+        lock.setSymbolConfiguration(Some(
+            &NSImageSymbolConfiguration::configurationWithPointSize_weight_scale(
+                NSFont::systemFontSize(),
+                // SAFETY: Reading an AppKit font-weight constant.
+                unsafe { NSFontWeightRegular },
+                NSImageSymbolScale::Small,
+            ),
+        ));
         lock.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         lock.setTag(LOCK_TAG);
         lock.setToolTip(Some(&NSString::from_str("Encrypted")));
-        lock.setHidden(true);
-        stack.addArrangedSubview(&lock);
+        // The stack centers its views; the symbol sits on the name's
+        // baseline instead, as an inline glyph does. Its box takes the
+        // stack's place and is what gets hidden.
+        let lock_box = NSView::new(mtm);
+        lock_box.setHidden(true);
+        lock.setTranslatesAutoresizingMaskIntoConstraints(false);
+        lock_box.addSubview(&lock);
+        stack.addArrangedSubview(&lock_box);
+        let constraints = [
+            lock.leadingAnchor()
+                .constraintEqualToAnchor(&lock_box.leadingAnchor()),
+            lock.trailingAnchor()
+                .constraintEqualToAnchor(&lock_box.trailingAnchor()),
+            lock_box.heightAnchor().constraintEqualToConstant(ICON_SIZE),
+            lock.firstBaselineAnchor()
+                .constraintEqualToAnchor(&field.firstBaselineAnchor()),
+        ];
+        NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
     } else {
         field.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         field.setTextColor(Some(&NSColor::secondaryLabelColor()));
@@ -1094,6 +1183,57 @@ fn new_cell(
     ];
     NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
     cell
+}
+
+/// The Kind Finder shows: LaunchServices' kind string, then the content
+/// type's description with a capital first letter, then "Document".
+fn finder_kind(kind: ItemKind<'_>) -> String {
+    let (file_type, extension) = match kind {
+        ItemKind::Folder => (FOLDER_FILE_TYPE, None),
+        ItemKind::Symlink => (ALIAS_FILE_TYPE, None),
+        ItemKind::File(Some(extension)) => (UNKNOWN, Some(extension)),
+        ItemKind::File(None) | ItemKind::Special => return "Document".to_owned(),
+    };
+    let from_launch_services = launch_services_kind(file_type, extension);
+    static SOURCE_LOGGED: std::sync::Once = std::sync::Once::new();
+    SOURCE_LOGGED.call_once(|| {
+        log(if from_launch_services.is_some() {
+            "Kind strings come from LaunchServices"
+        } else {
+            "LaunchServices gave no Kind string; using content type descriptions"
+        });
+    });
+    from_launch_services
+        .or_else(|| {
+            content_type(kind)
+                .localizedDescription()
+                .map(|text| capitalize_first(&text.to_string()))
+        })
+        .unwrap_or_else(|| "Document".to_owned())
+}
+
+fn launch_services_kind(file_type: u32, extension: Option<&str>) -> Option<String> {
+    let extension = extension.map(NSString::from_str);
+    let extension = extension.as_deref().map_or(ptr::null(), ptr::from_ref);
+    let mut kind: *mut NSString = ptr::null_mut();
+    // SAFETY: The extension is a live NSString or null, as the function
+    // allows when a file type is given; the out pointer is a valid slot.
+    let status = unsafe { LSCopyKindStringForTypeInfo(file_type, UNKNOWN, extension, &mut kind) };
+    if status != 0 {
+        return None;
+    }
+    // SAFETY: On success the caller owns the returned string (Create rule).
+    let kind = unsafe { Retained::from_raw(kind) }?;
+    let kind = kind.to_string();
+    (!kind.is_empty()).then_some(kind)
+}
+
+fn capitalize_first(text: &str) -> String {
+    let mut characters = text.chars();
+    characters
+        .next()
+        .map(|first| first.to_uppercase().chain(characters).collect())
+        .unwrap_or_default()
 }
 
 /// The system content type for an item's icon and Kind.
@@ -1213,11 +1353,35 @@ impl Formats for NativeFormats {
         self.kinds
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| {
-                content_type(kind)
-                    .localizedDescription()
-                    .map_or_else(|| "Document".to_owned(), |text| text.to_string())
-            })
+            .or_insert_with(|| finder_kind(kind))
             .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_come_from_launch_services_with_a_document_fallback() {
+        // The strings follow the user's language; check their shape, and
+        // that LaunchServices tells a folder and an alias from a document.
+        let folder = finder_kind(ItemKind::Folder);
+        let alias = finder_kind(ItemKind::Symlink);
+        let text = finder_kind(ItemKind::File(Some("txt")));
+        let zip = finder_kind(ItemKind::File(Some("zip")));
+        for kind in [&folder, &alias, &text, &zip] {
+            assert!(
+                kind.chars().next().is_some_and(char::is_uppercase),
+                "{kind}"
+            );
+        }
+        assert_ne!(folder, text);
+        assert_ne!(alias, folder);
+        assert_ne!(text, zip);
+        assert_eq!(finder_kind(ItemKind::File(None)), "Document");
+        assert_eq!(finder_kind(ItemKind::Special), "Document");
+        assert_eq!(capitalize_first("text"), "Text");
+        assert_eq!(capitalize_first(""), "");
     }
 }

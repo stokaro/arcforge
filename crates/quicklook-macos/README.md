@@ -101,7 +101,14 @@ The view is native AppKit:
   (`NSWorkspace` icon for the content type of the extension; the folder icon
   for folders);
 - columns Name, Date Modified and Size by default, and Packed Size, Ratio
-  and Kind from the header's context menu, as in Finder;
+  and Kind from the header's context menu, as in Finder; Name takes up or
+  gives back the panel's width, down to its minimum, after which the
+  outline scrolls sideways; a truncated name, date or kind shows in full in
+  an expansion tooltip;
+- Kind as Finder writes it: LaunchServices' kind string for the extension
+  ("Plain Text Document", "ZIP archive"), "Folder" and "Alias" for folders
+  and links, then the content type's description, then "Document";
+- a lock after an encrypted entry's name, on the name's baseline;
 - disclosure triangles for every folder, Option-click to expand or
   collapse recursively, arrow keys, type-to-select on names, and multiple
   selection;
@@ -109,17 +116,22 @@ The view is native AppKit:
   shared model (`NSByteCountFormatter`, "Zero bytes" as Finder writes it),
   "at least" when some sizes are unknown and "size unknown" when none is
   known (a gzip or Brotli stream records none), hidden and encrypted counts,
-  and "Incomplete" with the reason for a partial model;
+  and "Incomplete" with the reason for a partial model; a truncated line
+  shows in full in an expansion tooltip;
 - Show Hidden Items, which refilters the same model and keeps expansion and
   selection by node ID;
 - Open in ArcForge, which hands the original file URL to the containing app
-  through `NSWorkspace`.
+  through `NSWorkspace`. Under an encrypted list, a limit or missing
+  volumes it moves from the status bar to below the message, where it is
+  the way on.
 
 Dates are the recorded wall-clock values, formatted in UTC so they are not
 shifted: ZIP stores local time without a zone. A damaged, unsupported,
 unreadable or changed file shows the core's reason under the explanation;
-an encrypted list or a limit does not, because the explanation already says
-what to do.
+an encrypted list, a limit or missing volumes does not, because the
+explanation already says what to do. Quick Look lets the extension read the
+previewed file only, so a multi-volume RAR or split ZIP shows Other Volumes
+Needed even when the other volumes sit beside it.
 
 There is no toolbar, password prompt, extraction, write or network access.
 
@@ -190,6 +202,13 @@ denies it.
   called once with a null-terminated `argv` that outlives the call.
 - `syslog` is declared from libc with its C signature and always called
   with the constant format `%s` and a NUL-terminated message.
+- `LSCopyKindStringForTypeInfo` is declared from CoreServices with its C
+  signature, `CFStringRef` written as the toll-free bridged `NSString`. It
+  gets a live string or null for the extension and a valid out slot; a
+  string it returns on success is owned (Create rule) and taken with
+  `Retained::from_raw`. It is deprecated, and the only interface that gives
+  Finder's kind string without a file on disk; if it fails, Kind falls
+  back to the content type's description.
 - `QLPreviewingController` is declared with `extern_protocol!` from the
   public QuickLookUI header, because objc2 0.3.2 has no QuickLookUI crate.
   Linking QuickLookUI makes the protocol available to the runtime.
