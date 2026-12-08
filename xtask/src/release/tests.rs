@@ -324,7 +324,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let evidence = evidence_fixture(target, &build, &digest);
     let commands = smoke_commands(target);
     assert_eq!(
-        &commands[20..],
+        &commands[SMOKE_REFERENCE_SEVENZ_LIST..SMOKE_ZIP64_LIST],
         &[
             (
                 target.cli.as_str(),
@@ -370,6 +370,26 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         inherited_path["checks"][index]["empty_path"] = json!(false);
         assert!(validate_evidence(&inherited_path, target, &build, &digest).is_err());
     }
+    assert_eq!(
+        &commands[SMOKE_ZIP64_LIST..],
+        &[
+            (target.cli.as_str(), vec!["list", SMOKE_ZIP64, "--json"]),
+            (target.cli.as_str(), vec!["test", SMOKE_ZIP64, "--json"]),
+            (
+                target.cli.as_str(),
+                vec![
+                    "extract",
+                    SMOKE_ZIP64,
+                    "--output",
+                    SMOKE_ZIP64_DESTINATION,
+                    "--json"
+                ]
+            ),
+        ]
+    );
+    let mut inherited_path = evidence.clone();
+    inherited_path["checks"][SMOKE_ZIP64_LIST]["empty_path"] = json!(false);
+    assert!(validate_evidence(&inherited_path, target, &build, &digest).is_err());
     let mut failed = evidence;
     failed["checks"][0]["exit_code"] = json!(1);
     assert!(validate_evidence(&failed, target, &build, &digest).is_err());
@@ -944,5 +964,25 @@ fn sevenz_writer_evidence_checks_the_independent_reader_and_exact_payload() -> R
     assert_eq!(checks["sha256"], format!("{:x}", Sha256::digest(payload)));
     assert!(sevenz_write_checks(b"ArcForge CLI", payload, archive).is_err());
     assert!(sevenz_write_checks(version, b"wrong bytes", archive).is_err());
+    Ok(())
+}
+
+#[test]
+fn packaged_zip64_rejects_an_unregistered_fixture_and_a_classic_zip_result() -> Result<()> {
+    let fixture = include_str!("../../../tests/fixtures/python-zip64.hex");
+    assert_eq!(zip64_smoke_fixture(fixture)?.len(), 250);
+    let different_fixture = include_str!("../../../tests/fixtures/python-zipfile.hex");
+    assert!(zip64_smoke_fixture(different_fixture).is_err());
+    let mut listing = json!({
+        "kind": "list",
+        "data": {
+            "capabilities": {"id": "zip64", "provider": "zip-rs"},
+            "entries": [{"id": 0, "name": {"display": "hello.txt"}, "size": 18,
+                         "compression_method": 0, "crc32": 0x2295_39d6}]
+        }
+    });
+    validate_zip64_smoke_output(SMOKE_ZIP64_LIST, &listing)?;
+    listing["data"]["capabilities"]["id"] = json!("zip");
+    assert!(validate_zip64_smoke_output(SMOKE_ZIP64_LIST, &listing).is_err());
     Ok(())
 }

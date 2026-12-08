@@ -49,6 +49,14 @@ const SMOKE_REFERENCE_SEVENZ_LIST: usize = 20;
 const SMOKE_REFERENCE_SEVENZ_PREVIEW: usize = 21;
 const SMOKE_REFERENCE_SEVENZ_TEST: usize = 22;
 const SMOKE_REFERENCE_SEVENZ_EXTRACT: usize = 23;
+const SMOKE_ZIP64: &str = "arcforge-smoke-zip64.zip";
+const SMOKE_ZIP64_DESTINATION: &str = "arcforge-smoke-zip64-output";
+const SMOKE_ZIP64_FIXTURE_SHA256: &str =
+    "2572d19774b8aa6c823c9baf39651e14a9e2c65accd5455bd8dc3bc1ab747ab5";
+const SMOKE_ZIP64_PAYLOAD: &[u8] = b"Hello from ZIP64.\n";
+const SMOKE_ZIP64_LIST: usize = 24;
+const SMOKE_ZIP64_TEST: usize = 25;
+const SMOKE_ZIP64_EXTRACT: usize = 26;
 const SMOKE_SHA256: &str = "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d";
 const SMOKE_EXTRACT_BYTES: u64 =
     (b"Hello from ArcForge.\n".len() + "Привет из ZIP.\n".len()) as u64;
@@ -667,11 +675,25 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "--json",
             ],
         ),
+        (&target.cli, vec!["list", SMOKE_ZIP64, "--json"]),
+        (&target.cli, vec!["test", SMOKE_ZIP64, "--json"]),
+        (
+            &target.cli,
+            vec![
+                "extract",
+                SMOKE_ZIP64,
+                "--output",
+                SMOKE_ZIP64_DESTINATION,
+                "--json",
+            ],
+        ),
     ]
 }
 
 fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
-    arguments.contains(&SMOKE_CREATED_SEVENZ) || arguments.contains(&SMOKE_REFERENCE_SEVENZ)
+    [SMOKE_CREATED_SEVENZ, SMOKE_REFERENCE_SEVENZ, SMOKE_ZIP64]
+        .iter()
+        .any(|fixture| arguments.contains(fixture))
 }
 
 /// Run each bundled helper without a request: it must load its libraries
@@ -712,8 +734,11 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
     let fixture = decode_smoke_fixture(include_str!("../../../tests/fixtures/python-zipfile.hex"))?;
     let reference_sevenz =
         decode_smoke_fixture(include_str!("../../../tests/fixtures/7zip-26.06-solid.hex"))?;
+    let reference_zip64 =
+        zip64_smoke_fixture(include_str!("../../../tests/fixtures/python-zip64.hex"))?;
     fs::write(directory.join("arcforge-smoke.zip"), &fixture)?;
     fs::write(directory.join(SMOKE_REFERENCE_SEVENZ), &reference_sevenz)?;
+    fs::write(directory.join(SMOKE_ZIP64), &reference_zip64)?;
     fs::write(directory.join(SMOKE_CREATE_INPUT), SMOKE_CREATE_TEXT)?;
     fs::write(directory.join(SMOKE_SEVENZ_INPUT), SMOKE_CREATE_TEXT)?;
     let mut checks = Vec::new();
@@ -762,6 +787,7 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
             SMOKE_REFERENCE_SEVENZ_EXTRACT => {
                 validate_reference_sevenz_extraction(directory, &reference_sevenz)?;
             }
+            SMOKE_ZIP64_EXTRACT => validate_zip64_extraction(directory, &reference_zip64)?,
             _ => {}
         }
         checks.push(json!({
@@ -971,6 +997,82 @@ fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
     }
 }
 
+fn zip64_smoke_fixture(hex: &str) -> Result<Vec<u8>> {
+    let fixture = decode_smoke_fixture(hex)?;
+    if format!("{:x}", Sha256::digest(&fixture)) != SMOKE_ZIP64_FIXTURE_SHA256 {
+        return Err("the independent ZIP64 fixture does not match its registered SHA-256".into());
+    }
+    Ok(fixture)
+}
+
+fn validate_zip64_extraction(directory: &Path, original: &[u8]) -> Result<()> {
+    let destination = directory.join(SMOKE_ZIP64_DESTINATION);
+    if !fs::symlink_metadata(&destination)?.is_dir()
+        || relative_files(&destination, &destination)? != BTreeSet::from(["hello.txt".into()])
+        || read_small(
+            &destination.join("hello.txt"),
+            SMOKE_ZIP64_PAYLOAD.len() as u64,
+        )? != SMOKE_ZIP64_PAYLOAD
+    {
+        return Err("unpacked CLI extracted unexpected ZIP64 paths or bytes".into());
+    }
+    if read_small(&directory.join(SMOKE_ZIP64), original.len() as u64)? != original {
+        return Err("unpacked CLI changed the independent ZIP64 fixture".into());
+    }
+    Ok(())
+}
+
+fn validate_zip64_smoke_output(index: usize, value: &Value) -> Result<()> {
+    let data = &value["data"];
+    let report = &data["report"];
+    let size = SMOKE_ZIP64_PAYLOAD.len();
+    let valid = match index {
+        SMOKE_ZIP64_LIST => {
+            let entry = &data["entries"][0];
+            value["kind"] == "list"
+                && data["capabilities"]["id"] == "zip64"
+                && data["capabilities"]["provider"] == "zip-rs"
+                && data["entries"]
+                    .as_array()
+                    .is_some_and(|entries| entries.len() == 1)
+                && entry["id"] == 0
+                && entry["name"]["display"] == "hello.txt"
+                && entry["size"] == size
+                && entry["compression_method"] == 0
+                && entry["crc32"] == 0x2295_39d6u32
+        }
+        SMOKE_ZIP64_TEST => {
+            value["kind"] == "test"
+                && report["whole_archive"] == true
+                && report["outcome"] == "verified"
+                && report["bytes_verified"] == size
+                && report["entries"]
+                    == json!([{
+                        "entry_id": 0, "name": "hello.txt", "bytes": size, "result": "verified"
+                    }])
+        }
+        SMOKE_ZIP64_EXTRACT => {
+            value["kind"] == "extract"
+                && report["status"] == "completed"
+                && report["destination_created"] == true
+                && report["completed_entries"] == json!([0])
+                && report["files_written"] == 1
+                && report["bytes_written"] == size
+                && report["crc32_verified"] == true
+                && report["error"].is_null()
+        }
+        _ => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(
+            format!("unpacked CLI reported unexpected ZIP64 results for smoke command {index}")
+                .into(),
+        )
+    }
+}
+
 fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
     if index == 14 {
         return validate_smoke_csv(stdout);
@@ -981,6 +1083,9 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
         }
     } else {
         let value: Value = serde_json::from_slice(stdout)?;
+        if matches!(index, SMOKE_ZIP64_LIST..=SMOKE_ZIP64_EXTRACT) {
+            return validate_zip64_smoke_output(index, &value);
+        }
         if matches!(
             index,
             SMOKE_REFERENCE_SEVENZ_LIST..=SMOKE_REFERENCE_SEVENZ_EXTRACT

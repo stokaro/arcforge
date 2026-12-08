@@ -79,7 +79,7 @@ The packager checks executable architecture before archiving. `verify-package` r
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
 
-Native verification runs these twenty-four commands from the unpacked bundle and checks their exit and output contracts.
+Native verification runs these twenty-seven commands from the unpacked bundle and checks their exit and output contracts.
 
 | Executable | Arguments | Evidence |
 | --- | --- | --- |
@@ -107,12 +107,17 @@ Native verification runs these twenty-four commands from the unpacked bundle and
 | CLI | `preview arcforge-smoke-reference.7z --entry 4 --json` | Exact bytes and verified CRC32 of the second file in the solid block, using an empty `PATH` |
 | CLI | `test arcforge-smoke-reference.7z --json` | Verified result for all five entries, using an empty `PATH` |
 | CLI | `extract arcforge-smoke-reference.7z --output arcforge-smoke-reference-7z-output --json` | Exact extracted bytes, both directories, the zero-byte file, and an unchanged source fixture, using an empty `PATH` |
+| CLI | `list arcforge-smoke-zip64.zip --json` | ZIP64 capability, one Stored entry, and the known size and CRC, using an empty `PATH` |
+| CLI | `test arcforge-smoke-zip64.zip --json` | Whole-archive verification of the known `hello.txt` entry, using an empty `PATH` |
+| CLI | `extract arcforge-smoke-zip64.zip --output arcforge-smoke-zip64-output --json` | One file with the exact bytes and an unchanged source fixture, using an empty `PATH` |
 
 The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verification directory from the committed [Python zipfile fixture](../tests/fixtures/python-zipfile.hex). It contains independently generated Stored and Deflate entries. The default package checks use the committed bytes. The optional [fixture generator](../scripts/generate_zip_fixture.py) and packaged ZIP conformance checks use Python.
 
+The ZIP64 input uses the committed [small ZIP64 fixture](../tests/fixtures/python-zip64.hex). The same generator reproduces its 250 bytes with Python 3.15.2 by forcing ZIP64 for the entry and archive footer. The verifier checks the independently authored input against SHA-256 `2572d19774b8aa6c823c9baf39651e14a9e2c65accd5455bd8dc3bc1ab747ab5` before running the delivered CLI. The small fixture covers ZIP64 parsing and checked extraction on the host. The separately budgeted large-offset and high-entry-count write checks still run with `--large-zip64`.
+
 The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
 
-The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-four successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
+The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-seven successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
 
 CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
 with the independent ZIP reader. The resulting `bundle-evidence.json` is a
@@ -187,7 +192,7 @@ command evidence are generated only after signing and stapling. Native
 `verify-package` checks the hashes, runs `codesign --verify --deep --strict`,
 validates each executable's Developer ID, team, hardened runtime and timestamp,
 then runs `stapler validate` and Gatekeeper assessment on the extracted app.
-It also runs the existing twenty-four command checks from the extracted bundle.
+It also runs the same twenty-seven command checks from the extracted bundle.
 This verifies the actual shipped ZIP, including preservation of its ticket.
 
 `verify-release --sign-macos` requires this signed evidence for both macOS
