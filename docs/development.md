@@ -191,3 +191,34 @@ icons. Known types must resolve from AppKit, the Windows Shell, or the Linux GTK
 helper. The unknown type uses the platform's generic document or ArcForge's fallback.
 The type lookup uses each row's suffix or the folder type. It does not open or
 extract an archive member.
+
+### macOS open-documents check
+
+`scripts/check_macos_open_documents.py` opens archives in the packaged
+`ArcForge.app` the way Finder does, with `open -a`, which sends an
+open-documents Apple event. It needs a macOS desktop session, Python 3, and
+no other copy of ArcForge running, since Launch Services would send the
+events there. `--target` unpacks the bundle from `dist/` with `ditto`, as
+CI's macOS native job does; `--app` takes a bundle that is already unpacked:
+
+```sh
+cargo xtask package
+python3 scripts/check_macos_open_documents.py --target aarch64-apple-darwin \
+  --directory target/open-documents-check
+```
+
+The first event launches ArcForge (cold); the next ones reach the running
+process (warm): a name with spaces, a leading hyphen, a precomposed non-ASCII
+name in a folder with one, sent with `open -g` while ArcForge is hidden, when
+eframe runs only the application's logic pass, and two files at once, of
+which the first opens.
+An open document keeps its archive open, so the check reads the
+application's state with `lsof`: the expected file, matched by device and
+inode, must stay open for two seconds, and the file it replaced must be
+closed. One sample is not enough, since AppKit holds a launch document's
+file for a moment even in a build that never opens it. ArcForge runs with its own settings and temporary folders inside the
+directory, is asked to quit as the Dock's Quit does, and the bundle is
+unregistered from Launch Services afterwards. `evidence.json` records the
+macOS version, the package and executable hashes, the bundle's build
+information, the exact `open` commands, each step's time and the
+application's output.
