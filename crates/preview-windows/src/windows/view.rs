@@ -1149,8 +1149,8 @@ impl View {
             send(control, WM_SETFONT, font.0.0 as usize, 1);
         }
         send(self.title, WM_SETFONT, title_font.0.0 as usize, 1);
-        let (glyphs, icons) = self.fit_rows(dpi, &palette);
         let font_height = self.measure_font(&font);
+        let (glyphs, icons) = self.fit_rows(dpi, font_height, &palette);
         // The controls use the new fonts and images now; the old ones can go.
         match self.icons.try_borrow_mut() {
             Ok(mut current) => *current = icons,
@@ -1186,8 +1186,13 @@ impl View {
     /// of the row's height and the list keeps drawing its own rows. The
     /// cell height is adjusted until the list reports the row height, a
     /// few times at most, and never exceeds the target row.
-    fn fit_rows(&self, dpi: u32, palette: &Palette) -> (Option<ImageList>, Option<RowIcons>) {
-        let target = theme::explorer_row(dpi);
+    fn fit_rows(
+        &self,
+        dpi: u32,
+        font_height: i32,
+        palette: &Palette,
+    ) -> (Option<ImageList>, Option<RowIcons>) {
+        let target = theme::explorer_row(dpi, font_height);
         let mut height = 0;
         let mut applied: (Option<ImageList>, Option<RowIcons>) = (None, None);
         for _ in 0..4 {

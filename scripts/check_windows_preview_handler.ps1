@@ -121,6 +121,35 @@ public static class ArcForgePreviewPane
     [StructLayout(LayoutKind.Sequential)]
     public struct NativeRect { public int Left, Top, Right, Bottom; }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct MetricsFont
+    {
+        public int Height, Width, Escapement, Orientation, Weight;
+        public byte Italic, Underline, StrikeOut, CharSet, OutPrecision, ClipPrecision, Quality, PitchAndFamily;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FaceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ClientMetrics
+    {
+        public uint Size;
+        public int BorderWidth, ScrollWidth, ScrollHeight, CaptionWidth, CaptionHeight;
+        public MetricsFont CaptionFont;
+        public int SmallCaptionWidth, SmallCaptionHeight;
+        public MetricsFont SmallCaptionFont;
+        public int MenuWidth, MenuHeight;
+        public MetricsFont MenuFont, StatusFont, MessageFont;
+        public int PaddedBorderWidth;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FontMetric
+    {
+        public int Height, Ascent, Descent, InternalLeading, ExternalLeading, AverageWidth, MaximumWidth, Weight, Overhang, AspectX, AspectY;
+        public char FirstChar, LastChar, DefaultChar, BreakChar;
+        public byte Italic, Underlined, StruckOut, PitchAndFamily, CharSet;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     struct ShellState
     {
@@ -168,6 +197,13 @@ public static class ArcForgePreviewPane
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out NativeRect rect);
     [DllImport("shell32.dll")] static extern void SHGetSetSettings(ref ShellState state, uint mask, bool set);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoForDpi(uint action, uint parameter, ref ClientMetrics value, uint update, uint dpi);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFontIndirect(ref MetricsFont font);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr value);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr value);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextMetrics(IntPtr dc, out FontMetric metric);
     [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -231,6 +267,29 @@ public static class ArcForgePreviewPane
     static readonly IntPtr PerMonitorAwareV2 = new IntPtr(-4);
 
     public static void UsePerMonitorCoordinates() { SetThreadDpiAwarenessContext(PerMonitorAwareV2); }
+
+    // The system message font at `dpi`, which the preview and Explorer's
+    // items view use: its face, LOGFONT height and text height.
+    public static Dictionary<string, object> MessageFont(uint dpi)
+    {
+        var metrics = new ClientMetrics();
+        metrics.Size = (uint)Marshal.SizeOf(typeof(ClientMetrics));
+        if (!SystemParametersInfoForDpi(0x29, metrics.Size, ref metrics, 0, dpi))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SystemParametersInfoForDpi");
+        var font = metrics.MessageFont;
+        IntPtr handle = CreateFontIndirect(ref font);
+        IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+        try
+        {
+            IntPtr old = SelectObject(dc, handle);
+            GetTextMetrics(dc, out FontMetric metric);
+            SelectObject(dc, old);
+            return new Dictionary<string, object> {
+                ["dpi"] = dpi, ["face"] = font.FaceName, ["logfontHeight"] = font.Height,
+                ["textHeight"] = metric.Height, ["ascent"] = metric.Ascent, ["descent"] = metric.Descent };
+        }
+        finally { DeleteDC(dc); DeleteObject(handle); }
+    }
 
     // SSF_SHOWEXTENSIONS: Explorer's "File name extensions", through the
     // Shell, which saves the setting and tells open windows.
@@ -1314,7 +1373,10 @@ try {
         useCompactMode = Get-KeyValue $Advanced 'UseCompactMode'
         explorer = [ArcForgePreviewPane]::RowPitch($Frame, 'UIItemsView')
         preview = $Scenes['zip-read-in-place'].rowPitch
+        messageFont = $null
     }
+    try { $Report.rowPitch.messageFont = [ArcForgePreviewPane]::MessageFont([uint32]$first.Dpi) }
+    catch { $Report.rowPitch.messageFontError = $_.Exception.Message }
     if ($Report.rowPitch.explorer -le 0 -or $null -eq $Report.rowPitch.preview -or $Report.rowPitch.preview -le 0) {
         $Report.errors.Add('The row pitch of Explorer or the preview could not be measured.')
     } elseif ([Math]::Abs($Report.rowPitch.explorer - $Report.rowPitch.preview) -gt 0.5) {

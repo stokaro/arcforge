@@ -155,16 +155,24 @@ fn windows_build() -> u32 {
 /// (build 26100) and Windows 11 (build 26200).
 const EXPLORER_ROW: i32 = 28;
 
+/// The space Explorer's details view keeps above and below a row's text,
+/// at 96 DPI.
+const EXPLORER_ROW_PADDING: i32 = 6;
+
 /// The row height of Explorer's details view at `dpi` where it is known:
 /// Windows 11's layout (build 22000 and later) without "Compact view".
-/// Elsewhere the list keeps the height Common Controls gives it.
-pub(super) fn explorer_row(dpi: u32) -> Option<i32> {
+/// Explorer does not scale its row in proportion: at 120 DPI it is 37 px
+/// rather than 35, the text's height plus the padding above and below,
+/// each rounded at the DPI. `text` is the height of the message font at
+/// `dpi`. Elsewhere the list keeps the height Common Controls gives it.
+pub(super) fn explorer_row(dpi: u32, text: i32) -> Option<i32> {
     let compact = dword(
         HKEY_CURRENT_USER,
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
         "UseCompactMode",
     ) == Some(1);
-    (windows_build() >= 22_000 && !compact).then(|| scale(EXPLORER_ROW, dpi))
+    (windows_build() >= 22_000 && !compact)
+        .then(|| scale(EXPLORER_ROW, dpi).max(text + 2 * scale(EXPLORER_ROW_PADDING, dpi)))
 }
 
 pub(super) fn high_contrast() -> bool {
