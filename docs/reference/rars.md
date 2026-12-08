@@ -87,12 +87,11 @@ Equal bytes do not prove equal cost, so the two builds were also timed on
 an idle Apple M5 Pro (18 cores, macOS 27.2.1), with a byte copy of the old
 build as an A/A control: nine interleaved rounds in shuffled order on the
 same corpus, every level and Smallest, solid and not. The medians of the
-per-round ratios to the old build stayed within 1.5% for wall time and
-CPU time, where the control spread 0.5% and 2.9%. Peak memory on one
-thread was higher by a constant 130 to 350 KiB (0.1 to 0.6%) at every
-level, whatever the level's buffers, which points to the binary's layout
-rather than to the compressor; on all cores the medians were within 1.7%,
-where the control spread 1.3%.
+per-round ratios to the old build stayed within 1.6% for wall time, 1.4%
+for CPU time and 1.0% for peak memory, where the control spread 1.0%,
+1.0% and 1.4%. On one thread, the median peak memory of five runs at
+levels 1, 3, 5 and Smallest, solid and not, differed by 240 KiB or less,
+in both directions.
 
 The rebase from `b709d091` onto `a7e26414` (release 0.13.3), and then onto
 `3cbd367c`, retired two modifications and added one. Upstream merged
