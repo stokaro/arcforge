@@ -132,8 +132,9 @@ This optional verifier requires CPython 3.14 or newer. Its `tarfile`
 module creates the ustar inputs and reads the archives that ArcForge
 creates and renames. The standard library encodes and decodes each
 compressed wrapper independently of ArcForge.
-The verifier compares exact member bytes, directory inventories, and
-source hashes. It expects plain TAR to report unverified payloads and
+The verifier compares text and binary previews, exact extracted and
+rewritten member bytes, directory inventories, and source hashes. It
+also requires each deliberately truncated input to report damage. It expects plain TAR to report unverified payloads and
 the compressed inputs to report verified payloads. The CLI runs with an
 empty PATH. The `native-tar-conformance` report binds these checks to the
 package digest, source, and native target.

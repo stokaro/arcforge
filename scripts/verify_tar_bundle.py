@@ -99,6 +99,16 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
             and names.keys() == set(DIRECTORIES) | FILES.keys(), f"Wrong listing for {variant}")
     for name, payload in FILES.items():
         require(names[name]["size"] == len(payload), f"Wrong listed size: {name}")
+    previewed = {}
+    for name, payload in FILES.items():
+        entry_id = names[name]["id"]
+        preview = invoke("preview", reference, "--entry", str(entry_id), "--json")["preview"]
+        expected_text = payload.decode("utf-8") if name.endswith(".txt") else None
+        require(preview["entry_id"] == entry_id and bytes.fromhex(preview["data_hex"]) == payload
+                and preview["text"] == expected_text and preview["crc32_verified"] is False,
+                f"Wrong preview result for {variant}: {name}")
+        previewed[name] = digest(payload)
+
     # Bare ustar has a header checksum only. Compressed streams can
     # additionally verify the contents through the wrapper's checksum.
     checks_payload = variant != "tar"
@@ -109,6 +119,21 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
             and tested["damaged"] == 0 and len(tested["entries"]) == len(entries)
             and all(entry["result"] == expected_result for entry in tested["entries"]),
             f"Wrong integrity test evidence for {variant}")
+    # Cut a bare TAR inside its first file's data; cut compressed inputs
+    # inside the wrapper so a complete decompression is impossible.
+    truncated = workspace / f"truncated.{variant}"
+    reference_bytes = reference.read_bytes()
+    cut_at = (len(DIRECTORIES) + 1) * tarfile.BLOCKSIZE + 8
+    if checks_payload:
+        cut_at = len(reference_bytes) // 2
+    truncated_bytes = reference_bytes[:cut_at]
+    require(len(truncated_bytes) < len(reference_bytes), f"Invalid truncation for {variant}")
+    truncated.write_bytes(truncated_bytes)
+    damaged = invoke("test", truncated, "--json", expected_exit=10)["report"]
+    require(damaged["outcome"] == "damaged" and damaged["whole_archive"] is True
+            and damaged["bytes_verified"] == 0 and truncated.read_bytes() == truncated_bytes,
+            f"Truncation did not fail cleanly for {variant}")
+
     report = invoke("extract", reference, "--output", extracted, "--json")["report"]
     require(report["status"] == "completed" and report["files_written"] == len(FILES),
             f"Reference extraction failed for {variant}")
@@ -132,7 +157,8 @@ def verify_variant(cli, workspace, disk_source, variant, encode, decode):
     renamed_hashes = independent_read(renamed, decode, renamed_files)
     require(digest(reference.read_bytes()) == original, f"Modified the original {variant}")
     return {"reference_sha256": original, "preserved_source": True,
-            "entries": sorted(names), "test": tested["outcome"],
+            "entries": sorted(names), "previewed": previewed, "test": tested["outcome"],
+            "truncated_input": damaged["outcome"],
             "extracted": {name: digest(payload) for name, payload in FILES.items()},
             "created": created_hashes, "renamed": renamed_hashes}
 
