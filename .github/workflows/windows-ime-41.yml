@@ -67,9 +67,11 @@ jobs:
       - name: Prepare the disposable desktop renderer
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Compose in Search using native Windows input
+      - name: Compose in Search and Rename using native Windows input
         shell: pwsh
         timeout-minutes: 5
+        env:
+          ARCFORGE_PROBE_IME_RENAME: 1
         run: |
           ./scripts/run_windows_native_desktop.ps1 -Check ImeSearch -Output "$env:RUNNER_TEMP/arcforge-ime-search"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

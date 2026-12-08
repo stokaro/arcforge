@@ -220,14 +220,14 @@ function Get-EditValue([System.Windows.Automation.AutomationElement]$Element) {
         }
     }
 }
-function Capture-Workspace([string]$Name) {
+function Capture-Workspace([string]$Name, [string]$Title = $workspaceTitle) {
     $outputPath = Join-Path $Output "$Name.png"
     $menuMode = @()
     if ([ArcForgeImeInput]::GetMenu($window) -eq [IntPtr]::Zero) {
         $menuMode += '-IntegratedTitleBar'
     }
     & (Get-Command pwsh).Source -NoProfile -File "$PSScriptRoot/capture_windows_workspace.ps1" `
-        -AppProcessId $app.Id -Title $workspaceTitle -Output $outputPath -Passive `
+        -AppProcessId $app.Id -Title $Title -Output $outputPath -Passive `
         -ObservedWindow $window.ToInt64() @menuMode *> (Join-Path $Output "$Name.log")
     if ($LASTEXITCODE -ne 0) { throw "The workspace capture failed for $Name." }
 }
@@ -312,10 +312,24 @@ function Measure-NativeEdit {
     return $sample
 }
 
-function Get-FixtureRows([System.Windows.Automation.AutomationElement]$Root) {
+function Select-JapanCandidate([IntPtr]$TargetWindow, [uint32]$ProcessId, $Edit, $Observation) {
+    $Observation.stage = 'Select the Japan conversion candidate'
+    $candidateTrail = @($Observation.candidate_value)
+    for ($i = 0; $i -lt 6 -and $candidateTrail[-1] -cne '日本'; $i++) {
+        [ArcForgeImeInput]::Key($TargetWindow, $ProcessId, 0x26, 0)
+        $candidateTrail += Get-EditValue $Edit
+    }
+    $Observation.candidate_trail = $candidateTrail
+    if ($candidateTrail[-1] -cne '日本') { throw 'The Japan candidate was not selected.' }
+}
+
+function Get-FixtureRows(
+    [System.Windows.Automation.AutomationElement]$Root,
+    [string[]]$Names = @('日本-guide.txt', 'Canada.txt')
+) {
     $condition = [System.Windows.Automation.Condition]::TrueCondition
     @($Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) |
-        Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -cin @('日本-guide.txt', 'Canada.txt') } |
+        Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -cin $Names } |
         ForEach-Object { $_.Current.Name } | Sort-Object -Unique)
 }
 
@@ -334,14 +348,7 @@ try {
     [ArcForgeImeInput]::Key($window, $app.Id, 0x46, 0x11)
     $searchEdit = Wait-For 'the focused Search edit' { Get-FocusedEdit $app.Id }
     Enter-Composition $window $app.Id $record
-    $record.stage = 'Select the Japan conversion candidate'
-    $candidateTrail = @($record.candidate_value)
-    for ($i = 0; $i -lt 6 -and $candidateTrail[-1] -cne '日本'; $i++) {
-        [ArcForgeImeInput]::Key($window, $app.Id, 0x26, 0)
-        $candidateTrail += Get-EditValue $searchEdit
-    }
-    $record.candidate_trail = $candidateTrail
-    if ($candidateTrail[-1] -cne '日本') { throw 'The Japan candidate was not selected.' }
+    Select-JapanCandidate $window $app.Id $searchEdit $record
     $record.visible_during_composition = @(Get-FixtureRows $root)
     Capture-Workspace '01-conversion-candidates'
 
@@ -358,6 +365,60 @@ try {
         $value = Get-EditValue $searchEdit
         $matchingRows = @(Get-FixtureRows $root)
         if ($value -ceq '日本' -and $matchingRows.Count -eq 1 -and $matchingRows[0] -ceq '日本-guide.txt') { $value }
+    }
+    $record.search_status = 'passed'
+
+    if ($env:ARCFORGE_PROBE_IME_RENAME -eq '1') {
+        $record.stage = 'Open a fresh workspace for Rename'
+        $renaming = [ordered]@{ status = 'failed'; stage = 'Open fixture' }
+        $record.rename = $renaming
+        Stop-Process -Id $app.Id
+        if (-not $app.WaitForExit(3000)) { throw 'The Search instance did not exit.' }
+
+        $profile = (New-Item -ItemType Directory -Path (Join-Path $Output 'rename-settings')).FullName
+        $env:ARCFORGE_PORTABLE_HOME = $profile
+        [IO.File]::WriteAllText((Join-Path $profile 'settings.json'), '{"appearance":"light","window":{"width":900,"height":660}}')
+        $app = Start-Process -FilePath $Application -ArgumentList ('-- "' + $fixture + '"') -PassThru `
+            -RedirectStandardError (Join-Path $Output 'rename-application-stderr.log')
+        $window = Wait-ForegroundWindow $app $workspaceTitle $renaming
+        [ArcForgeImeInput]::CenterWindow($window, $app.Id)
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+        $renaming.visible_before_rename = @(Wait-For 'both original ZIP rows before Rename' {
+            $names = @(Get-FixtureRows $root)
+            if ($names.Count -eq 2) { $names }
+        })
+
+        $record.stage = 'Compose a new name in the Rename editor'
+        $renaming.stage = 'Focus the native-input Rename editor'
+        [ArcForgeImeInput]::Key($window, $app.Id, 0x28, 0)
+        [ArcForgeImeInput]::Key($window, $app.Id, 0x71, 0)
+        $renameEdit = Wait-For 'the editor for Canada.txt' {
+            $edit = Get-FocusedEdit $app.Id
+            $renaming.observed_rename_value = Get-EditValue $edit
+            if ($renaming.observed_rename_value -ceq 'Canada.txt') { $edit }
+        }
+        [ArcForgeImeInput]::Key($window, $app.Id, 0x41, 0x11)
+        Enter-Composition $window $app.Id $renaming
+        Select-JapanCandidate $window $app.Id $renameEdit $renaming
+        Capture-Workspace '03-rename-conversion-candidates'
+        $renaming.stage = 'Confirm the candidate without staging the rename'
+        $renaming.committed_text = Confirm-Composition $window $app.Id $renaming @('日本')
+        if ([ArcForgeImeInput]::Title($window) -cne $workspaceTitle) {
+            throw 'The first Return changed the document before the rename was submitted.'
+        }
+        Capture-Workspace '04-rename-confirmed-draft'
+
+        $renaming.stage = 'Stage the confirmed name with a second Return'
+        [ArcForgeImeInput]::Key($window, $app.Id, 0x0D, 0)
+        $renaming.visible_after_rename = @(Wait-For 'the staged name and the unchanged sibling' {
+            $names = @(Get-FixtureRows $root @('Canada.txt', '日本-guide.txt', '日本'))
+            if ($names.Count -eq 2 -and 'Canada.txt' -cnotin $names -and '日本' -cin $names -and
+                '日本-guide.txt' -cin $names -and [ArcForgeImeInput]::Title($window) -ceq "*$workspaceTitle") {
+                $names
+            }
+        })
+        Capture-Workspace '05-rename-staged' "*$workspaceTitle"
+        $renaming.status = 'passed'
     }
     $record.status = 'passed'
 } catch {
