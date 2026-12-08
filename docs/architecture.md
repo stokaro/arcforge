@@ -392,10 +392,16 @@ element never took it. The original ZIP stayed byte-identical.
 [X64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16175110173) ·
 [ARM64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16174795855)
 
-The Windows ARM64 Narrator replay received the same UI Automation event.
-Narrator owned the speech recap window, and the observer did not find the
-close announcement there. Spoken output on Windows remains open.
-[ARM64 Narrator report](https://github.com/stokaro/arcforge/actions/runs/48077421862/artifacts/16176066560)
+On Windows 11 ARM64 build 26200, the follow-up replay calibrated Narrator
+by asking it to read the synthetic archive's window title. Narrator's
+Speech recap contained both that title and the automatic archive close
+announcement after Ctrl+W. The same replay observed one polite UI
+Automation live-region event, stable window ownership, and an unchanged
+source archive. In the first attempt, which omitted the title control,
+the observer found the Speech recap window and the UI Automation event.
+The automatic result was absent from the fields read in that attempt.
+[Calibrated Narrator report](https://github.com/stokaro/arcforge/actions/runs/48083010506/artifacts/16177323559) ·
+[First attempt](https://github.com/stokaro/arcforge/actions/runs/48077421862/artifacts/16176066560)
 
 On hosted macOS 26.7.2 ARM64, an independent Accessibility client first
 found the synthetic ZIP's `notes.txt` entry in the ArcForge accessibility
