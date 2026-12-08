@@ -941,7 +941,7 @@ fn file_names(folder: &Path) -> Vec<String> {
 /// The split ZIP sets that Info-ZIP and zip4j wrote
 /// (`tests/fixtures/split-zip-sets.hex`), in `folder`: each file is its
 /// name, then its bytes as raw DEFLATE in hexadecimal.
-fn split_zip_sets(folder: &Path) {
+pub(super) fn split_zip_sets(folder: &Path) {
     use std::io::Read as _;
     let text = include_str!("../../../../tests/fixtures/split-zip-sets.hex");
     let mut files: Vec<(String, String)> = Vec::new();

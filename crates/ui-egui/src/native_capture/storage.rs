@@ -112,8 +112,9 @@ impl ArchiveWorkspace {
         {
             return Ok(None);
         }
-        if self.capture_wide_inspector.is_none() {
-            self.capture_wide_inspector = Some(self.native_inspector_width);
+        if self.capture_inspector_restore.is_none() {
+            self.capture_inspector_restore =
+                Some((Scene::SplitZipInfo, self.native_inspector_width));
             context.data_mut(|data| data.insert_temp(width_id, 300.0_f32));
             return Ok(None);
         }
@@ -252,19 +253,14 @@ impl ArchiveWorkspace {
         if document.edits.is_dirty() {
             return Err(format!("{FINDER_ZIP} has staged changes"));
         }
-        // Scene 102 takes the inspector's narrowest width, as a drag to it
-        // would; the next scene gives the width back.
+        // Scene 102 takes the same minimum width as a dragged divider.
         let width_id = crate::side_pane::capture_width_id();
         if context.data(|data| data.get_temp::<f32>(width_id).is_some()) {
             return Ok(None);
         }
-        if narrow && self.capture_wide_inspector.is_none() {
-            self.capture_wide_inspector = Some(self.native_inspector_width);
+        if narrow && self.capture_inspector_restore.is_none() {
+            self.capture_inspector_restore = Some((scene, self.native_inspector_width));
             context.data_mut(|data| data.insert_temp(width_id, 0.0_f32));
-            return Ok(None);
-        }
-        if !narrow && let Some(width) = self.capture_wide_inspector.take() {
-            context.data_mut(|data| data.insert_temp(width_id, width));
             return Ok(None);
         }
         let path = match scene {

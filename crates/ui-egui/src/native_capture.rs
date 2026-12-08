@@ -1767,6 +1767,14 @@ impl ArchiveWorkspace {
         if scene != Scene::ListPreparation {
             self.cancel_preparation_hold();
         }
+        if let Some((owner, width)) = self.capture_inspector_restore
+            && scene != owner
+        {
+            self.capture_inspector_restore = None;
+            let width_id = crate::side_pane::capture_width_id();
+            context.data_mut(|data| data.insert_temp(width_id, width));
+            return Ok(None);
+        }
         match scene {
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
             Scene::EditorHandoff
@@ -1885,11 +1893,6 @@ impl ArchiveWorkspace {
                 );
             }
             Scene::SplitZipMissing | Scene::SplitZipDamaged => {
-                if let Some(width) = self.capture_wide_inspector.take() {
-                    let width_id = crate::side_pane::capture_width_id();
-                    context.data_mut(|data| data.insert_temp(width_id, width));
-                    return Ok(None);
-                }
                 let folder = if scene == Scene::SplitZipMissing {
                     storage::SPLIT_MISSING
                 } else {

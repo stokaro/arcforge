@@ -612,12 +612,12 @@ fn several_selected_items_ask_for_one() {
 
 /// Run capture frames at the default window size until `scene` is ready.
 #[cfg(feature = "native-capture")]
-fn capture_scene(
+fn ready_capture_scene(
     workspace: &mut ArchiveWorkspace,
     context: &egui::Context,
     scene: crate::native_capture::Scene,
     saved_copy: &std::path::Path,
-) -> crate::native_capture::ReadyMetadataView {
+) -> crate::native_capture::ReadyScene {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         native_workspace_frame(
@@ -628,11 +628,11 @@ fn capture_scene(
             vec![],
         );
         finish_job(workspace);
-        match workspace.prepare_metadata_capture(scene, context, saved_copy) {
-            Ok(Some(crate::native_capture::ReadyScene::MetadataView(view))) => return view,
-            Ok(Some(other)) => panic!("{scene:?}: {other:?}"),
-            Ok(None) => {}
-            Err(error) => panic!("{scene:?}: {error}"),
+        if let Some(ready) = workspace
+            .prepare_native_capture(scene, context, saved_copy)
+            .unwrap_or_else(|error| panic!("{scene:?}: {error}"))
+        {
+            return ready;
         }
         assert!(
             std::time::Instant::now() < deadline,
@@ -643,7 +643,20 @@ fn capture_scene(
     }
 }
 
-/// Scenes 101 to 103 in order, at the capture's window size: each heading
+#[cfg(feature = "native-capture")]
+fn capture_scene(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    scene: crate::native_capture::Scene,
+    saved_copy: &std::path::Path,
+) -> crate::native_capture::ReadyMetadataView {
+    match ready_capture_scene(workspace, context, scene, saved_copy) {
+        crate::native_capture::ReadyScene::MetadataView(view) => view,
+        other => panic!("{scene:?}: {other:?}"),
+    }
+}
+
+/// Follow the compact split ZIP capture with scenes 101 to 103: each heading
 /// and summary is in view without scrolling, scene 102 is dark at the
 /// narrowest width, and scene 103 returns to light and the width before.
 #[cfg(feature = "native-capture")]
@@ -657,7 +670,48 @@ fn the_metadata_capture_scenes_show_their_section_in_view() {
     fs::write(folder.join("Notes from Finder.zip"), unhex(SEQUESTERED)).unwrap();
     let saved_copy = fixture.directory.join("saved.zip");
     let mut workspace = tabbed(opened_workspace(&fixture, &context));
+    workspace.filesystem = Some(
+        crate::filesystem::FilesystemBrowser::without_platform_places(context.clone()).unwrap(),
+    );
+    workspace.filesystem_initialized = true;
+    let split = folder.join("Complete split ZIP");
+    fs::create_dir(&split).unwrap();
+    super::open_failure::split_zip_sets(&split);
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 800.0),
+        next(0),
+        vec![],
+    );
+    let normal_width = workspace.capture_pane_widths[2];
+    let split_info =
+        ready_capture_scene(&mut workspace, &context, Scene::SplitZipInfo, &saved_copy);
+    assert!(matches!(
+        split_info,
+        crate::native_capture::ReadyScene::SplitZip(_)
+    ));
+    assert_eq!(workspace.capture_pane_widths[2], 300.0);
+    assert!(normal_width > 300.0);
+    assert!(
+        workspace
+            .prepare_native_capture(Scene::AppleDoubleReview, &context, &saved_copy)
+            .unwrap()
+            .is_none()
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 800.0),
+        next(0),
+        vec![],
+    );
+    assert_eq!(workspace.capture_pane_widths[2], normal_width);
+    assert!(workspace.current.is_none());
+
     let item = capture_scene(&mut workspace, &context, Scene::MetadataItem, &saved_copy);
+    assert_eq!(workspace.capture_pane_widths[2], normal_width);
     assert_eq!(item.archive_name, "Notes from Finder.zip");
     assert_eq!(item.selected_entry, "Notes/a.txt");
     assert_eq!(item.kind, "Plain text");

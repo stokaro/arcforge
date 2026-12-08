@@ -623,9 +623,9 @@ pub struct ArchiveWorkspace {
     /// summary into view, or `None` before it asks.
     #[cfg(feature = "native-capture")]
     capture_reveal_apple_double: Option<u8>,
-    /// The inspector width before scene 102 narrowed it.
+    /// The scene that requested a narrow Inspector and the width to restore.
     #[cfg(feature = "native-capture")]
-    capture_wide_inspector: Option<f32>,
+    capture_inspector_restore: Option<(native_capture::Scene, f32)>,
     #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
@@ -1023,7 +1023,7 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_reveal_apple_double: None,
             #[cfg(feature = "native-capture")]
-            capture_wide_inspector: None,
+            capture_inspector_restore: None,
             #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
@@ -1350,7 +1350,7 @@ impl ArchiveWorkspace {
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
-            can_open: idle,
+            can_open: self.can_open_archive(),
             can_open_settings: self.can_open_desktop_settings(),
             can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
@@ -2259,10 +2259,14 @@ impl ArchiveWorkspace {
         self.native_picker_presenter = Some(presenter);
     }
 
+    fn can_open_archive(&self) -> bool {
+        self.workspace_idle() && !self.extraction.open
+    }
+
     /// Queue the same native Open action used by menus, toolbar and shortcuts.
     /// The desktop host starts the dialog with its real parent window after `show`.
     pub fn request_open_archive(&mut self) {
-        if !self.workspace_idle() {
+        if !self.can_open_archive() {
             return;
         }
         self.show_open_path = false;
@@ -2770,7 +2774,7 @@ impl ArchiveWorkspace {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        if self.workspace_idle()
+        if self.can_open_archive()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::O))
         {
             self.request_open_archive();
