@@ -11,9 +11,9 @@ import zlib
 
 import pyatspi
 
-from check_wayland_archive_close import Observation, active_helper
+from check_wayland_archive_close import Observation, active_helper, click
 from check_wayland_archive_go import editor_values, find, keys, wait, walk
-from check_wayland_detached_preview import activate, clipboard
+from check_wayland_detached_preview import clipboard
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
 
@@ -238,8 +238,8 @@ def run(application, output, source):
             open_path(output / "Field.z01")
             split = wait("the same workspace focused with the split ZIP", lambda: state("Field."))
             assert split["surface"] == loaded["surface"]
-            info = wait("the Inspector Info control", lambda: find(workspace(), "Info", "button"))
-            activate(info)
+            tabs = screen.wait("the Inspector tabs over the open split ZIP", ("archive info", "field notes"))
+            click(screen.label("info", tabs, (950, 175, 1120, 259)))
             screen.wait(
                 "10-split-zip-read-only",
                 ("volume files", "field.z01", "field.z02", "size of all volumes", "opened from", "read only"),
