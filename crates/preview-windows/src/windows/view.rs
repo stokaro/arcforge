@@ -73,9 +73,9 @@ use windows_api::Win32::UI::Input::KeyboardAndMouse::{
 use windows_api::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_api::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, CS_DBLCLKS, CheckMenuRadioItem,
-    CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, GWLP_USERDATA,
-    GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, IsWindow,
-    IsWindowVisible, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
+    CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, GWL_STYLE,
+    GWLP_USERDATA, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HMENU,
+    IDC_ARROW, IsWindow, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
     MF_STRING, MSG, RegisterClassExW, SM_MENUDROPALIGNMENT, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
     SWP_NOZORDER, SetMenuDefaultItem, SetParent, SetTimer, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON,
@@ -183,9 +183,13 @@ fn show(window: HWND, visible: bool) {
     let _ = unsafe { ShowWindow(window, if visible { SW_SHOW } else { SW_HIDE }) };
 }
 
+/// Whether `window` itself is shown, whatever its ancestors are. The
+/// preview host can still hide its own window when the result arrives,
+/// and `IsWindowVisible` would then call every control hidden.
 fn visible(window: HWND) -> bool {
     // SAFETY: Reads the window's style.
-    unsafe { IsWindowVisible(window) }.as_bool()
+    let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
+    style & WS_VISIBLE.0 != 0
 }
 
 fn place(window: HWND, x: i32, y: i32, width: i32, height: i32) {
