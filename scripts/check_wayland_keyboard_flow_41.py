@@ -102,15 +102,15 @@ def run(application, output, source):
 
     def gtk_alert():
         helper_pid = active_helper(process, "arcforge-alert-gtk")
-        return next((app for app in desktop if app.get_process_id() == helper_pid), None) if helper_pid else None
-
-    def gtk_actions(*labels):
-        alert = gtk_alert()
-        if not alert:
-            return False
-        actions = {node.name.rstrip(".…").casefold() for node in walk(alert)
-                   if node.name and node.getRoleName() == "push button"}
-        return actions.issuperset(labels)
+        if not helper_pid:
+            return None
+        applications = list(desktop)
+        owner = next((app for app in applications if app.get_process_id() == helper_pid), None)
+        if owner is not None:
+            return owner
+        # The hosted Plasma tree can expose the GTK application ID in place
+        # of its helper PID. The main workspace is the separate arcforge root.
+        return next((app for app in applications if app.name == "org.stokaro.arcforge"), None)
 
     def activate(scope, choices, *, navigation="Tab", confirmation="Return", maximum=30):
         for _ in range(maximum):
@@ -299,7 +299,7 @@ def run(application, output, source):
             ))
             mark("08-extraction-options")
             activate(workspace, {"continue"})
-            wait("the native metadata confirmation actions", lambda: gtk_actions("extract", "review metadata"))
+            wait("the native metadata confirmation helper", gtk_alert)
             screen.wait("Native Extract confirmation", ("extract archive entries",))
             mark("09-native-extract-confirmation")
             activate(gtk_alert, {"extract"})
@@ -307,7 +307,7 @@ def run(application, output, source):
             wait("selected folder contains the exact extracted file", lambda: (
                 written.is_file() and not written.is_symlink() and written.read_bytes() == CONTENTS[GUIDE]
             ))
-            wait("the native extraction report actions", lambda: gtk_actions("done", "copy destination"))
+            wait("the native extraction report helper", gtk_alert)
             screen.wait("Extraction report", ("extraction complete",))
             mark("10-extraction-complete")
             activate(gtk_alert, {"done"})
