@@ -522,7 +522,9 @@ public static class ArcForgePreviewPane
 
     /// Save `window` as a PNG of its DWM frame bounds: from the screen when
     /// it is in the foreground, else through PrintWindow. Returns the method.
-    public static string Capture(long window, string path)
+    /// The Explorer window with its chrome to `path` and, when `pane` is a
+    /// window inside it, that window's client area alone to `panePath`.
+    public static string Capture(long window, string path, long pane = 0, string panePath = null)
     {
         var handle = new IntPtr(window);
         var frame = FrameBounds(window);
@@ -543,8 +545,19 @@ public static class ArcForgePreviewPane
             }
             var crop = new Rectangle(frame.Left - outer.Left, frame.Top - outer.Top, width, height);
             using (var framed = bitmap.Clone(crop, bitmap.PixelFormat)) framed.Save(path, ImageFormat.Png);
+            if (pane != 0 && panePath != null)
+            {
+                // The view is a child window without a border, so its window
+                // rectangle is its client area.
+                GetWindowRect(new IntPtr(pane), out NativeRect inner);
+                var area = Rectangle.Intersect(
+                    new Rectangle(inner.Left - outer.Left, inner.Top - outer.Top, inner.Right - inner.Left, inner.Bottom - inner.Top),
+                    new Rectangle(0, 0, bitmap.Width, bitmap.Height));
+                if (area.Width <= 0 || area.Height <= 0) throw new InvalidOperationException("The preview window is outside Explorer's window.");
+                using (var client = bitmap.Clone(area, bitmap.PixelFormat)) client.Save(panePath, ImageFormat.Png);
+            }
         }
-        return "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds";
+        return "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image";
     }
 
     static string Machine(ushort machine)
@@ -989,13 +1002,18 @@ function Save-HangDiagnostics([uint32]$ProcessId) {
     $diagnostics
 }
 
+# Explorer's window with its chrome, NN-scene.png, and the preview
+# window's client area from the same image, NN-scene-pane.png.
 function Save-Capture([string]$Scene) {
     $script:CaptureIndex++
     $name = '{0:D2}-{1}.png' -f $script:CaptureIndex, $Scene
     $path = Join-Path $Output $name
     try {
-        $method = [ArcForgePreviewPane]::Capture($Frame, $path)
-        [ordered]@{ file = $name; method = $method }
+        $view = Read-Preview 0
+        $paneName = if ($view) { '{0:D2}-{1}-pane.png' -f $script:CaptureIndex, $Scene } else { $null }
+        $panePath = if ($paneName) { Join-Path $Output $paneName } else { $null }
+        $method = [ArcForgePreviewPane]::Capture($Frame, $path, $(if ($view) { $view.Window } else { 0 }), $panePath)
+        [ordered]@{ file = $name; pane = $paneName; method = $method }
     } catch {
         $Report.errors.Add("Capture $name failed: $($_.Exception.Message)")
         [ordered]@{ file = $null; method = "failed: $($_.Exception.Message)" }
@@ -1163,13 +1181,13 @@ try {
     }
 
     # Every format and state, one selection each.
-    $null = Show-Scene 'Vacation Photos.zip' 'zip' { param($s) $s.ListVisible }
-    $null = Show-Scene 'Vacation Photos.tar' 'tar' { param($s) $s.ListVisible }
-    $null = Show-Scene 'Vacation Photos.tar.gz' 'tar-gz' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Vacation Photos.zip' 'zip-read-in-place' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Vacation Photos.tar' 'tar-copy' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Vacation Photos.tar.gz' 'tar-gz-copy' { param($s) $s.ListVisible }
     $Report.lowFolderDuringCopies = Get-LowFolder
-    $null = Show-Scene 'Solid.7z' '7z' { param($s) $s.ListVisible }
-    $null = Show-Scene 'Field Notes.rar' 'rar' { param($s) $s.ListVisible }
-    $null = Show-Scene 'Over the Copy Limit.tar' 'over-copy-limit' { param($s) $s.StatusVisible }
+    $null = Show-Scene 'Solid.7z' '7z-copy' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Field Notes.rar' 'rar-copy' { param($s) $s.ListVisible }
+    $null = Show-Scene 'Over the Copy Limit.tar' 'tar-over-copy-limit' { param($s) $s.StatusVisible }
     $null = Show-Scene 'Locked Headers.rar' 'rar-password' { param($s) $s.StatusVisible }
     $null = Show-Scene 'Encrypted.zip' 'zip-encrypted-entry' { param($s) $s.ListVisible }
     $null = Show-Scene 'Empty.zip' 'empty' { param($s) $s.StatusVisible }
@@ -1244,7 +1262,7 @@ try {
 
     # Quick selection: every file three times, 80 ms apart, then one.
     $files = @($Report.fixtures | ForEach-Object { $_.name } | Where-Object { $_ -ne 'Field Notes.rar' })
-    $expected = $Scenes['rar'].preview
+    $expected = $Scenes['rar-copy'].preview
     $count = 0
     $timer = [Diagnostics.Stopwatch]::StartNew()
     foreach ($round in 1..3) {
