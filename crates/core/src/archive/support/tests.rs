@@ -509,3 +509,64 @@ fn files_with_the_extension_of_a_listed_format_open() {
         assert!(!opens_extension(extension), "{extension}");
     }
 }
+
+#[test]
+fn preview_host_records_are_truthful() {
+    let problems: Vec<_> = validate_preview_hosts(PREVIEW_HOSTS, RECORDS)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(problems, Vec::<String>::new());
+    for host in PREVIEW_HOSTS {
+        for target in host.targets {
+            assert!(
+                records::SIX_TARGETS.contains(target),
+                "{} names {target}, which is not a release target",
+                host.id
+            );
+        }
+    }
+    let report = support_report();
+    assert_eq!(report.preview_hosts, PREVIEW_HOSTS);
+    let json = serde_json::to_value(&report).unwrap();
+    assert_eq!(json["preview_hosts"][0]["id"], "quicklook");
+    assert_eq!(json["preview_hosts"][1]["source"], "stream");
+}
+
+#[test]
+fn preview_host_records_that_overclaim_are_rejected() {
+    let mut host = PREVIEW_HOSTS[0];
+    host.status = SupportStatus::Verified;
+    host.formats = &["zip", "no-such-format"];
+    let problems: Vec<_> = validate_preview_hosts(&[host, host], RECORDS)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for expected in [
+        "duplicate preview host record",
+        "no-such-format is not a format whose listing ArcForge offers",
+        "a verified preview host has no evidence",
+    ] {
+        assert!(
+            problems.iter().any(|problem| problem.contains(expected)),
+            "{expected}: {problems:?}"
+        );
+    }
+    let mut planned = PREVIEW_HOSTS[1];
+    planned.formats = &["zip"];
+    planned.pending = &[];
+    let problems: Vec<_> = validate_preview_hosts(&[planned], RECORDS)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("not offered lists formats"))
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("names no issue"))
+    );
+}

@@ -1,0 +1,6 @@
+{
+  "profile": "release",
+  "target": "aarch64-pc-windows-msvc",
+  "source": "34d194ba02156b473b0352a270383fc1ab89eacd",
+  "sha256": "c518e484ffb0fe6f530d5d4ac1ed014ecda6c3bf54498c830850532aca0ab7c4"
+}

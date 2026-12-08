@@ -5,7 +5,8 @@
 
 use super::{
     CodecRecord, Dependency, Distribution, Evidence, FeatureRecord, FormatRecord, OperationRecord,
-    ProviderRecord, ProviderRoute, SupportFeature as F, SupportOperation as O, SupportStatus as S,
+    PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
+    SupportOperation as O, SupportStatus as S,
 };
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -1767,3 +1768,32 @@ const READ_ONLY_COMPRESS: OperationRecord = not_offered(
 const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
+
+/// The native preview host adapters of epic #13. Planned until each
+/// adapter ships with native evidence on its targets (#99).
+pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
+    PreviewHostRecord {
+        id: "quicklook",
+        label: "Quick Look extension",
+        host: "Quick Look (Finder, macOS)",
+        targets: &["x86_64-apple-darwin", "aarch64-apple-darwin"],
+        source: PreviewHostSource::Path,
+        status: S::Planned,
+        formats: &[],
+        evidence: None,
+        pending: &[96, 98, 99],
+        boundary: "Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not.",
+    },
+    PreviewHostRecord {
+        id: "explorer-preview",
+        label: "Explorer preview handler",
+        host: "Preview pane (File Explorer, Windows)",
+        targets: &["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+        source: PreviewHostSource::Stream,
+        status: S::Planned,
+        formats: &[],
+        evidence: None,
+        pending: &[97, 98, 99],
+        boundary: "Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit.",
+    },
+];

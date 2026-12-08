@@ -654,3 +654,12 @@ Each row is planned for every operation; the linked issues own the work and the 
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
 67 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+
+## Native preview hosts
+
+Extensions of the system file browser that show an archive's hierarchy in its preview surface (#13). The [native preview hosts decision](decisions/native-preview-hosts.md) records their sources, budgets and isolation. A host lists only the formats named here once it ships; payload previews and navigating into an archive as a folder (#644) are separate capabilities.
+
+| Host | Status | Source | Targets | Formats | Issues | Boundary |
+| --- | --- | --- | --- | --- | --- | --- |
+| Quick Look extension (`quicklook`) | planned | path | x86_64-apple-darwin, aarch64-apple-darwin | none yet | #96, #98, #99 | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
+| Explorer preview handler (`explorer-preview`) | planned | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | none yet | #97, #98, #99 | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

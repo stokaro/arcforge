@@ -1,0 +1,4 @@
+initial=true
+effective=true
+effective=false
+restored=true
