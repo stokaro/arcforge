@@ -158,26 +158,40 @@ public sealed class ArcForgeStatusObserver : IDisposable
     {
         public bool NarratorOwnedForeground { get; set; }
         public bool RecapWindowFound { get; set; }
+        public bool ArchiveTitleFound { get; set; }
         public bool CloseAnnouncementFound { get; set; }
+        public bool ExposesTextPattern { get; set; }
+        public bool ExposesValuePattern { get; set; }
         public string Error { get; set; }
+    }
+
+    // Insert is the default Narrator key. The extended flag distinguishes
+    // it from the numeric keypad key on a hosted Windows keyboard.
+    static void PressNarratorChord(byte key, bool withAlt)
+    {
+        const byte insert = 0x2d;
+        const byte alt = 0x12;
+        const uint extended = 1;
+        keybd_event(insert, 0, extended, UIntPtr.Zero);
+        if (withAlt) keybd_event(alt, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, KeyUp, UIntPtr.Zero);
+        if (withAlt) keybd_event(alt, 0, KeyUp, UIntPtr.Zero);
+        keybd_event(insert, 0, KeyUp | extended, UIntPtr.Zero);
+    }
+
+    public static void ReadArchiveTitle(IntPtr appWindow, int appPid)
+    {
+        if (!FocusedWindow(appWindow, appPid) || !Title(appWindow).Contains("Archive Status.zip", StringComparison.Ordinal))
+            throw new InvalidOperationException("The synthetic archive did not own focus before Narrator read its title.");
+        PressNarratorChord(0x54, false);
     }
 
     public static NarratorRecap ReadNarratorRecap(IntPtr appWindow, int appPid, int narratorPid)
     {
         if (!FocusedWindow(appWindow, appPid) || Title(appWindow) != "ArcForge")
             throw new InvalidOperationException("ArcForge lost focus before opening Narrator speech recap.");
-        // Insert is the default Narrator key. The extended flag distinguishes
-        // it from the numeric keypad key on a hosted Windows keyboard.
-        const byte insert = 0x2d;
-        const byte alt = 0x12;
-        const byte x = 0x58;
-        const uint extended = 1;
-        keybd_event(insert, 0, extended, UIntPtr.Zero);
-        keybd_event(alt, 0, 0, UIntPtr.Zero);
-        keybd_event(x, 0, 0, UIntPtr.Zero);
-        keybd_event(x, 0, KeyUp, UIntPtr.Zero);
-        keybd_event(alt, 0, KeyUp, UIntPtr.Zero);
-        keybd_event(insert, 0, KeyUp | extended, UIntPtr.Zero);
+        PressNarratorChord(0x58, true);
 
         var time = Stopwatch.StartNew();
         var report = new NarratorRecap();
@@ -198,13 +212,20 @@ public sealed class ArcForgeStatusObserver : IDisposable
                         {
                             if (node.Current.ProcessId != narratorPid) continue;
                             var text = node.Current.Name ?? "";
-                            if (node.TryGetCurrentPattern(TextPattern.Pattern, out object pattern))
-                                text += ((TextPattern)pattern).DocumentRange.GetText(16384);
-                            if (text.Contains("Archive closed.", StringComparison.OrdinalIgnoreCase))
+                            if (node.TryGetCurrentPattern(TextPattern.Pattern, out object textPattern))
                             {
-                                report.CloseAnnouncementFound = true;
-                                return report;
+                                report.ExposesTextPattern = true;
+                                text += "\n" + ((TextPattern)textPattern).DocumentRange.GetText(16384);
                             }
+                            if (node.TryGetCurrentPattern(ValuePattern.Pattern, out object valuePattern))
+                            {
+                                report.ExposesValuePattern = true;
+                                text += "\n" + ((ValuePattern)valuePattern).Current.Value;
+                            }
+                            report.ArchiveTitleFound |= text.Contains("Archive Status", StringComparison.OrdinalIgnoreCase);
+                            report.CloseAnnouncementFound |= text.Contains("Archive closed", StringComparison.OrdinalIgnoreCase);
+                            if (report.ArchiveTitleFound && report.CloseAnnouncementFound)
+                                return report;
                         }
                     }
                     catch (ElementNotAvailableException) { }
@@ -276,6 +297,10 @@ try {
     $window = [ArcForgeStatusObserver]::WaitForArchive($app, [IO.Path]::GetFileName($fixture))
     $report.title_before = [ArcForgeStatusObserver]::Title($window)
     $observer = [ArcForgeStatusObserver]::new($window)
+    if ($narrator) {
+        [ArcForgeStatusObserver]::ReadArchiveTitle($window, $app.Id)
+        Start-Sleep -Milliseconds 2500
+    }
     $report.foreground_before = [ArcForgeStatusObserver]::FocusedWindow($window, $app.Id)
     [ArcForgeStatusObserver]::CloseArchive($window, $app.Id)
     [void]$observer.WaitForClose($window, $app.Id)
@@ -291,8 +316,11 @@ try {
     if ($narrator) {
         Start-Sleep -Milliseconds 900
         $report.narrator_recap = [ArcForgeStatusObserver]::ReadNarratorRecap($window, $app.Id, $narrator.Id)
+        if (-not $report.narrator_recap.ArchiveTitleFound) {
+            throw 'Narrator speech recap did not contain the calibration title of the synthetic archive.'
+        }
         if (-not $report.narrator_recap.CloseAnnouncementFound) {
-            throw 'Narrator did not expose a speech recap containing the automatic close announcement.'
+            throw 'Narrator read the archive title, but its speech recap did not contain the automatic close announcement.'
         }
     }
     $report.status = 'passed'
