@@ -3610,9 +3610,23 @@ impl ArchiveWorkspace {
             }
             if self.has_clipboard_items() {
                 self.capture_copies_paste_requested = true;
+                eprintln!(
+                    "copy scene: Paste requested (allowed {}, blocked selection {})",
+                    self.can_paste(),
+                    self.blocks_selection
+                );
                 self.dispatch_command(WorkspaceCommand::Paste, context);
             } else if self.toolbar_state().can_copy {
                 self.dispatch_command(WorkspaceCommand::Copy, context);
+                eprintln!(
+                    "copy scene: copied={} output_write={} text_editor={}",
+                    self.has_clipboard_items(),
+                    context.output(|output| output
+                        .commands
+                        .iter()
+                        .any(|command| matches!(command, egui::OutputCommand::CopyText(_)))),
+                    context.text_edit_focused()
+                );
             } else {
                 return Err("copy capture: Copy is unavailable".into());
             }

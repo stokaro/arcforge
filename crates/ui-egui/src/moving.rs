@@ -474,6 +474,18 @@ impl ArchiveWorkspace {
     /// Stage a move or copy if the current system clipboard still holds the
     /// paths cut or copied from this archive.
     pub(super) fn paste_items(&mut self, text: Option<&str>, context: &egui::Context) -> bool {
+        #[cfg(feature = "native-capture")]
+        if self.capture_copies_paste_requested {
+            eprintln!(
+                "copy scene: Paste returned text={} expected_match={} same_archive={} available={}",
+                text.is_some(),
+                self.clipboard
+                    .as_ref()
+                    .is_some_and(|items| Some(items.text.as_str()) == text),
+                self.has_clipboard_items(),
+                self.can_paste()
+            );
+        }
         if !self.has_clipboard_items() {
             self.clipboard = None;
             return false;

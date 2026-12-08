@@ -2826,6 +2826,22 @@ impl ArchiveWorkspace {
                     self.copy_selection(ui.ctx());
                 }
             }
+            #[cfg(feature = "native-capture")]
+            if self.capture_copies_paste_requested
+                && ui.input(|input| {
+                    input.events.iter().any(|event| {
+                        matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_))
+                    })
+                })
+            {
+                eprintln!(
+                    "copy scene: desktop event (native edit={}, settings={}, preview={}, popup={})",
+                    self.native_text_editing,
+                    self.settings_block_workspace(ui.ctx()),
+                    self.preview_window_focused(ui.ctx()),
+                    egui::Popup::is_any_open(ui.ctx())
+                );
+            }
             // Keyboard Paste and RequestPaste from a menu both deliver the
             // current system clipboard through the window integration.
             if !self.native_text_editing
