@@ -4,16 +4,16 @@ ArcForge's preview handler (#97) shows an archive's folder hierarchy in File Exp
 
 ## Run and source
 
-- Run: [48071792755](https://github.com/stokaro/arcforge/actions/runs/48071792755), jobs `Explorer preview x86_64-pc-windows-msvc` and `Explorer preview aarch64-pc-windows-msvc`.
-- Source: branch commit `42ef2894`. The run's commit `d216c62e` adds only `.github/workflows/preview-handler-probe.yml` and `scripts/probe_preview_handler_scale.ps1` on top of it. Neither is part of the branch: the workflow runs the same check script as the native CI job, once at 100% and once at 125%, and the scale script changes the display scale between the two runs and restores it afterward.
+- Run: [48078406158](https://github.com/stokaro/arcforge/actions/runs/48078406158), jobs `Explorer preview x86_64-pc-windows-msvc` and `Explorer preview aarch64-pc-windows-msvc`.
+- Source: branch commit `8b9fdcbc`. The run's commit `730ccb9d` adds only `.github/workflows/preview-handler-probe.yml` and `scripts/probe_preview_handler_scale.ps1` on top of it. Neither is part of the branch: the workflow runs the same check script as the native CI job, once at 100% and once at 125%, and the scale script changes the display scale between the two runs and restores it afterward.
 - Toolchain: Rust 1.100.1, the pinned `Cargo.lock`.
-- Each job first ran `cargo test --locked --target <target> -p arcforge-preview-windows`: 45 tests passed, including the registry tests. It then built `cargo build --locked --release --target <target> -p arcforge-preview-windows` and ran [`scripts/check_windows_preview_handler.ps1`](../../../scripts/check_windows_preview_handler.ps1) against the DLL at both scales.
+- Each job first ran `cargo test --locked --target <target> -p arcforge-preview-windows`: 56 tests passed, including the registry tests. It then built `cargo build --locked --release --target <target> -p arcforge-preview-windows` and ran [`scripts/check_windows_preview_handler.ps1`](../../../scripts/check_windows_preview_handler.ps1) against the DLL at both scales.
 
 | | x64 | ARM64 |
 | --- | --- | --- |
 | System | Windows Server 2025 Datacenter 24H2, build 26100.33828 | Windows 11 Enterprise 25H2, build 26200.9974. The registry's `ProductName` reads "Windows 10 Enterprise", as on every Windows 11 |
 | Runner image | `win25-vs2026 20261129.326.1` | `win11-vs2026-arm64 20261127.230.1` |
-| `arcforge_preview.dll` | 12,562,432 bytes, SHA-256 `e1af9deb5682caff7bf70e5711a45acae2c156d4295bf275927d1eba1702d4ca` | 10,937,344 bytes, SHA-256 `f9a18da2c824e1a240fd0d1ef03e040e5d43463942721aeb788328d1476eacc0` |
+| `arcforge_preview.dll` | 12,563,456 bytes, SHA-256 `bb703aa68e10659556bdbdfe2fea555c8fc5ecee940f90859461214e10e3b3a8` | 10,938,880 bytes, SHA-256 `bf30aaa6e0c97fd94b31b91b2569fde4af8d1aa08ea3c5b5cf9ae0dce1f2f354` |
 | Time zone | UTC | Pacific (UTC−8) |
 | Report at 100% | [preview-handler.json](windows-server-2025-x64/preview-handler.json) | [preview-handler.json](windows-11-arm64/preview-handler.json) |
 | Report at 125% | [preview-handler.json](windows-server-2025-x64-125/preview-handler.json), [scale-125.json](windows-server-2025-x64-125/scale-125.json) | [preview-handler.json](windows-11-arm64-125/preview-handler.json), [scale-125.json](windows-11-arm64-125/scale-125.json) |
@@ -123,7 +123,9 @@ The same scenes at 120 DPI. The DWM frame is 976 × 668. Scene 18's window captu
 | Row pitch, Explorer's details view | 28 px | 37 px |
 | Row pitch, preview | 28 px | 37 px |
 | Message font (Segoe UI) | `lfHeight` −12, text height 15 px | `lfHeight` −15, text height 20 px |
-| Columns in the default pane | Name 113, Date modified 123, Size 38: 274 px in a 274 px list | Name 134, Date modified 158, Size 50: 342 px in a 342 px list |
+| Columns, ZIP outline (scene 02) | Name 130, Date modified 106, Size 38: 274 px in a 274 px list | Name 156, Date modified 136, Size 50: 342 px in a 342 px list |
+| Columns, RAR outline (scene 06) | x64 "11/29/2026 11:00 AM": Name 112, Date modified 124, Size 38. ARM64 "11/29/2026 3:00 AM": 118, 118, 38 | x64: 132, 160, 50. ARM64: 140, 152, 50 |
+| Columns, no dates (scenes 05 and 14) | Name 143, Date modified 93 (its title), Size 38 | Name 172, Date modified 120, Size 50 |
 | Summary and check box | one line when both fit; otherwise the check box under the summary | the same |
 
 Both pitches come from UI Automation: the distance between the first two rows of Explorer's `UIItemsView` and of the preview's list (`rowPitch` in each report). The check fails when they differ. Explorer's row is not 28 px scaled: at 125% it is 37 px, not 35. Both measured heights equal the message font's height plus 6 and 7 px, each scaled and rounded, which is the rule the handler uses. Other scales were not measured: the 1024 × 768 runner display offers only 100% and 125%.
@@ -143,6 +145,7 @@ Both reports at each scale record the following:
 - No crash events.
 - `regsvr32` register, register again, unregister and unregister again all exited 0, and no ArcForge registry value remained.
 - In every scene with an outline, the columns fit the list (`columnsFit`), and the summary does not overlap the check box (`summaryClearOfCheckBox`).
+- In every scene with an outline, and after the keyboard and hidden-item steps, the check reads each row's date and size from the list and has the list measure the text in its own font (`widestCells`). No cell is cut (`cutCells` is empty). A cut cell beside a Name column wider than its minimum would be an error.
 
 Explorer's lookup records `.zip` under the ProgID `CompressedFolder` and `.7z`, `.rar`, `.tar` and `.gz` under `ArchiveFolder`, neither with a preview handler. The per-user `SystemFileAssociations` key is the one Explorer used.
 
@@ -152,7 +155,7 @@ Explorer's lookup records `.zip` under the ProgID `CompressedFolder` and `.7z`, 
 - **Header:** Explorer's ItemsView header style, with the sort arrow above the Name label as in Explorer.
 - **Icons:** the Shell's own small icons for folders and files, the same artwork and size as in Explorer's list beside the pane: the folder art is 16 × 13 px at 100% and 18 × 14 px at 125% in both. Each icon is centered in its row, with no part of a neighboring icon.
 - **Rows:** as tall as Explorer's details view beside the pane, 28 px at 100% and 37 px at 125%, measured through UI Automation on both systems. The expand glyphs are centered in the same row height.
-- **Proportions:** in the 274 px pane, Name, Date modified and Size all show: Size and Date modified are as wide as their text and header, and Name takes the rest, 113 px (134 px of 342 at 125%). Below Name's minimum of 96 px (120 px at 125%) the list would scroll sideways; the default pane does not reach it. When a column is sized by the user the fit stops following the pane.
+- **Proportions:** the columns follow the rows that show. Size and Date modified are as wide as their widest text in those rows or their title, measured in the list's font, and Name takes the rest. In the 274 px pane the ZIP's dates take 106 px and Name 130 px. The RAR's "11/29/2026 11:00 AM" takes 124 px, so it shows in full where the previous run cut it, and an archive without dates leaves Date modified as wide as its title. The check measures every date and size cell in the list's own font and found none cut. Below Name's minimum of 96 px (120 px at 125%) Date modified would give way, down to 72 px, and then the list would scroll sideways; the default pane reaches neither. Expanding, collapsing and toggling hidden items fit the columns again; a column the user sizes stops the fit. Names still give way first: in scene 16 the two `readme.txt` rows two levels down read "readme.…" at both scales, with their full names in the list's label tips.
 - **Status line:** the summary on the left and the check box on the right when both fit, as "7 items, 2.24 KB" (scene 06) and "50,010 items, 0 bytes" (scene 14). A longer summary, such as "7 items, 26 bytes, 4 hidden" (scene 02) or "6 items, at least 16 bytes, 2 hidden" (scene 04), keeps its full text on its own line with the check box under it. Nothing is cut.
 - **Messages:** a semibold title and a plain body in the secondary text color, centered and wrapped, as Explorer's own empty states. The limit (scene 07) reads in plain words with the copy limit and the archive's size, "Explorer previews RAR, 7z and TAR archives up to 256 MB. This one is 256 MB (268,435,457 bytes)." The core's diagnostic is shown only for the damaged ZIP and the file that is not an archive (scenes 11 and 12), not for the limits (07, 13) or the password (08).
 - **Dark mode:** background #191919, white text, and Explorer's dark list, header and scroll bar styles. The view draws the check box label because Common Controls draws it black.
@@ -165,4 +168,4 @@ Explorer's lookup records `.zip` under the ProgID `CompressedFolder` and `.7z`, 
 - Consumer Windows 11 x64 and Windows 10 were not tested. Neither were scales above 125%, a scale set before sign-in (here Explorer was already running when it changed), Explorer's Compact view, or several monitors with different scales.
 - macOS and Linux do not apply: this is a Windows Explorer extension. The macOS Quick Look extension has its own evidence under #96.
 
-Earlier runs [48054246119](https://github.com/stokaro/arcforge/actions/runs/48054246119) and [48049861288](https://github.com/stokaro/arcforge/actions/runs/48049861288) captured the same scenes before the row, column, summary and message changes, with 19 px rows and the Size column off the pane's right edge. Run [48060980021](https://github.com/stokaro/arcforge/actions/runs/48060980021) had the new layout in a 299 px pane, with 35 px rows at 125% beside Explorer's 37 px; the row rule above fixed that.
+Earlier runs [48054246119](https://github.com/stokaro/arcforge/actions/runs/48054246119) and [48049861288](https://github.com/stokaro/arcforge/actions/runs/48049861288) captured the same scenes before the row, column, summary and message changes, with 19 px rows and the Size column off the pane's right edge. Run [48060980021](https://github.com/stokaro/arcforge/actions/runs/48060980021) had the new layout in a 299 px pane, with 35 px rows at 125% beside Explorer's 37 px; the row rule above fixed that. Run [48071792755](https://github.com/stokaro/arcforge/actions/runs/48071792755) sized Date modified from one sample date rather than the rows: an 11:00 AM date was cut in the RAR scene at 100%, and at 125% names were cut beside spare date width.
