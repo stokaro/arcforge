@@ -96,7 +96,7 @@ public interface IPreviewHandlerProbe
     [PreserveSig] int TranslateAccelerator(IntPtr message);
 }
 
-[ComImport, Guid("b7d14566-0509-4cce-a71f-0a554233bd9b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+[ComImport, Guid("b824b49d-22ac-4161-ac8a-9916e8fa3f7f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IInitializeWithStreamProbe
 {
     void Initialize([MarshalAs(UnmanagedType.Interface)] object stream, uint mode);
@@ -732,6 +732,31 @@ public static class ArcForgePreviewPane
         return report;
     }
 
+    [DllImport("dbghelp.dll", SetLastError = true)]
+    static extern bool MiniDumpWriteDump(IntPtr process, uint processId, Microsoft.Win32.SafeHandles.SafeFileHandle file, uint type, IntPtr exception, IntPtr user, IntPtr callback);
+
+    /// A minidump of a process, with its threads, modules, handles and the
+    /// memory their stacks reference. Returns null or why it failed.
+    public static string WriteDump(uint processId, string path)
+    {
+        // PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE
+        IntPtr process = OpenProcess(0x0400 | 0x0010 | 0x0040, false, processId);
+        if (process == IntPtr.Zero) return "OpenProcess failed: " + Marshal.GetLastWin32Error();
+        try
+        {
+            using (var file = new System.IO.FileStream(path, System.IO.FileMode.CreateNew))
+            {
+                // WithHandleData | WithIndirectlyReferencedMemory |
+                // WithUnloadedModules | WithFullMemoryInfo | WithThreadInfo
+                uint type = 0x0004 | 0x0040 | 0x0020 | 0x0800 | 0x1000;
+                if (!MiniDumpWriteDump(process, processId, file.SafeFileHandle, type, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero))
+                    return "MiniDumpWriteDump failed: " + Marshal.GetLastWin32Error();
+            }
+            return null;
+        }
+        finally { CloseHandle(process); }
+    }
+
     public static void BroadcastSetting(string area)
     {
         SendMessageTimeout(new IntPtr(0xFFFF), 0x001A, IntPtr.Zero, area, SMTO_ABORTIFHUNG, 3000, out IntPtr _);
@@ -910,6 +935,45 @@ function Describe([object]$State) {
 }
 
 $CaptureIndex = 0
+# What the preview host's threads were doing when its window stopped
+# answering: their stacks from cdb when the runner has it, a minidump, the
+# DLL and its symbols for reading the dump elsewhere, and the handler's
+# trace when the build writes one.
+function Save-HangDiagnostics([uint32]$ProcessId) {
+    $diagnostics = [ordered]@{ processId = $ProcessId }
+    try {
+        $symbols = Split-Path -Parent $Dll
+        foreach ($file in (Get-ChildItem -LiteralPath $symbols -Filter 'arcforge_preview.*' | Where-Object Extension -in '.dll', '.pdb')) {
+            Copy-Item -LiteralPath $file.FullName -Destination $Output
+        }
+        $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers'
+        $arch = if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'arm64' } else { 'x64' }
+        $cdb = @((Join-Path $kits "$arch\cdb.exe"), (Get-Command cdb.exe -ErrorAction SilentlyContinue | ForEach-Object Source)) |
+            Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+        $diagnostics.cdb = $cdb
+        if ($cdb) {
+            $stacks = Join-Path $Output 'prevhost-stacks.txt'
+            $cache = Join-Path $env:RUNNER_TEMP 'symbols'
+            $arguments = @('-pv', '-p', "$ProcessId", '-y', "`"srv*$cache*https://msdl.microsoft.com/download/symbols;$symbols`"",
+                '-logo', "`"$stacks`"", '-c', '".symopt+0x40; .reload; ~*kn 60; q"')
+            $process = Start-Process -FilePath $cdb -ArgumentList $arguments -PassThru -WindowStyle Hidden
+            if (-not $process.WaitForExit(300000)) { $process.Kill(); $diagnostics.cdbError = 'cdb did not finish in five minutes.' }
+            $diagnostics.stacks = Split-Path -Leaf $stacks
+        }
+        $dump = Join-Path $Output 'prevhost.dmp'
+        $diagnostics.dumpError = [ArcForgePreviewPane]::WriteDump($ProcessId, $dump)
+        if (Test-Path -LiteralPath $dump) { $diagnostics.dump = Split-Path -Leaf $dump }
+        $trace = Join-Path $env:USERPROFILE 'AppData\LocalLow\ArcForge\preview-trace.log'
+        if (Test-Path -LiteralPath $trace) {
+            Copy-Item -LiteralPath $trace -Destination (Join-Path $Output 'preview-trace.log')
+            $diagnostics.trace = 'preview-trace.log'
+        }
+    } catch {
+        $diagnostics.error = $_.Exception.Message
+    }
+    $diagnostics
+}
+
 function Save-Capture([string]$Scene) {
     $script:CaptureIndex++
     $name = '{0:D2}-{1}.png' -f $script:CaptureIndex, $Scene
@@ -990,7 +1054,13 @@ try {
     # call's result and what the view shows, without Explorer.
     $Report.inProcess = [ordered]@{}
     foreach ($file in 'Vacation Photos.zip', 'Solid.7z') {
-        $Report.inProcess[$file] = [ArcForgePreviewPane]::HostInProcess($Clsid, (Join-Path $Folder $file), 3000)
+        $hosted = [ArcForgePreviewPane]::HostInProcess($Clsid, (Join-Path $Folder $file), 3000)
+        if ($hosted.ContainsKey('error') -and $hosted['error'] -like '*did not finish*') {
+            $hosted['dumpError'] = [ArcForgePreviewPane]::WriteDump([uint32]$PID, (Join-Path $Output 'in-process.dmp'))
+            $Report.inProcess[$file] = $hosted
+            break
+        }
+        $Report.inProcess[$file] = $hosted
     }
     $Report.lookup = [ordered]@{}
     foreach ($extension in '.zip', '.7z', '.rar', '.tar', '.gz') { $Report.lookup[$extension] = Get-Lookup $extension }
@@ -1060,6 +1130,7 @@ try {
         throw "prevhost.exe did not load $Dll."
     }
     if (-not $Report.firstPreview.settled) {
+        $Report.hang = Save-HangDiagnostics $first.ProcessId
         throw "The ArcForge preview window did not settle: status '$($first.Status)', list visible $($first.ListVisible), rows $($first.Rows)."
     }
 
