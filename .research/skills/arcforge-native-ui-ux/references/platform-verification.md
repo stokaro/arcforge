@@ -159,7 +159,8 @@ has its own scrollable window on those desktops. The Windows and Linux captures
 track the menu focus and verify the last command and return to the archive.
 The [archive rename replays](../../../../screenshots/archive-file-relocation/README.md)
 check the native File menu path, Escape, and a confirmed rename in the same
-workspace on Windows x64, Windows ARM64, GNOME, and Plasma.
+workspace on Windows x64, Windows ARM64, GNOME, and Plasma. The same
+platforms also passed [refresh and rename from Files rows](../../../../screenshots/archive-file-relocation/README.md#refresh-and-rename-from-the-files-row-menu).
 Physical Retina pane motion remains assigned to #478. The desktop input checks
 verify row gestures on macOS and Windows. [Native pointer replays](../../../../screenshots/archive-context-menu/README.md#macos-right-click-and-drag-replay)
 

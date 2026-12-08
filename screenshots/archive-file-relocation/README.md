@@ -60,6 +60,24 @@ and are 902 × 661 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47
 | Windows Server 2025 x64 | [Before](windows/x64/files-row/01-cached-files.png) · [Menu](windows/x64/files-row/02-native-refresh-menu.png) · [After](windows/x64/files-row/03-refreshed-files.png) | [Report](windows/x64/files-row/replay.json) |
 | Windows 11 ARM64 | [Before](windows/arm64/files-row/01-cached-files.png) · [Menu](windows/arm64/files-row/02-native-refresh-menu.png) · [After](windows/arm64/files-row/03-refreshed-files.png) | [Report](windows/arm64/files-row/replay.json) |
 
+### GNOME and Plasma Wayland
+
+The same package and fixture sequence passed in both appearances on GNOME
+at 200% and Plasma at 100%. The observer confirmed the target pointer
+coordinates in the Wayland event log before dispatching real row clicks.
+Refresh exposed the new archive, and Rename from the archive row preserved
+focus on Escape and the ZIP bytes after confirmation. The frames retain the
+3000 × 1940 GNOME and 1600 × 1000 Plasma desktop canvases.
+[Run](https://github.com/stokaro/arcforge/actions/runs/47952435031)
+· [Scenario](https://github.com/stokaro/arcforge/blob/09923656a2bcce63e4a711f20e0e4e2d6cb3cc58/scripts/probe_wayland_archive_rename.py)
+
+| Desktop | Menu, result, and replay |
+| --- | --- |
+| GNOME Light | [Menu](gnome/light/files-row/02-files-refresh-menu.png) · [Refreshed workspace](gnome/light/files-row/03-refreshed-files.png) · [Report](gnome/light/files-row/replay.json) |
+| GNOME Dark | [Menu](gnome/dark/files-row/02-files-refresh-menu.png) · [Refreshed workspace](gnome/dark/files-row/03-refreshed-files.png) · [Report](gnome/dark/files-row/replay.json) |
+| Plasma Light | [Menu](plasma/light/files-row/02-files-refresh-menu.png) · [Refreshed workspace](plasma/light/files-row/03-refreshed-files.png) · [Report](plasma/light/files-row/replay.json) |
+| Plasma Dark | [Menu](plasma/dark/files-row/02-files-refresh-menu.png) · [Refreshed workspace](plasma/dark/files-row/03-refreshed-files.png) · [Report](plasma/dark/files-row/replay.json) |
+
 ## Windows Recycle Bin and Reveal
 
 On Windows x64 and ARM64, **Move to Recycle Bin** closed the archive and removed
