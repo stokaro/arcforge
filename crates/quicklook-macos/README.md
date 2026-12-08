@@ -166,7 +166,7 @@ When several extensions preview ZIP, the system picks one.
 leading `+` marks an enabled one and `-` a disabled one. `pluginkit -e use
 -i com.stokaro.arcforge.quicklook` enables ArcForge's and `pluginkit -e
 ignore -i <other id>` disables another; System Settings does the same. The
-[native evidence](../../screenshots/quicklook-archive-preview/README.md)
+[native evidence](../../screenshots/native-archive-preview/macos/README.md)
 records which provider was active.
 
 ### If another app's preview appears
