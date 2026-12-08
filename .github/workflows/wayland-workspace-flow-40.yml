@@ -1,0 +1,84 @@
+name: Replay the packaged workspace on GNOME and Plasma Wayland
+
+on:
+  push:
+    branches: [probe/wayland-workspace-flow-40]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PRODUCT_SOURCE: 42890c6e63ff777e8812b0bc990b67097d9ec4ef
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { desktop: gnome, runner: ubuntu-24.04 }
+          - { desktop: plasma, runner: ubuntu-26.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48057816292
+          name: arcforge-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/workspace-package
+      - name: Install native Wayland session and observation dependencies
+        env:
+          DESKTOP: ${{ matrix.desktop }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          packages=(dbus-x11 wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick
+                    python3-gi python3-pyatspi at-spi2-core libgtk-4-1 libadwaita-1-0
+                    wl-clipboard tesseract-ocr tesseract-ocr-eng fonts-noto-cjk)
+          case "$DESKTOP" in
+            gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gtk) ;;
+            plasma) packages+=(kwin-wayland plasma-desktop plasma-workspace plasma-integration breeze breeze-icon-theme
+                               xdg-desktop-portal-kde x11-utils) ;;
+          esac
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+      - name: Check the package and replay native desktop input
+        env:
+          DESKTOP: ${{ matrix.desktop }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          directory="$RUNNER_TEMP/workspace-package"
+          out="$RUNNER_TEMP/workspace-flow"
+          mkdir "$out"
+          (
+            cd "$directory"
+            sha256sum -c "$bundle.tar.gz.sha256"
+            tar -xzf "$bundle.tar.gz"
+          )
+          package="$directory/$bundle"
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$package/BUILD-INFO.json"
+          cp "$package/BUILD-INFO.json" "$out/"
+          app="$package/arcforge"
+          sha256sum "$app" > "$out/app.sha256"
+          bash "scripts/probe_${DESKTOP}_native_open_preview_save.sh" "$app" "$out" "$PRODUCT_SOURCE"
+          sha256sum -c "$out/app.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: wayland-workspace-flow-${{ matrix.desktop }}
+          path: |
+            ${{ runner.temp }}/workspace-flow/flow/*.png
+            ${{ runner.temp }}/workspace-flow/flow/*.json
+            ${{ runner.temp }}/workspace-flow/flow/*.log
+            ${{ runner.temp }}/workspace-flow/*.log
+            ${{ runner.temp }}/workspace-flow/*.txt
+            ${{ runner.temp }}/workspace-flow/BUILD-INFO.json
+          retention-days: 14

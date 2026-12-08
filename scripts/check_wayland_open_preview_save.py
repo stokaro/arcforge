@@ -11,7 +11,7 @@ import zipfile
 import pyatspi
 
 from check_wayland_archive_close import Observation, click
-from check_wayland_archive_go import find, keys, wait, walk
+from check_wayland_archive_go import editor_values, find, keys, wait, walk
 from check_wayland_detached_preview import clipboard
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
@@ -43,6 +43,7 @@ def run(application, output, source):
     trace = output / "wayland-client.log"
     env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
+    is_plasma = env["XDG_CURRENT_DESKTOP"] == "KDE"
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"source_commit": source, "desktop": env["XDG_CURRENT_DESKTOP"],
               "platform": platform.platform(), "status": "failed", "steps": {}, "frames": []}
@@ -72,12 +73,18 @@ def run(application, output, source):
                         return {"provider": app.name, "caption": node.name, "role": node.getRoleName()}
         return None
 
+    def open_path():
+        keys("alt+n" if is_plasma else "ctrl+l")
+        xdotool("type", "--clearmodifiers", "--delay", "12", str(fixture))
+        keys("Return")
+
     with trace.open("wb") as log:
         process = subprocess.Popen([application], env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             wait("ArcForge in the accessibility tree", workspace)
             initial = wait("focus in the empty ArcForge workspace", lambda: state("ArcForge"))
             screen = Observation(process, output, report)
+            capture(output, "00-fresh-start")
             keys("alt+f")
             menu = screen.wait("01-file-menu", ("open archive", "open by path"), capture=True)
             try:
@@ -89,10 +96,9 @@ def run(application, output, source):
 
             open_title = lambda title: title == "open archive"
             steps["open_picker"] = wait("the visible OS Open archive chooser", lambda: chooser(open_title))
+            assert ("kde" if is_plasma else "gtk") in steps["open_picker"]["provider"].casefold(), steps["open_picker"]
             capture(output, "02-system-open")
-            keys("ctrl+l")
-            xdotool("type", "--clearmodifiers", "--delay", "12", str(fixture))
-            keys("Return")
+            open_path()
             loaded = wait("focus in the opened archive", lambda: state(ARCHIVE))
             assert loaded["surface"] == initial["surface"], (initial, loaded)
             wait("both archived files", lambda: row(GUIDE) and row(NOTES))
@@ -125,6 +131,7 @@ def run(application, output, source):
 
             keys("ctrl+shift+s")
             steps["save_picker"] = wait("the visible OS Save As chooser", lambda: chooser(save_title))
+            assert ("kde" if is_plasma else "gtk") in steps["save_picker"]["provider"].casefold(), steps["save_picker"]
             capture(output, "05-system-save-as")
             keys("Escape")
             wait("Cancel restores archive focus", lambda: state(ARCHIVE) and not chooser(save_title))
@@ -145,6 +152,28 @@ def run(application, output, source):
             assert not list(output.glob(".arcforge-save-*"))
             capture(output, "07-saved-copy")
             steps["saved_verified_entry_bytes"] = len(CONTENTS[GUIDE])
+
+            keys("ctrl+o")
+            wait("the OS Open chooser for the filter fixture", lambda: chooser(open_title))
+            open_path()
+            wait("both original rows before filtering", lambda: state(ARCHIVE) and row(GUIDE) and row(NOTES))
+            keys("ctrl+f")
+            xdotool("type", "--clearmodifiers", "--delay", "12", "notes")
+            wait("the focused query and only Notes.txt", lambda: (
+                "notes" in tuple(editor_values(workspace(), focused_only=True))
+                and row(NOTES) and not row(GUIDE)
+            ))
+            capture(output, "08-filtered-outline")
+            keys("ctrl+a", "BackSpace")
+            wait("the cleared search and both rows", lambda: (
+                "" in tuple(editor_values(workspace(), focused_only=True))
+                and row(GUIDE) and row(NOTES)
+            ))
+            capture(output, "09-filter-cleared")
+            steps["query"] = "notes"
+            steps["filtered_rows"] = [NOTES]
+            steps["restored_rows"] = [GUIDE, NOTES]
+            assert fixture.read_bytes() == source_bytes
             steps["source_unchanged"] = True
             report["status"] = "passed"
         except Exception as error:
@@ -166,5 +195,5 @@ def run(application, output, source):
 
 if __name__ == "__main__":
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-    assert os.environ.get("WAYLAND_DISPLAY") == "arcforge-test"
+    assert os.environ.get("WAYLAND_DISPLAY") in ("arcforge-test", "arcforge-plasma")
     run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
