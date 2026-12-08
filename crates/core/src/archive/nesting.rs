@@ -122,9 +122,10 @@ impl FolderHistory {
 }
 
 /// An entry of one level that the window opened as the next level. It
-/// names the entry by its ID in the parent's snapshot; the name is for
-/// titles, the path bar and checking that a reopened parent still holds
-/// the same entry there.
+/// names the entry by its ID in the parent's metadata revision, as the
+/// child's `LayerEntry` does; the name is for titles and the path bar, and
+/// tells whether a parent read again with other metadata, as after Reopen,
+/// still holds the same entry under that ID.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NestedEntry {
     pub entry_id: EntryId,
@@ -132,6 +133,10 @@ pub struct NestedEntry {
     pub name: String,
     /// The interpretation the user chose for it with Open As, if any.
     pub open_as: Option<String>,
+    /// The metadata revision of the parent it was opened from. One
+    /// revision holds the same entries under the same IDs, however their
+    /// names are read.
+    pub parent_revision: String,
 }
 
 impl NestedEntry {
@@ -150,11 +155,28 @@ impl NestedEntry {
             .map(|(folder, _)| format!("{folder}/"))
     }
 
-    /// Whether `snapshot` still holds this entry under the same ID and name.
-    pub fn named_in(&self, snapshot: &ArchiveSnapshot) -> bool {
-        snapshot
-            .entry(self.entry_id)
-            .is_some_and(|entry| entry.name.display == self.name)
+    /// This entry in `parent`, the level it was opened from, with the name
+    /// `parent` shows now: the same ID in the same revision, whatever its
+    /// name reads as after a reinterpretation of the filenames; in a
+    /// parent read again with other metadata, the same ID only while it
+    /// keeps its name. `None` when `parent` no longer holds it.
+    pub fn found_in(&self, parent: &ArchiveSnapshot) -> Option<Self> {
+        let record = parent.entry(self.entry_id)?;
+        let same =
+            parent.metadata_revision == self.parent_revision || record.name.display == self.name;
+        same.then(|| Self {
+            entry_id: self.entry_id,
+            name: record.name.display.clone(),
+            open_as: self.open_as.clone(),
+            parent_revision: parent.metadata_revision.clone(),
+        })
+    }
+
+    /// Whether `other` names the same entry of the same parent: the same
+    /// ID, in the same revision or under the same name.
+    pub fn same_entry(&self, other: &Self) -> bool {
+        self.entry_id == other.entry_id
+            && (self.parent_revision == other.parent_revision || self.name == other.name)
     }
 }
 
@@ -274,7 +296,7 @@ impl<S> Levels<S> {
         let revisit = self
             .forward
             .take()
-            .filter(|revisit| same_entry(&revisit.entry, &entry));
+            .filter(|revisit| revisit.entry.same_entry(&entry));
         self.outer.push(Outer {
             history,
             kept,
@@ -309,12 +331,6 @@ impl<S> Levels<S> {
         self.forward = None;
         std::mem::take(&mut self.outer)
     }
-}
-
-/// The same entry of the same parent: one ID names one entry, and the name
-/// guards against a parent that was opened again and changed.
-fn same_entry(left: &NestedEntry, right: &NestedEntry) -> bool {
-    left.entry_id == right.entry_id && left.name == right.name
 }
 
 /// Whether and how the window offers to open an entry as an archive.

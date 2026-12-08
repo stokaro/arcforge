@@ -7,6 +7,7 @@ fn entry(id: u64, name: &str) -> NestedEntry {
         entry_id: id,
         name: name.into(),
         open_as: None,
+        parent_revision: "revision-1".into(),
     }
 }
 
@@ -200,4 +201,40 @@ fn an_archive_is_named_by_the_extension_of_a_format_this_build_opens() {
     for name in ["docs/readme.txt", "zip", "inner.zip/", "cover.png"] {
         assert!(!named_as_archive(name), "{name}");
     }
+}
+
+#[test]
+fn an_entry_is_the_same_by_its_id_in_one_revision_whatever_its_name_reads_as() {
+    let read_first = entry(4, "docs/\u{c7}\u{fc}.zip");
+    // The parent's filenames read in another encoding: the same revision.
+    let read_again = NestedEntry {
+        name: "docs/АБ.zip".into(),
+        ..read_first.clone()
+    };
+    assert!(read_first.same_entry(&read_again));
+    // The parent read again with other metadata: the same ID holds the
+    // same entry only under the same name.
+    let reopened = NestedEntry {
+        parent_revision: "revision-2".into(),
+        ..read_first.clone()
+    };
+    assert!(read_first.same_entry(&reopened));
+    let replaced = NestedEntry {
+        name: "docs/other.zip".into(),
+        ..reopened.clone()
+    };
+    assert!(!read_first.same_entry(&replaced));
+    assert!(!read_first.same_entry(&entry(5, "docs/\u{c7}\u{fc}.zip")));
+
+    // Forward into the renamed entry opens the child where it was left.
+    let mut levels = Levels::<Kept>::default();
+    let mut child = levels.enter(FolderHistory::default(), "outer.zip", read_first);
+    child.visit(folder("sub/"));
+    let outer = levels.leave(child.clone()).unwrap();
+    assert_eq!(
+        levels.forward(&outer.history),
+        Some(Step::Enter(outer.child.clone()))
+    );
+    let restored = levels.enter(outer.history, outer.kept, read_again);
+    assert_eq!(restored, child);
 }

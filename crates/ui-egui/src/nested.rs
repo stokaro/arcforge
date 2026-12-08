@@ -264,6 +264,7 @@ impl ArchiveWorkspace {
             entry_id: entry,
             name,
             open_as: None,
+            parent_revision: document.snapshot.metadata_revision.clone(),
         };
         self.open_child(document, entry, context);
     }
@@ -304,7 +305,7 @@ impl ArchiveWorkspace {
         let folder = self
             .levels
             .ahead()
-            .filter(|revisit| revisit.entry == entry)
+            .filter(|revisit| revisit.entry.same_entry(&entry))
             .and_then(|revisit| revisit.history.current().map(str::to_owned));
         let status = format!("Opening “{}”…", bounded_display(entry.file_name()));
         let before = self.request;
@@ -617,14 +618,15 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
-        if !entry.named_in(&document.snapshot) {
+        // The same entry, under the name the parent shows now.
+        let Some(entry) = entry.found_in(&document.snapshot) else {
             self.levels.visited();
             self.status = format!(
                 "“{}” is no longer in this archive.",
                 bounded_display(entry.file_name())
             );
             return;
-        }
+        };
         if let NestedOffer::Unavailable(reason) = self.archive_offer(entry.entry_id) {
             self.status = format!("“{}” was not opened.", bounded_display(entry.file_name()));
             self.error = Some(bounded_display(&reason));
@@ -645,7 +647,8 @@ impl ArchiveWorkspace {
     /// The file was opened again from inside a child, as Reopen does after
     /// a change on disk: every level is left, and Forward opens the chain
     /// again, entry by entry, while the reopened file still holds each
-    /// entry under its ID and name.
+    /// entry under its ID: in the same metadata revision, or under the same
+    /// name.
     pub(super) fn leave_for_reopened_file(&mut self) {
         if !self.levels.is_nested() {
             return;

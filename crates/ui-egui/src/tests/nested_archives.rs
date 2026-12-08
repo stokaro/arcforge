@@ -626,6 +626,55 @@ fn a_nested_open_that_ends_without_a_reply_leaves_nothing_behind() {
     );
 }
 
+/// Forward opens the child the window left by its entry's identity in the
+/// parent: a new reading of the parent's filenames gives the entry another
+/// name, and the child still opens, under that name (#54).
+#[test]
+fn forward_opens_the_same_entry_after_its_name_is_read_in_another_encoding() {
+    use super::filename_review::ReviewScope;
+    use arcforge_core::archive::{FilenameChoice, FilenameEncoding};
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"\x80\x81.zip", &inner), (b"b.txt", b"b")]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let id = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+    let before = names(&workspace)[0].clone();
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+
+    // The names read as CP866: the same entry, another name.
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    workspace.preview_filename_choice(
+        ReviewScope::Archive,
+        FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp866),
+            ..FilenameChoice::default()
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    accept_filename_review(&mut workspace, &context);
+    assert_eq!(names(&workspace)[0], "АБ.zip");
+    assert_ne!(before, "АБ.zip");
+    assert!(workspace.toolbar_state().can_go_forward);
+
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    assert_eq!(names(&workspace), ["a.txt"]);
+    assert_eq!(workspace.toolbar_state().title, "АБ.zip");
+    assert_eq!(
+        workspace
+            .levels
+            .current_entry()
+            .map(|entry| entry.name.as_str()),
+        Some("АБ.zip")
+    );
+}
+
 /// An entry whose copy needs more memory for the parent's decoder than is
 /// available asks with the memory alert a file gets, naming the entry and
 /// its parent. Open Anyway agrees to the amount for the parent, whose
