@@ -47,7 +47,10 @@ def run(args):
         archive.writestr("Payload.bin", bytes(range(128, 256)))
     initial = fixture.read_bytes()
     trace = output / "wayland-client.log"
-    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
+    home = output / "home"
+    for folder in ("Desktop", "Documents", "Downloads"):
+        (home / folder).mkdir(parents=True)
+    env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
     desktop = pyatspi.Registry.getDesktop(0)
     report = {
