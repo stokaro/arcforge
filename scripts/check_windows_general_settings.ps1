@@ -651,130 +651,130 @@ try {
     Capture-Window $workspace '03-refreshed-files'
     $report.steps.native_row_refresh_observed_new_archive = $true
 
-    $report.stage = 'cancel'
-    $dialog = Open-NativeRename
-    Capture-Window $dialog '04-native-rename-picker'
-    [ArchiveMenuDesktop]::Key($dialog, 0x1B, 0)
-    $null = Wait-For 'the original archive after Escape' {
-        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            [ArchiveMenuDesktop]::Find($process.Id, "$originalName - ArcForge") -eq $workspace
-    }
-    if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash -or (Test-Path -LiteralPath $destination)) {
-        throw 'Cancel changed the synthetic archive or destination.'
-    }
-    Capture-Window $workspace '05-canceled-rename'
-    $report.steps.cancel_preserved_path_and_focus = $true
-
-    $report.stage = 'rename'
-    $dialog = Open-NativeRename
-    $report.initial_file_name = Wait-For 'the focused editor with the current archive filename' {
-        $observed = [ArchiveMenuDesktop]::FocusedSaveFileName($dialog)
-        if ($observed -cin @($originalName, $originalStem)) { $observed }
-    }
-    [ArchiveMenuDesktop]::TypeFileName($dialog, $originalName, $originalStem, $newName)
-    $null = Wait-For 'the exact new name in the native chooser' {
-        [ArchiveMenuDesktop]::FocusedSaveFileName($dialog) -ceq $newName
-    }
-    Capture-Window $dialog '06-new-archive-name'
-    [ArchiveMenuDesktop]::Key($dialog, 0x0D, 0)
-    $null = Wait-For 'the renamed archive reopens in the same archive workspace' {
-        (Test-Path -LiteralPath $destination -PathType Leaf) -and -not (Test-Path -LiteralPath $Archive) -and
+    if ($env:ARCFORGE_REVEAL_CASE -cnotin @('stable', 'restored')) { throw 'Expected an explicit Reveal case.' }
+    $report.reveal_case = $env:ARCFORGE_REVEAL_CASE
+    $siblingName = $originalName
+    $revealName = $newSibling
+    $revealPath = $siblingPath
+    if ($env:ARCFORGE_REVEAL_CASE -eq 'restored') {
+        $report.stage = 'cancel'
+        $dialog = Open-NativeRename
+        Capture-Window $dialog '04-native-rename-picker'
+        [ArchiveMenuDesktop]::Key($dialog, 0x1B, 0)
+        $null = Wait-For 'the original archive after Escape' {
             [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
-            [ArchiveMenuDesktop]::Find($process.Id, "$newName - ArcForge") -eq $workspace -and
-            (Find-Control $workspace $entry $row)
+                [ArchiveMenuDesktop]::Find($process.Id, "$originalName - ArcForge") -eq $workspace
+        }
+        if ((Get-FileHash -LiteralPath $Archive).Hash -cne $fixtureHash -or (Test-Path -LiteralPath $destination)) {
+            throw 'Cancel changed the synthetic archive or destination.'
+        }
+        Capture-Window $workspace '05-canceled-rename'
+        $report.steps.cancel_preserved_path_and_focus = $true
+
+        $report.stage = 'rename'
+        $dialog = Open-NativeRename
+        $report.initial_file_name = Wait-For 'the focused editor with the current archive filename' {
+            $observed = [ArchiveMenuDesktop]::FocusedSaveFileName($dialog)
+            if ($observed -cin @($originalName, $originalStem)) { $observed }
+        }
+        [ArchiveMenuDesktop]::TypeFileName($dialog, $originalName, $originalStem, $newName)
+        $null = Wait-For 'the exact new name in the native chooser' {
+            [ArchiveMenuDesktop]::FocusedSaveFileName($dialog) -ceq $newName
+        }
+        Capture-Window $dialog '06-new-archive-name'
+        [ArchiveMenuDesktop]::Key($dialog, 0x0D, 0)
+        $null = Wait-For 'the renamed archive reopens in the same archive workspace' {
+            (Test-Path -LiteralPath $destination -PathType Leaf) -and -not (Test-Path -LiteralPath $Archive) -and
+                [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and
+                [ArchiveMenuDesktop]::Find($process.Id, "$newName - ArcForge") -eq $workspace -and
+                (Find-Control $workspace $entry $row)
+        }
+        if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash -or
+            (Get-FileHash -LiteralPath $siblingPath).Hash -cne $fixtureHash) {
+            throw 'The renamed ZIP bytes differ from the original.'
+        }
+        Capture-Window $workspace '07-renamed-archive'
+        $report.steps.renamed_on_same_surface = $true
+        $report.steps.archive_bytes_unchanged = $true
+        $report.stage = 'recycle'
+        $shell = New-Object -ComObject Shell.Application
+        if (Find-RecycledFixture $shell $destination) { throw 'The Recycle Bin already contains the synthetic fixture.' }
+        $null = Wait-For 'the relocated archive row in Files' { Files-Row $newName }
+        Invoke-FilesRowCommand $newName 'Move to Recycle Bin' '08-native-recycle-menu'
+        $null = Wait-For 'the recycled source to close and leave the original folder' {
+            -not (Test-Path -LiteralPath $destination) -and
+                -not (Find-Control $workspace $entry $row) -and
+                [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
+        }
+        $recycled = Wait-For 'the exact original path in the Windows Recycle Bin' {
+            Find-RecycledFixture $shell $destination
+        }
+        Capture-Window $workspace '09-recycled-archive-closed'
+        # Restore only this freshly generated fixture and verify the full payload.
+        $restore = @($recycled.Verbs() | Where-Object { $_.Name.Replace('&', '') -eq 'Restore' })
+        if ($restore.Count -ne 1 -or (Test-Path -LiteralPath $destination)) {
+            throw 'The exact recycled fixture could not be safely restored to its vacant destination.'
+        }
+        $restore[0].DoIt()
+        $null = Wait-For 'the restored synthetic ZIP' { Test-Path -LiteralPath $destination -PathType Leaf }
+        if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash -or
+            (Get-FileHash -LiteralPath $siblingPath).Hash -cne $fixtureHash) {
+            throw 'The independently restored ZIP or the untouched sibling differs from the original.'
+        }
+        $report.steps.recycle_bin_restored_bytes_after_workspace_closed = $true
+        $siblingName = $newSibling
+        $revealName = $newName
+        $revealPath = $destination
     }
-    if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash -or
-        (Get-FileHash -LiteralPath $siblingPath).Hash -cne $fixtureHash) {
-        throw 'The renamed ZIP bytes differ from the original.'
-    }
-    Capture-Window $workspace '07-renamed-archive'
-    $report.steps.renamed_on_same_surface = $true
-    $report.steps.archive_bytes_unchanged = $true
-    $report.stage = 'recycle'
-    $shell = New-Object -ComObject Shell.Application
-    if (Find-RecycledFixture $shell $destination) { throw 'The Recycle Bin already contains the synthetic fixture.' }
-    $null = Wait-For 'the relocated archive row in Files' { Files-Row $newName }
-    Invoke-FilesRowCommand $newName 'Move to Recycle Bin' '08-native-recycle-menu'
-    $null = Wait-For 'the recycled source to close and leave the original folder' {
-        -not (Test-Path -LiteralPath $destination) -and
-            -not (Find-Control $workspace $entry $row) -and
-            [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
-    }
-    $recycled = Wait-For 'the exact original path in the Windows Recycle Bin' {
-        Find-RecycledFixture $shell $destination
-    }
-    Capture-Window $workspace '09-recycled-archive-closed'
-    # Restore only this freshly generated fixture and verify the full payload.
-    $restore = @($recycled.Verbs() | Where-Object { $_.Name.Replace('&', '') -eq 'Restore' })
-    if ($restore.Count -ne 1 -or (Test-Path -LiteralPath $destination)) {
-        throw 'The exact recycled fixture could not be safely restored to its vacant destination.'
-    }
-    $restore[0].DoIt()
-    $null = Wait-For 'the restored synthetic ZIP' { Test-Path -LiteralPath $destination -PathType Leaf }
-    if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash -or
-        (Get-FileHash -LiteralPath $siblingPath).Hash -cne $fixtureHash) {
-        throw 'The independently restored ZIP or the untouched sibling differs from the original.'
-    }
-    $report.steps.recycle_bin_restored_bytes_after_workspace_closed = $true
 
     $report.stage = 'reveal'
     $null = [ArchiveMenuDesktop]::SetForegroundWindow($workspace)
-    $null = Wait-For 'the restored file in the focused workspace' {
-        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and (Files-Row $newName)
+    $null = Wait-For 'the expected archive in the focused workspace' {
+        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and (Files-Row $revealName)
     }
-    $folder = [IO.Path]::GetDirectoryName($destination)
+    $folder = [IO.Path]::GetDirectoryName($revealPath)
     $fixtureLabel = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($folder))
     $folderLabel = [IO.Path]::GetFileName($folder)
-    # The sibling existed before Rename and Recycle Bin. Compare fresh
-    # windows on that stable path so restore notification races cannot
-    # account for a missing selection.
-    $siblingStem = [IO.Path]::GetFileNameWithoutExtension($siblingPath)
+    $revealStem = [IO.Path]::GetFileNameWithoutExtension($revealPath)
+    $siblingStem = [IO.Path]::GetFileNameWithoutExtension($siblingName)
     $report.explorer_controls = [ordered]@{}
     $explorer = [IntPtr]::Zero
-    foreach ($method in @('native_full_path_cold', 'app', 'native_full_path', 'native_explicit_child')) {
+    foreach ($method in @('app', 'native_full_path', 'native_explicit_child')) {
         if ($method -eq 'app') {
-            Invoke-FilesRowCommand $newSibling 'Show in File Explorer' '10-native-reveal-menu'
+            # No Explorer command has opened this fixture folder yet.
+            Invoke-FilesRowCommand $revealName 'Show in File Explorer' '10-native-reveal-menu'
             $result = $null
         } else {
-            $result = [ArchiveMenuDesktop]::NativeRevealControl($siblingPath, $method -eq 'native_explicit_child')
+            $result = [ArchiveMenuDesktop]::NativeRevealControl($revealPath, $method -eq 'native_explicit_child')
         }
         $report.explorer_controls[$method] = @{ result = $result }
         $explorer = Wait-For 'the correct Explorer folder and archive list' {
-            # The direct comparison runs with the known Explorer folder still
-            # open. It observes that window even if the native caller cannot
-            # establish a new foreground window in the isolated desktop.
             foreach ($handle in @([ArchiveMenuDesktop]::GetForegroundWindow(), $explorer)) {
                 $items = @([ArchiveMenuDesktop]::ExplorerSelection($handle, $fixtureLabel, $folderLabel))
-                if (($items -match '^Refreshed(\.zip)?\|').Count -eq 1 -and
-                    ($items -match '^Renamed Archive(\.zip)?\|').Count -eq 1) { return $handle }
+                $itemNames = @($items | ForEach-Object { ($_ -split '\|', 2)[0] })
+                if (($itemNames -contains $revealStem -or $itemNames -contains $revealName) -and
+                    ($itemNames -contains $siblingStem -or $itemNames -contains $siblingName)) { return $handle }
             }
         }
         # The list can become accessible before Explorer processes selection.
         $observed = @()
         for ($i = 0; $i -lt 25; $i++) {
             $observed = @([ArchiveMenuDesktop]::ExplorerSelection($explorer, $fixtureLabel, $folderLabel))
-            if ($observed -contains "$siblingStem|True" -or $observed -contains "$newSibling|True") { break }
+            if ($observed -contains "$revealStem|True" -or $observed -contains "$revealName|True") { break }
             Start-Sleep -Milliseconds 120
         }
-        $selected = $observed -contains "$siblingStem|True" -or $observed -contains "$newSibling|True"
+        $selected = $observed -contains "$revealStem|True" -or $observed -contains "$revealName|True"
         $report.explorer_controls[$method] = @{ selected = $selected; result = $result; items = $observed }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
             Capture-Window $explorer "11-file-explorer-$method"
         }
-        if ($method -eq 'native_full_path_cold') {
-            [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
-            $null = Wait-For 'Explorer to close before comparing the application cold' {
-                [ArchiveMenuDesktop]::GetForegroundWindow() -ne $explorer
-            }
-            $explorer = [IntPtr]::Zero
-            $null = [ArchiveMenuDesktop]::SetForegroundWindow($workspace)
-            $null = Wait-For 'the native application owns focus again' {
-                [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
-            }
-        }
     }
     if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $explorer) {
         [ArchiveMenuDesktop]::Key($explorer, 0x73, 0x12)
+    }
+    if ((Get-FileHash -LiteralPath $revealPath).Hash -cne $fixtureHash -or
+        (Get-FileHash -LiteralPath (Join-Path $folder $siblingName)).Hash -cne $fixtureHash) {
+        throw 'Reveal changed the bytes of a synthetic ZIP.'
     }
     $report.steps.explorer_selected_the_exact_revealed_path = $report.explorer_controls.app.selected
     if (-not $report.steps.explorer_selected_the_exact_revealed_path) {
