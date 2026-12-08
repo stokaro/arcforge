@@ -3213,3 +3213,100 @@ fn a_volume_a_recovery_volume_or_a_split_zip_file_inside_an_archive_is_refused()
         assert_eq!(failure.exit_code(), 7);
     }
 }
+
+/// The window offers Open Archive by an entry's name and tries any other
+/// file by its content (#54); a folder, an empty file and a missing entry
+/// are not offered, with the reason.
+#[test]
+fn an_entry_is_offered_as_an_archive_by_name_and_tried_by_content_otherwise() {
+    use crate::archive::nesting::{NestedOffer, nested_offer};
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let outer = zip(&[
+        ("docs/", b""),
+        ("docs/inner.zip", &inner),
+        ("Report.ZIP", &inner),
+        ("data.tar.gz", b"\x1f\x8b not really"),
+        ("notes.txt", b"notes"),
+        ("empty.zip", b""),
+    ]);
+    let path = folder.write("outer.zip", &outer);
+    let parent = open(&path, &budget(), None).unwrap();
+    let offer = |name: &str| nested_offer(&parent, entry(&parent, name));
+    assert_eq!(offer("docs/inner.zip"), NestedOffer::ByName);
+    assert_eq!(offer("Report.ZIP"), NestedOffer::ByName);
+    // The name only offers the command: the open reads the content.
+    assert_eq!(offer("data.tar.gz"), NestedOffer::ByName);
+    assert_eq!(offer("notes.txt"), NestedOffer::ByContent);
+    assert!(offer("notes.txt").available());
+    match offer("empty.zip") {
+        NestedOffer::Unavailable(reason) => assert!(reason.contains("empty"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    match offer("docs/") {
+        NestedOffer::Unavailable(reason) => assert!(reason.contains("not a file"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!nested_offer(&parent, 99).available());
+}
+
+/// A child that does not open is classified from its private copy as the
+/// same bytes in a file are (#54): empty, not an archive, incomplete, or
+/// an archive inside other content that needs a choice. A ZIP under another
+/// name opens by its signature.
+#[test]
+fn a_child_that_does_not_open_is_diagnosed_from_its_copy_as_a_file_would_be() {
+    use crate::archive::OpenFailure;
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let mut picture = b"\x89PNG\r\n\x1a\n".to_vec();
+    picture.resize(1024, 7);
+    picture.extend_from_slice(&inner);
+    let outer = zip(&[
+        ("empty.zip", b""),
+        ("fake.zip", b"plain words, not an archive at all"),
+        ("cut.zip", &inner[..inner.len() / 2]),
+        ("cover.png", &picture),
+        ("zip-named.txt", &inner),
+    ]);
+    let path = folder.write("children.zip", &outer);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let open_entry = |name: &str, open_as: Option<&str>| {
+        let mut request = OpenRequest::new(&policy, &limits, &budget);
+        request.open_as = open_as;
+        builtin_registry().open_nested_diagnosed(&parent, entry(&parent, name), &request)
+    };
+    let failure = |name: &str| {
+        let failed = open_entry(name, None).unwrap_err();
+        failed
+            .diagnosis
+            .unwrap_or_else(|| panic!("{name}: no diagnosis for {:?}", failed.error))
+            .failure
+    };
+    assert_eq!(failure("empty.zip"), OpenFailure::Empty);
+    assert!(
+        matches!(failure("fake.zip"), OpenFailure::NotArchive { .. }),
+        "{:?}",
+        failure("fake.zip")
+    );
+    assert_eq!(failure("cut.zip"), OpenFailure::Incomplete);
+    match failure("cover.png") {
+        OpenFailure::InterpretationRequired {
+            interpretations, ..
+        } => {
+            assert_eq!(interpretations.len(), 1);
+            assert_eq!(interpretations[0].id, "zip@1024");
+        }
+        other => panic!("{other:?}"),
+    }
+    let chosen = open_entry("cover.png", Some("zip@1024")).unwrap();
+    assert_eq!(read_entry(&chosen, 0).unwrap(), b"deep");
+    let renamed = open_entry("zip-named.txt", None).unwrap();
+    assert_eq!(renamed.entries.len(), 1);
+    // Every failed copy was removed: only the two children opened hold one.
+    drop((chosen, renamed));
+    assert_eq!(budget.usage().temp_bytes, 0);
+}

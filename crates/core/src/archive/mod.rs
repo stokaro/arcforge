@@ -24,6 +24,9 @@ mod mc_tree;
 pub mod memory;
 mod metadata_policy;
 mod names;
+pub mod nesting;
+#[cfg(test)]
+mod nesting_tests;
 mod network_flush;
 mod open_progress;
 #[cfg(test)]
@@ -76,7 +79,7 @@ pub use checksums::{
 };
 pub use container::*;
 pub use creation::*;
-pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
+pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open, diagnose_source};
 pub use editing::{
     ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, MAX_RAR_COMMENT_BYTES,
     MAX_RAR15_COMMENT_BYTES, MAX_ZIP_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,

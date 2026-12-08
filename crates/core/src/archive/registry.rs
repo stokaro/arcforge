@@ -927,6 +927,17 @@ impl ProviderRegistry {
         super::source::open_nested(self, parent, entry, request)
     }
 
+    /// [`Self::open_nested`], saying why a copy that was made did not open,
+    /// from its content; see [`super::source::open_nested_diagnosed`].
+    pub fn open_nested_diagnosed(
+        &self,
+        parent: &ArchiveSnapshot,
+        entry: EntryId,
+        request: &super::source::OpenRequest<'_>,
+    ) -> Result<ArchiveSnapshot, super::source::NestedOpenFailure> {
+        super::source::open_nested_diagnosed(self, parent, entry, request)
+    }
+
     pub fn open(
         &self,
         path: &Path,

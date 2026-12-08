@@ -44,8 +44,8 @@ pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
 pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
-    LayerEntry, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo, SourceLocation,
-    open_nested,
+    LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo,
+    SourceLocation, open_nested, open_nested_diagnosed,
 };
 pub(in crate::archive) use nested::{open_detected, open_host};
 pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};

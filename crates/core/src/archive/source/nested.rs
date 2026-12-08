@@ -1137,6 +1137,38 @@ pub fn open_nested(
     entry: EntryId,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_nested_with(registry, parent, entry, request, &mut None)
+}
+
+/// An entry that did not open as an archive.
+#[derive(Debug)]
+pub struct NestedOpenFailure {
+    pub error: ArchiveError,
+    /// Why the private copy did not open, from its content, as the same
+    /// bytes in a file are diagnosed (#54): set when the copy was made and
+    /// its open failed for a reason other than a cancellation.
+    pub diagnosis: Option<super::super::OpenDiagnosis>,
+}
+
+/// [`open_nested`], saying why a copy that was made did not open.
+pub fn open_nested_diagnosed(
+    registry: &ProviderRegistry,
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, NestedOpenFailure> {
+    let mut diagnosis = None;
+    open_nested_with(registry, parent, entry, request, &mut diagnosis)
+        .map_err(|error| NestedOpenFailure { error, diagnosis })
+}
+
+fn open_nested_with(
+    registry: &ProviderRegistry,
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    request: &OpenRequest<'_>,
+    diagnosis: &mut Option<super::super::OpenDiagnosis>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
     let budget = request.budget;
     budget.check()?;
     let before = budget.usage().read_bytes;
@@ -1229,9 +1261,9 @@ pub fn open_nested(
         parent_revision: parent.metadata_revision.clone(),
         parent_provider: parent.capabilities().provider.clone(),
     };
-    let mut child = open_detected(
+    let opened = open_detected(
         registry,
-        spool,
+        Arc::clone(&spool),
         &name,
         parent.path(),
         Some(Parent {
@@ -1239,7 +1271,18 @@ pub fn open_nested(
             entry: layer,
         }),
         request,
-    )?;
+    );
+    let mut child = match opened {
+        Ok(child) => child,
+        Err(error) => {
+            // The copy is still here: classify it before it is removed.
+            if !matches!(error, ArchiveError::Cancelled) {
+                *diagnosis = Some(super::super::diagnose_source(spool.as_ref(), &error));
+            }
+            return Err(error);
+        }
+    };
+    drop(spool);
     if let Some(warning) = warning {
         child.warnings.push(warning);
     }

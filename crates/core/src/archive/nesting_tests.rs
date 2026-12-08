@@ -1,0 +1,193 @@
+//! Tests for the levels of nested archives a window shows (#54).
+
+use super::nesting::{FolderHistory, HISTORY_STEPS, Levels, NestedEntry, Step};
+
+fn entry(id: u64, name: &str) -> NestedEntry {
+    NestedEntry {
+        entry_id: id,
+        name: name.into(),
+        open_as: None,
+    }
+}
+
+fn folder(path: &str) -> Option<String> {
+    Some(path.into())
+}
+
+/// What the window keeps of a level in these tests: its name.
+type Kept = &'static str;
+
+#[test]
+fn a_folder_history_steps_back_and_forward_and_drops_what_was_ahead() {
+    let mut history = FolderHistory::default();
+    assert_eq!(history.current(), None);
+    assert_eq!(history.peek(true), None);
+    history.visit(folder("docs/"));
+    history.visit(folder("docs/old/"));
+    assert_eq!(history.step(true), Some(folder("docs/")));
+    assert_eq!(history.step(true), Some(None));
+    assert_eq!(history.step(true), None);
+    assert_eq!(history.step(false), Some(folder("docs/")));
+    // A new folder after a step back drops the steps that were ahead.
+    history.visit(folder("data/"));
+    assert_eq!(history.steps(), [None, folder("docs/"), folder("data/")]);
+    assert_eq!(history.peek(false), None);
+
+    for index in 0..HISTORY_STEPS * 2 {
+        history.visit(folder(&format!("f{index}/")));
+    }
+    assert_eq!(history.steps().len(), HISTORY_STEPS);
+    assert_eq!(history.index(), HISTORY_STEPS - 1);
+}
+
+#[test]
+fn a_folder_history_follows_renames_and_settles_on_the_folder_shown() {
+    let mut history = FolderHistory::default();
+    history.visit(folder("docs/"));
+    history.visit(folder("docs/old/"));
+    history.visit(folder("data/"));
+    history.rename(|path| {
+        if let Some(rest) = path.strip_prefix("docs/") {
+            *path = format!("papers/{rest}");
+        }
+    });
+    history.retain(|path| path != "data/");
+    history.settle(&folder("papers/old/"));
+    assert_eq!(
+        history.steps(),
+        [None, folder("papers/"), folder("papers/old/")]
+    );
+    assert_eq!(history.current(), Some("papers/old/"));
+    // A folder no step shows becomes the last step.
+    history.settle(&folder("new/"));
+    assert_eq!(history.current(), Some("new/"));
+    assert!(!history.seek(&folder("gone/")));
+}
+
+#[test]
+fn back_at_a_child_s_root_leaves_it_and_forward_opens_it_again_where_it_was() {
+    let mut levels = Levels::<Kept>::default();
+    let mut outer = FolderHistory::default();
+    outer.visit(folder("docs/"));
+    assert_eq!(levels.back(&outer), Some(Step::Folder));
+    assert_eq!(levels.forward(&outer), None);
+
+    let inner = entry(4, "docs/inner.zip");
+    let mut child = levels.enter(outer, "outer.zip", inner.clone());
+    assert_eq!(
+        child,
+        FolderHistory::default(),
+        "a new child starts at its root"
+    );
+    assert_eq!(levels.depth(), 1);
+    assert_eq!(levels.current_entry(), Some(&inner));
+    child.visit(folder("sub/"));
+    assert_eq!(levels.back(&child), Some(Step::Folder));
+    child.step(true);
+    // At the child's root, Back leaves the level.
+    assert_eq!(levels.back(&child), Some(Step::Leave));
+    let parent = levels.leave(child).expect("a level behind the child");
+    assert_eq!(parent.kept, "outer.zip");
+    assert_eq!(parent.child, inner);
+    assert_eq!(parent.history.current(), Some("docs/"));
+    assert_eq!(parent.child.folder().as_deref(), Some("docs/"));
+    assert_eq!(parent.child.file_name(), "inner.zip");
+    assert!(!levels.is_nested());
+
+    // Forward opens the same entry again, and the child comes back with
+    // its history: at its root, with sub/ ahead.
+    assert_eq!(
+        levels.forward(&parent.history),
+        Some(Step::Enter(inner.clone()))
+    );
+    let child = levels.enter(parent.history, "outer.zip", inner);
+    assert_eq!(child.current(), None);
+    assert_eq!(child.peek(false), Some(&folder("sub/")));
+    assert_eq!(levels.forward(&child), Some(Step::Folder));
+}
+
+#[test]
+fn a_new_folder_or_another_entry_drops_the_child_forward_would_open() {
+    let mut levels = Levels::<Kept>::default();
+    let inner = entry(1, "inner.zip");
+    let child = levels.enter(FolderHistory::default(), "outer.zip", inner.clone());
+    let parent = levels.leave(child).unwrap();
+    assert!(levels.ahead().is_some());
+    levels.visited();
+    assert_eq!(levels.forward(&parent.history), None);
+
+    // Opening a different entry starts that child at its root and leaves
+    // nothing ahead.
+    let child = levels.enter(parent.history, "outer.zip", inner);
+    let parent = levels.leave(child).unwrap();
+    let other = entry(2, "other.zip");
+    let child = levels.enter(parent.history, "outer.zip", other);
+    assert_eq!(child, FolderHistory::default());
+    assert!(levels.ahead().is_none());
+}
+
+#[test]
+fn two_entries_with_the_same_name_are_told_apart_by_their_ids() {
+    let mut levels = Levels::<Kept>::default();
+    let first = entry(0, "inner.zip");
+    let second = entry(1, "inner.zip");
+    let mut child = levels.enter(FolderHistory::default(), "outer.zip", first.clone());
+    child.visit(folder("deep/"));
+    let parent = levels.leave(child).unwrap();
+    // The second entry is another child, not the one Forward reopens.
+    let child = levels.enter(parent.history, "outer.zip", second.clone());
+    assert_eq!(child, FolderHistory::default());
+    let parent = levels.leave(child).unwrap();
+    assert_eq!(levels.ahead().map(|revisit| &revisit.entry), Some(&second));
+    assert_eq!(parent.child, second);
+    assert_ne!(first, second);
+}
+
+#[test]
+fn three_levels_leave_one_at_a_time_and_forward_goes_back_down_the_chain() {
+    let mut levels = Levels::<Kept>::default();
+    let one = entry(3, "one.zip");
+    let two = entry(5, "a/two.tar.gz");
+    let three = entry(0, "three.rar");
+    let level1 = levels.enter(FolderHistory::default(), "file", one.clone());
+    let mut level2 = levels.enter(level1, "one", two.clone());
+    level2.visit(folder("x/"));
+    let level3 = levels.enter(level2, "two", three.clone());
+    assert_eq!(levels.depth(), 3);
+    let kept: Vec<_> = levels.outer().iter().map(|outer| outer.kept).collect();
+    assert_eq!(kept, ["file", "one", "two"]);
+
+    // The path bar leaves two levels at once: each level left is ahead of
+    // the one behind it, in order.
+    let back2 = levels.leave(level3).unwrap();
+    assert_eq!(back2.history.current(), Some("x/"));
+    let back1 = levels.leave(back2.history).unwrap();
+    assert_eq!(levels.depth(), 1);
+    let revisit = levels.ahead().unwrap();
+    assert_eq!(revisit.entry, two);
+    assert_eq!(revisit.history.current(), Some("x/"));
+    assert_eq!(revisit.then.as_ref().map(|then| &then.entry), Some(&three));
+
+    // Forward reopens two at x/, then three.
+    let level2 = levels.enter(back1.history, back1.kept, two);
+    assert_eq!(level2.current(), Some("x/"));
+    assert_eq!(levels.forward(&level2), Some(Step::Enter(three.clone())));
+    let level3 = levels.enter(level2, "two", three);
+    assert_eq!(levels.forward(&level3), None);
+    assert_eq!(levels.depth(), 3);
+
+    // Another file, or closing the window, drops every level.
+    let dropped = levels.clear();
+    assert_eq!(dropped.len(), 3);
+    assert_eq!(dropped[0].child, one);
+    assert!(!levels.is_nested());
+    assert!(levels.ahead().is_none());
+}
+
+#[test]
+fn back_at_the_file_s_own_root_goes_nowhere() {
+    let mut levels = Levels::<Kept>::default();
+    assert_eq!(levels.back(&FolderHistory::default()), None);
+    assert!(levels.leave(FolderHistory::default()).is_none());
+    assert!(levels.clear().is_empty());
+}
