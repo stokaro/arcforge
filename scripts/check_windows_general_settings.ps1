@@ -523,6 +523,30 @@ function Open-NativeRename {
     }
 }
 
+function Find-RecycledFixture($Shell, [string]$Path) {
+    $bin = $Shell.NameSpace(10)
+    if (-not $bin) { return }
+    $folder = [IO.Path]::GetDirectoryName($Path)
+    $name = [IO.Path]::GetFileName($Path)
+    $stem = [IO.Path]::GetFileNameWithoutExtension($Path)
+    foreach ($item in $bin.Items()) {
+        $origin = $item.ExtendedProperty('System.Recycle.DeletedFrom')
+        if ($origin -ieq $folder -and $item.Name -iin @($name, $stem)) {
+            return $item
+        }
+    }
+}
+
+function Find-ExplorerSelection($Shell, [string]$Path) {
+    foreach ($window in $Shell.Windows()) {
+        if ([IO.Path]::GetFileName([string]$window.FullName) -ine 'explorer.exe') { continue }
+        $items = $window.Document.SelectedItems()
+        if ($items.Count -eq 1 -and $items.Item(0).Path -ieq $Path) {
+            return $window
+        }
+    }
+}
+
 try {
     if (Test-Path -LiteralPath $destination) { throw 'The synthetic rename target must be vacant.' }
     $process = Start-Process -FilePath $Application -ArgumentList ('"{0}"' -f $Archive) -PassThru
@@ -607,6 +631,47 @@ try {
     Capture-Window $workspace '07-renamed-archive'
     $report.steps.renamed_on_same_surface = $true
     $report.steps.archive_bytes_unchanged = $true
+    $report.stage = 'recycle'
+    $shell = New-Object -ComObject Shell.Application
+    if (Find-RecycledFixture $shell $destination) { throw 'The Recycle Bin already contains the synthetic fixture.' }
+    $null = Wait-For 'the relocated archive row in Files' { Files-Row $newName }
+    Invoke-FilesRowCommand $newName 'Move to Recycle Bin' '08-native-recycle-menu'
+    $null = Wait-For 'the recycled source to close and leave the original folder' {
+        -not (Test-Path -LiteralPath $destination) -and
+            -not (Find-Control $workspace $entry $row) -and
+            [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace
+    }
+    $recycled = Wait-For 'the exact original path in the Windows Recycle Bin' {
+        Find-RecycledFixture $shell $destination
+    }
+    Capture-Window $workspace '09-recycled-archive-closed'
+    # Restore only this freshly generated fixture and verify the full payload.
+    $restore = @($recycled.Verbs() | Where-Object { $_.Name.Replace('&', '') -eq 'Restore' })
+    if ($restore.Count -ne 1 -or (Test-Path -LiteralPath $destination)) {
+        throw 'The exact recycled fixture could not be safely restored to its vacant destination.'
+    }
+    $restore[0].DoIt()
+    $null = Wait-For 'the restored synthetic ZIP' { Test-Path -LiteralPath $destination -PathType Leaf }
+    if ((Get-FileHash -LiteralPath $destination).Hash -cne $fixtureHash -or
+        (Get-FileHash -LiteralPath $siblingPath).Hash -cne $fixtureHash) {
+        throw 'The independently restored ZIP or the untouched sibling differs from the original.'
+    }
+    $report.steps.recycle_bin_restored_bytes_after_workspace_closed = $true
+
+    $report.stage = 'reveal'
+    $null = [ArchiveMenuDesktop]::SetForegroundWindow($workspace)
+    $null = Wait-For 'the restored file in the focused workspace' {
+        [ArchiveMenuDesktop]::GetForegroundWindow() -eq $workspace -and (Files-Row $newName)
+    }
+    Invoke-FilesRowCommand $newName 'Show in File Explorer' '10-native-reveal-menu'
+    $explorer = Wait-For 'the exact restored archive selected in File Explorer' {
+        Find-ExplorerSelection $shell $destination
+    }
+    $report.steps.explorer_selected_the_exact_revealed_path = $true
+    if ([ArchiveMenuDesktop]::GetForegroundWindow().ToInt64() -eq [long]$explorer.HWND) {
+        Capture-Window ([IntPtr][long]$explorer.HWND) '11-file-explorer-selected-archive'
+    }
+    $explorer.Quit()
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message

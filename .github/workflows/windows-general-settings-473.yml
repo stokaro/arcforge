@@ -1,8 +1,8 @@
-name: Verify native Files row actions on Windows
+name: Verify Windows Files row recycle and reveal
 
 on:
   push:
-    branches: [probe/windows-files-row-473]
+    branches: [probe/windows-files-recycle-473]
 
 permissions:
   contents: read
@@ -62,10 +62,11 @@ jobs:
           Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $capture 'debug')
       - name: Prepare the CI-only Mesa capture driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Replay native Files row refresh and archive rename
+      - name: Replay native Files row actions including Recycle Bin and Explorer
         run: |
           $application = Join-Path $PWD "target/$env:TARGET/debug/arcforge.exe"
-          $fixture = Join-Path $env:GITHUB_WORKSPACE 'file-probe-fixtures/Refresh target'
+          $fixtureRoot = Join-Path $env:LOCALAPPDATA "ArcForgeFilesReplay-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $fixture = Join-Path $fixtureRoot 'Refresh target'
           $null = New-Item -ItemType Directory -Path $fixture -Force
           $archive = Join-Path $fixture 'Rename Source.zip'
           $output = Join-Path $env:RUNNER_TEMP 'files-row-replay'
@@ -86,6 +87,8 @@ jobs:
           }
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
           if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
+              -not $report.steps.recycle_bin_restored_bytes_after_workspace_closed -or
+              -not $report.steps.explorer_selected_the_exact_revealed_path -or
               -not $report.steps.native_row_refresh_observed_new_archive -or
               -not $report.steps.cancel_preserved_path_and_focus -or
               -not $report.steps.renamed_on_same_surface -or -not $report.steps.archive_bytes_unchanged) {
@@ -97,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-${{ matrix.arch }}-files-row
+          name: windows-${{ matrix.arch }}-files-recycle
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/replay.json
