@@ -196,3 +196,46 @@ fn each_level_packs_what_it_packed() {
         report.join("\n")
     );
 }
+
+/// Each level starts from a level of rars's ladder and sets every knob,
+/// so a knob rars adds in a later version would take the ladder's value
+/// unseen. This fails first: add the knob to the table, then here.
+#[test]
+fn the_table_sets_every_knob_rars_has() {
+    let start = rars::Rar50Settings::for_level(1).unwrap();
+    let debug = format!("{start:?}");
+    let mut knobs = Vec::new();
+    for word in debug.split([' ', '{', '}', ',', '(', ')']) {
+        if let Some(name) = word.strip_suffix(':') {
+            knobs.push(name);
+        }
+    }
+    assert_eq!(
+        knobs,
+        [
+            "method",
+            "max_dictionary_size",
+            "filter_search",
+            "encode",
+            "max_match_candidates",
+            "lazy_matching",
+            "lazy_lookahead",
+            "max_match_distance",
+            "optimal_parse",
+            "nice_match_length",
+            "parse_passes",
+            "seeded_pricing",
+            "greedy",
+            "tree_impatience",
+            "long_chains",
+            "whole_member_shortest_path",
+            "side_by_side",
+            "side_by_side_runs",
+            "screening",
+        ]
+    );
+    for level in LEVELS {
+        let settings = rar5_settings(level).unwrap().unwrap();
+        assert!(settings.screening().is_some(), "level {level}");
+    }
+}

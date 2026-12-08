@@ -1,11 +1,10 @@
 //! What each of ArcForge's RAR 5 levels does (#629).
 //!
 //! rars codes the format; ArcForge decides here how hard each level
-//! searches, and hands rars every knob of it, so a change to rars's own
-//! ladder does not change what ArcForge writes. Three of rars's heuristics
-//! still read ladder values (filter screening, a run's filter search and
-//! the store probe); the fork pins them with a test, so a sync that
-//! changes one fails there first. RAR 4 still packs at rars's levels.
+//! searches, and hands rars every knob of it, even what the filter search
+//! and the store probe measure with ([`SCREENING`]), so a change to rars's
+//! own ladder cannot change what ArcForge writes. RAR 4 still packs at
+//! rars's levels.
 //!
 //! Levels 1 to 5 take about RAR 7's time at RAR's sizes or smaller (#399,
 //! #403, #605). Smallest is the search rars used before its levels followed
@@ -15,10 +14,29 @@
 //! `research/rars-eval` includes this file to measure these levels, so it
 //! uses nothing but rars.
 
-use rars::Rar50Settings;
+use rars::{Rar50Screening, Rar50Settings};
 
 /// Smallest, past RAR's Best; ArcForge offers it as `RAR_SMALLEST_LEVEL`.
 pub(crate) const SMALLEST_LEVEL: u8 = 6;
+
+/// What every level's filter search and store probe measure with, where
+/// they do not use the level's own parse: the values rars's ladder held when
+/// ArcForge took its levels over (#629), so the archives stay as they were.
+const SCREENING: Rar50Screening = Rar50Screening {
+    // The filter search judges by byte statistics, not sample encodes, up
+    // to eight candidates: levels 1 to 3.
+    statistics_up_to_candidates: 8,
+    // A run's filter search measures with no more than this.
+    run_search_nice_match_length: 64,
+    run_search_parse_passes: 2,
+    run_search_match_candidates: 32,
+    // Whether a member of 1 MiB or more is stored is probed with this lazy
+    // parse.
+    probe_match_candidates: 8,
+    probe_lazy_lookahead: 2,
+    probe_nice_match_length: 512,
+    probe_parse_passes: 3,
+};
 
 /// One level, knob by knob. See [`Rar50Settings`] for what each does.
 #[derive(Clone, Copy, Debug)]
@@ -151,7 +169,8 @@ impl Rar5Level {
             .with_long_chains(self.long_chains)
             .with_whole_member_shortest_path(self.whole_member)
             .with_side_by_side(self.side_by_side)
-            .with_side_by_side_runs(self.side_by_side_runs))
+            .with_side_by_side_runs(self.side_by_side_runs)
+            .with_screening(Some(SCREENING)))
     }
 }
 

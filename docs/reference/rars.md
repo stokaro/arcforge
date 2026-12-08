@@ -10,7 +10,7 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`2e347d4fb5888d5c8daa889a75ca0d3f0b787993`](https://github.com/stokaro/rars/commit/2e347d4fb5888d5c8daa889a75ca0d3f0b787993), the head of the fork branch `arcforge-levels-629-b`: the branch rebuilt on the same upstream base without ArcForge's level values (#629), to become the head of the `arcforge` branch; the crate builds as `0.13.3+arcforge` |
+| Pinned commit | [`3dc760ca6458f198935bede120f84d732c8ef214`](https://github.com/stokaro/rars/commit/3dc760ca6458f198935bede120f84d732c8ef214), the head of the fork branch `arcforge-levels-629-c`: the branch rebuilt on the same upstream base without ArcForge's level values (#629), to become the head of the `arcforge` branch; the crate builds as `0.13.3+arcforge` |
 | Upstream base | [`3cbd367c340ccf3d2c50602e6b473e1b2af48e51`](https://github.com/bitplane/rars/commit/3cbd367c340ccf3d2c50602e6b473e1b2af48e51), 7 December 2026 (the merge of bitplane/rars#1121, after release 0.13.3), upstream `master` |
 | Before | `a595a5b0ed8609ba83f961fc88cd62ff482e8a41` on the same base (7 December 2026), `86affa07` with the settings API and ArcForge's level values, kept reachable by the fork's tag `arcforge-a595a5b0`; before that `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
@@ -1336,7 +1336,8 @@ data, whether `FilterPolicy::Auto` searches filters, and the parse
 (candidates, greedy or lazy matching and its lookahead, the shortest path,
 nice length, pricing passes and pricing against a quick parse, tree
 impatience, long chains and the whole-member shortest path, and searching
-side by side). `Rar50Settings::for_level` gives a level of rars's ladder.
+side by side), and what the filter search and the store probe measure with
+(`with_screening`). `Rar50Settings::for_level` gives a level of rars's ladder.
 `Builder::rar50_settings` and `WriterOptions::with_rar50_settings` write
 with the settings in place of the level. The writer's plan, the dictionary fit and its
 workspace estimate read the settings, and the ladder's own levels go
@@ -1361,25 +1362,38 @@ changes need no knob because they change no byte of rars's ladder: the
 wave rule, the impatient descent's budget past twelve candidates, and level
 2's match rows, which find the same matches.
 
-Three of upstream's heuristics still read the ladder's values with
-explicit settings: the filter search judges by byte statistics up to level
-3's eight candidates, a run's filter search measures with at most level 4's
-effort, and the probe that decides whether a member of 1 MiB or more is
-stored codes a sample with level 2's lazy parse. ArcForge's levels 4, 5 and
-Smallest depend on them. The fork commit "Pin the ladder values that
-explicit settings also use" fails if a sync changes one, so the sync
-decides whether settings keep the old value before ArcForge's archives
-change. Two modifications change what every caller writes, on purpose:
+Three of upstream's heuristics measure with the ladder's values rather
+than with the member's own parse: the filter search judges by byte
+statistics up to level 3's eight candidates, a run's filter search
+measures with at most level 4's effort, and the probe that decides whether
+a member of 1 MiB or more is stored codes a sample with level 2's lazy
+parse. `with_screening` names those values as a `Rar50Screening`, and
+ArcForge's rows name the ones the ladder held, so a change to those levels
+does not reach ArcForge. Without it the writer runs upstream's code, so the
+ladder keeps following upstream. `Rar50Screening` is exhaustive: a value
+added in a sync fails to compile in ArcForge, which then decides it. A
+review of the first version of this change found the three; the fork
+first guarded them with a test, then replaced the test with the knob.
+
+The rows still start from a level of the ladder and set every knob, so a
+knob rars adds later would take the ladder's value;
+`levels_tests::the_table_sets_every_knob_rars_has` lists rars's knobs and
+fails when one appears. Two modifications change what every caller writes, on purpose:
 [Fit a named RAR 7 dictionary to the input](#fit-a-named-rar-7-dictionary-to-the-input)
 and [Give headers the flags RAR gives them](#give-headers-the-flags-rar-gives-them).
 
 - Files: `src/rar50/write/settings.rs` (the type), `src/rar50/write/mod.rs`
   (`WriterOptions`, the plan), `src/rar50/write/filter_policy.rs` (a level's
-  settings, the dictionary fit and workspace), `src/builder.rs`, `src/lib.rs`
+  settings, the dictionary fit and workspace, the filter search's
+  screening), `src/rar50/write/compress.rs` (the store probe),
+  `src/codec/rar50/encoder.rs` (`Rar50Screening`), `src/builder.rs`, `src/lib.rs`
   and `src/rar50.rs` (exports), `src/rar50/extract.rs` (test constructors).
 - Tests: `tests/rar50_settings.rs` writes levels 1 to 5, RAR 5 and RAR 7,
   solid and not, through `for_level` and through settings set knob by knob,
-  and compares the bytes with the level's. Other tests check that settings
+  and compares the bytes with the level's. `screening_tests` in
+  `filter_policy.rs` checks that the ladder's values named explicitly
+  measure as the ladder does, and that named values replace them. Other
+  tests check that settings
   replace the level, that storing stores, that members record the method,
   that a changed knob changes the output and reads back, that every knob
   has a setter, what is refused, and (`no_level_turns_on_a_fork_knob`) that
@@ -1390,7 +1404,7 @@ and [Give headers the flags RAR gives them](#give-headers-the-flags-rar-gives-th
 - Issue: #629.
 - Fork commits: [`dd565003`](https://github.com/stokaro/rars/commit/dd56500325ddaed00f0642d32e867d47ca4efc48), "rar50: Let a caller set a RAR 5 level knob by knob";
   [`f1375d4e`](https://github.com/stokaro/rars/commit/f1375d4e19f97e0fa83256ba33b9848342de08de), "rar50_settings: Check that no level turns on a fork knob";
-  [`8edbf093`](https://github.com/stokaro/rars/commit/8edbf0935fd6e852337977f81f1b93c63f4e8529), "rar50: Pin the ladder values that explicit settings also use".
+  [`0f62040b`](https://github.com/stokaro/rars/commit/0f62040bbcd7339e9aad86bf8591a0b71b7b937b), "rar50: Let settings name what the filter search and store probe use".
 - Upstream: not offered yet. It is meant for upstream: it changes no level
   of upstream's, and goes from denisvmedia/rars with the owner's approval.
 
