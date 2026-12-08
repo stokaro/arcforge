@@ -1,8 +1,8 @@
-name: Verify Windows Files row recycle and reveal
+name: Verify Windows Reveal in the runner's default Explorer session
 
 on:
   push:
-    branches: [probe/windows-files-recycle-473]
+    branches: [probe/windows-files-reveal-desktop-473]
 
 permissions:
   contents: read
@@ -77,16 +77,16 @@ jobs:
               fixture.writestr("KeepMarker.txt", b"Original synthetic ZIP for ArcForge Rename.\n")
           '@ | python - $archive
           if ($LASTEXITCODE -ne 0) { throw 'Could not generate the Rename fixture.' }
-          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_general_settings_desktop.ps1 -Application $application -Output $output -Archive $archive
+          & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/probe_windows_general_settings_desktop.ps1 -Application $application -Output $output -Archive $archive -ChildDesktop Default
           $result = $LASTEXITCODE
           $desktopLog = Get-Content -LiteralPath (Join-Path $output 'desktop-probe.log') -Raw
-          if ($result -ne 0 -or $desktopLog -notmatch 'Original desktop restored') {
+          if ($result -ne 0 -or $desktopLog -notmatch 'active test desktop Default') {
               Write-Output $desktopLog
               Get-Content -LiteralPath (Join-Path $output 'isolated-capture-command.log') -Tail 18 -ErrorAction Continue
               throw 'The native Windows Files row replay did not pass.'
           }
           $report = Get-Content -Raw -LiteralPath (Join-Path $output 'capture/replay.json') | ConvertFrom-Json
-          if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or
+          if ($report.status -ne 'passed' -or $report.source -ne $env:SOURCE -or $report.desktop -ne 'Default' -or
               -not $report.steps.recycle_bin_restored_bytes_after_workspace_closed -or
               -not $report.steps.explorer_selected_the_exact_revealed_path -or
               -not $report.steps.native_row_refresh_observed_new_archive -or
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-${{ matrix.arch }}-files-recycle
+          name: windows-${{ matrix.arch }}-default-explorer
           path: |
             ${{ runner.temp }}/files-row-replay/**/*.png
             ${{ runner.temp }}/files-row-replay/**/replay.json

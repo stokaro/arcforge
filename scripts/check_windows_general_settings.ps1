@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$Archive,
-    [Parameter(Mandatory)][ValidatePattern('^ArcForgeCapture-[a-f0-9]{32}$')][string]$ExpectedDesktop
+    [Parameter(Mandatory)][ValidatePattern('^(ArcForgeCapture-[a-f0-9]{32}|Default)$')][string]$ExpectedDesktop
 )
 
 $ErrorActionPreference = 'Stop'
@@ -549,7 +549,7 @@ $fixtureHash = (Get-FileHash -LiteralPath $Archive).Hash
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    stage = 'launch'; steps = [ordered]@{}
+    stage = 'launch'; desktop = $ExpectedDesktop; steps = [ordered]@{}
 }
 $process = $null
 $workspace = [IntPtr]::Zero

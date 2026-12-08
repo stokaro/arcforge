@@ -195,7 +195,7 @@ public static class ArcForgeCaptureDesktop
 
 if ($ChildDesktop) {
     try {
-        if ($ChildDesktop -cnotmatch '^ArcForgeCapture-[a-f0-9]{32}$') { throw 'Expected a private capture desktop name.' }
+        if ($ChildDesktop -cnotmatch '^(ArcForgeCapture-[a-f0-9]{32}|Default)$') { throw 'Expected the named hosted desktop.' }
         [ArcForgeCaptureDesktop]::Verify($ChildDesktop)
         Add-Content -LiteralPath $diagnostic -Value "Capture process is on the active test desktop $ChildDesktop."
         & (Join-Path $PSScriptRoot 'check_windows_general_settings.ps1') -Application $Application -Archive $Archive -Output (Join-Path $Output 'capture') -ExpectedDesktop $ChildDesktop *> (Join-Path $Output 'isolated-capture-command.log')
