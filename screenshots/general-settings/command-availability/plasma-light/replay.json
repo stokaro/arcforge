@@ -1,0 +1,26 @@
+{
+  "status": "verified",
+  "source_commit": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "desktop": "KDE",
+  "appearance": "light",
+  "display_scale": 1,
+  "architecture": "x86_64",
+  "frames": [
+    "01-general.png",
+    "02-filename-review.png",
+    "03-command-availability.png",
+    "03b-command-availability-bottom.png",
+    "04-reset-confirmation.png",
+    "05-reset-confirmed.png"
+  ],
+  "reset_helpers": [
+    "arcforge-alert-gtk",
+    "arcforge-alert-gtk"
+  ],
+  "filename_review_cancel_kept_choice": true,
+  "catalog_scroll_source": "native vertical scrollbar drag",
+  "catalog_scroll_and_focus_return": true,
+  "reset_cancel_kept_settings": true,
+  "reset_preserved_unknown_setting": true,
+  "source_unchanged": true
+}

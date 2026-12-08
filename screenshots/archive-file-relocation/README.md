@@ -1,0 +1,100 @@
+# Rename the open archive on native desktops
+
+A clean package built from `2c57d9c6ebb686ae73f7a8b612accb85abf8bd34`
+opened the system Save chooser through **File → Rename Archive** in each replay.
+The initial filename matched the current ZIP. Escape returned keyboard focus
+to the existing archive surface and left the original path in place. Entering
+`Renamed Archive.zip` and confirming updated the title of that same surface.
+The ZIP's bytes and its `KeepMarker.txt` row survived the rename.
+
+The fixture was a fresh synthetic `Rename Source.zip` with a single text
+entry. Each replay used an isolated portable profile and a vacant destination.
+These are original composed desktop frames including the system chooser or
+the workspace's window decorations. On Wayland the 1180 × 680 logical-point workspace
+was used at both display scales. On GNOME the GTK portal chooser stayed light
+in both application appearances. Plasma's KDE portal chooser followed the
+desktop appearance.
+
+| Desktop | Capture scale and canvas | Light | Dark | Replay |
+| --- | --- | --- | --- | --- |
+| GNOME Shell 46.0, Ubuntu 24.04.5 ARM64 | 200%, 3000 × 1940 px | [Chooser](gnome/light/01-rename-picker.png) · [Renamed archive](gnome/light/04-renamed-archive.png) · [Report](gnome/light/replay.json) | [Chooser](gnome/dark/01-rename-picker.png) · [Renamed archive](gnome/dark/04-renamed-archive.png) · [Report](gnome/dark/replay.json) | [Run](https://github.com/stokaro/arcforge/actions/runs/47945596562) · [Scenario](https://github.com/stokaro/arcforge/blob/83e7637f49c273076818f4c4de9e3d3b82398456/scripts/probe_wayland_archive_rename.py) |
+| Plasma 6.6.7, Ubuntu 26.04.1 x64 | 100%, 1600 × 1000 px | [Chooser](plasma/light/01-rename-picker.png) · [Renamed archive](plasma/light/04-renamed-archive.png) · [Report](plasma/light/replay.json) | [Chooser](plasma/dark/01-rename-picker.png) · [Renamed archive](plasma/dark/04-renamed-archive.png) · [Report](plasma/dark/replay.json) | [Run](https://github.com/stokaro/arcforge/actions/runs/47946819558) · [Scenario](https://github.com/stokaro/arcforge/blob/65aa63e0421f32e8f411c68863f50f6a89f40cc3/scripts/probe_wayland_archive_rename.py) |
+
+## Windows
+
+Both Windows replays used the same packaged source in Light at 96 DPI.
+ArcForge owned the native Save chooser. The filename editor proposed
+`Rename Source` with the extension hidden. The replay confirmed focus return
+and source preservation after Escape. It then typed the new filename in the
+focused native editor, checked the exact text, confirmed, and verified the
+byte-identical ZIP in the original window. The chooser frames are 611 × 473 px.
+The workspace including native window decorations is 902 × 661 px.
+
+| Desktop | Chooser and result | Replay report |
+| --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Filename typed](windows/x64/03-new-archive-name.png) · [Renamed archive](windows/x64/04-renamed-archive.png) | [Report](windows/x64/replay.json) |
+| Windows 11 ARM64, build 26200 | [Filename typed](windows/arm64/03-new-archive-name.png) · [Renamed archive](windows/arm64/04-renamed-archive.png) | [Report](windows/arm64/replay.json) |
+
+The Windows probe sends real keyboard events after verifying the focused
+editor's current text. The Common Item Dialog exposes that editor as a focused
+UI Automation pane without a ValuePattern. [Run](https://github.com/stokaro/arcforge/actions/runs/47948255851)
+· [Scenario](https://github.com/stokaro/arcforge/blob/ed5a5747de99e78437a9f102496c965438104922/scripts/check_windows_general_settings.ps1)
+
+## Refresh and Rename from the Files row menu
+
+The Windows x64 and ARM64 replays on the same clean package opened a synthetic
+ZIP in a nested folder under a seeded portable location. They cached the
+folder, collapsed it, added a second ZIP on disk, and reopened the folder.
+The cached listing still showed only the original. **Refresh folder** in the
+folder row's native menu exposed the second ZIP without changing the open
+archive. The active archive's own Files row menu also opened **Rename
+archive**. The report checks Escape, confirmation in the same workspace, and
+byte preservation for both files.
+
+The composed workspace frames below include the Windows caption at 96 DPI
+and are 902 × 661 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47949371669)
+· [Scenario](https://github.com/stokaro/arcforge/blob/00e94d90b63f83e206ca02cc3c25830794075ae4/scripts/check_windows_general_settings.ps1)
+
+| Desktop | Cached list, native menu, and refresh result | Replay report |
+| --- | --- | --- |
+| Windows Server 2025 x64 | [Before](windows/x64/files-row/01-cached-files.png) · [Menu](windows/x64/files-row/02-native-refresh-menu.png) · [After](windows/x64/files-row/03-refreshed-files.png) | [Report](windows/x64/files-row/replay.json) |
+| Windows 11 ARM64 | [Before](windows/arm64/files-row/01-cached-files.png) · [Menu](windows/arm64/files-row/02-native-refresh-menu.png) · [After](windows/arm64/files-row/03-refreshed-files.png) | [Report](windows/arm64/files-row/replay.json) |
+
+### GNOME and Plasma Wayland
+
+The same package and fixture sequence passed in both appearances on GNOME
+at 200% and Plasma at 100%. The observer confirmed the target pointer
+coordinates in the Wayland event log before dispatching real row clicks.
+Refresh exposed the new archive, and Rename from the archive row preserved
+focus on Escape and the ZIP bytes after confirmation. The frames retain the
+3000 × 1940 GNOME and 1600 × 1000 Plasma desktop canvases.
+[Run](https://github.com/stokaro/arcforge/actions/runs/47952435031)
+· [Scenario](https://github.com/stokaro/arcforge/blob/09923656a2bcce63e4a711f20e0e4e2d6cb3cc58/scripts/probe_wayland_archive_rename.py)
+
+| Desktop | Menu, result, and replay |
+| --- | --- |
+| GNOME Light | [Menu](gnome/light/files-row/02-files-refresh-menu.png) · [Refreshed workspace](gnome/light/files-row/03-refreshed-files.png) · [Report](gnome/light/files-row/replay.json) |
+| GNOME Dark | [Menu](gnome/dark/files-row/02-files-refresh-menu.png) · [Refreshed workspace](gnome/dark/files-row/03-refreshed-files.png) · [Report](gnome/dark/files-row/replay.json) |
+| Plasma Light | [Menu](plasma/light/files-row/02-files-refresh-menu.png) · [Refreshed workspace](plasma/light/files-row/03-refreshed-files.png) · [Report](plasma/light/files-row/replay.json) |
+| Plasma Dark | [Menu](plasma/dark/files-row/02-files-refresh-menu.png) · [Refreshed workspace](plasma/dark/files-row/03-refreshed-files.png) · [Report](plasma/dark/files-row/replay.json) |
+
+## Windows Recycle Bin and Reveal
+
+On Windows x64 and ARM64, **Move to Recycle Bin** closed the archive and removed
+the original path. The probe found the exact original path in the Recycle Bin
+and restored only that generated item. The restored ZIP and the sibling were
+byte-identical to their pre-operation contents.
+
+**Show in File Explorer** opened the correct folder. The running Explorer
+window displayed both synthetic ZIPs, but UI Automation reported both items
+unselected. The run failed at that later assertion. The reports below retain
+the outcome fields and omit runner window and control dumps.
+
+| Desktop | Recycle Bin and Explorer frames | Replay report |
+| --- | --- | --- |
+| Windows Server 2025 x64 | [Recycle menu](windows/x64/recycle-and-reveal/08-native-recycle-menu.png) · [Archive closed](windows/x64/recycle-and-reveal/09-recycled-archive-closed.png) · [Explorer](windows/x64/recycle-and-reveal/11-file-explorer-observed.png) | [Report](windows/x64/recycle-and-reveal/replay.json) |
+| Windows 11 ARM64 | [Recycle menu](windows/arm64/recycle-and-reveal/08-native-recycle-menu.png) · [Archive closed](windows/arm64/recycle-and-reveal/09-recycled-archive-closed.png) · [Explorer](windows/arm64/recycle-and-reveal/11-file-explorer-observed.png) | [Report](windows/arm64/recycle-and-reveal/replay.json) |
+
+The Windows frames use 96 DPI. The ArcForge workspace is 902 × 661 px and
+Explorer is 786 × 593 px. [Run](https://github.com/stokaro/arcforge/actions/runs/47950540139)
+· [Scenario](https://github.com/stokaro/arcforge/blob/00d92611d545c3b7b8c92963bda2ba26da6021b0/scripts/check_windows_general_settings.ps1)

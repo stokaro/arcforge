@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -152,6 +152,16 @@ public static class ArcForgeCaptureDesktop
 }
 '@
 
+function Write-ArchivePointerDesktopBlock([Exception]$Exception) {
+    $failure = $Exception.GetBaseException()
+    if ($Check -eq 'ArchivePointer' -and $failure -is [ComponentModel.Win32Exception] -and
+        $failure.Message -match '^(OpenInputDesktop|CreateDesktopW|SwitchDesktop to test desktop)') {
+        New-Item -ItemType Directory -Force -Path $Output | Out-Null
+        @{ status = 'blocked'; reason = $failure.Message; source = $env:SOURCE } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
+    }
+}
+
 if ($ChildDesktop) {
     $diagnostic = Join-Path $RunDirectory 'capture-desktop.log'
     try {
@@ -161,6 +171,7 @@ if ($ChildDesktop) {
         $application = "target/$env:TARGET/debug/arcforge.exe"
         $commandLog = Join-Path $RunDirectory 'capture-command.log'
         $reportFile = $null
+        $expectedStatus = 'captured'
         $global:LASTEXITCODE = 0
         switch ($Check) {
             'Capture' {
@@ -170,6 +181,14 @@ if ($ChildDesktop) {
                 $reportFile = 'marquee.json'
                 & "$PSScriptRoot/check_windows_marquee.ps1" -Application $application -Output $Output *> $commandLog
             }
+            'ArchivePointer' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                $fixture = Join-Path $RunDirectory 'ArchivePointer.zip'
+                & python "$PSScriptRoot/generate_archive_pointer_fixture.py" $fixture
+                if ($LASTEXITCODE -ne 0) { throw 'The archive pointer fixture could not be generated.' }
+                & "$PSScriptRoot/check_windows_archive_pointer.ps1" -Application $application -Output $Output -Archive $fixture -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
             'ArchiveOpenScroll' {
                 $reportFile = 'replay.json'
                 & "$PSScriptRoot/check_windows_archive_open_scroll.ps1" -Application $application -Output $Output *> $commandLog
@@ -177,13 +196,14 @@ if ($ChildDesktop) {
         }
         if ($LASTEXITCODE -eq 0 -and $reportFile) {
             $report = Get-Content -LiteralPath (Join-Path $Output $reportFile) -Raw | ConvertFrom-Json
-            if ($report.status -ne 'captured') {
+            if ($report.status -ne $expectedStatus) {
                 throw "The $Check check did not capture native input. See $reportFile for $($report.status) details."
             }
         }
         exit $LASTEXITCODE
     } catch {
         Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
+        Write-ArchivePointerDesktopBlock $_.Exception
         exit 1
     }
 }
@@ -191,7 +211,6 @@ if ($ChildDesktop) {
 if (Test-Path -LiteralPath $Output) {
     throw 'The capture output directory must be new.'
 }
-$previous = [ArcForgeCaptureDesktop]::InputName()
 $desktop = "ArcForgeCapture-$([guid]::NewGuid().ToString('N'))"
 $RunDirectory = Join-Path $env:RUNNER_TEMP $desktop
 $diagnostic = Join-Path $RunDirectory 'capture-desktop.log'
@@ -203,8 +222,9 @@ if ($arguments | Where-Object { $_ -match '["\r\n]' -or $_.EndsWith('\') }) {
 }
 $command = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
 New-Item -ItemType Directory -Path $RunDirectory | Out-Null
-Set-Content -LiteralPath $diagnostic -Value "Starting on input desktop $previous."
 try {
+    $previous = [ArcForgeCaptureDesktop]::InputName()
+    Set-Content -LiteralPath $diagnostic -Value "Starting on input desktop $previous."
     $result = [ArcForgeCaptureDesktop]::Run($desktop, $app, $command, (Get-Location).Path)
     if ([ArcForgeCaptureDesktop]::InputName() -ne $previous) {
         throw 'The original runner desktop was not restored.'
@@ -217,6 +237,7 @@ try {
     }
 } catch {
     Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
+    Write-ArchivePointerDesktopBlock $_.Exception
     throw
 } finally {
     # The check creates its output. Collect diagnostics even if startup failed.

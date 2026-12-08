@@ -1,0 +1,42 @@
+{
+  "status": "verified",
+  "source_commit": "2c57d9c6ebb686ae73f7a8b612accb85abf8bd34",
+  "desktop": "GNOME",
+  "appearance": "dark",
+  "display_scale": 2,
+  "architecture": "aarch64",
+  "stage": "rename",
+  "initial_root_activation": {
+    "name": "Replay files",
+    "role": "list item",
+    "action": "click"
+  },
+  "last_pointer_position": {
+    "screen": [
+      670,
+      1131
+    ],
+    "client": [
+      205.5,
+      448.0
+    ]
+  },
+  "last_files_target": {
+    "name": "Rename Source.zip",
+    "bounds": [
+      18,
+      676,
+      424,
+      64
+    ],
+    "pointer": [
+      490,
+      944
+    ]
+  },
+  "native_row_refresh_observed_new_archive": true,
+  "rename_picker": "xdg-desktop-portal-gtk",
+  "cancel_preserved_path_and_focus": true,
+  "renamed_on_same_surface": true,
+  "archive_bytes_unchanged": true
+}

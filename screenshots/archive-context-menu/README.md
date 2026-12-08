@@ -197,3 +197,68 @@ default app, Extract selected…, New folder, Delete selected, Extract all…,
 Select all, as outline and as list. The Windows images above still show the
 title case, until the next Windows capture of scenes 11, 39 and 40 replaces
 them. macOS and Linux are unchanged.
+
+## macOS right-click and drag replay
+
+On macOS 26.7.2 (build 25G332), a GitHub-hosted arm64 desktop at 1× ran the
+clean packaged `77c4f90f68252c473c5475193300f390337344fa` build in Light
+appearance. The desktop was 1600 × 1200 points and the archive window was
+1280 × 800 points. [Workflow and artifacts](https://github.com/stokaro/arcforge/actions/runs/47934370816)
+
+| State | Composited desktop frame |
+| --- | --- |
+| The held secondary click opens the AppKit popup over `Beta.txt`. `Alpha.txt` stays selected and the clicked row has an outline. | [Selection and menu](macos-pointer/01-retained-selection-and-ring.png) |
+| The pointer moves over Preview and releases. `Beta.txt — Preview` opens separately and takes focus. | [Detached Preview](macos-pointer/03-preview-opened-from-menu.png) |
+| After Escape closes Preview, a second short context click and Escape leave the archive ready for a primary click on `Alpha.txt`. | [Selection after Escape](macos-pointer/04-selection-after-escape.png) |
+| A primary drag stages the move to `Docs/Alpha.txt`. The original ZIP remains byte-for-byte identical. | [Staged move with full paths](macos-pointer/05-staged-drag-move.png) |
+
+Reproduce with the [Quartz replay and fixture recipe](https://github.com/stokaro/arcforge/blob/a8417277/.github/workflows/macos-archive-pointer-180.yml)
+and its [input observer](https://github.com/stokaro/arcforge/blob/a8417277/scripts/probe_macos_archive_pointer.swift).
+The fixture contains `Alpha.txt`, `Beta.txt`, and `Docs/Readme.txt`. Core
+Graphics HID events operate the popup and perform the drag. Accessibility
+observations verify the selected rows, focused windows, and staged path.
+The [replay report](macos-pointer/replay.json) also records the clicked-row
+outline against the unhighlighted pixels. [#180](https://github.com/stokaro/arcforge/issues/180)
+tracks this replay in the native capture jobs. External file-manager drops
+are a separate scenario. The integrated macOS 26 replay also passed on the
+CI merge revision `afc555ee`, using the native-capture debug binary recorded
+in the artifact. [Integrated replay](https://github.com/stokaro/arcforge/actions/runs/47940664602/job/147053265028) ·
+[Build record, original frames, and report](https://github.com/stokaro/arcforge/actions/runs/47940664602/artifacts/16113429111)
+
+## Windows right-click and drag replay
+
+The same clean packaged `77c4f90f68252c473c5475193300f390337344fa` build
+ran in Light appearance on isolated hosted Win32 desktops with 900 × 660
+client pixels at 96 DPI. Both replays used the same `Alpha.txt`, `Beta.txt`, and
+`Docs/Readme.txt` fixture as macOS. [Workflow and artifacts](https://github.com/stokaro/arcforge/actions/runs/47936006280)
+
+| Hosted Windows desktop | Context menu after release | Staged result | Report |
+| --- | --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Composited menu](windows-pointer-x64/01-native-context-menu.png) | [List shows `Docs/Alpha.txt`](windows-pointer-x64/03-staged-drag-move.png) | [JSON](windows-pointer-x64/replay.json) |
+| Windows 11 ARM64, build 26200 | [Composited menu](windows-pointer-arm64/01-native-context-menu.png) | [List shows `Docs/Alpha.txt`](windows-pointer-arm64/03-staged-drag-move.png) | [JSON](windows-pointer-arm64/replay.json) |
+
+On Windows, the secondary button release opens the Win32 popup and selects
+`Beta.txt`. Moving the pointer and choosing Preview opens a focused
+[separate window](windows-pointer-x64/02-detached-preview.png). Escape closes
+Preview. After a second context click and Escape, one primary click selects
+`Alpha.txt` and a drag stages the move to `Docs/Alpha.txt`. Both runs observe
+these states through Win32 and UI Automation and check that the source ZIP
+bytes stay identical. The [native capture workflow](../../docs/native-captures.md#native-archive-context-menu-and-row-drag)
+describes the shared fixture and reports.
+
+### Windows replay startup recovery isolation
+
+On CI merge revision `f164fd39`, both Windows architectures opened the
+archive at 96 DPI with a 900 × 540 client on a 1024 × 768 desktop. A native
+recovery dialog took the foreground before pointer input. The open-scroll
+report also recorded an abandoned `zip-directory` work item in the runner's
+shared temporary area. [Original CI failure](https://github.com/stokaro/arcforge/actions/runs/47946727492)
+
+The pointer observer now gives the launched application its own temporary
+directory, following the marquee and open-scroll observers. It removes only
+that directory after its process exits. The recovery dialog remains available
+during ordinary startup. The corrected observer passed both architectures
+against the byte-verified package of the same revision. Each replay opened the
+native popup, showed the clicked file in a detached Preview, selected a row
+after Escape, and staged `Docs/Alpha.txt` with the original ZIP unchanged.
+[Source-bound comparison](https://github.com/stokaro/arcforge/actions/runs/47952037058)
