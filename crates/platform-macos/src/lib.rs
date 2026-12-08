@@ -9,6 +9,8 @@
 #[allow(unsafe_code)]
 mod macos;
 
+mod file_url;
+
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
@@ -21,6 +23,67 @@ pub use macos::{
     folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
     review_inputs, show_alert, supports_native_shell,
 };
+
+/// One request from the system to open files in ArcForge: an
+/// open-documents Apple event from Finder's Open and Open With, the Dock,
+/// `open -a`, or `NSWorkspace` (a Quick Look extension's Open button).
+/// macOS sends these instead of command-line arguments, both to launch the
+/// application and while it runs.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpenRequest {
+    /// The files in the order the event lists them, as native paths.
+    pub paths: Vec<std::path::PathBuf>,
+}
+
+/// Receives [`OpenRequest`]s for the whole life of the process.
+///
+/// Start it on the main thread before the event loop runs, so the event
+/// that launched the application is not missed. Requests queue until
+/// [`OpenRequests::take`]; the waker runs, on the main thread, after each
+/// one arrives. The handle is not `Send`: AppKit delivers the events on the
+/// main thread, where the desktop takes them.
+#[cfg(target_os = "macos")]
+pub struct OpenRequests {
+    _main_thread: std::marker::PhantomData<*const ()>,
+}
+
+#[cfg(target_os = "macos")]
+impl OpenRequests {
+    /// Begin receiving open-documents events. A second call returns another
+    /// handle to the same queue.
+    pub fn listen() -> Result<Self, ListenError> {
+        macos::open_documents::listen()?;
+        Ok(Self {
+            _main_thread: std::marker::PhantomData,
+        })
+    }
+
+    /// Run `wake` after each request arrives, and now if one is waiting, so
+    /// an idle or background event loop draws the next frame.
+    pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
+        macos::open_documents::set_waker(std::sync::Arc::new(wake));
+    }
+
+    /// The requests that arrived since the last call, oldest first.
+    pub fn take(&self) -> Vec<OpenRequest> {
+        macos::open_documents::take()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ListenError {
+    NotMainThread,
+}
+
+impl std::fmt::Display for ListenError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::NotMainThread => "open requests must be received on the macOS main thread",
+        })
+    }
+}
+
+impl std::error::Error for ListenError {}
 
 /// A document alert that [`show_alert`] shows as an `NSAlert` of ArcForge:
 /// a sheet on the archive window, or modal to the application when there
