@@ -28,7 +28,7 @@ mod theme;
 mod view;
 
 use std::ffi::c_void;
-use std::sync::Once;
+use std::sync::{Mutex, Once, PoisonError};
 
 use windows_api::Win32::Foundation::{E_FAIL, E_UNEXPECTED, HMODULE, S_FALSE, S_OK};
 use windows_api::Win32::System::LibraryLoader::{
@@ -110,6 +110,29 @@ fn module_path() -> Option<String> {
     }
 }
 
+/// Where and why the last panic of this DLL happened.
+static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
+
+/// Record each panic of this DLL instead of printing it: the preview host
+/// has no console, and the view shows the last one when a panic stops it.
+/// The hook belongs to this DLL's own Rust runtime, not to the host.
+fn record_panics() {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            *LAST_PANIC.lock().unwrap_or_else(PoisonError::into_inner) = Some(info.to_string());
+        }));
+    });
+}
+
+/// The last recorded panic, taken.
+fn take_panic() -> Option<String> {
+    LAST_PANIC
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
+
 /// Run `body` and turn a panic into `E_UNEXPECTED`: an unwinding panic must
 /// not cross into the host, which would end its process.
 fn guard<T>(body: impl FnOnce() -> windows_core::Result<T>) -> windows_core::Result<T> {
@@ -127,6 +150,7 @@ pub unsafe extern "system" fn DllGetClassObject(
     interface: *const GUID,
     object: *mut *mut c_void,
 ) -> HRESULT {
+    record_panics();
     // SAFETY: The caller's pointers are passed on as COM passed them.
     guard(|| unsafe { server::class_object(class, interface, object) }.ok())
         .map_or_else(|error| error.code(), |()| S_OK)

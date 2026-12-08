@@ -47,10 +47,11 @@ pub(super) fn start(
                 read(stream, &worker_ticket)
             }))
             .unwrap_or_else(|_| {
+                let detail = super::take_panic().unwrap_or_default();
                 failed(
                     &worker_ticket,
                     PreviewFailure::Unreadable,
-                    "the preview stopped on an internal error".into(),
+                    format!("the preview stopped on an internal error: {detail}"),
                 )
             });
             deliver(&worker_ticket, outcome, &worker_mailbox, target);

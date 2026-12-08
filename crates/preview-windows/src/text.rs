@@ -199,6 +199,21 @@ impl Message {
     }
 }
 
+/// The message when the preview itself failed: a panic in the handler,
+/// caught before it reached the host. `detail` is where and why, bounded.
+pub fn internal_error(detail: &str) -> Message {
+    const MAX: usize = 600;
+    let detail = detail.trim();
+    let detail = match detail.char_indices().nth(MAX) {
+        Some((end, _)) => format!("{}\u{2026}", &detail[..end]),
+        None => detail.to_owned(),
+    };
+    Message {
+        title: "The preview stopped on an internal error.",
+        detail: (!detail.is_empty()).then_some(detail),
+    }
+}
+
 /// The message when every item of a loaded archive is hidden.
 pub fn all_hidden() -> Message {
     Message {

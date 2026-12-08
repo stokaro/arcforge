@@ -84,6 +84,24 @@ public sealed class PreviewControls
     public string ReadError = "";
 }
 
+[ComImport, Guid("8895b1c6-b41f-4c1c-a562-0d564250836f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IPreviewHandlerProbe
+{
+    void SetWindow(IntPtr parent, ref ArcForgePreviewPane.NativeRect rect);
+    void SetRect(ref ArcForgePreviewPane.NativeRect rect);
+    void DoPreview();
+    void Unload();
+    void SetFocus();
+    void QueryFocus(out IntPtr window);
+    [PreserveSig] int TranslateAccelerator(IntPtr message);
+}
+
+[ComImport, Guid("b7d14566-0509-4cce-a71f-0a554233bd9b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IInitializeWithStreamProbe
+{
+    void Initialize([MarshalAs(UnmanagedType.Interface)] object stream, uint mode);
+}
+
 public static class ArcForgePreviewPane
 {
     delegate bool EnumProc(IntPtr window, IntPtr parameter);
@@ -596,6 +614,124 @@ public static class ArcForgePreviewPane
         return info;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct HighContrast { public uint Size; public uint Flags; public IntPtr Scheme; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SystemParametersInfo(uint action, uint parameter, ref HighContrast value, uint update);
+
+    public static bool HighContrastOn()
+    {
+        var value = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
+        return SystemParametersInfo(0x0042, value.Size, ref value, 0) && (value.Flags & 1) != 0;
+    }
+
+    /// Turn high contrast on or off with the user's scheme, and tell
+    /// every window.
+    public static void SetHighContrast(bool on)
+    {
+        var value = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
+        if (!SystemParametersInfo(0x0042, value.Size, ref value, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_GETHIGHCONTRAST");
+        value.Flags = on ? value.Flags | 1u : value.Flags & ~1u;
+        value.Scheme = IntPtr.Zero;
+        if (!SystemParametersInfo(0x0043, value.Size, ref value, 0x0003))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_SETHIGHCONTRAST");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Message { public IntPtr Window; public uint Id; public IntPtr WParam, LParam; public uint Time; public int X, Y; }
+
+    [DllImport("user32.dll")] static extern bool PeekMessage(out Message message, IntPtr window, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] static extern bool TranslateMessage(ref Message message);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref Message message);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateWindowEx(uint exStyle, string className, string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr window);
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int SHCreateStreamOnFileEx(string file, uint mode, uint attributes, bool create, IntPtr template, [MarshalAs(UnmanagedType.Interface)] out object stream);
+
+    static void Pump(int milliseconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < milliseconds)
+        {
+            while (PeekMessage(out Message message, IntPtr.Zero, 0, 0, 1))
+            {
+                TranslateMessage(ref message);
+                DispatchMessage(ref message);
+            }
+            Thread.Sleep(15);
+        }
+    }
+
+    /// Host the handler in this process, as a preview host does, on an STA
+    /// thread with its own message loop, and report each call's result and
+    /// what the view shows.
+    public static Dictionary<string, object> HostInProcess(string clsid, string file, int milliseconds)
+    {
+        var report = new Dictionary<string, object>();
+        var thread = new Thread(() =>
+        {
+            IntPtr host = IntPtr.Zero;
+            object handler = null, stream = null;
+            string step = "creating the handler";
+            try
+            {
+                handler = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(clsid), true));
+                step = "opening the file stream";
+                int opened = SHCreateStreamOnFileEx(file, 0x00000040, 0, false, IntPtr.Zero, out stream);
+                if (opened != 0) throw new COMException("SHCreateStreamOnFileEx", opened);
+                step = "Initialize";
+                ((IInitializeWithStreamProbe)handler).Initialize(stream, 0);
+                step = "creating the host window";
+                host = CreateWindowEx(0, "Static", "ArcForge preview host", 0x10CF0000, 40, 40, 640, 420, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                if (host == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateWindowEx");
+                var rect = new NativeRect { Left = 0, Top = 0, Right = 600, Bottom = 360 };
+                var preview = (IPreviewHandlerProbe)handler;
+                step = "SetWindow";
+                preview.SetWindow(host, ref rect);
+                step = "DoPreview";
+                preview.DoPreview();
+                report["doPreview"] = "S_OK";
+                step = "pumping messages";
+                Pump(milliseconds);
+                var state = Read(host.ToInt64(), 40);
+                if (state != null)
+                {
+                    report["listVisible"] = state.ListVisible;
+                    report["rows"] = state.Rows;
+                    report["names"] = state.Names;
+                    report["glyphs"] = state.Glyphs;
+                    report["statusVisible"] = state.StatusVisible;
+                    report["status"] = state.Status;
+                    report["summary"] = state.Summary;
+                    report["readError"] = state.ReadError;
+                }
+                else report["view"] = "no ArcForgeArchivePreview window";
+                report["descendants"] = Descendants(host.ToInt64());
+                step = "Unload";
+                preview.Unload();
+                report["unload"] = "S_OK";
+            }
+            catch (Exception error)
+            {
+                report["error"] = $"{step}: {error.GetType().Name} 0x{error.HResult:X8} {error.Message}";
+            }
+            finally
+            {
+                if (stream != null) Marshal.ReleaseComObject(stream);
+                if (handler != null) Marshal.ReleaseComObject(handler);
+                if (host != IntPtr.Zero) DestroyWindow(host);
+                Pump(100);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(milliseconds + 30000)) report["error"] = "The in-process host did not finish.";
+        return report;
+    }
+
     public static void BroadcastSetting(string area)
     {
         SendMessageTimeout(new IntPtr(0xFFFF), 0x001A, IntPtr.Zero, area, SMTO_ABORTIFHUNG, 3000, out IntPtr _);
@@ -724,10 +860,13 @@ function Select-File([string]$Name) {
 function Read-Preview([int]$Names = 60) { [ArcForgePreviewPane]::Read($Frame, $Names) }
 
 # Wait until the handler's window shows a settled state for the selection:
-# an outline or a message other than the loading one.
+# an outline or a message other than the loading one. Returns the last
+# state seen, settled or not; $script:Settled says which.
+$Settled = $false
 function Wait-Preview([int]$Seconds = 20, [scriptblock]$Ready) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     $last = $null
+    $script:Settled = $false
     while ((Get-Date) -lt $deadline) {
         $state = Read-Preview
         if ($state) {
@@ -737,6 +876,7 @@ function Wait-Preview([int]$Seconds = 20, [scriptblock]$Ready) {
                  ($state.StatusVisible -and $state.Status -and $state.Status -notlike 'Reading the archive*'))
             if ($settled -and (-not $Ready -or (& $Ready $state))) {
                 Start-Sleep -Milliseconds 400
+                $script:Settled = $true
                 return Read-Preview
             }
         }
@@ -787,7 +927,7 @@ $Scenes = [ordered]@{}
 function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready) {
     Select-File $File
     $state = Wait-Preview -Ready $Ready
-    $entry = [ordered]@{ file = $File; preview = Describe $state }
+    $entry = [ordered]@{ file = $File; settled = $script:Settled; preview = Describe $state }
     if ($state) {
         $entry.capture = Save-Capture $Scene
         try {
@@ -846,6 +986,12 @@ try {
     if (($Report.registry.registered | ConvertTo-Json -Depth 5) -ne ($Report.registry.registeredAgain | ConvertTo-Json -Depth 5)) {
         throw 'Registering twice changed the registration.'
     }
+    # The handler in this process first, with its own message loop: each
+    # call's result and what the view shows, without Explorer.
+    $Report.inProcess = [ordered]@{}
+    foreach ($file in 'Vacation Photos.zip', 'Solid.7z') {
+        $Report.inProcess[$file] = [ArcForgePreviewPane]::HostInProcess($Clsid, (Join-Path $Folder $file), 3000)
+    }
     $Report.lookup = [ordered]@{}
     foreach ($extension in '.zip', '.7z', '.rar', '.tar', '.gz') { $Report.lookup[$extension] = Get-Lookup $extension }
 
@@ -881,7 +1027,7 @@ try {
     # The first archive. Turn on the preview pane with Alt+P if the
     # setting above did not.
     Select-File 'Vacation Photos.zip'
-    $first = Wait-Preview -Seconds 15
+    $first = Wait-Preview -Seconds 8
     if (-not $first) {
         Note 'No preview after selecting the first archive with the preview pane setting; pressing Alt+P.'
         if ([ArcForgePreviewPane]::Foreground($Frame)) {
@@ -897,6 +1043,8 @@ try {
     }
     $Report.frameDescendantsAfterFirstSelection = @([ArcForgePreviewPane]::Descendants($Frame))
     if (-not $first) { throw 'The preview pane showed no ArcForge preview for Vacation Photos.zip.' }
+    $Report.firstPreview = [ordered]@{ settled = $Settled; state = Describe $first }
+    $Report.firstCapture = Save-Capture 'first-selection'
 
     $prevhost = [ArcForgePreviewPane]::ProcessInfo($first.ProcessId, 'arcforge_preview')
     $Report.prevhost = $prevhost
@@ -905,11 +1053,14 @@ try {
         dpi = $first.Dpi
         dpiAwareness = $first.DpiAwareness
     }
-    if (-not $prevhost.Contains('path') -or $prevhost.path -notlike '*\prevhost.exe') {
+    if (-not $prevhost.ContainsKey('path') -or $prevhost['path'] -notlike '*\prevhost.exe') {
         throw "The preview window belongs to $($prevhost['path']), not prevhost.exe."
     }
-    if (@($prevhost.matchingModules) -notcontains $Dll) {
+    if (@($prevhost['matchingModules']) -notcontains $Dll) {
         throw "prevhost.exe did not load $Dll."
+    }
+    if (-not $Report.firstPreview.settled) {
+        throw "The ArcForge preview window did not settle: status '$($first.Status)', list visible $($first.ListVisible), rows $($first.Rows)."
     }
 
     # Every format and state, one selection each.
@@ -1031,6 +1182,24 @@ try {
         else { Set-ItemProperty -LiteralPath $personalize -Name 'AppsUseLightTheme' -Type DWord -Value $light }
         [ArcForgePreviewPane]::BroadcastSetting('ImmersiveColorSet')
     }
+
+    # High contrast, with the user's scheme.
+    $contrast = [ordered]@{ before = [ArcForgePreviewPane]::HighContrastOn() }
+    try {
+        [ArcForgePreviewPane]::SetHighContrast($true)
+        Start-Sleep -Seconds 4
+        $contrast.on = [ArcForgePreviewPane]::HighContrastOn()
+        Select-File 'Empty.zip'
+        Start-Sleep -Milliseconds 600
+        $null = Show-Scene 'Vacation Photos.zip' 'high-contrast' { param($s) $s.ListVisible }
+    } catch {
+        $contrast.error = $_.Exception.Message
+    } finally {
+        try { [ArcForgePreviewPane]::SetHighContrast($contrast.before) } catch { $contrast.restoreError = $_.Exception.Message }
+        Start-Sleep -Seconds 3
+        $contrast.after = [ArcForgePreviewPane]::HighContrastOn()
+    }
+    $Report.highContrast = $contrast
 
     $Report.prevhostAtEnd = [ArcForgePreviewPane]::ProcessInfo($first.ProcessId, 'arcforge_preview')
     $Report.lowFolderAtEnd = Get-LowFolder

@@ -290,3 +290,17 @@ fn a_stream_over_the_copy_limit_says_how_large_it_is() {
         "{detail}"
     );
 }
+
+#[test]
+fn an_internal_error_names_where_it_stopped_within_bounds() {
+    let shown = internal_error("panicked at src/windows/view.rs:1:1:\nindex out of bounds");
+    assert_eq!(shown.title, "The preview stopped on an internal error.");
+    assert_eq!(
+        shown.detail.as_deref(),
+        Some("panicked at src/windows/view.rs:1:1:\nindex out of bounds")
+    );
+    assert_eq!(internal_error("  ").detail, None);
+    let long = internal_error(&"é".repeat(700)).detail.unwrap();
+    assert_eq!(long.chars().count(), 601);
+    assert!(long.ends_with('\u{2026}'));
+}

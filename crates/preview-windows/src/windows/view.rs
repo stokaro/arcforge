@@ -274,6 +274,8 @@ struct View {
     state: RefCell<State>,
     /// The character a handled key would still produce.
     swallow: Cell<Option<u16>>,
+    /// A panic stopped the view; it shows that and nothing else.
+    failed: Cell<bool>,
 }
 
 /// The view behind `window`, kept alive for the caller.
@@ -493,6 +495,7 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
             message: None,
         }),
         swallow: Cell::new(None),
+        failed: Cell::new(false),
     });
     send(
         hidden,
@@ -626,9 +629,26 @@ unsafe extern "system" fn window_proc(
     }));
     match handled {
         Ok(Some(result)) => result,
-        // SAFETY: The default procedure for this window's message.
-        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+        Ok(None) => {
+            // SAFETY: The default procedure for this window's message.
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
+        Err(_) => {
+            stopped(window);
+            // SAFETY: As above.
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
     }
+}
+
+/// Show that a panic stopped the view in `window`, once.
+fn stopped(window: HWND) {
+    let detail = super::take_panic().unwrap_or_default();
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(view) = view_of(window) {
+            view.stop(&detail);
+        }
+    }));
 }
 
 /// Take back the window's strong count. Callers still running keep theirs.
@@ -659,8 +679,15 @@ unsafe extern "system" fn list_proc(
     }));
     match handled {
         Ok(Some(result)) => result,
-        // SAFETY: The list's own procedure for its message.
-        _ => unsafe { DefSubclassProc(list, message, wparam, lparam) },
+        Ok(None) => {
+            // SAFETY: The list's own procedure for its message.
+            unsafe { DefSubclassProc(list, message, wparam, lparam) }
+        }
+        Err(_) => {
+            stopped(HWND(owner as *mut c_void));
+            // SAFETY: As above.
+            unsafe { DefSubclassProc(list, message, wparam, lparam) }
+        }
     }
 }
 
@@ -813,6 +840,25 @@ impl View {
             .collect()
     }
 
+    /// Replace everything with the internal error message, for good.
+    fn stop(&self, detail: &str) {
+        if self.failed.replace(true) {
+            return;
+        }
+        self.stop_loading_timer();
+        let message = text::internal_error(detail).text();
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.bar = false;
+            state.message = Some(message.clone());
+        }
+        set_text(self.status, &message);
+        show(self.list, false);
+        show(self.summary, false);
+        show(self.hidden, false);
+        show(self.status, true);
+        self.layout();
+    }
+
     fn stop_loading_timer(&self) {
         // SAFETY: Kills this view's timer; a timer already gone is fine.
         let _ = unsafe { KillTimer(Some(self.window), TIMER_LOADING) };
@@ -862,6 +908,9 @@ impl View {
 
     /// Decide what shows, from the model and the preferences.
     fn refresh_content(&self) {
+        if self.failed.get() {
+            return;
+        }
         let (message, summary, list, check, count) = {
             let Ok(mut state) = self.state.try_borrow_mut() else {
                 return;
