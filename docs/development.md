@@ -234,7 +234,9 @@ macOS version, the package and executable hashes, the bundle's build
 information, the exact `open` commands, each step's time and the
 application's output. ArcForge logs each request by counts only, never by
 name: received, resolved, then served or waiting for the current task, so
-each step also records the lines it produced. When a step fails, the
+each step also records the lines it produced, and which of its files had
+their change time moved, as Launch Services does when it records that it
+opened a file. When a step fails, the
 evidence adds where ArcForge stands: its process and
 `NSRunningApplication` state, the front application, the on-screen windows
 by owner, layer and bounds (no titles), the fixtures it holds, a

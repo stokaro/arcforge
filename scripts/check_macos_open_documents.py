@@ -510,6 +510,10 @@ def main():
             frontmost for a background open."""
             nonlocal pid
             logged = len(request_log(log))
+            # Launch Services records when it opened a file in an extended
+            # attribute, which moves the file's change time, sometimes while
+            # ArcForge reads it.
+            status = {path: os.stat(path).st_ctime_ns for path in paths}
             command, started = open_with_app(paths, cold, background)
             if cold:
                 pid = wait_for("ArcForge to start", lambda: executable_processes(executable), args.timeout)[0]
@@ -545,6 +549,7 @@ def main():
                 "active": active,
                 "frontmost": front_now[1] if front_now else None,
                 "seconds_to_open": seconds,
+                "status_changed": [path.name for path in paths if os.stat(path).st_ctime_ns != status[path]],
                 "log": request_log(log)[logged:],
             })
             if background:
