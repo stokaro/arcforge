@@ -243,7 +243,7 @@ def run(application, output, source):
             click(screen.label("info", tabs, (950, 175, 1120, 259)))
             screen.wait(
                 "10-split-zip-read-only",
-                ("volume files", "size of all volumes", "opened from", "read only"),
+                ("volume files", "size of all volumes", "opened from", "save copy unavailable"),
                 capture=True,
             )
             volume_labels = " ".join(node.name for node in walk(workspace()) if node.name)
