@@ -168,7 +168,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("04-open-panel", None),
 ];
 // The application reports its active scene before this outer limit.
-const PROCESS_DEADLINE: Duration = Duration::from_secs(360);
+const PROCESS_DEADLINE: Duration = Duration::from_secs(435);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
 /// did not open, a test that found damage, more memory than is available,

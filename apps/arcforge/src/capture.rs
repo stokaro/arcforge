@@ -25,9 +25,9 @@ mod outline_scroll;
 #[cfg(target_os = "macos")]
 mod pane_motion;
 
-// A full native replay can still be completing scenes at 285 seconds.
+// An expanded AppKit replay wrote scene 101 at 337 seconds.
 // Leave 15 seconds to report the active scene before xtask's process watchdog.
-const SESSION_DEADLINE: Duration = Duration::from_secs(345);
+const SESSION_DEADLINE: Duration = Duration::from_secs(420);
 const SCENE_DEADLINE: Duration = Duration::from_secs(60);
 #[cfg(target_os = "macos")]
 const OUTLINE_DEADLINE: Duration = Duration::from_secs(180);
@@ -2336,7 +2336,7 @@ mod tests {
     #[test]
     fn native_capture_allows_slow_progress_but_bounds_a_stalled_scene() {
         assert_eq!(
-            capture_timeout(Duration::from_secs(285), Duration::from_secs(4)),
+            capture_timeout(Duration::from_secs(345), Duration::from_secs(4)),
             None
         );
         assert_eq!(

@@ -476,18 +476,6 @@ pub enum ExtractionConflictChoice {
     Merge,
 }
 
-impl ExtractionConflictChoice {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Replace => "Replace",
-            Self::KeepNewer => "Replace if newer",
-            Self::KeepBoth => "Keep both",
-            Self::Skip => "Skip",
-            Self::Merge => "Merge",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ExtractionConflictIntent {
     Choose {
