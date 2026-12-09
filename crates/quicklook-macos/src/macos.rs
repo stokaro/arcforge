@@ -39,9 +39,9 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSArray, NSBundle, NSByteCountFormatter, NSByteCountFormatterCountStyle,
     NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter, NSDateFormatterStyle,
-    NSEdgeInsets, NSError, NSHomeDirectory, NSMutableIndexSet, NSNotification, NSNumber,
-    NSNumberFormatter, NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL,
-    NSUnderlyingErrorKey, NSUserDefaults,
+    NSEdgeInsets, NSError, NSMutableIndexSet, NSNotification, NSNumber, NSNumberFormatter,
+    NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL, NSUnderlyingErrorKey,
+    NSUserDefaults,
 };
 use objc2_uniform_type_identifiers::UTType;
 
@@ -914,7 +914,7 @@ impl PreviewController {
             return;
         };
         let controller = MainThreadBound::new(Weak::from_retained(&self.retain()), self.mtm());
-        // Writing the request touches the disk and the open goes to Launch
+        // Finding ArcForge.app reads the disk and the open goes to Launch
         // Services: neither runs on the main thread, so the panel never
         // waits for them.
         DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
@@ -1399,69 +1399,51 @@ fn report_open_failure_later(
     });
 }
 
-/// Open in ArcForge, off the main thread: write the request for `file`
-/// and ask Launch Services to open its URL with the ArcForge.app around
-/// this extension. The request file is removed again on every failure.
+/// Open in ArcForge, off the main thread: ask Launch Services to open the
+/// request URL for `file` with the ArcForge.app around this extension.
 fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewController>>) {
-    let fail = |line: String, message: &str, controller| {
-        log(&line);
+    let fail = |line: &str, message: &str, controller| {
+        log(line);
         report_open_failure_later(controller, message.to_owned());
     };
     let Some(app) = containing_app() else {
         return fail(
-            "Open in ArcForge failed: the extension is not inside ArcForge.app".into(),
+            "Open in ArcForge failed: the extension is not inside ArcForge.app",
             "The preview is not inside ArcForge.",
             controller,
         );
     };
-    let request = match Request::write(file) {
-        Ok(request) => request,
-        Err(error) => {
-            return fail(
-                format!(
-                    "Open in ArcForge failed: request not written: {}",
-                    error.kind()
-                ),
-                "The preview could not write its request.",
-                controller,
-            );
-        }
-    };
-    let Some(link) = NSURL::URLWithString(&NSString::from_str(&request.url())) else {
-        drop(request);
+    let Some(link) =
+        request_url(file).and_then(|text| NSURL::URLWithString(&NSString::from_str(&text)))
+    else {
         return fail(
-            "Open in ArcForge failed: the request URL was not formed".into(),
-            "The preview could not form its request.",
+            "Open in ArcForge failed: the file's path does not fit a request",
+            "The file’s path is too long.",
             controller,
         );
     };
-    let pending = std::sync::Mutex::new(Some((request, controller)));
+    let controller = std::sync::Mutex::new(Some(controller));
     let completion = RcBlock::new(
         move |_app: *mut NSRunningApplication, error: *mut NSError| {
-            let Some((request, controller)) = pending.lock().ok().and_then(|mut slot| slot.take())
-            else {
-                return;
-            };
             // SAFETY: NSWorkspace passes a valid NSError or null.
             let Some(error) = (unsafe { error.as_ref() }) else {
-                // ArcForge reads and deletes the request from here on.
-                request.hand_over();
                 log("handed the archive to ArcForge");
                 return;
             };
-            drop(request);
             // The description may name the file; the log gets the
             // domains and codes only, the label the description.
             log(&format!("Open in ArcForge failed: {}", error_chain(error)));
-            report_open_failure_later(controller, error.localizedDescription().to_string());
+            if let Some(controller) = controller.lock().ok().and_then(|mut slot| slot.take()) {
+                report_open_failure_later(controller, error.localizedDescription().to_string());
+            }
         },
     );
     // Launch Services starts the ArcForge.app around this extension, or
-    // brings it forward, with the request URL, which names the request and
-    // not the file. Naming the application keeps the URL from another
-    // copy of ArcForge, or any other application that registers the
-    // scheme. ArcForge checks that this extension sent it, then reads the
-    // request; see crates/platform-macos/src/quick_look_handoff.rs.
+    // brings it forward, with the request URL, which names the file.
+    // Naming the application keeps the URL from another copy of ArcForge,
+    // or any other application that registers the scheme. ArcForge checks
+    // that this extension sent it before it reads the path; see
+    // crates/platform-macos/src/quick_look_handoff.rs.
     //
     // The Quick Look extension sandbox denies every Launch Services open
     // (the `lsopen` operation, NSCocoaErrorDomain 256 over
@@ -1483,107 +1465,35 @@ fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewCon
     );
 }
 
-/// The URL of an Open in ArcForge request, before its token. ArcForge
-/// registers the scheme (xtask/src/package/quicklook.rs) and reads the
-/// request (crates/platform-macos/src/quick_look_handoff.rs).
-const HANDOFF_URL_PREFIX: &str = "com.stokaro.arcforge://quick-look-open/";
-/// The extension's requests, in its container's home; ArcForge finds them
-/// at `~/Library/Containers/com.stokaro.arcforge.quicklook/Data/` and this.
-const HANDOFF_DIRECTORY: &str = "Library/Caches/Open in ArcForge";
-/// Requests ArcForge never served, such as one written while it failed to
-/// start, are removed at the next request after this long. ArcForge serves
-/// a request only within two minutes.
-const HANDOFF_KEEP: std::time::Duration = std::time::Duration::from_secs(600);
+/// The URL of an Open in ArcForge request, before its encoded path.
+/// ArcForge registers the scheme (xtask/src/package/quicklook.rs) and reads
+/// the URL (crates/platform-macos/src/quick_look_handoff.rs).
+const HANDOFF_URL_PREFIX: &str = "com.stokaro.arcforge://quick-look-open?path=";
+/// The longest path ArcForge accepts, in bytes: `PATH_MAX` less its NUL.
+const HANDOFF_MAX_PATH: usize = 1023;
 
-unsafe extern "C" {
-    /// libSystem's getentropy(2): up to 256 random bytes from the kernel.
-    fn getentropy(buffer: *mut std::ffi::c_void, size: usize) -> c_int;
-}
+/// The request URL for `file`: every byte of its path other than an ASCII
+/// letter, digit, `-`, `.`, `_` or `~` is percent-encoded, slashes too, so
+/// the URL needs no further escaping and its bytes come back exactly. `None`
+/// for a path that is not absolute or that ArcForge would not accept.
+fn request_url(file: &std::path::Path) -> Option<String> {
+    use std::fmt::Write;
 
-/// An Open in ArcForge request file: the path of the previewed file, named
-/// by a random token and readable by this user alone. It is removed when
-/// dropped, unless it was handed over to ArcForge, which deletes it when
-/// it reads it.
-struct Request {
-    file: PathBuf,
-    token: String,
-    handed_over: bool,
-}
-
-impl Request {
-    /// Write the request for `file` in this container.
-    fn write(file: &std::path::Path) -> std::io::Result<Self> {
-        // In the sandbox the home folder is the extension's container.
-        let home = PathBuf::from(NSHomeDirectory().to_string());
-        Self::write_in(&home.join(HANDOFF_DIRECTORY), file)
+    let bytes = file.as_os_str().as_bytes();
+    if bytes.first() != Some(&b'/') || bytes.len() > HANDOFF_MAX_PATH || bytes.contains(&0) {
+        return None;
     }
-
-    fn write_in(directory: &std::path::Path, file: &std::path::Path) -> std::io::Result<Self> {
-        use std::io::Write;
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(directory)?;
-        remove_old_requests(directory);
-        let mut bytes = [0u8; 16];
-        // SAFETY: The buffer is valid for writes of its whole length, which
-        // is within getentropy's limit of 256 bytes.
-        if unsafe { getentropy(bytes.as_mut_ptr().cast(), bytes.len()) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let token: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        let path = directory.join(&token);
-        let mut opened = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)?;
-        // From here on a failure drops the request, which removes the file.
-        let request = Self {
-            file: path,
-            token,
-            handed_over: false,
-        };
-        opened.write_all(file.as_os_str().as_bytes())?;
-        opened.sync_all()?;
-        Ok(request)
-    }
-
-    fn url(&self) -> String {
-        format!("{HANDOFF_URL_PREFIX}{}", self.token)
-    }
-
-    /// Leave the file for ArcForge.
-    fn hand_over(mut self) {
-        self.handed_over = true;
-    }
-}
-
-impl Drop for Request {
-    fn drop(&mut self) {
-        if !self.handed_over {
-            let _ = std::fs::remove_file(&self.file);
+    let mut url = String::with_capacity(HANDOFF_URL_PREFIX.len() + 3 * bytes.len());
+    url.push_str(HANDOFF_URL_PREFIX);
+    for &byte in bytes {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            url.push(char::from(byte));
+        } else {
+            // Writing to a String cannot fail.
+            let _ = write!(url, "%{byte:02X}");
         }
     }
-}
-
-fn remove_old_requests(directory: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > HANDOFF_KEEP);
-        if old {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
+    Some(url)
 }
 
 /// The ArcForge.app around this extension: the button opens only the
@@ -1816,84 +1726,32 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_a_private_file_named_by_a_random_token() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let home = tempfile::tempdir().expect("temporary directory");
-        let directory = home.path().join(HANDOFF_DIRECTORY);
-        let archive = std::path::Path::new("/Users/someone/Zwölf café/a b.zip");
-        let request = Request::write_in(&directory, archive).expect("request");
-        let token = request.token.clone();
-        assert_eq!(token.len(), 32);
-        assert!(
-            token
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-            "{token}"
-        );
-        assert_eq!(request.file, directory.join(&token));
+    fn a_request_url_encodes_the_whole_path_byte_by_byte() {
+        // The same pair as ArcForge's parser test and the native check's.
         assert_eq!(
-            std::fs::read(&request.file).expect("request file"),
-            archive.as_os_str().as_bytes()
-        );
-        let mode = |path: &std::path::Path| {
-            std::fs::metadata(path)
-                .expect("metadata")
-                .permissions()
-                .mode()
-                & 0o777
-        };
-        assert_eq!(mode(&request.file), 0o600);
-        assert_eq!(mode(&directory), 0o700);
-        let other = Request::write_in(&directory, archive).expect("second request");
-        assert_ne!(other.token, token);
-        assert_eq!(request.url(), format!("{HANDOFF_URL_PREFIX}{token}"));
-        assert!(NSURL::URLWithString(&NSString::from_str(&request.url())).is_some());
-        request.hand_over();
-        other.hand_over();
-    }
-
-    #[test]
-    fn a_request_not_handed_over_is_removed() {
-        let home = tempfile::tempdir().expect("temporary directory");
-        let directory = home.path().join(HANDOFF_DIRECTORY);
-        let archive = std::path::Path::new("/tmp/a.zip");
-        let dropped = Request::write_in(&directory, archive).expect("request");
-        let file = dropped.file.clone();
-        drop(dropped);
-        assert!(
-            !file.exists(),
-            "a request that failed on the way is removed"
-        );
-        let handed = Request::write_in(&directory, archive).expect("request");
-        let file = handed.file.clone();
-        handed.hand_over();
-        assert!(file.exists(), "a request handed over is left for ArcForge");
-    }
-
-    #[test]
-    fn a_request_never_served_is_removed_at_a_later_one() {
-        let home = tempfile::tempdir().expect("temporary directory");
-        let directory = home.path().join(HANDOFF_DIRECTORY);
-        let archive = std::path::Path::new("/tmp/a.zip");
-        let handed = |request: Request| {
-            let file = request.file.clone();
-            request.hand_over();
-            file
-        };
-        let old = handed(Request::write_in(&directory, archive).expect("old request"));
-        let recent = handed(Request::write_in(&directory, archive).expect("recent request"));
-        std::fs::File::options()
-            .write(true)
-            .open(&old)
-            .expect("old request file")
-            .set_modified(
-                std::time::SystemTime::now() - HANDOFF_KEEP - std::time::Duration::from_secs(1),
+            request_url(std::path::Path::new("/Users/someone/Zwölf café/a b.zip")).as_deref(),
+            Some(
+                "com.stokaro.arcforge://quick-look-open?path=%2FUsers%2Fsomeone%2FZw%C3%B6lf%20caf%C3%A9%2Fa%20b.zip"
             )
-            .expect("backdate");
-        let new = handed(Request::write_in(&directory, archive).expect("new request"));
-        assert!(!old.exists());
-        assert!(recent.exists());
-        assert!(new.exists());
+        );
+        let unusual = std::path::Path::new(std::ffi::OsStr::from_bytes(
+            b"/tmp/A-z_0.9~&?#=+%/cafe\xcc\x81\xff.zip",
+        ));
+        let url = request_url(unusual).expect("URL");
+        assert_eq!(
+            url,
+            "com.stokaro.arcforge://quick-look-open?path=%2Ftmp%2FA-z_0.9~%26%3F%23%3D%2B%25%2Fcafe%CC%81%FF.zip"
+        );
+        assert!(NSURL::URLWithString(&NSString::from_str(&url)).is_some());
+        let longest = format!("/{}", "a".repeat(HANDOFF_MAX_PATH - 1));
+        assert!(request_url(std::path::Path::new(&longest)).is_some());
+        let too_long = format!("/{}", "a".repeat(HANDOFF_MAX_PATH));
+        for refused in [too_long.as_str(), "relative/a.zip", ""] {
+            assert_eq!(
+                request_url(std::path::Path::new(refused)),
+                None,
+                "{refused}"
+            );
+        }
     }
 }

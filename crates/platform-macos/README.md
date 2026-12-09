@@ -69,13 +69,13 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   released. [Apple event handlers in Cocoa](https://developer.apple.com/documentation/foundation/nsappleeventmanager/seteventhandler(_:andselector:foreventclass:andeventid:))
 - The same object handles `kInternetEventClass`/`kAEGetURL` for the Quick
   Look extension's Open in ArcForge request
-  (`com.stokaro.arcforge://quick-look-open/<token>`, see the
+  (`com.stokaro.arcforge://quick-look-open?path=<path>`, see the
   [extension's README](../quicklook-macos/README.md#open-in-arcforge)). On
-  the main thread it reads only the URL's token and the event's
+  the main thread it copies only the URL's text and the event's
   `keySenderAuditTokenAttr` through `attributeDescriptorForKeyword:`. The
   resolver thread checks the sender in the private `request_sender` module
-  before it touches the request file. That module declares the Security
-  framework's `SecCodeCopySelf`, `SecCodeCopyGuestWithAttributes`,
+  before `quick_look_handoff` parses the URL. That module declares the
+  Security framework's `SecCodeCopySelf`, `SecCodeCopyGuestWithAttributes`,
   `SecCodeCheckValidity`, `SecCodeCopyStaticCode`, `SecCodeCopyPath`,
   `SecCodeCopySigningInformation`, `SecStaticCodeCreateWithPath` and
   `SecRequirementCreateWithString` with their C signatures, and the
@@ -84,15 +84,13 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   owned: CF dictionaries and URLs are taken with `Retained::from_raw`, code
   and requirement objects are released once by a drop guard. An audit token
   must be exactly the 32 bytes of `audit_token_t`; the kernel resolves it to
-  the one process instance it names, so a reused pid does not pass. A
-  refused request reaches no window; one log line gives the count and the
-  reason for each refusal, never a URL or a path. The request is read
-  under the account's home folder from `getpwuid_r`, declared from libc
-  with the 64-bit C layout of `struct passwd` and called with a growing
-  buffer that outlives every string it returns. `quick_look_handoff` walks
-  from there with rustix's `openat` and `O_NOFOLLOW`, opens the request
-  with `O_NONBLOCK`, requires a regular file with one name through
-  `fstat`, and deletes it with `unlinkat` in the same folder.
+  the one process instance it names, so a reused pid does not pass. The
+  parser accepts only the exact scheme, host and `path` parameter, decodes
+  nothing but unreserved characters and percent escapes, and requires an
+  absolute path of at most 1023 bytes without NUL; the path then takes the
+  way of a file URL's. A refused request reaches no window; one log line
+  gives the count and the reason for each refusal, never a URL or a path.
+  ArcForge reads no file of the extension's.
 - Each `msg_send!` invokes `NSObject.init` on an allocated custom class only
   after Rust ivars have been initialized. No raw window pointer is dereferenced.
   Window discovery compares the borrowed raw NSView address with content views

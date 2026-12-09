@@ -84,8 +84,9 @@ Launch Services ([decision](decisions/native-preview-hosts.md#open-in-arcforge))
 Signing and `verify-package` require exactly that exception, as one string,
 and fail on any other temporary exception. It belongs to the direct
 edition only. The application's Info.plist registers the
-`com.stokaro.arcforge` URL scheme (`CFBundleURLTypes`) for the request, and
-ArcForge accepts it only from its own extension, by code signature.
+`com.stokaro.arcforge` URL scheme (`CFBundleURLTypes`) for the request,
+which carries the file's path, and ArcForge accepts it only from its own
+extension, by code signature.
 Notarization does not judge sandbox exceptions. The Mac App Store edition
 (#571) must sign the extension without the exception and leave out the
 button, because `sbpl` is not a documented entitlement and App Review asks

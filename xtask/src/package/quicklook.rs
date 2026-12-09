@@ -113,8 +113,9 @@ pub(crate) fn imported_types_plist() -> String {
 
 /// The URL scheme of the extension's Open in ArcForge request, which the app
 /// registers and its open-documents module reads (crates/platform-macos,
-/// `quick_look_handoff`). The URL names a request the extension wrote, never
-/// a file, so the scheme opens nothing for a web page.
+/// `quick_look_handoff`). The URL names a file, and the app opens it only
+/// when its own extension sent the URL, so the scheme opens nothing for a
+/// web page.
 pub(crate) const HANDOFF_SCHEME: &str = "com.stokaro.arcforge";
 
 /// The app's `CFBundleURLTypes` entry: the hand-off scheme alone.
@@ -482,8 +483,8 @@ mod tests {
         assert!(app.contains(&format!(
             "<key>CFBundleURLSchemes</key><array><string>{HANDOFF_SCHEME}</string></array>"
         )));
-        // The desktop reads the same scheme, and the extension writes its
-        // requests where the desktop looks for them.
+        // The desktop reads the same scheme, host and parameter that the
+        // extension writes, and accepts as long a path as it sends.
         let root = crate::workspace_root()?;
         let handoff =
             fs::read_to_string(root.join("crates/platform-macos/src/quick_look_handoff.rs"))?;
@@ -492,14 +493,12 @@ mod tests {
             "pub(crate) const SCHEME: &str = \"{HANDOFF_SCHEME}\";"
         )));
         assert!(handoff.contains("const HOST: &str = \"quick-look-open\";"));
+        assert!(handoff.contains("const PARAMETER: &str = \"path=\";"));
         assert!(extension.contains(&format!(
-            "const HANDOFF_URL_PREFIX: &str = \"{HANDOFF_SCHEME}://quick-look-open/\";"
+            "const HANDOFF_URL_PREFIX: &str = \"{HANDOFF_SCHEME}://quick-look-open?path=\";"
         )));
-        let directory = "Library/Caches/Open in ArcForge";
-        assert!(extension.contains(&format!("const HANDOFF_DIRECTORY: &str = \"{directory}\";")));
-        assert!(handoff.contains(&format!(
-            "\"Library/Containers/{BUNDLE_ID}/Data/{directory}\";"
-        )));
+        assert!(handoff.contains("pub(crate) const MAX_PATH: usize = 1023;"));
+        assert!(extension.contains("const HANDOFF_MAX_PATH: usize = 1023;"));
         Ok(())
     }
 

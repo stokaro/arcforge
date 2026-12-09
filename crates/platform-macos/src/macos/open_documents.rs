@@ -2,8 +2,7 @@
 //! `NSWorkspace` send instead of passing the files on the command line, and
 //! the URL event of the Quick Look extension's Open in ArcForge button.
 
-use std::ffi::{c_char, c_int};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,7 +15,7 @@ use objc2_foundation::{
     NSNotificationCenter, NSObject, NSObjectProtocol, NSURL, NSURLBookmarkResolutionOptions,
 };
 
-use crate::quick_look_handoff::{self, Token};
+use crate::quick_look_handoff;
 use crate::{ListenError, OpenRequest};
 
 /// A four-character code (`AEEventClass`, `AEEventID`, `AEKeyword`,
@@ -68,10 +67,10 @@ enum Item {
     Reference { kind: u32, data: Vec<u8> },
     /// A file URL that names no local file.
     Unresolved,
-    /// The Quick Look extension's request, which names its file in a
-    /// request file, and the audit token of the event's sender. The resolver
-    /// thread checks the sender, then reads the request.
-    QuickLook { token: Token, sender: Vec<u8> },
+    /// A URL event's URL, which may be the Quick Look extension's request,
+    /// and the audit token of the event's sender. The resolver thread checks
+    /// the sender, and reads the URL only if the extension sent it.
+    Url { url: String, sender: Vec<u8> },
 }
 
 /// The files of one event, on their way to the resolver thread.
@@ -136,16 +135,17 @@ define_class!(
         #[unsafe(method(handleGetURL:withReplyEvent:))]
         fn get_url(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
             // A web page or another application can open ArcForge's URLs
-            // too. Only a request ArcForge's own extension sent and wrote
-            // opens a file; anything else is refused without a word to the
-            // user, and the log counts it with the reason.
-            let Some(token) = read_url_event(event) else {
-                log_refused(&["not a Quick Look request".to_owned()]);
+            // too. Only a request ArcForge's own extension sent opens a
+            // file; anything else is refused without a word to the user,
+            // and the log counts it with the reason. The URL is not read
+            // here: the resolver thread checks the sender first.
+            let Some(url) = read_url_event(event) else {
+                log_refused(&["no URL".to_owned()]);
                 return;
             };
             send(Pending {
-                items: vec![Item::QuickLook {
-                    token,
+                items: vec![Item::Url {
+                    url,
                     sender: sender_audit_token(event),
                 }],
                 activated: NSApplication::sharedApplication(self.mtm()).isActive(),
@@ -318,13 +318,12 @@ fn sender_audit_token(event: &NSAppleEventDescriptor) -> Vec<u8> {
     token.map(|token| token.data().to_vec()).unwrap_or_default()
 }
 
-/// The token of a URL event's Quick Look request, or `None` for any other
-/// URL.
-fn read_url_event(event: &NSAppleEventDescriptor) -> Option<Token> {
+/// The text of a URL event's URL, or `None` for an event without one.
+fn read_url_event(event: &NSAppleEventDescriptor) -> Option<String> {
     // SAFETY: As in `read_event`.
     let direct: Option<Retained<NSAppleEventDescriptor>> =
         unsafe { msg_send![event, paramDescriptorForKeyword: DIRECT_OBJECT] };
-    quick_look_handoff::request_token(&direct?.stringValue()?.to_string())
+    Some(direct?.stringValue()?.to_string())
 }
 
 fn descriptor_type(descriptor: &NSAppleEventDescriptor) -> u32 {
@@ -384,83 +383,9 @@ fn log_refused(reasons: &[String]) {
     );
 }
 
-/// `struct passwd` of `<pwd.h>` on macOS, 64-bit: `uid_t` and `gid_t` are
-/// 32-bit, `time_t` is 64-bit.
-#[repr(C)]
-struct Passwd {
-    name: *mut c_char,
-    password: *mut c_char,
-    uid: u32,
-    gid: u32,
-    change: i64,
-    class: *mut c_char,
-    gecos: *mut c_char,
-    dir: *mut c_char,
-    shell: *mut c_char,
-    expire: i64,
-}
-
-unsafe extern "C" {
-    /// libSystem's getpwuid_r(3).
-    fn getpwuid_r(
-        uid: u32,
-        entry: *mut Passwd,
-        buffer: *mut c_char,
-        size: usize,
-        result: *mut *mut Passwd,
-    ) -> c_int;
-}
-
-/// The account's home folder from the user database. `$HOME` is not used:
-/// the environment can point it anywhere, and with it the container a
-/// request is read from.
-fn account_home() -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-
-    let uid = rustix::process::getuid().as_raw();
-    let mut buffer: Vec<c_char> = vec![0; 4096];
-    loop {
-        let mut entry = std::mem::MaybeUninit::<Passwd>::uninit();
-        let mut result: *mut Passwd = std::ptr::null_mut();
-        // SAFETY: `entry` is writable storage for one `struct passwd` with
-        // the C layout above, the buffer is valid for writes of its length,
-        // and `result` is a valid out slot. On success the function sets
-        // `result` to `entry`, whose strings point into the buffer.
-        let status = unsafe {
-            getpwuid_r(
-                uid,
-                entry.as_mut_ptr(),
-                buffer.as_mut_ptr(),
-                buffer.len(),
-                &mut result,
-            )
-        };
-        if Some(status) == rustix::io::Errno::RANGE.raw_os_error().into() && buffer.len() < 1 << 20
-        {
-            buffer.resize(buffer.len() * 2, 0);
-            continue;
-        }
-        if status != 0 || result != entry.as_mut_ptr() {
-            return None;
-        }
-        // SAFETY: The call returned 0 and set `result` to `entry`, so it
-        // filled every field of `entry`.
-        let entry = unsafe { entry.assume_init() };
-        if entry.dir.is_null() {
-            return None;
-        }
-        // SAFETY: A non-null `dir` is a NUL-terminated string in `buffer`,
-        // which is still alive and not written again before this read.
-        let bytes = unsafe { std::ffi::CStr::from_ptr(entry.dir) }.to_bytes();
-        let home = PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
-        return home.is_absolute().then_some(home);
-    }
-}
-
 fn resolve_requests(requests: Receiver<Pending>) {
     for pending in requests {
-        let home = account_home();
-        let (request, refused) = objc2::rc::autoreleasepool(|_| resolve(pending, home.as_deref()));
+        let (request, refused) = objc2::rc::autoreleasepool(|_| resolve(pending));
         if !refused.is_empty() {
             log_refused(&refused);
             if request.paths.is_empty() && request.unresolved == 0 {
@@ -480,9 +405,8 @@ fn resolve_requests(requests: Receiver<Pending>) {
 }
 
 /// Resolve an event's file references, on the resolver thread, with the
-/// reason each Quick Look request was refused for. `home` is the account's
-/// home folder.
-fn resolve(pending: Pending, home: Option<&Path>) -> (OpenRequest, Vec<String>) {
+/// reason each URL was refused for.
+fn resolve(pending: Pending) -> (OpenRequest, Vec<String>) {
     let activated = pending.activated;
     let mut paths = Vec::new();
     let mut unresolved = 0;
@@ -495,7 +419,7 @@ fn resolve(pending: Pending, home: Option<&Path>) -> (OpenRequest, Vec<String>) 
                 None => unresolved += 1,
             },
             Item::Unresolved => unresolved += 1,
-            Item::QuickLook { token, sender } => match quick_look_request(&token, &sender, home) {
+            Item::Url { url, sender } => match quick_look_request(&url, &sender) {
                 Ok(path) => paths.push(path),
                 Err(reason) => refused.push(reason),
             },
@@ -511,22 +435,15 @@ fn resolve(pending: Pending, home: Option<&Path>) -> (OpenRequest, Vec<String>) 
     )
 }
 
-/// The file of a Quick Look request, or the reason it was refused; see
-/// `quick_look_handoff`. The sender is checked first, so a request from
-/// anyone else leaves the extension's request file alone.
-fn quick_look_request(
-    token: &Token,
-    sender: &[u8],
-    home: Option<&Path>,
-) -> Result<PathBuf, String> {
-    let Some(home) = home.filter(|home| home.is_absolute()) else {
-        return Err("no home folder for the account".to_owned());
-    };
+/// The file of a Quick Look request URL, or the reason it was refused; see
+/// `quick_look_handoff`. The sender is checked before the URL is read, so
+/// whatever path a URL from anyone else names, ArcForge does not look at it.
+fn quick_look_request(url: &str, sender: &[u8]) -> Result<PathBuf, String> {
     if !super::request_sender::is_own_extension(sender) {
         return Err("not sent by this ArcForge's Quick Look extension".to_owned());
     }
-    let path = quick_look_handoff::take_request(home, token, std::time::SystemTime::now())
-        .map_err(|refusal| refusal.to_string())?;
+    let path = quick_look_handoff::request_path(url).map_err(|refusal| refusal.to_string())?;
+    // As for a bookmark: the file system's own spelling of the file.
     Ok(std::fs::canonicalize(&path).unwrap_or(path))
 }
 
@@ -649,7 +566,7 @@ mod tests {
     /// request, and the number of items that are not files.
     fn files_of(event: &NSAppleEventDescriptor) -> (OpenRequest, usize) {
         let (pending, not_files) = read_event(event);
-        let (request, refused) = resolve(pending, Some(Path::new("/nonexistent")));
+        let (request, refused) = resolve(pending);
         assert!(refused.is_empty());
         (request, not_files)
     }
@@ -747,10 +664,7 @@ mod tests {
             [Item::Reference { kind: BOOKMARK, .. }]
         ));
         // The bytes on disk, not Foundation's decomposed spelling.
-        assert_eq!(
-            resolve(pending, Some(Path::new("/nonexistent"))),
-            (request(vec![on_disk], 0), Vec::new())
-        );
+        assert_eq!(resolve(pending), (request(vec![on_disk], 0), Vec::new()));
     }
 
     #[test]
@@ -820,75 +734,62 @@ mod tests {
         event
     }
 
-    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    #[test]
+    fn a_url_event_is_read_as_its_text_and_nothing_more() {
+        let url = "com.stokaro.arcforge://quick-look-open?path=%2Ftmp%2Fa.zip";
+        assert_eq!(read_url_event(&url_event(url)).as_deref(), Some(url));
+        assert_eq!(
+            read_url_event(&url_event("https://example.com/")).as_deref(),
+            Some("https://example.com/")
+        );
+        assert_eq!(read_url_event(&open_documents_event(None)), None);
+        // An event this test built has no sender.
+        assert!(sender_audit_token(&url_event(url)).is_empty());
+    }
 
     #[test]
-    fn a_url_event_names_a_request_token_or_nothing() {
-        let request = url_event(&format!("com.stokaro.arcforge://quick-look-open/{TOKEN}"));
+    fn a_request_from_another_sender_opens_nothing_whatever_it_names() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let archive = std::fs::canonicalize(directory.path())
+            .expect("canonical directory")
+            .join("a b.zip");
+        std::fs::write(&archive, b"").expect("fixture");
+        let encoded: String = archive
+            .as_os_str()
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("%{byte:02X}"))
+            .collect();
+        let named = format!("com.stokaro.arcforge://quick-look-open?path={encoded}");
         assert_eq!(
-            read_url_event(&request),
-            quick_look_handoff::request_token(&format!(
-                "com.stokaro.arcforge://quick-look-open/{TOKEN}"
-            ))
+            quick_look_handoff::request_path(&named).as_ref(),
+            Ok(&archive),
+            "the URL names an archive that exists"
         );
-        assert!(read_url_event(&request).is_some());
-        for other in [
-            "com.stokaro.arcforge://open?path=/etc/hosts",
-            "file:///tmp/a.zip",
+        // A real file, a malformed URL and another URL: each is refused
+        // for its sender, before the URL is read.
+        for url in [
+            named.as_str(),
+            "com.stokaro.arcforge://quick-look-open?path=relative",
             "https://example.com/",
         ] {
-            assert_eq!(read_url_event(&url_event(other)), None, "{other}");
+            for sender in [Vec::new(), vec![0; 32]] {
+                let pending = Pending {
+                    items: vec![Item::Url {
+                        url: url.to_owned(),
+                        sender,
+                    }],
+                    activated: true,
+                };
+                let (request, refused) = resolve(pending);
+                assert_eq!(
+                    refused,
+                    ["not sent by this ArcForge's Quick Look extension"],
+                    "{url}"
+                );
+                assert!(request.paths.is_empty());
+                assert_eq!(request.unresolved, 0, "a refusal is not a missing file");
+            }
         }
-        // An event this test built has no sender.
-        assert!(sender_audit_token(&request).is_empty());
-    }
-
-    #[test]
-    fn a_request_from_another_sender_opens_nothing_and_keeps_the_request() {
-        let home = tempfile::tempdir().expect("temporary home");
-        let token = quick_look_handoff::request_token(&format!(
-            "com.stokaro.arcforge://quick-look-open/{TOKEN}"
-        ))
-        .expect("token");
-        let file = quick_look_handoff::request_file(home.path(), &token);
-        std::fs::create_dir_all(file.parent().expect("requests folder")).expect("folder");
-        std::fs::write(&file, b"/tmp/a.zip").expect("request");
-        for sender in [Vec::new(), vec![0; 32]] {
-            let pending = Pending {
-                items: vec![Item::QuickLook {
-                    token: token.clone(),
-                    sender,
-                }],
-                activated: true,
-            };
-            let (request, refused) = resolve(pending, Some(home.path()));
-            assert_eq!(
-                refused,
-                ["not sent by this ArcForge's Quick Look extension"]
-            );
-            assert!(request.paths.is_empty());
-            assert_eq!(request.unresolved, 0, "a refusal is not a missing file");
-            assert!(file.exists(), "the sender is checked before the request");
-        }
-        let pending = Pending {
-            items: vec![Item::QuickLook {
-                token: token.clone(),
-                sender: vec![0; 32],
-            }],
-            activated: true,
-        };
-        let (_, refused) = resolve(pending, None);
-        assert_eq!(refused, ["no home folder for the account"]);
-        assert!(file.exists());
-    }
-
-    #[test]
-    fn the_home_folder_comes_from_the_user_database() {
-        // The C layout of `struct passwd` on 64-bit macOS.
-        assert_eq!(std::mem::size_of::<Passwd>(), 72);
-        assert_eq!(std::mem::offset_of!(Passwd, dir), 48);
-        let home = account_home().expect("the account has a home folder");
-        assert!(home.is_absolute(), "{}", home.display());
-        assert!(home.is_dir(), "{}", home.display());
     }
 }
