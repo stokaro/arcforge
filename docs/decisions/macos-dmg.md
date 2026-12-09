@@ -51,7 +51,10 @@ IDs, every supported macOS reads HFS+ images, and the read-only compressed
 image gains nothing from APFS. LZFSE makes the image smaller than zlib and
 opens faster than LZMA; macOS has read it since 10.11.
 
-The image holds nothing else: no README, licenses or loose CLI. The app
+The image holds nothing else: no README, licenses or loose CLI. A hidden
+`.fseventsd` folder holds only an empty `no_log`: without it fseventsd
+wrote its event log onto the build volume when it was detached, on the
+GitHub runner (probe run 48420447775). The app
 carries its notices in `Contents/Resources`, and the ZIP keeps the portable
 layout for those who want it.
 

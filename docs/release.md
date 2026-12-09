@@ -170,13 +170,14 @@ Local packages may record a dirty source tree for development. Such a package ca
 `--sign-macos` also writes `dist/arcforge-{version}-{target}-unsigned.dmg`
 and its `.sha256` sidecar. The image holds the ad hoc signed `ArcForge.app`
 from the ZIP, a link to `/Applications`, the window background in a hidden
-`.background` folder, the volume icon and the `.DS_Store` that lays out the
-window: a 640 × 400 point icon view without toolbar or sidebar, the app at
+`.background` folder, the volume icon, an empty `.fseventsd/no_log` that
+keeps fseventsd from writing its event log into the image while it is
+built, and the `.DS_Store` that lays out the window: a 640 × 400 point icon view without toolbar or sidebar, the app at
 (170, 185) and Applications at (470, 185), 128-point icons. The volume is
 HFS+, named "ArcForge Unsigned", compressed with LZFSE (`ULFO`) and not
 encrypted. Only `hdiutil`, `xattr` and the system's file tools build it; it
 attaches the read-write image with `-nobrowse -noautoopen` at a mount point
-in the target directory, so Finder never sees it, and Finder is never
+in a private temporary folder, so Finder never sees it, and Finder is never
 scripted. Every file of the app gets the mode its ZIP entry records, and the
 image carries no extended attributes. A `--sign-macos` build writes no
 image: the notarized image is part of
@@ -200,7 +201,8 @@ Finder, and requires:
 
 - a read-only HFS+ volume named "ArcForge Unsigned" holding exactly
   `.DS_Store`, `.VolumeIcon.icns`, `.background` (only `background.tiff`),
-  `Applications` (a link to `/Applications`) and `ArcForge.app`;
+  `.fseventsd` (only an empty `no_log`), `Applications` (a link to
+  `/Applications`) and `ArcForge.app`;
 - the background and volume icon to be the committed
   `assets/brand/macos/dmg/background-unsigned.tiff` and
   `assets/brand/ArcForge.icns`, and the volume's custom icon flag set;
