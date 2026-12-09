@@ -301,17 +301,25 @@ has neither the exception nor the button.
 Even with `lsopen`, Launch Services opens a document from a sandboxed
 caller only with an application that claims its type, and ArcForge claims
 none (`-10820`, with a "cannot open" alert from CoreServicesUIAgent). So
-the button:
+the button, on a background queue rather than the main thread:
 
 1. writes the previewed file's path to a request file, mode 0600, in
    `Library/Caches/Open in ArcForge` of its own container (0700), named by
    16 random bytes in hexadecimal, and removes requests older than ten
    minutes that ArcForge never read;
-2. opens `com.stokaro.arcforge://quick-look-open/<token>` with
-   `NSWorkspace`, with `promptsUserIfNeeded` off so that Launch Services
-   shows no alert of its own. ArcForge registers that scheme
-   (`CFBundleURLTypes`, written by `cargo xtask package`). A failure shows
-   under the outline, and the log records the error chain.
+2. opens `com.stokaro.arcforge://quick-look-open/<token>` with the
+   ArcForge.app around the extension
+   (`openURLs:withApplicationAtURL:configuration:completionHandler:`), so
+   that another copy of ArcForge, or another application that registers
+   the scheme, does not receive it. ArcForge registers that scheme
+   (`CFBundleURLTypes`, written by `cargo xtask package`), so the open is
+   allowed although ArcForge claims no document type.
+   `promptsUserIfNeeded` is off, so Launch Services shows no alert of its
+   own.
+
+A failure shows under the outline, and the log records the error chain.
+The request file is removed on every failure: a partial write, a URL that
+cannot be formed, or a refused open.
 
 ArcForge ([`quick_look_handoff`](../platform-macos/src/quick_look_handoff.rs)
 and the private
@@ -323,10 +331,23 @@ identifier; under Developer ID also ArcForge's own Team ID behind an
 Apple-anchored certificate; at the real path
 `Contents/PlugIns/ArcForgeQuickLook.appex` of the running ArcForge.app;
 with the code directory hash of the extension there and the same team, or
-none under ad hoc signing. Only then does it read the request file: a
-regular file, not a link, at most 120 seconds old and 64 KiB long, holding
-an absolute path. It reads it once and deletes it. Anything else opens
-nothing, shows nothing and leaves one count-only line in ArcForge's log.
+none under ad hoc signing. Only then does it read the request file, under
+the account's home folder from the user database, not `$HOME`. It walks
+there one folder at a time without following links and opens the file
+without following a link and without blocking. The file must be a regular
+file with one name, at most 120 seconds old and 64 KiB long, holding an
+absolute path. ArcForge reads it once and deletes it through the same
+folder. Anything else opens nothing and shows nothing. ArcForge's log gets
+one line with the count and the reason for each refusal, never a URL or a
+path.
+
+The sender check needs the extension's process to be running when
+ArcForge reads the event. The panel stays on screen after the click, so it
+is: the Rosetta leg's cold opens took up to 12 seconds and passed. If the
+panel is closed and Quick Look ends the extension before a slow launch
+finishes, the token no longer resolves and the request is refused; nothing
+opens, and the request file is removed ten minutes later at the next
+request.
 
 ## Audited unsafe scope
 
@@ -363,7 +384,9 @@ denies it.
   controller's `Views` clears them when the controller goes away.
 - `NSTableCellView`'s `textField` and `imageView` outlets are unretained;
   they point to the cell's own subviews.
-- The background result, and the completion of Open in ArcForge's
-  `NSWorkspace` open, cross to the main queue through dispatch2's
-  `MainThreadBound`, which holds a weak reference to the controller and is
-  only read on the main thread.
+- The background result, and the failures of Open in ArcForge, cross to
+  the main queue through dispatch2's `MainThreadBound`, which holds a weak
+  reference to the controller and is only read on the main thread. Open in
+  ArcForge runs on a global dispatch queue and uses only what objc2 marks
+  usable from any thread there: `NSHomeDirectory`, `NSURL`, `NSArray`,
+  `NSWorkspace` and its open configuration.

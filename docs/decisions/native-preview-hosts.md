@@ -162,14 +162,17 @@ exception:
 
 The button writes the file's path to a one-time request file in the
 extension's container, named by a random token, and opens
-`com.stokaro.arcforge://quick-look-open/<token>`. It turns off Launch
-Services' own alerts, so a failure shows only under the outline. ArcForge
+`com.stokaro.arcforge://quick-look-open/<token>` with the ArcForge.app
+around the extension, so that no other copy or application receives it. It
+turns off Launch Services' own alerts, so a failure shows only under the
+outline, and removes the request file again when anything fails. ArcForge
 accepts the URL only when the event's sender audit token names a process of
 its own extension: valid code with the extension's identifier, ArcForge's
 Team ID under Developer ID, at `Contents/PlugIns/ArcForgeQuickLook.appex`
 of the running app, with the code directory hash of the extension there.
-It then reads the request once, while fresh, and deletes it. Anything else
-is refused without a message and counted in one log line. The
+It then reads the request once, while fresh, and deletes it, without
+following a link on the way from the account's home folder. Anything else
+is refused without a message, and the log records the reason. The
 [extension's README](../../crates/quicklook-macos/README.md#open-in-arcforge)
 has the details. `cargo xtask package` and `verify-package` require this
 exception and fail on any other temporary exception, so a broader one

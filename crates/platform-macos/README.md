@@ -85,8 +85,14 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   and requirement objects are released once by a drop guard. An audit token
   must be exactly the 32 bytes of `audit_token_t`; the kernel resolves it to
   the one process instance it names, so a reused pid does not pass. A
-  refused request is counted in one log line, without its reason, URL or
-  path, and reaches no window.
+  refused request reaches no window; one log line gives the count and the
+  reason for each refusal, never a URL or a path. The request is read
+  under the account's home folder from `getpwuid_r`, declared from libc
+  with the 64-bit C layout of `struct passwd` and called with a growing
+  buffer that outlives every string it returns. `quick_look_handoff` walks
+  from there with rustix's `openat` and `O_NOFOLLOW`, opens the request
+  with `O_NONBLOCK`, requires a regular file with one name through
+  `fstat`, and deletes it with `unlinkat` in the same folder.
 - Each `msg_send!` invokes `NSObject.init` on an allocated custom class only
   after Rust ivars have been initialized. No raw window pointer is dereferenced.
   Window discovery compares the borrowed raw NSView address with content views
