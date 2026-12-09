@@ -301,6 +301,49 @@ the right arrow key did not move the two-file qlmanage panel to its next
 file. That step runs before Open in ArcForge and did not fail in the
 final run.
 
+### macOS 26
+
+The runs above are all on macOS 15. Probe run
+[48410192240](https://github.com/stokaro/arcforge/actions/runs/48410192240)
+checked the button on macOS 26: a push run of `probe/ql-open-9` at
+`ae81323d`, the branch at `3b9fea0d` plus the probe workflow. One job
+packaged `aarch64-apple-darwin` on a `macos-15-arm64` runner (image
+20261130.0572.1) with `cargo xtask package`, as CI does, with the Xcode
+26.3 macOS 26.2 SDK (`BUILD-INFO.json` names `ae81323d`, not dirty). Two
+fresh `macos-26` runners then ran the CI step's command three times in a
+row on that package:
+
+| Runner | Display | Cold open | Warm open |
+| --- | --- | --- | --- |
+| Apple silicon (arm64), macOS 26.7.2 (25G332), image `macos-26-arm64` 20261130.0538.1, Xcode 26.6 selected | 1024 × 768 at 1× | 1.55 to 3.19 s | 1.08 to 1.36 s |
+
+All six passes and all three jobs passed, and everything listed above for
+macOS 15 held in each pass: the click hit the button the hit test named,
+the extension logged "handed the archive to ArcForge" for both clicks,
+ArcForge started once, came to the front and held the clicked file, the
+panel stayed until Escape, the forged requests opened nothing and left
+their request files, and ArcForge quit when asked. The first pass on each
+runner had the slowest cold opens, 3.19 and 3.02 s; the later ones took
+1.55 to 1.72 s. The unified log of each runner names no `lsopen` denial,
+so macOS 26 keeps the meaning of the `(allow lsopen)` rule. In one pass the
+qlmanage preview of Readme.txt.zz stalled before Quick Look entered the
+extension; the check started it again, as above, and it passed. That is
+the first stall seen on Apple silicon.
+
+The panel and ArcForge look different on macOS 26, so runner 1, pass 1 is
+committed unaltered in
+[`aarch64-apple-darwin/open-in-arcforge-macos-26/`](aarch64-apple-darwin/open-in-arcforge-macos-26/),
+with the same file names as for macOS 15. Finder's panel has a capsule
+Uncompress button, a rounded Open in ArcForge button and rounder corners,
+at the same 770 × 523 points. ArcForge's window has the macOS 26 toolbar,
+whose items sit in rounded groups, and rounder corners. Each image was
+reviewed at native size.
+
+CI now runs the same check on macOS 26: the Quick Look macOS 26 ARM64 job
+takes the package of the `aarch64-apple-darwin` native leg after the
+native legs finish, so a change in macOS 26 fails CI as one in macOS 15
+does.
+
 ## Sandbox run on a shared Mac
 
 The sandbox run and the client-area frames come from `feat/quicklook-96`
@@ -510,8 +553,19 @@ does by default.
   buttons.
 - Increase Contrast is unverified, as above.
 - The qlmanage stall is in Quick Look, not in ArcForge, and is started
-  again rather than fixed. It was seen twice on Intel runners, never on
-  Apple silicon and never in Finder; a second stall of the same preview
-  still fails the check.
+  again rather than fixed. It was seen twice on Intel macOS 15 runners and
+  once on an Apple silicon macOS 26 runner, never in Finder; a second stall
+  of the same preview still fails the check.
+- On macOS 26, 21 of the 24 captures of ArcForge taken after a click or
+  after Finder came back show dark lines or dashed outlines along the
+  second and third toolbar groups, strongest in each runner's first pass
+  (see [`open-in-arcforge-warm-after.png`](aarch64-apple-darwin/open-in-arcforge-macos-26/open-in-arcforge-warm-after.png)).
+  The macOS 15 captures have none, nor do the macOS 26
+  [package captures](../../desktop-workspace/macos-26-layout/README.md),
+  where a replay script starts ArcForge with portable preferences; those
+  recorded other drawing corruption on the same runners. The cause is not
+  known: it may be how the runner's virtual display draws the toolbar's
+  glass groups soon after ArcForge starts, or a fault in ArcForge's
+  toolbar. The check does not judge the toolbar's drawing.
 - Finder times start when `osascript` returns, not when Space is pressed,
   so they can understate the wait by a fraction of a second.
