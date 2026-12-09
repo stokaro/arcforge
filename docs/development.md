@@ -250,7 +250,8 @@ desktop run does not.
 Quick Look, Finder, open and save panels, clicks, privacy prompts and DMG
 installs need a logged-in macOS desktop, and a GitHub runner round trip
 takes about an hour. For iteration, use a disposable macOS VM on the shared
-Apple silicon VM host, `vcluster-buster`. Inside a VM, Quick Look, Finder
+Apple silicon VM host, named with `--host` or `ARCFORGE_VM_HOST` (an SSH
+destination). Inside a VM, Quick Look, Finder
 automation, synthetic clicks, panels and privacy grants are allowed. On the
 VM host itself and on a developer Mac they stay forbidden, since they change
 the owner's settings and can raise prompts there. Final PR evidence still

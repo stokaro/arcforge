@@ -3,8 +3,8 @@
 
 The VMs run with Tart (https://github.com/openai/tart) on an Apple silicon
 Mac, the VM host. This script runs on a developer Mac and reaches the host
-over SSH (`--host`, default $ARCFORGE_VM_HOST or vcluster-buster); `--host
-local` runs Tart on this Mac instead. The guests are reached through the
+over SSH (`--host`, default $ARCFORGE_VM_HOST); `--host local` runs Tart
+on this Mac instead. The guests are reached through the
 host as an SSH jump host. A golden image accepts the SSH keys of the Mac
 that built it (`ssh-add -L` and ssh's default identities) and those given
 with --authorized-keys.
@@ -587,9 +587,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog="\n".join(__doc__.splitlines()[2:]))
-    parser.add_argument("--host", default=os.environ.get("ARCFORGE_VM_HOST", "vcluster-buster"),
-                        help="SSH destination of the VM host, or `local` (default: $ARCFORGE_VM_HOST "
-                        "or vcluster-buster)")
+    parser.add_argument("--host", default=os.environ.get("ARCFORGE_VM_HOST"),
+                        help="SSH destination of the VM host, or `local` (default: $ARCFORGE_VM_HOST)")
     commands = parser.add_subparsers(dest="action", required=True)
 
     build = commands.add_parser("golden", help="build the golden image for a macOS version")
@@ -624,6 +623,8 @@ def main() -> int:
     commands.add_parser("clean", help="stop and delete clones left behind")
 
     options = parser.parse_args()
+    if not options.host:
+        parser.error("name the VM host with --host or $ARCFORGE_VM_HOST (an SSH destination, or `local`)")
     host = Host(options.host)
     handlers = {"golden": golden, "run": run, "ssh": ssh, "status": status, "clean": clean}
     try:
