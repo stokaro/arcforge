@@ -28,7 +28,7 @@ Choose **Filename Encoding…** from the archive menu or press **Command/Ctrl+Sh
 
 Reinterpretation retains entry IDs, source evidence and staged edits. It rebuilds folders/search state on the worker and never dirties the archive. Extract, Open in Default App and conversion route unresolved affected entries to the same review before producing paths; explicitly choosing CP437 accepts a provisional CP437 interpretation. Listing, whole-archive Test and safe ID-addressed previews remain usable without that decision. Invalid names and conflicts need a valid resolution; Apply cannot bypass path/collision checks. Automatic reset may restore unresolved browsing, but placement still requires resolution.
 
-**Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
+**Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only, and so do archives opened from inside an encrypted one. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
 
 The **Files** sidebar lists folders and the files whose extension belongs to
 a format ArcForge opens: ZIP, RAR and the compressed single files such as
@@ -109,7 +109,100 @@ CRC32, verification, and copy controls appear on the **Information** tab.
 
 ### Open a file in the default app
 
-A single click selects a row and loads the built-in preview. Double-click an archive file to open it in the app associated with its file type. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
+A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A file named as an archive ArcForge reads opens in the same window instead (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
+
+### Archives inside the archive
+
+An archive stored in the open archive opens in the same window, as one
+more level of its navigation (#54; the
+[decision record](decisions/nested-archives.md) gives the evidence).
+Double-click a file named as an archive ArcForge reads, such as
+`inner.zip` or `data.tar.gz`, choose **Go > Open** (Command-Down on macOS,
+Enter on Windows and Linux), or choose **Open Archive** (**Open archive**
+on Windows) at the top of its row menu. Any other file keeps its
+double-click: it goes to the default app or the preferred editor, and its
+row menu offers **Open as Archive** after Open With, for an archive under
+another name or inside other content. A preferred editor chosen for an
+archive's extension keeps the double-click too, and Open Archive moves
+below Open in Default App.
+
+The entry's content decides how it opens, as for a file: ArcForge copies
+the entry to a private copy in its session folder and detects the copy.
+The copy runs on the worker with the open's progress in the status bar
+and **Stop**; the parent stays on screen and holds still until the child
+opens, as for any file operation. Back, Forward, the path bar, search, the
+view and File > Open are dimmed until then. A file dropped on the window,
+an archive chosen in the Files sidebar and any other open are refused with
+"Wait for “inner.zip” to open, or request cancellation." Closing the
+window stops the copy. Stop,
+a failure or a parent that changed on disk leaves the parent as it was,
+and the copy goes with the job. The copy reads the entry with the parent's
+decoders, so it may take the memory the user agreed to for the parent.
+The child's own open is a file's open: it takes only what the user agreed
+to for the child, so a child that needs more than is available asks,
+whatever the parent was given. A
+child that does not open gets the alert a file gets, naming the entry and
+its parent ("“fake.zip” in “outer.zip” is not an archive."), with **Open
+in Default App**, the Open As choices for an archive inside other content,
+and **Open Anyway** when a decoder needs more memory than is available:
+the parent's to copy the entry, or the child's to open it. The amount
+goes with that document, so after a copy that needed it the parent's
+extraction and Forward take it too without asking. An amount agreed for
+the child goes with the child's level: Forward opens a new copy and asks
+again. An empty entry, a folder and an entry the archive
+cannot read are not opened, with the reason in the status bar. A password
+the enclosing entry needs is asked first with the parent's prompt; a
+child whose list of files is encrypted asks for its own, naming
+“inner.rar” in “outer.zip”. The parent's password is tried first, as the
+CLI does. A child's password is never remembered, since the store names
+files; it goes when the level is left.
+
+A child opens at its root. The title names the chain: on macOS the window
+title is the child, `inner.zip`, and the subtitle under it says where it
+is, "in outer.zip › docs"; Windows shows `inner.zip - outer.zip -
+ArcForge` and Linux the same with em dashes. The macOS path control and
+the path bar at the bottom of the window on Windows and Linux list the
+outer levels first: the file, its folders, the inner archive and its
+folders. A click on an outer component returns to that level and folder.
+
+**Back** at the child's root, **Enclosing Folder** there and the path bar
+return to the parent, in the folder that holds the entry, with the entry
+selected and scrolled into view; the parent's selection, view, search,
+inspector tab and the entry's preview are as they were; a preview not read
+yet is read as for a selection. **Forward** then opens the child again,
+from a new copy, in the folder it was left in, and down the chain when
+several levels were left at once. Opening another folder of the parent
+drops what was ahead. Two entries with the same name open their own
+children: the window keeps the entry's ID, and Info shows which one it is
+("2 of 2 named “dup.zip”") beside **Inside**, the nesting path.
+
+A child is read-only. Preview, Test, SHA-256, Extract and Export Listing
+work, and Test names the chain in its report. The edit commands stay in
+the menus and the row menu, turned off, and Info gives the reason ("This
+archive is inside “outer.zip”. Saving changes back into the enclosing
+archive is not available yet."). Commands that would act on the enclosing
+file are off: **Open As…**, the archive's Move, Rename and Trash, Repair,
+Rebuild Volumes and Forget Password. Open Archive needs a parent with no
+staged changes, since the entry is copied from the saved file; it is
+then off in the row menu and Go menu, and a double-click says why.
+Extraction proposes a folder named after the child, beside the file.
+
+Leaving a level releases its document, its private copy and its decrypted
+temporary copies. What an archive inside an encrypted one holds was
+decrypted to be read, whether its entry was encrypted in the parent or the
+parent's list of files was, at every level below: a file opened from it in
+another app is a decrypted copy, which keeps no name in its record and
+goes when its level is left, and Quick Look is not offered for it.
+Opening another file or closing the window releases every level. Forward
+finds the entry by its ID in the parent: after a new reading of the
+parent's filenames it opens the same entry under its new name. If the
+file changes on disk while a child is open, reads inside the child fail
+with "changed on disk" and leaving the child shows the parent as changed;
+**Reopen** opens the file again, and Forward opens the chain again while
+the file still holds each entry under the same ID and name, and, for one
+of several entries with that name, as the same one of as many. Otherwise
+Forward says "“inner.zip” is no longer in this archive." Saving a child
+back into its parent is later #54 work.
 
 ### Open a file with another application
 
@@ -143,7 +236,7 @@ files and tells ArcForge which exact version the editor finished writing. Use
 Save or Save As in ArcForge to write the archive. Turn the option off to
 review edits from an editor without a save hook.
 
-Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
+Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**; a file named as an archive offers **Open Archive** first, and any other file **Open as Archive** (see [Archives inside the archive](#archives-inside-the-archive)). A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 
 Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the **Menu** key opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
 
@@ -233,7 +326,7 @@ searches it again to find the archive; both report. An archive further into the 
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
 
-A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). Opening an entry of an open archive as an archive belongs to the nested document workflow (#54); the CLI's `--inner` reaches one now, and the [nested archive decision](decisions/nested-archives.md) (#331) proposes the desktop's gestures and its first read-only slice.
+A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). An entry of an open archive opens as an archive in the same window, read-only (see [Archives inside the archive](#archives-inside-the-archive)); the CLI's `--inner` reaches one too. Editing a child and saving it back stay in #54.
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 

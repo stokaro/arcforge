@@ -1488,9 +1488,23 @@ fn windows_menu(
 ) -> Vec<arcforge_platform_windows::MenuItem> {
     use arcforge_platform_windows::MenuItem;
     use arcforge_ui_egui::{MenuCommand, MenuEntry, WorkspaceCommand as Workspace};
+    // Open is what a double-click does: the first open command, since an
+    // archive's Open Archive comes before Open in Default App (#54).
+    let default = entries.iter().position(|entry| {
+        matches!(
+            entry,
+            MenuEntry::Item {
+                command: MenuCommand::OpenItem(_)
+                    | MenuCommand::OpenFolder(_)
+                    | MenuCommand::OpenArchive(_),
+                ..
+            }
+        )
+    });
     entries
         .iter()
-        .map(|entry| match entry {
+        .enumerate()
+        .map(|(index, entry)| match entry {
             MenuEntry::Separator => MenuItem::Separator,
             MenuEntry::Item {
                 title,
@@ -1514,14 +1528,10 @@ fn windows_menu(
                     } => application.windows_icon.clone(),
                     _ => None,
                 },
-                // Open is what a double-click does.
-                default: matches!(
-                    command,
-                    MenuCommand::OpenItem(_) | MenuCommand::OpenFolder(_)
-                ),
+                default: default == Some(index),
                 // The letters Explorer uses for the same commands.
                 access_key: match command {
-                    MenuCommand::OpenItem(_) | MenuCommand::OpenFolder(_) => Some('o'),
+                    _ if default == Some(index) => Some('o'),
                     MenuCommand::Workspace(Workspace::OpenPreviewWindow) => Some('v'),
                     MenuCommand::Workspace(Workspace::RenameSelected) => Some('m'),
                     MenuCommand::Workspace(Workspace::NewFolder) => Some('w'),
@@ -1868,6 +1878,7 @@ fn native_state(
 ) -> arcforge_platform_macos::State {
     arcforge_platform_macos::State {
         title: state.title,
+        subtitle: state.subtitle,
         dirty: state.dirty,
         can_delete: state.can_delete,
         can_rename: state.can_rename,

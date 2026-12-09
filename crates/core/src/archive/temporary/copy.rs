@@ -225,7 +225,10 @@ impl Session {
         let listed = snapshot
             .entry(entry)
             .ok_or(ArchiveError::EntryNotFound(entry))?;
-        let sensitive = listed.encrypted || headers_encrypted(snapshot);
+        // What an archive inside an encrypted one holds was decrypted to
+        // be read, however plain its own files are.
+        let sensitive =
+            listed.encrypted || snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
         let name = (!sensitive).then(|| listed.name.display.clone());
 
         let directory = self.next_copy_name();
@@ -337,11 +340,6 @@ impl Session {
         write_atomic(folder, RECORD_FILE, &bytes)?;
         Ok((record, download_mark))
     }
-}
-
-/// Whether the archive's names and list of entries are encrypted.
-fn headers_encrypted(snapshot: &ArchiveSnapshot) -> bool {
-    snapshot.session.metadata_properties(None).header_encrypted == Some(true)
 }
 
 /// The state of the regular file at `relative` in `dir`, read through one

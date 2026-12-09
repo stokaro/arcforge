@@ -176,10 +176,10 @@ impl ArchiveWorkspace {
 
     fn can_remember_filename_review(&self) -> bool {
         self.filename_preferences_path.is_some()
-            && self.document.as_ref().is_some_and(|document| {
-                document.properties.archive.encrypted_entries == 0
-                    && document.properties.header_encrypted != Some(true)
-            })
+            && self
+                .document
+                .as_deref()
+                .is_some_and(|document| super::session_only(document).is_none())
     }
 
     pub fn native_filename_review(&self) -> Option<FilenameReviewView> {

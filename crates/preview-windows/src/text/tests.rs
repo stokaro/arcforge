@@ -353,3 +353,21 @@ fn a_failure_without_a_diagnostic_shows_only_its_title() {
     let damaged = shown(PreviewState::Unavailable(PreviewFailure::Corrupt), None).unwrap();
     assert_eq!(damaged.text(), "This archive is damaged and can't be read");
 }
+
+#[test]
+fn date_modified_shows_the_date_alone_in_the_shorter_form() {
+    let model = model(zip(&[
+        Entry::file("folder/data.bin", &[7; 2000]),
+        Entry::file("inferred/a.txt", b""),
+    ]));
+    let data = node(&model, "data.bin");
+    assert_eq!(modified(data, DateForm::DateAndTime, &Plain), "@1704164646");
+    assert_eq!(modified(data, DateForm::Date, &Plain), "day 19724");
+    assert_eq!(
+        cell(data, Column::Modified, &Plain),
+        modified(data, DateForm::DateAndTime, &Plain)
+    );
+    // An inferred folder has no date in either form.
+    let inferred = node(&model, "inferred");
+    assert_eq!(modified(inferred, DateForm::Date, &Plain), "");
+}

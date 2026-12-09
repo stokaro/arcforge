@@ -76,7 +76,8 @@ const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
         Command::GoForward,
     ),
     (
-        "Open Folder",
+        // A folder, or an archive inside the archive (#54).
+        "Open",
         egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter),
         Command::OpenSelectedFolder,
     ),
@@ -542,12 +543,12 @@ impl ArchiveWorkspace {
         if ui.ctx().os().is_mac() || !self.history_input_available(ui.ctx()) {
             return;
         }
-        let can_browse = self.can_browse_folders();
+        let idle = self.workspace_idle();
         let available = [
-            self.history_index(true).is_some(),
-            self.history_index(false).is_some(),
-            can_browse && self.selected_folder_to_open().is_some(),
-            can_browse && self.folder.is_some(),
+            idle && self.can_step(true),
+            idle && self.can_step(false),
+            self.can_open_selected(),
+            self.can_go_up(),
         ];
         let another_control_has_focus = !self.archive_receives_navigation(ui.ctx())
             || (ui.ctx().egui_wants_keyboard_input() && !self.focus_archive_pane_anchor(ui.ctx()));

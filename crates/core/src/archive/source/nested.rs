@@ -21,9 +21,9 @@ use super::super::registry::{
     RegisteredProvider, snapshot_id, unrecognized, validate_entry_ids,
 };
 use super::super::{
-    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, EntryId,
-    EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, StreamProgress,
-    UnsupportedLayout,
+    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
+    DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
+    StreamProgress, UnsupportedLayout,
 };
 use super::detect::{Confidence, Route};
 use super::{
@@ -49,6 +49,12 @@ pub struct OpenRequest<'a> {
     /// The most one private copy may hold; the traversal's remaining
     /// temporary disk when `None`.
     pub spool_limit: Option<u64>,
+    /// What the parent's decoders may take to copy the entry for
+    /// [`open_nested`], when it differs from what the child's own open may
+    /// take (`limits`): the desktop copies with the memory the user agreed
+    /// to for the parent and opens the child with the child's own. The
+    /// same as `limits` when `None`.
+    pub copy_memory: Option<DecoderMemory>,
     /// Where the provider reports how far the open of the chosen
     /// interpretation has come.
     pub progress: OpenProgressSink,
@@ -82,6 +88,7 @@ impl<'a> OpenRequest<'a> {
             open_as: None,
             password: None,
             spool_limit: None,
+            copy_memory: None,
             progress: OpenProgressSink::default(),
             sidecars: None,
             default_limits: false,
@@ -134,6 +141,12 @@ pub struct LayerEntry {
     pub parent_snapshot: String,
     pub parent_revision: String,
     pub parent_provider: String,
+    /// The entry was encrypted in its parent, or the parent's list of
+    /// files was: this layer, and every layer inside it, was decrypted to
+    /// be read. Kept for the desktop's temporary copies; `info --json`
+    /// does not report it.
+    #[serde(skip)]
+    pub encrypted: bool,
 }
 
 impl SourceLocation {
@@ -1418,6 +1431,39 @@ pub fn open_nested(
     entry: EntryId,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_nested_with(registry, parent, entry, request, &mut None)
+}
+
+/// An entry that did not open as an archive.
+#[derive(Debug)]
+pub struct NestedOpenFailure {
+    pub error: ArchiveError,
+    /// Why the private copy did not open, from its content, as the same
+    /// bytes in a file are diagnosed (#54): set when the copy was made and
+    /// its open failed for a reason other than a cancellation.
+    pub diagnosis: Option<super::super::OpenDiagnosis>,
+}
+
+/// [`open_nested`], saying why a copy that was made did not open. The
+/// failure is boxed: a diagnosis is large, and a failure is rare.
+pub fn open_nested_diagnosed(
+    registry: &ProviderRegistry,
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, Box<NestedOpenFailure>> {
+    let mut diagnosis = None;
+    open_nested_with(registry, parent, entry, request, &mut diagnosis)
+        .map_err(|error| Box::new(NestedOpenFailure { error, diagnosis }))
+}
+
+fn open_nested_with(
+    registry: &ProviderRegistry,
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    request: &OpenRequest<'_>,
+    diagnosis: &mut Option<super::super::OpenDiagnosis>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
     let budget = request.budget;
     budget.check()?;
     let before = budget.usage().read_bytes;
@@ -1455,7 +1501,10 @@ pub fn open_nested(
     let limit = request.spool_limit();
     let expected = record.container.size;
     let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
-    let limits = budget.stream_limits(limit, request.limits.decoder_memory);
+    // The parent's decoders copy the entry, with the memory the request
+    // gives them; the child's own open below takes `request.limits`.
+    let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
+    let limits = budget.stream_limits(limit, copy_memory);
     let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
     let warning = keep_download_mark(stream.as_ref(), &writer);
     // The stream reports the bytes written of the declared size, and apart
@@ -1509,10 +1558,11 @@ pub fn open_nested(
         parent_snapshot: parent.id.clone(),
         parent_revision: parent.metadata_revision.clone(),
         parent_provider: parent.capabilities().provider.clone(),
+        encrypted: record.encrypted || parent.names_encrypted(),
     };
-    let mut child = open_detected(
+    let opened = open_detected(
         registry,
-        spool,
+        Arc::clone(&spool),
         &name,
         parent.path(),
         Some(Parent {
@@ -1520,7 +1570,18 @@ pub fn open_nested(
             entry: layer,
         }),
         request,
-    )?;
+    );
+    let mut child = match opened {
+        Ok(child) => child,
+        Err(error) => {
+            // The copy is still here: classify it before it is removed.
+            if !matches!(error, ArchiveError::Cancelled) {
+                *diagnosis = Some(super::super::diagnose_source(spool.as_ref(), &error));
+            }
+            return Err(error);
+        }
+    };
+    drop(spool);
     if let Some(warning) = warning {
         child.warnings.push(warning);
     }

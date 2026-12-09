@@ -95,8 +95,10 @@ Schema version 1 stores provider/format/revision/count, a retention timestamp,
 the archive choice and per-entry choices. Choices contain only canonical codec
 names, recovery booleans and header-qualified candidate IDs. It stores no source
 path, archive basename, interpreted path, password or recovered payload content.
-Encrypted entries and archives with encrypted headers remain session-only;
-remembering or exporting their decisions returns `private_archive`.
+Encrypted entries and archives with encrypted headers remain session-only,
+and so does an archive opened from inside an encrypted one (#54), at every
+level below it, since it was decrypted to be read; remembering or exporting
+their decisions returns `private_archive`.
 
 The private GUI history is limited to 64 archives, 4,096 per-entry overrides in
 each record and 2 MiB of serialized JSON. Reads and serialization stop at the byte

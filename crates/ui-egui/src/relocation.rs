@@ -107,6 +107,8 @@ impl ArchiveWorkspace {
             && self.trash_request.is_none()
             && self.workspace_idle()
             && self.transition.is_none()
+            // An archive inside another is no file of its own (#54).
+            && !self.levels.is_nested()
             && self
                 .document
                 .as_ref()

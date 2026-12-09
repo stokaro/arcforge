@@ -336,6 +336,13 @@ pub(super) enum Purpose {
         entry: Option<EntryId>,
         resume: Resume,
     },
+    /// Open an entry of `parent` whose list of entries is encrypted as an
+    /// archive (#54). `generation` is the parent's when the open failed.
+    OpenNested {
+        parent: Arc<PreparedDocument>,
+        entry: arcforge_core::archive::nesting::NestedEntry,
+        generation: u64,
+    },
 }
 
 /// The action that found it needed a password, repeated once the session
@@ -361,6 +368,8 @@ pub(super) enum Resume {
         destination: super::jobs::SaveDestination,
         review_timeout: Option<std::time::Duration>,
     },
+    /// Open an encrypted entry as an archive in the window (#54).
+    OpenNested(arcforge_core::archive::nesting::NestedEntry),
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -436,6 +445,10 @@ impl Purpose {
                 archive_label(path),
                 "Its list of files is encrypted. ArcForge keeps the password only while the archive is open.",
             ),
+            Self::OpenNested { .. } => (
+                self.name(),
+                "Its list of files is encrypted. ArcForge keeps the password only while the archive is open in this window.",
+            ),
             // Only the comment is encrypted: a save writes it again.
             Self::Unlock { document, .. }
                 if !document
@@ -445,12 +458,12 @@ impl Purpose {
                     .any(|entry| entry.encrypted && !entry.is_directory) =>
             {
                 (
-                    archive_label(document.snapshot.path()),
+                    self.name(),
                     "Its comment is encrypted, and saving writes it again with the password. ArcForge keeps the password until you close the archive.",
                 )
             }
-            Self::Unlock { document, .. } => (
-                archive_label(document.snapshot.path()),
+            Self::Unlock { .. } => (
+                self.name(),
                 "Its files are encrypted. ArcForge uses the password for every file in this archive until you close it.",
             ),
         };
@@ -463,7 +476,10 @@ impl Purpose {
         // remembered password starts checked, and asking again keeps the
         // user's last choice.
         let checked = matches!(retry, Some(Retry::Remembered(..))) || (retry.is_some() && checked);
+        // A password for an archive inside another is never remembered:
+        // the store names a file, and it belongs to that layer (#54).
         let remember = store
+            .filter(|_| !self.nested())
             .filter(|_| !matches!(note, Some(StoreNote::Unavailable(_))))
             .map(|kind| remember_choice(kind, checked));
         PasswordRequest {
@@ -486,13 +502,34 @@ impl Purpose {
         match self {
             Self::Open { path, .. } => path,
             Self::Unlock { document, .. } => document.snapshot.path(),
+            Self::OpenNested { parent, .. } => parent.snapshot.path(),
+        }
+    }
+
+    /// The password is for an archive inside another one, which the
+    /// store of remembered passwords does not name.
+    fn nested(&self) -> bool {
+        match self {
+            Self::Open { .. } => false,
+            Self::Unlock { document, .. } => document
+                .snapshot
+                .location
+                .as_ref()
+                .is_some_and(arcforge_core::archive::SourceLocation::is_nested),
+            Self::OpenNested { .. } => true,
         }
     }
 
     fn name(&self) -> String {
         match self {
             Self::Open { path, .. } => archive_label(path),
-            Self::Unlock { document, .. } => archive_label(document.snapshot.path()),
+            Self::Unlock { document, .. } => super::nested::level_label(&document.snapshot),
+            // “inner.rar” in “outer.zip”: the heading quotes the name once.
+            Self::OpenNested { parent, entry, .. } => format!(
+                "{}” in “{}",
+                super::bounded_display(entry.file_name()),
+                super::nested::level_label(&parent.snapshot)
+            ),
         }
     }
 }
@@ -542,6 +579,7 @@ impl ArchiveWorkspace {
         // tried once before asking. A retry never looks again, so a wrong
         // remembered password costs one attempt.
         if retry.is_none()
+            && !purpose.nested()
             && let Some(store) = &self.credentials
         {
             let kind = store.kind();
@@ -593,7 +631,7 @@ impl ArchiveWorkspace {
         if let Some(unlocking) = self.unlocking.take() {
             self.status = format!(
                 "The password for “{}” was not checked.",
-                archive_label(unlocking.document.snapshot.path())
+                super::nested::level_label(&unlocking.document.snapshot)
             );
         }
     }
@@ -821,7 +859,7 @@ impl ArchiveWorkspace {
             }
             Some(Entered::Mismatch) | None => {
                 self.status = match purpose {
-                    Purpose::Open { .. } => {
+                    Purpose::Open { .. } | Purpose::OpenNested { .. } => {
                         format!("“{name}” was not opened without its password.")
                     }
                     Purpose::Unlock { .. } => {
@@ -870,6 +908,28 @@ impl ArchiveWorkspace {
                         );
                     }
                 }
+            }
+            Purpose::OpenNested {
+                parent,
+                entry,
+                generation,
+            } => {
+                if generation != self.generation
+                    || !self
+                        .document
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &parent))
+                {
+                    self.status =
+                        format!("“{name}” was not opened: the window shows another archive.");
+                    return;
+                }
+                if !self.workspace_idle() {
+                    self.status =
+                        format!("“{name}” was not opened: wait for the current task to finish.");
+                    return;
+                }
+                self.submit_nested_open(parent, entry, Some(password), None, context);
             }
             Purpose::Unlock {
                 document,
@@ -954,7 +1014,8 @@ impl ArchiveWorkspace {
             source,
             ..
         } = unlocking;
-        let name = archive_label(document.snapshot.path());
+        // Inside another archive, the child the password was for.
+        let name = super::nested::level_label(&document.snapshot);
         match result {
             Ok(()) => {
                 self.status = match source {
@@ -1039,6 +1100,9 @@ impl ArchiveWorkspace {
                 destination,
                 review_timeout,
             } => self.start_save_with_review_timeout(destination, context, review_timeout),
+            Resume::OpenNested(entry) => {
+                self.submit_nested_open(document, entry, None, None, context);
+            }
         }
     }
 

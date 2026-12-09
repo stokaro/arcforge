@@ -1264,6 +1264,8 @@ fn capture_scenes_83_and_84_clean_up_when_the_last_alert_is_discarded() {
 
 #[cfg(feature = "native-capture")]
 fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
+    // Finishing the capture resets the memory source.
+    let _memory = super::hold_capture_memory();
     use crate::filesystem::FilesystemBrowser;
     use crate::native_capture::{ReadyScene, Scene};
 
@@ -1435,4 +1437,209 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
     );
     assert!(workspace.temporary.exit_done());
     assert!(!changed.exists(), "capture exit releases the restored copy");
+}
+
+/// A RAR of `inner.zip`, which holds `notes.txt` in the plain, encrypted
+/// with the password "password"; `encrypt_names` encrypts its list of
+/// files too.
+fn encrypted_outer(encrypt_names: bool) -> Fixture {
+    use arcforge_core::archive::rar::RarWriteOptions;
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, NewArchiveEncryption, StreamLimits,
+        create_archive_encrypted, plan_new_archive_inputs,
+    };
+    let mut fixture = Fixture::new(b"unused.txt");
+    fs::remove_file(&fixture.path).unwrap();
+    let inner = fixture.directory.join("inner.zip");
+    fs::write(&inner, stored_zip(b"notes.txt", b"plain notes\n")).unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&inner),
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    fixture.path = fixture.directory.join("locked.rar");
+    create_archive_encrypted(
+        &inputs,
+        &fixture.path,
+        &CreateOptions {
+            format: CreateFormat::Rar(RarWriteOptions::default()),
+            ..CreateOptions::default()
+        },
+        Some(&NewArchiveEncryption {
+            password: ArchivePassword::new("password".into()).unwrap(),
+            encrypt_names,
+        }),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    fs::remove_file(&inner).unwrap();
+    fixture
+}
+
+/// A file opened from an archive inside an encrypted one was decrypted to
+/// be read, as the encrypted archive's own files are, whether the entry or
+/// the list of files was encrypted: its copy is sensitive, keeps no name in
+/// its record and goes when the window leaves that archive (#54).
+#[test]
+fn a_copy_from_inside_an_encrypted_archive_goes_with_its_level() {
+    for encrypt_names in [false, true] {
+        let fixture = encrypted_outer(encrypt_names);
+        let context = egui::Context::default();
+        // As `workspace_for`, settling the prompt an encrypted list of files
+        // asks before the archive opens.
+        let mut workspace = ArchiveWorkspace::default();
+        workspace
+            .temporary
+            .set_root(fixture.directory.join("sessions"));
+        workspace.set_native_password_prompt(Box::new(|_, _| {
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: Zeroizing::new("password".into()),
+                confirmation: None,
+                remember: false,
+            }))
+        }));
+        let asked = script_alerts(&mut workspace, &[]);
+        workspace.open(fixture.path.clone(), &context);
+        settle(&mut workspace, &context);
+        assert!(workspace.document.is_some(), "{:?}", workspace.error);
+        let inner = workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "inner.zip")
+            .expect("the RAR holds inner.zip")
+            .id;
+        workspace.open_entry_as_archive(inner, &context);
+        settle(&mut workspace, &context);
+        assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+        let path = open_first_file(&mut workspace, &context);
+        let [copy] = workspace.temporary.copies() else {
+            panic!("the copy is owned");
+        };
+        assert_eq!(
+            copy.sensitivity(),
+            Sensitivity::Sensitive,
+            "names encrypted: {encrypt_names}"
+        );
+
+        workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        settle(&mut workspace, &context);
+        assert_eq!(workspace.levels.depth(), 0);
+        assert!(workspace.temporary.copies().is_empty());
+        assert!(!path.exists(), "removed when its level was left");
+        assert!(asked.lock().unwrap().is_empty());
+    }
+}
+
+/// Filename choices for an archive inside an encrypted one stay in the
+/// session, as the encrypted archive's do: Remember for this archive is
+/// off in the native review and in the window's own, and an Apply asked
+/// to remember anyway applies the choice and writes nothing (#54).
+#[test]
+fn filename_choices_inside_an_encrypted_archive_are_not_remembered() {
+    use crate::filename_review::ReviewScope;
+    use arcforge_core::archive::{FilenameChoice, FilenameEncoding};
+    use egui::accesskit::Role;
+    for encrypt_names in [false, true] {
+        let fixture = encrypted_outer(encrypt_names);
+        let preferences = fixture
+            .directory
+            .join("private-preferences")
+            .join("filenames.json");
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut workspace = ArchiveWorkspace {
+            filename_preferences_path: Some(preferences.clone()),
+            ..Default::default()
+        };
+        workspace
+            .temporary
+            .set_root(fixture.directory.join("sessions"));
+        workspace.set_native_password_prompt(Box::new(|_, _| {
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: Zeroizing::new("password".into()),
+                confirmation: None,
+                remember: false,
+            }))
+        }));
+        let asked = script_alerts(&mut workspace, &[]);
+        workspace.open(fixture.path.clone(), &context);
+        settle(&mut workspace, &context);
+        let inner = workspace
+            .document
+            .as_ref()
+            .expect("the RAR opens")
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "inner.zip")
+            .expect("the RAR holds inner.zip")
+            .id;
+        workspace.open_entry_as_archive(inner, &context);
+        settle(&mut workspace, &context);
+        assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+
+        // The window's own review.
+        workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+        finish_job(&mut workspace);
+        assert!(workspace.filename_review.open);
+        let mut remember_disabled = None;
+        for frame in 0..3 {
+            let update = super::native_workspace_frame(
+                &context,
+                &mut workspace,
+                egui::vec2(1100.0, 800.0),
+                frame,
+                Vec::new(),
+            )
+            .platform_output
+            .accesskit_update
+            .expect("enabled accessibility tree");
+            remember_disabled = update
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.role() == Role::CheckBox
+                        && node.label() == Some("Remember for this archive")
+                })
+                .map(|(_, node)| node.is_disabled());
+        }
+        assert_eq!(remember_disabled, Some(true), "names: {encrypt_names}");
+
+        // The native review.
+        workspace.set_native_filename_review_attached(true);
+        let view = workspace
+            .native_filename_review()
+            .expect("the review is open");
+        assert!(!view.can_remember, "names: {encrypt_names}");
+        workspace.answer_native_filename_review(FilenameReviewAction::Remember(true), &context);
+        assert!(!workspace.filename_review.remember);
+
+        workspace.preview_filename_choice(
+            ReviewScope::Archive,
+            FilenameChoice {
+                encoding: Some(FilenameEncoding::Cp437),
+                ..FilenameChoice::default()
+            },
+            &context,
+        );
+        finish_job(&mut workspace);
+        workspace.filename_review.remember = true;
+        accept_filename_review(&mut workspace, &context);
+        let document = workspace.document.as_ref().unwrap();
+        assert_eq!(
+            document.snapshot.policy.archive.encoding,
+            Some(FilenameEncoding::Cp437)
+        );
+        assert!(!document.filename_preferences.active);
+        assert!(!preferences.exists(), "names: {encrypt_names}");
+        assert!(asked.lock().unwrap().is_empty());
+    }
 }

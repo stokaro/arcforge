@@ -1211,6 +1211,22 @@ pub(super) enum Task {
         /// opens keeps the agreement; no other file has it.
         memory: Option<u64>,
     },
+    /// Open an entry of `parent` as an archive in the same window (#54):
+    /// a private copy of the entry, detected and opened as a file is.
+    OpenNested {
+        parent: Arc<PreparedDocument>,
+        entry: arcforge_core::archive::nesting::NestedEntry,
+        preferences: Option<PathBuf>,
+        mode: ViewMode,
+        /// The folder of the child to show first: where Forward left it.
+        folder: Option<String>,
+        /// A password typed for the child; otherwise the parent's is tried.
+        password: Option<ArchivePassword>,
+        /// The memory the user agreed the child's decoders may take, after
+        /// its open stopped and named it. The copy takes what the user
+        /// agreed to for the parent.
+        child_memory: Option<u64>,
+    },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
     Unlock {
@@ -1323,6 +1339,14 @@ pub(super) enum Completed {
     },
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
+    /// An entry opened as an archive inside its parent (#54).
+    NestedOpened {
+        document: Arc<PreparedDocument>,
+        rows: Vec<ViewRow>,
+        entry: arcforge_core::archive::nesting::NestedEntry,
+        folder: Option<String>,
+        mode: ViewMode,
+    },
     /// The session took the password.
     Unlocked,
     Filenames(super::filename_review::FilenameCompleted),
@@ -1393,6 +1417,7 @@ fn sort_completed(
     use super::filename_review::FilenameCompleted;
     let (document, rows) = match completed {
         Completed::Document { document, rows, .. }
+        | Completed::NestedOpened { document, rows, .. }
         | Completed::Edited { document, rows, .. }
         | Completed::Filenames(FilenameCompleted::Applied { document, rows, .. }) => {
             (document, rows)
@@ -1483,8 +1508,9 @@ fn open_progress_of(progress: &ReportProgress, path: Option<&std::path::Path>) -
 }
 
 /// Maintainer captures only: pause an open after an intermediate report
-/// from its search or list preparation. The window shows the worker's own
-/// progress while the capture runs.
+/// from its search, its list preparation or the copy of an archive inside
+/// another. The window shows the worker's own progress while the capture
+/// runs.
 #[cfg(feature = "native-capture")]
 pub(crate) mod open_hold {
     use std::path::{Path, PathBuf};
@@ -1503,7 +1529,16 @@ pub(crate) mod open_hold {
     pub(crate) struct Hold {
         state: Mutex<State>,
         changed: Condvar,
-        preparation: bool,
+        phase: Phase,
+    }
+
+    /// The phase whose intermediate report a hold waits after.
+    #[derive(Clone, Copy, Default, Eq, PartialEq)]
+    enum Phase {
+        #[default]
+        Search,
+        Preparation,
+        Copy,
     }
 
     #[derive(Default)]
@@ -1515,17 +1550,28 @@ pub(crate) mod open_hold {
     /// Hold the next open of `path` after its first report of the search
     /// with some bytes scanned.
     pub(crate) fn arm(path: &Path) -> Arc<Hold> {
-        arm_for(path, false)
+        arm_for(path, Phase::Search)
     }
 
     /// Hold a real intermediate entry count during list preparation.
     pub(crate) fn arm_preparation(path: &Path) -> Arc<Hold> {
-        arm_for(path, true)
+        arm_for(path, Phase::Preparation)
     }
 
-    fn arm_for(path: &Path, preparation: bool) -> Arc<Hold> {
+    /// Hold the next open of the entry `name` of the file at `path` as an
+    /// archive (#54) after the copy's first report with some bytes copied.
+    pub(crate) fn arm_copy(path: &Path, name: &str) -> Arc<Hold> {
+        arm_for(&entry_key(path, name), Phase::Copy)
+    }
+
+    /// The key a hold on the entry `name` of the file at `path` takes.
+    pub(super) fn entry_key(path: &Path, name: &str) -> PathBuf {
+        path.join(name)
+    }
+
+    fn arm_for(path: &Path, phase: Phase) -> Arc<Hold> {
         let hold = Arc::new(Hold {
-            preparation,
+            phase,
             ..Hold::default()
         });
         let mut armed = ARMED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1559,18 +1605,23 @@ pub(crate) mod open_hold {
         }
 
         pub(super) fn after(&self, sample: &OpenProgress) {
-            let (done, total) = match sample.phase {
-                OpenPhase::Preparing if self.preparation => (sample.entries, sample.total_entries),
-                OpenPhase::Detecting if !self.preparation => (sample.bytes, sample.total_bytes),
+            let preparation = self.phase == Phase::Preparation;
+            let (done, total) = match (sample.phase, self.phase) {
+                (OpenPhase::Preparing, Phase::Preparation) => {
+                    (sample.entries, sample.total_entries)
+                }
+                (OpenPhase::Detecting, Phase::Search) | (OpenPhase::Copying, Phase::Copy) => {
+                    (sample.bytes, sample.total_bytes)
+                }
                 _ => return,
             };
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             if state.released || state.held.is_some() {
                 return;
             }
-            if done == 0 && !self.preparation {
-                // The search's next report passes the sink's 100 ms pace,
-                // so the one held shows bytes scanned rather than none.
+            if done == 0 && !preparation {
+                // The next report passes the sink's 100 ms pace, so the one
+                // held shows bytes scanned or copied rather than none.
                 drop(state);
                 std::thread::sleep(Duration::from_millis(150));
                 return;
@@ -1779,6 +1830,104 @@ impl Drop for Worker {
     fn drop(&mut self) {
         self.cancel();
     }
+}
+
+/// What a nested open needs from its task.
+struct NestedOpen<'a> {
+    parent: &'a Arc<PreparedDocument>,
+    entry: &'a arcforge_core::archive::nesting::NestedEntry,
+    preferences: Option<&'a std::path::Path>,
+    mode: ViewMode,
+    folder: Option<&'a str>,
+    password: Option<&'a ArchivePassword>,
+    child_memory: Option<u64>,
+}
+
+/// Open an entry of the parent as an archive (#54). The user started it
+/// and can stop it, so it has no size, read, depth or time limit; it
+/// reports the copy and the open as one open's progress. A failure other
+/// than a cancellation is a reply of its own, with why the copy did not
+/// open, so the parent stays as it was.
+fn open_nested(
+    open: &NestedOpen<'_>,
+    cancel: &CancellationToken,
+    progress: &ReportProgress,
+) -> Result<Completed, ArchiveError> {
+    // The copy reads the entry with the parent's decoders, so the memory
+    // the user agreed to for the parent holds for it, as for its
+    // extraction. The child's own open is a file's open: it takes only
+    // what the user agreed to for the child, and otherwise asks.
+    let mut limits = ArchiveLimits::user_started();
+    limits.decoder_memory = open
+        .child_memory
+        .map_or(DecoderMemory::Available, DecoderMemory::Agreed);
+    // One traversal for this open, with the chain's cancellation; a retry
+    // after a password or a choice is a job of its own, as for a file.
+    let budget = arcforge_core::archive::source::TraversalBudget::new(
+        arcforge_core::archive::source::TraversalLimits::default(),
+        cancel,
+    );
+    let policy = FilenamePolicy::default();
+    #[cfg(feature = "native-capture")]
+    let held = open_hold::entry_key(open.parent.source.path(), &open.entry.name);
+    #[cfg(feature = "native-capture")]
+    let sink = open_progress_of(progress, Some(&held));
+    #[cfg(not(feature = "native-capture"))]
+    let sink = open_progress(progress);
+    // The password the parent took is tried first, as the CLI does.
+    let inherited = open.parent.source.password_for_reopen();
+    let mut request = arcforge_core::archive::source::OpenRequest::new(&policy, &limits, &budget);
+    request.open_as = open.entry.open_as.as_deref();
+    request.password = open.password.or(inherited.as_ref());
+    request.copy_memory = Some(open.parent.decoder_memory());
+    request.progress = sink.clone();
+    let opened = arcforge_core::archive::builtin_registry().open_nested_diagnosed(
+        &open.parent.source,
+        open.entry.entry_id,
+        &request,
+    );
+    let snapshot = match opened {
+        Ok(snapshot) => snapshot,
+        // A stopped job, or a parent that changed on disk, is no reason
+        // about the entry: the window says so as for any job.
+        Err(failure)
+            if matches!(
+                failure.error,
+                ArchiveError::Cancelled | ArchiveError::SourceChanged
+            ) =>
+        {
+            return Err(failure.error);
+        }
+        Err(failure) => {
+            return Ok(Completed::OpenFailed(Box::new(
+                super::open_failure::OpenFailed::nested(
+                    open.parent,
+                    open.entry.clone(),
+                    *failure,
+                    open.password.map(ArchivePassword::share),
+                ),
+            )));
+        }
+    };
+    sink.report_now(preparation_sample(0, snapshot.entries.len()));
+    let document =
+        super::filename_review::load_preferences(snapshot, open.preferences, cancel, &sink)?;
+    document.agree_memory(open.child_memory);
+    let document = Arc::new(document);
+    // A folder Forward left that the reopened child no longer has shows
+    // its root.
+    let folder = open
+        .folder
+        .filter(|folder| document.folders.binary_search(folder).is_ok())
+        .map(str::to_owned);
+    let rows = document.view_rows("", folder.as_deref(), open.mode, &BTreeSet::new(), cancel)?;
+    Ok(Completed::NestedOpened {
+        document,
+        rows,
+        entry: open.entry.clone(),
+        folder,
+        mode: open.mode,
+    })
 }
 
 pub(super) fn execute(
@@ -2042,6 +2191,27 @@ pub(super) fn execute(
                 mode: *mode,
             })
         }
+        Task::OpenNested {
+            parent,
+            entry,
+            preferences,
+            mode,
+            folder,
+            password,
+            child_memory,
+        } => open_nested(
+            &NestedOpen {
+                parent,
+                entry,
+                preferences: preferences.as_deref(),
+                mode: *mode,
+                folder: folder.as_deref(),
+                password: password.as_ref(),
+                child_memory: *child_memory,
+            },
+            &request.cancel,
+            progress,
+        ),
         Task::Unlock {
             document,
             password,

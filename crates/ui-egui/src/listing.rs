@@ -120,7 +120,7 @@ impl ArchiveWorkspace {
             "Export {} — {} ({})",
             self.document.as_ref().map_or_else(
                 || "archive".into(),
-                |document| super::archive_label(document.snapshot.path()),
+                |document| super::level_label(&document.snapshot),
             ),
             match self.listing.scope {
                 ListingScope::Archive => "full archive",

@@ -174,6 +174,22 @@ pub(super) enum FilenameCompleted {
     },
 }
 
+/// Why filename choices for `document` stay in the session, if they do:
+/// those of an encrypted archive, and of one read from inside an encrypted
+/// archive, which was decrypted to reach it (#54), are never written to
+/// the preferences file.
+fn session_only(document: &PreparedDocument) -> Option<&'static str> {
+    if document.snapshot.inside_encrypted_layer() {
+        Some("Inside an encrypted archive: session only")
+    } else if document.properties.archive.encrypted_entries != 0
+        || document.properties.header_encrypted == Some(true)
+    {
+        Some("Encrypted archive: session only")
+    } else {
+        None
+    }
+}
+
 fn now_seconds() -> Result<u64, ArchiveError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -606,7 +622,9 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        let remember_at = if self.filename_review.remember {
+        let remember_at = if self.filename_review.remember
+            && session_only(&prepared.document).is_none()
+        {
             let Some(path) = self.filename_preferences_path.clone() else {
                 self.error = Some("The desktop configuration directory is unavailable; this choice can be used for the current session.".into());
                 return;
@@ -844,11 +862,11 @@ impl ArchiveWorkspace {
                 }
                 let preferences = self.document.as_ref().map(|document| document.filename_preferences.clone()).unwrap_or_default();
                 ui.horizontal_wrapped(|ui| {
-                    let private = self.document.as_ref().is_some_and(|document| document.properties.archive.encrypted_entries != 0 || document.properties.header_encrypted == Some(true));
-                    let _remember = ui.add_enabled(self.filename_preferences_path.is_some() && !private, egui::Checkbox::new(&mut self.filename_review.remember, appearance::window_text(ui, "Remember for this archive")));
+                    let private = self.document.as_deref().and_then(session_only);
+                    let _remember = ui.add_enabled(self.filename_preferences_path.is_some() && private.is_none(), egui::Checkbox::new(&mut self.filename_review.remember, appearance::window_text(ui, "Remember for this archive")));
                     #[cfg(feature = "native-capture")]
                     self.filename_review.controls.insert("remember", _remember.rect);
-                    if private { ui.weak("Encrypted archive: session only"); }
+                    if let Some(reason) = private { ui.weak(reason); }
                     if preferences.active { ui.weak("Remembered choices active"); }
                     if preferences.recorded && ui.button("Forget remembered choices").clicked() { self.forget_filename_decisions(ui.ctx()); }
                 });

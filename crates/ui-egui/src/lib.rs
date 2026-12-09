@@ -30,6 +30,7 @@ mod marquee;
 mod memory_prompt;
 mod moving;
 mod native_path;
+mod nested;
 mod new_archive;
 mod new_folder;
 mod open_failure;
@@ -109,6 +110,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
+use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
     ConflictChoice, DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits,
@@ -125,6 +127,7 @@ use jobs::{
     ViewMode, ViewRow, Worker,
 };
 use lifecycle::{PendingTransition, Transition};
+use nested::{KeptLevel, level_label};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 struct PendingNativePicker {
@@ -259,6 +262,9 @@ pub enum WorkspaceCommand {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ToolbarState {
     pub title: String,
+    /// Where an archive inside another is, as "in outer.zip › docs", for
+    /// the macOS window subtitle; empty for a file (#54).
+    pub subtitle: String,
     pub dirty: bool,
     pub can_delete: bool,
     pub can_rename: bool,
@@ -630,8 +636,11 @@ pub struct ArchiveWorkspace {
     show_changes: bool,
     applied_show_changes: bool,
     applied_expanded_folders: BTreeSet<String>,
-    navigation: Vec<Option<String>>,
-    navigation_index: usize,
+    /// The folders the current level has shown (#54 keeps one per level).
+    history: FolderHistory,
+    /// The levels behind the current one when it is an archive inside
+    /// another, and the child Forward opens again (#54).
+    levels: Levels<KeptLevel>,
     recent_archives: Vec<PathBuf>,
     favorites_query: String,
     files_search_focus_pending: bool,
@@ -826,6 +835,9 @@ pub struct ArchiveWorkspace {
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
+    /// Scene 112's open of an archive inside another, held during its copy.
+    #[cfg(feature = "native-capture")]
+    capture_nested_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
     capture_memory: native_capture::MemoryCapture,
     /// Scene 80 has opened the self-extracting RAR.
@@ -863,6 +875,11 @@ pub struct ArchiveWorkspace {
     /// Changes when another document opens or the document closes, so a
     /// decrypted copy is released with the document it came from.
     document_token: u64,
+    /// The last token given to a document; each level of nested archives
+    /// gets one of its own.
+    last_document_token: u64,
+    /// The nested open in progress and the entry it opens (#54).
+    nested_opening: Option<(Ticket, NestedEntry)>,
     /// The platform's applications for Open With, when the shell supplies
     /// them.
     open_with: Option<open_with::OpenWith>,
@@ -1017,8 +1034,10 @@ impl ArchiveWorkspace {
             show_changes: false,
             applied_show_changes: false,
             applied_expanded_folders: BTreeSet::new(),
-            navigation: vec![None],
-            navigation_index: 0,
+            history: FolderHistory::default(),
+            levels: Levels::default(),
+            nested_opening: None,
+            last_document_token: 0,
             recent_archives: Vec::new(),
             favorites_query: String::new(),
             files_search_focus_pending: false,
@@ -1161,6 +1180,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_preparation_hold: None,
             #[cfg(feature = "native-capture")]
+            capture_nested_hold: None,
+            #[cfg(feature = "native-capture")]
             capture_memory: Default::default(),
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
@@ -1246,11 +1267,9 @@ impl ArchiveWorkspace {
         let separator = if cfg!(windows) { " - " } else { " — " };
         match &self.document {
             None => "ArcForge".into(),
-            Some(document) => format!(
-                "{}{}{separator}ArcForge",
-                if self.has_unsaved_changes() { "*" } else { "" },
-                archive_label(document.snapshot.path())
-            ),
+            // An archive inside another names its chain, innermost first:
+            // `inner.zip - outer.zip - ArcForge` (#54).
+            Some(document) => self.chain_title(document, separator),
         }
     }
 
@@ -1269,8 +1288,9 @@ impl ArchiveWorkspace {
         ToolbarState {
             title: self.document.as_ref().map_or_else(
                 || "Untitled".into(),
-                |document| archive_label(document.snapshot.path()),
+                |document| level_label(&document.snapshot),
             ),
+            subtitle: self.chain_subtitle(),
             dirty,
             can_delete: ready && supports(ArchiveCapability::Delete) && self.selection_count() > 0,
             can_rename: ready
@@ -1297,9 +1317,13 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::ReplaceArchive),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
+            // An archive inside another keeps the reading its open chose;
+            // the alert offers the others when its content needs a choice
+            // (#54).
             can_open_as: has_archive
                 && idle
                 && !dirty
+                && !self.levels.is_nested()
                 && self.document.as_ref().is_some_and(|document| {
                     document
                         .snapshot
@@ -1370,11 +1394,10 @@ impl ArchiveWorkspace {
             can_cycle_panes: self.can_cycle_panes(),
             search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
-            can_go_back: idle && self.history_index(true).is_some(),
-            can_go_forward: idle && self.history_index(false).is_some(),
-            can_open_selected_folder: self.can_browse_folders()
-                && self.selected_folder_to_open().is_some(),
-            can_go_to_enclosing_folder: self.can_browse_folders() && self.folder.is_some(),
+            can_go_back: idle && self.can_step(true),
+            can_go_forward: idle && self.can_step(false),
+            can_open_selected_folder: self.can_open_selected(),
+            can_go_to_enclosing_folder: self.can_go_up(),
             favorites_visible: self.show_sidebar,
             inspector_visible: self.show_inspector,
             window_width: self
@@ -2080,21 +2103,30 @@ impl ArchiveWorkspace {
                 self.filter(context);
             }
             WorkspaceCommand::GoBack if self.toolbar_state().can_go_back => {
-                self.navigate_history(true, context)
+                self.step_history(true, context)
             }
             WorkspaceCommand::GoForward if self.toolbar_state().can_go_forward => {
-                self.navigate_history(false, context)
+                self.step_history(false, context)
             }
             WorkspaceCommand::OpenSelectedFolder => {
                 if let Some(folder) = self.selected_folder_to_open().map(str::to_owned) {
                     self.clear_selection();
                     self.navigate(Some(folder), context);
+                } else if self.can_browse_folders()
+                    && let Some(entry) = self.selected_archive_to_open()
+                {
+                    // Go > Open on an archive opens it in the window (#54).
+                    self.open_entry_as_archive(entry, context);
                 }
             }
             WorkspaceCommand::GoToEnclosingFolder => {
                 if let Some(parent) = self.folder.as_deref().map(enclosing_archive_folder) {
                     self.clear_selection();
                     self.navigate(parent, context);
+                } else if self.can_browse_folders() {
+                    // At the root of an archive inside another, the
+                    // enclosing folder is the one that holds it.
+                    self.leave_at_root(context);
                 }
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
@@ -3188,6 +3220,12 @@ impl ArchiveWorkspace {
                 if self.opening_file.take().is_some() {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
+                if let Some((_, entry)) = self.nested_opening.take() {
+                    self.status = format!(
+                        "The worker stopped before “{}” opened.",
+                        bounded_display(entry.file_name())
+                    );
+                }
                 if self.testing.running.take().is_some() {
                     self.status = if self.testing.hash_entry.take().is_some() {
                         "The worker stopped before computing SHA-256."
@@ -3254,6 +3292,7 @@ impl ArchiveWorkspace {
             self.finish_save_review();
         }
         let opening_file = self.opening_file.take().is_some();
+        let opening_nested = self.end_nested_open(reply.ticket);
         let exporting_listing = self.exporting_listing.take().is_some();
         let testing = self.testing.running.take().is_some();
         let recovering = self.recovery.running();
@@ -3384,6 +3423,13 @@ impl ArchiveWorkspace {
                 self.forget_not_opened(None);
                 self.report_open_failure(*failed);
             }
+            Ok(Completed::NestedOpened {
+                document,
+                rows,
+                entry,
+                folder,
+                mode,
+            }) => self.enter_level(document, rows, entry, folder, mode),
             Ok(Completed::EditorFileChanged) => {
                 self.status =
                     "The editor file changed during review. Watching for the next settled save."
@@ -3617,6 +3663,11 @@ impl ArchiveWorkspace {
                     error => Some(preferences::write_limit_error(&error)),
                 };
             }
+            Err(error) if opening_nested.is_some() => {
+                if let Some(entry) = &opening_nested {
+                    self.nested_open_failed(entry, &error);
+                }
+            }
             Err(error) if opening_file => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 if error == ArchiveError::Cancelled {
@@ -3716,8 +3767,7 @@ impl ArchiveWorkspace {
         self.applied_show_changes = false;
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
-        self.navigation = vec![None];
-        self.navigation_index = 0;
+        self.history = FolderHistory::default();
         self.error = None;
         self.source_changed = false;
     }
@@ -3899,8 +3949,7 @@ impl ArchiveWorkspace {
         self.applied_show_changes = false;
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
-        self.navigation = vec![None];
-        self.navigation_index = 0;
+        self.history = FolderHistory::default();
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
@@ -3975,8 +4024,7 @@ impl ArchiveWorkspace {
         self.show_changes = false;
         self.applied_show_changes = false;
         self.applied_folder = None;
-        self.navigation = vec![None];
-        self.navigation_index = 0;
+        self.history = FolderHistory::default();
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.policy = FilenamePolicy::default();
@@ -3987,9 +4035,13 @@ impl ArchiveWorkspace {
     /// The current document is going away: a new number for the next one,
     /// and its decrypted copies are released.
     fn end_document(&mut self) {
+        // An entry of the document that was opening goes with it.
+        self.nested_opening = None;
         let closed = self.document_token;
-        self.document_token = closed.wrapping_add(1);
+        self.document_token = self.next_document_token();
         self.release_sensitive_copies(closed, temporary_copies::Why::Closed);
+        // The levels behind an archive inside another go with it.
+        self.release_levels();
     }
 
     fn cancel_worker(&mut self) {
@@ -4006,6 +4058,8 @@ impl ArchiveWorkspace {
         if let Some(worker) = &mut self.worker {
             worker.cancel();
         }
+        // A nested open ends with its job; Stop has said so already.
+        self.nested_opening = None;
         self.new_archive = None;
         if self.listing.preparing || self.listing.prepared.is_some() {
             self.listing = listing::ListingExportState::default();
@@ -4090,6 +4144,9 @@ impl ArchiveWorkspace {
             self.status = "Cancellation requested; waiting for the extraction result…".into();
             return;
         }
+        if self.cancel_nested_open() {
+            return;
+        }
         self.cancel_worker();
         if let Some(document) = &self.document {
             self.policy = document.snapshot.policy.clone();
@@ -4160,13 +4217,7 @@ impl ArchiveWorkspace {
         self.list_order = self.applied_list_order;
         self.show_changes = self.applied_show_changes;
         self.expanded_folders = self.applied_expanded_folders.clone();
-        if let Some(index) = self
-            .navigation
-            .iter()
-            .rposition(|folder| *folder == self.folder)
-        {
-            self.navigation_index = index;
-        }
+        self.history.seek(&self.folder);
     }
 
     #[cfg(test)]
@@ -4484,7 +4535,11 @@ impl ArchiveWorkspace {
         }
         match &self.quick_look_phase {
             Phase::Deciding => {
-                if !quick_look::eligible(&document.properties, entry, document.snapshot.path()) {
+                // Quick Look gets a file of the image: never one decrypted
+                // from an encrypted archive, nor from inside one (#54).
+                if document.snapshot.inside_encrypted_layer()
+                    || !quick_look::eligible(&document.properties, entry, document.snapshot.path())
+                {
                     #[cfg(feature = "native-capture")]
                     eprintln!("arcforge quick look: source is ineligible");
                     self.quick_look_phase = Phase::ArcForge;
@@ -4699,7 +4754,14 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// A double-click on a file: an archive by its name opens in this
+    /// window (#54), unless an editor was chosen for its kind; any other
+    /// file goes to its preferred editor or the default app.
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
+        if self.opens_in_window(entry) {
+            self.open_entry_as_archive(entry, context);
+            return;
+        }
         self.open_file_in(entry, open_file::OpenTarget::PreferredEditor, context);
     }
 
@@ -4859,6 +4921,9 @@ impl ArchiveWorkspace {
             || self.trash_request.is_some()
             || self.testing.running.is_some()
             || self.recovery.running()
+            // The parent holds still while an entry copies to open as an
+            // archive in the window (#54).
+            || self.nested_opening.is_some()
     }
 
     fn can_choose_write_limits(&self) -> bool {
@@ -4948,7 +5013,7 @@ impl ArchiveWorkspace {
             self.error = Some("Wait for the test result, or request cancellation.".into());
             true
         } else {
-            false
+            self.refuse_during_nested_open()
         }
     }
 
@@ -5003,7 +5068,7 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return;
         };
-        let default = default_extraction_destination(document.snapshot.path());
+        let default = default_extraction_destination(&nested::extraction_name(&document.snapshot));
         let name = if keep_name {
             self.extraction
                 .destination
@@ -5734,35 +5799,25 @@ impl ArchiveWorkspace {
         if self.folder == folder || !self.workspace_idle() {
             return;
         }
-        self.navigation.truncate(self.navigation_index + 1);
-        self.navigation.push(folder.clone());
         // Session navigation remains bounded, independent of archive size.
-        if self.navigation.len() > 128 {
-            self.navigation.remove(0);
-        }
-        self.navigation_index = self.navigation.len() - 1;
+        self.history.visit(folder.clone());
+        // The child this level left is no longer ahead.
+        self.levels.visited();
         self.folder = folder;
         self.filter(context);
     }
 
-    fn history_index(&self, back: bool) -> Option<usize> {
-        if back {
-            self.navigation_index.checked_sub(1)
-        } else {
-            self.navigation_index
-                .checked_add(1)
-                .filter(|index| *index < self.navigation.len())
-        }
+    /// Go > Open has a folder to show or an archive to open.
+    fn can_open_selected(&self) -> bool {
+        self.can_browse_folders()
+            && (self.selected_folder_to_open().is_some()
+                || self.selected_archive_to_open().is_some())
     }
 
-    fn navigate_history(&mut self, back: bool, context: &egui::Context) {
-        if self.workspace_idle()
-            && let Some(index) = self.history_index(back)
-        {
-            self.navigation_index = index;
-            self.folder = self.navigation[index].clone();
-            self.filter(context);
-        }
+    /// Enclosing Folder leads to a parent folder, or from the root of an
+    /// archive inside another to the folder that holds it.
+    fn can_go_up(&self) -> bool {
+        self.can_browse_folders() && (self.folder.is_some() || self.levels.is_nested())
     }
 
     fn empty_workspace(&mut self, ui: &mut egui::Ui) {
@@ -5886,7 +5941,7 @@ impl ArchiveWorkspace {
         let title = self
             .document
             .as_ref()
-            .map(|document| archive_label(document.snapshot.path()))
+            .map(|document| level_label(&document.snapshot))
             .unwrap_or_else(|| "Untitled".into());
         let margins = egui::Margin::symmetric(12, if cfg!(target_os = "macos") { 10 } else { 4 });
         let width = ui.available_width() - margins.sum().x;
@@ -7478,6 +7533,8 @@ impl ArchiveWorkspace {
 
     fn open_files_archive(&mut self, path: PathBuf, context: &egui::Context) {
         if !self.workspace_idle() {
+            // The sidebar is not dimmed while an entry opens as an archive.
+            self.refuse_during_nested_open();
             return;
         }
         self.selected_place = path.parent().map(Path::to_path_buf);
@@ -7588,26 +7645,26 @@ impl ArchiveWorkspace {
             ui,
             LineIcon::Back,
             "Back",
-            self.navigation_index > 0 && self.workspace_idle(),
+            self.can_step(true) && self.workspace_idle(),
             false,
         )
         .clicked()
         {
-            self.navigate_history(true, ui.ctx());
+            self.step_history(true, ui.ctx());
         }
         if icon_button(
             ui,
             LineIcon::Forward,
             "Forward",
-            self.navigation_index + 1 < self.navigation.len() && self.workspace_idle(),
+            self.can_step(false) && self.workspace_idle(),
             false,
         )
         .clicked()
         {
-            self.navigate_history(false, ui.ctx());
+            self.step_history(false, ui.ctx());
         }
         ui.separator();
-        let name = archive_label(document.snapshot.path());
+        let name = level_label(&document.snapshot);
         let root = ui
             .scope(|ui| {
                 if let Some(folder) = self.folder.as_deref() {
@@ -7618,8 +7675,11 @@ impl ArchiveWorkspace {
                     let available = ui.available_width();
                     ui.set_max_width(available - folder_width.min(available * 0.5));
                 }
+                // It leads to the root as Back leads back: not while a
+                // file operation, such as the copy of an entry opening as
+                // an archive, holds the window (#54).
                 ui.add_enabled(
-                    !self.extraction_active(),
+                    self.workspace_idle(),
                     egui::Button::new(&name).frame(false).truncate(),
                 )
             })
@@ -7676,44 +7736,28 @@ impl ArchiveWorkspace {
 
     /// The archive root, folder components and, when selected, the file.
     /// No component is a filesystem URL.
+    /// An archive inside another lists the levels behind it first: the
+    /// file, the folders that hold the next archive, that archive, down to
+    /// the focused folder (#54).
     pub fn native_archive_path(&self) -> Option<(egui::Rect, Vec<String>, Option<String>)> {
         let bounds = self.native_archive_path_bounds?;
-        let document = self.document.as_ref()?;
-        let (folder, leaf) = self.archive_path_focus();
-        let mut parts = vec![archive_label(document.snapshot.path())];
-        parts.extend(
-            folder
-                .into_iter()
-                .flat_map(|path| path.trim_end_matches('/').split('/'))
-                .take(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS)
-                .map(bounded_display),
-        );
-        Some((bounds, parts, leaf.map(bounded_display)))
+        let (items, leaf) = self.path_items(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS)?;
+        let parts = items.into_iter().map(|item| item.label).collect();
+        Some((bounds, parts, leaf))
     }
 
     pub fn open_archive_path_level(&mut self, level: usize, context: &egui::Context) {
-        if self.native_archive_path_bounds.is_none() || level > Self::MAX_DISPLAYED_ARCHIVE_FOLDERS
-        {
+        if self.native_archive_path_bounds.is_none() {
             return;
         }
-        if level == 0 {
-            self.navigate(None, context);
-            return;
-        }
-        let Some(folder) = self.archive_path_focus().0 else {
-            return;
-        };
-        let folder = folder.trim_end_matches('/');
-        let Some((end, _)) = folder
-            .match_indices('/')
-            .chain(std::iter::once((folder.len(), "")))
-            .nth(level - 1)
+        // The final path item may be a file, with no folder to navigate to.
+        let Some(item) = self
+            .path_items(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS)
+            .and_then(|(items, _)| items.into_iter().nth(level))
         else {
-            // The final path item may be a file, with no folder to navigate to.
             return;
         };
-        let target = format!("{}/", &folder[..end]);
-        self.navigate(Some(target), context);
+        self.go_to_path(item.depth, item.folder, context);
     }
 
     fn portable_archive_path(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
@@ -7729,7 +7773,8 @@ impl ArchiveWorkspace {
         });
         let folder = folder.unwrap_or_default().trim_end_matches('/').to_owned();
         let leaf = leaf.map(bounded_display);
-        let name = archive_label(document.snapshot.path());
+        let name = level_label(&document.snapshot);
+        let outer = self.outer_path_items(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS);
         let max_crumb_width = (ui.available_width() * 0.65).clamp(60.0, 248.0);
         let can_navigate = self.workspace_idle();
         let button = |ui: &mut egui::Ui, label: &str| {
@@ -7752,6 +7797,19 @@ impl ArchiveWorkspace {
             .auto_shrink([false, true])
             .show_contrasted(ui, |ui| {
                 ui.horizontal(|ui| {
+                    // The levels behind an archive inside another come
+                    // first; a click returns to that level and folder.
+                    for item in &outer {
+                        if item.folder.is_some() || item.depth > 0 {
+                            ui.weak("›");
+                        }
+                        if button(ui, &item.label).clicked() {
+                            self.go_to_path(item.depth, item.folder.clone(), ui.ctx());
+                        }
+                    }
+                    if !outer.is_empty() {
+                        ui.weak("›");
+                    }
                     let root = button(ui, &name);
                     let mut tail = root.rect;
                     let mut dropped = self.folder_drop(ui, &root, "");
@@ -8984,6 +9042,7 @@ impl ArchiveWorkspace {
                             // read, when not by the signature at the start
                             // of the selected file (#53).
                             rows.extend(location_rows(&document.snapshot));
+                            rows.extend(self.entry_ordinal_row());
                             // Facts only this format has, such as a gzip
                             // header's stored name or an XZ stream's check.
                             // A format's own line replaces the general one
