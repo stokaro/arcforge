@@ -263,6 +263,10 @@ pub struct ArchiveSnapshot {
     /// what reading them found.
     #[serde(skip)]
     apple_double_state: apple_double_index::AppleDoubleState,
+    /// When the open that kept this snapshot's stamps started, and when the
+    /// system asked to open its file again since.
+    #[serde(skip)]
+    opened_at: provider::OpenedAt,
 }
 
 #[derive(Clone, Debug)]
@@ -314,6 +318,29 @@ impl ArchiveSnapshot {
             session,
             origin: None,
             apple_double_state: apple_double_index::AppleDoubleState::default(),
+            opened_at: provider::OpenedAt::default(),
+        }
+    }
+
+    /// The marker of the open that returned this snapshot.
+    fn with_opened_at(mut self, opened_at: provider::OpenedAt) -> Self {
+        self.opened_at = opened_at;
+        self
+    }
+
+    /// The system asked to open `path` again, now, such as from Finder: when
+    /// it is the path this snapshot was opened from, Launch Services' record
+    /// of that open, on macOS, is no change of the file either, so the
+    /// snapshot can still be read and saved if the window keeps it. The
+    /// paths are compared as they are spelled, without reading the file
+    /// system, so this may run on the interface thread. A snapshot whose
+    /// stamps were not kept by an open, such as the copy a save wrote, is
+    /// not changed.
+    pub fn note_system_open(&self, path: &Path) {
+        if path == self.path
+            && let Some(now) = provider::now_nanos()
+        {
+            self.opened_at.reopened_at(now);
         }
     }
 
@@ -358,6 +385,7 @@ impl ArchiveSnapshot {
     fn with_origin_of(mut self, other: &Self) -> Self {
         self.location.clone_from(&other.location);
         self.origin.clone_from(&other.origin);
+        self.opened_at.clone_from(&other.opened_at);
         if Arc::ptr_eq(&self.session, &other.session) {
             // The same bytes: what reading the members found still holds.
             self.apple_double_state = other.apple_double_state.clone();

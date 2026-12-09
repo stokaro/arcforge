@@ -104,7 +104,7 @@ cargo run --locked -p arcforge-cli -- filename-profile legacy.zip --filename-enc
 cargo run --locked -p arcforge-cli -- convert-filenames legacy.zip --filename-profile decisions.json --comment-encoding cp850 --dry-run --json
 ```
 
-The desktop opens a ZIP/ZIP64 browser with selected/all extraction into a new or existing folder. It accepts one native path at startup, a selection in the native Open panel, or a file drop; use `-- PATH` for a startup path beginning with a dash. Search, filename interpretation, archive reads, preview preparation and listing export run on a bounded worker outside the UI thread. The CLI implements `version`, `commands`, `doctor`, `list`, `info`, bounded `preview`, `extract`, `delete`, `rename`, `test`, `hash` and `export-listing` through the shared core. `doctor` reports compiled capabilities without probing the machine or opening an archive. Planned commands still return explicit not-implemented errors. See [the ZIP contract](zip-browser.md) for limits, filename options, metadata revisions, and unsupported cases, and [archive listings](archive-listings.md) for export scopes and formats.
+The desktop opens a ZIP/ZIP64 browser with selected/all extraction into a new or existing folder. It accepts one native path at startup, a selection in the native Open panel, or a file drop; use `-- PATH` for a startup path beginning with a dash. On macOS it also opens the files Finder, the Dock, `open -a` and `NSWorkspace` send as an open-documents event, at launch and while it runs ([policy](zip-browser.md#opening-files-from-the-system)). Search, filename interpretation, archive reads, preview preparation and listing export run on a bounded worker outside the UI thread. The CLI implements `version`, `commands`, `doctor`, `list`, `info`, bounded `preview`, `extract`, `delete`, `rename`, `test`, `hash` and `export-listing` through the shared core. `doctor` reports compiled capabilities without probing the machine or opening an archive. Planned commands still return explicit not-implemented errors. See [the ZIP contract](zip-browser.md) for limits, filename options, metadata revisions, and unsupported cases, and [archive listings](archive-listings.md) for export scopes and formats.
 
 ## Primary target matrix
 
@@ -191,3 +191,56 @@ icons. Known types must resolve from AppKit, the Windows Shell, or the Linux GTK
 helper. The unknown type uses the platform's generic document or ArcForge's fallback.
 The type lookup uses each row's suffix or the folder type. It does not open or
 extract an archive member.
+
+### macOS open-documents check
+
+`scripts/check_macos_open_documents.py` opens archives in the packaged
+`ArcForge.app` the way Finder does, with `open -a`, which sends an
+open-documents Apple event. It needs a macOS desktop session, Python 3, and
+no other copy of ArcForge running, since Launch Services would send the
+events there. `--target` unpacks the bundle from `dist/` with `ditto`, as
+CI's macOS native job does; `--app` takes a bundle that is already unpacked:
+
+```sh
+cargo xtask package
+python3 scripts/check_macos_open_documents.py --target aarch64-apple-darwin \
+  --directory target/open-documents-check
+```
+
+The first event launches ArcForge (cold); the next ones reach the running
+process (warm): a name with a leading hyphen with another application in
+front, which a plain `open -a` must bring ArcForge in front of; a
+precomposed non-ASCII name in a folder with one, sent with `open -g`, which
+must leave the other application in front; another `open -g` while
+ArcForge is hidden, when eframe runs only the application's logic pass and
+ArcForge must stay hidden; and two files at once, of which the first opens
+and which shows ArcForge again. The other application is the one in front
+when the check starts, or Finder, and gets the front back at the end.
+Restoring a minimized window is covered by unit tests only, since
+minimizing another application's window needs accessibility permission.
+`--protected-folders` adds a file in a new folder in `~/Downloads`, which
+macOS protects; ArcForge may read it only because Launch Services opened it
+on the user's behalf. Pass it on a CI runner, never on a desktop where a
+consent prompt would appear.
+
+An open document keeps its archive open, so the check reads the
+application's state with `lsof`: the expected file, matched by device and
+inode, must stay open for two seconds, and the file it replaced must be
+closed. One sample is not enough, since AppKit holds a launch document's
+file for a moment even in a build that never opens it. ArcForge runs with its own settings and temporary folders inside the
+directory, is asked to quit as the Dock's Quit does, and the bundle is
+unregistered from Launch Services afterwards. `evidence.json` records the
+macOS version, the package and executable hashes, the bundle's build
+information, the exact `open` commands, each step's time and the
+application's output. ArcForge logs each request by counts only, never by
+name: received, resolved, then served or waiting for the current task, so
+each step also records the lines it produced, and which of its files had
+their change time moved, as Launch Services does when it records that it
+opened a file. When a step fails, the
+evidence adds where ArcForge stands: its process and
+`NSRunningApplication` state, the front application, the on-screen windows
+by owner, layer and bounds (no titles), the fixtures it holds, a
+one-second `sample` of its threads in `sample.txt`, and the consent (TCC)
+log lines that name it. `--screenshot-on-failure` also saves the screen as
+`failure.png`; it needs screen recording permission, so CI passes it and a
+desktop run does not.

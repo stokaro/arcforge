@@ -1345,6 +1345,255 @@ fn changed_central_metadata_with_restored_timestamp_invalidates_the_snapshot() {
     );
 }
 
+/// macOS records in an extended attribute that Launch Services handed a
+/// file to ArcForge, and on the macOS 15 runners that write landed up to
+/// 13 ms after the open had returned. The snapshot takes that record, with
+/// the directory reading the same: preview, test, extraction and a save
+/// still work.
+#[cfg(target_os = "macos")]
+#[test]
+fn launch_services_record_just_after_the_open_keeps_the_snapshot() {
+    let fixture = zip_fixture(
+        &[EntryFixture::stored(b"notes.txt", b"calm water")],
+        b"note",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    source::record_open(&file.path);
+    assert_eq!(preview(&snapshot, 0).bytes, b"calm water");
+    let cancel = CancellationToken::new();
+    snapshot
+        .session
+        .verify_metadata(&ArchiveLimits::default(), &cancel)
+        .unwrap();
+    test_archive(
+        &snapshot,
+        &BTreeSet::from([0]),
+        IntegrityMode::Sha256,
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    source::record_open(&file.path);
+    let mut stream = begin_stream(&snapshot, &StreamLimits::default(), &cancel).unwrap();
+    let mut sink = CountingSink::default();
+    stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap();
+    stream.finish().unwrap();
+    let saved = save_test_rename(&snapshot, &file.directory.join("saved.zip")).unwrap();
+    assert_eq!(preview(&saved.snapshot, 0).bytes, b"calm water");
+}
+
+/// A change of status just after the open that is not Launch Services'
+/// record of it is a change of the file: of the permissions on every
+/// system, and on macOS of another attribute, or a last-used date older
+/// than the open.
+#[test]
+fn a_status_change_just_after_the_open_without_a_record_of_it_is_a_change() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    type Change = fn(&Path);
+    let changes: Vec<(&str, Change)> = vec![
+        ("permissions", source::touch_status),
+        #[cfg(target_os = "macos")]
+        ("another attribute", |path| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            rustix::fs::lsetxattr(
+                path,
+                "com.example.arcforge-test",
+                b"mark",
+                rustix::fs::XattrFlags::empty(),
+            )
+            .unwrap();
+        }),
+        #[cfg(target_os = "macos")]
+        ("old date", |path| {
+            let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+            source::record_open_at(path, old);
+        }),
+    ];
+    for (how, change) in changes {
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        change(&file.path);
+        assert_eq!(
+            snapshot
+                .session
+                .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+            Err(ArchiveError::SourceChanged),
+            "{how}"
+        );
+    }
+}
+
+/// A payload rewritten in place just after the open, with the length and
+/// modification time put back, and Launch Services' record of the open
+/// written over it, is not taken without notice: the entry's CRC finds it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_payload_rewritten_with_its_old_time_just_after_the_open_fails_its_crc() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
+    let data = fixture
+        .bytes
+        .windows(10)
+        .position(|w| w == b"calm water")
+        .unwrap();
+    let mut writer = OpenOptions::new().write(true).open(&file.path).unwrap();
+    writer.seek(SeekFrom::Start(data as u64)).unwrap();
+    writer.write_all(b"C").unwrap();
+    writer
+        .set_times(FileTimes::new().set_modified(modified))
+        .unwrap();
+    drop(writer);
+    source::record_open(&file.path);
+    let error = preview_entry(
+        &snapshot,
+        0,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InvalidArchive(message) if message.contains("checksum")),
+        "{error:?}"
+    );
+}
+
+/// The ZIP session's check of the metadata, with default limits.
+#[cfg(target_os = "macos")]
+fn verify(snapshot: &ArchiveSnapshot) -> Result<(), ArchiveError> {
+    snapshot
+        .session
+        .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new())
+}
+
+/// Launch Services' record of an open is taken only within a second of the
+/// open's start: a first record later than that, such as of another
+/// application's open long after ArcForge's, and a second record after one
+/// was taken, are changes of the file.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_record_more_than_a_second_after_the_open_is_a_change() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    source::record_open(&file.path);
+    assert_eq!(verify(&snapshot), Ok(()));
+    std::thread::sleep(Duration::from_millis(1_200));
+    source::record_open(&file.path);
+    assert_eq!(verify(&snapshot), Err(ArchiveError::SourceChanged));
+
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    std::thread::sleep(Duration::from_millis(1_200));
+    source::record_open(&file.path);
+    assert_eq!(verify(&snapshot), Err(ArchiveError::SourceChanged));
+}
+
+/// When the system asks ArcForge to open the file a snapshot was opened
+/// from again, such as from Finder while the window shows it, Launch
+/// Services' record of that open is no change of the snapshot either, so
+/// it can still be read and saved. A request that names another file
+/// changes nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_system_open_of_the_same_file_takes_its_record() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let other = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    std::thread::sleep(Duration::from_millis(1_200));
+    snapshot.note_system_open(&other.path);
+    source::record_open(&file.path);
+    assert_eq!(verify(&snapshot), Err(ArchiveError::SourceChanged));
+
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    std::thread::sleep(Duration::from_millis(1_200));
+    snapshot.note_system_open(&file.path);
+    source::record_open(&file.path);
+    assert_eq!(verify(&snapshot), Ok(()));
+    assert_eq!(preview(&snapshot, 0).bytes, b"calm water");
+    let saved = save_test_rename(&snapshot, &file.directory.join("saved.zip")).unwrap();
+    assert_eq!(preview(&saved.snapshot, 0).bytes, b"calm water");
+}
+
+/// A snapshot whose stamps were kept outside an open, such as the copy a
+/// save wrote, takes no record of Launch Services, also after the system
+/// asks to open its file again.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_saved_copy_takes_no_record() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let path = file.directory.join("saved.zip");
+    let saved = save_test_rename(&snapshot, &path).unwrap();
+    source::record_open(&path);
+    assert_eq!(verify(&saved.snapshot), Err(ArchiveError::SourceChanged));
+
+    let saved = save_test_rename(&snapshot, &file.directory.join("again.zip")).unwrap();
+    saved
+        .snapshot
+        .note_system_open(&file.directory.join("again.zip"));
+    source::record_open(&file.directory.join("again.zip"));
+    assert_eq!(verify(&saved.snapshot), Err(ArchiveError::SourceChanged));
+}
+
+/// A record of the open does not hide a central directory rewritten with
+/// the old length and modification time: the directory check finds it in
+/// an open stream and in a check of the metadata.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_directory_rewritten_under_a_record_is_a_change() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"original.txt", b"data")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let mut stream = begin_stream(&snapshot, &StreamLimits::default(), &cancel).unwrap();
+    let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
+    let mut writer = OpenOptions::new().write(true).open(&file.path).unwrap();
+    writer
+        .seek(SeekFrom::Start((fixture.central_headers[0] + 46) as u64))
+        .unwrap();
+    writer.write_all(b"O").unwrap();
+    writer
+        .set_times(FileTimes::new().set_modified(modified))
+        .unwrap();
+    drop(writer);
+    source::record_open(&file.path);
+    let mut sink = CountingSink::default();
+    assert_eq!(
+        stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    assert_eq!(verify(&snapshot), Err(ArchiveError::SourceChanged));
+}
+
+/// The directory check after a record reads the directory under the
+/// operation's read limit. A limit too small for it leaves the change a
+/// change, not an exceeded limit.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_record_under_a_tight_read_limit_is_a_change_not_a_limit() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"notes.txt", b"calm water")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    source::record_open(&file.path);
+    let limits = ArchiveLimits {
+        max_read_bytes: 1,
+        ..ArchiveLimits::default()
+    };
+    assert_eq!(
+        snapshot
+            .session
+            .verify_metadata(&limits, &CancellationToken::new()),
+        Err(ArchiveError::SourceChanged)
+    );
+}
+
 #[test]
 fn source_truncation_invalidates_the_snapshot() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"file", b"data")], b"");

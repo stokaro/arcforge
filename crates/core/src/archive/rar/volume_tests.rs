@@ -506,6 +506,57 @@ fn volumes_opened_again_count_among_the_open_s_handles() {
     assert_eq!(budget.open_file_handles(), 0);
 }
 
+/// Launch Services' record of the open can land on a volume just after the
+/// open returns. Volumes it recorded then, closed and opened again while
+/// they are read, still match the seals they were resolved with. Elsewhere
+/// a change of status is a change.
+#[test]
+fn volumes_recorded_just_after_the_open_are_opened_again() {
+    let scratch = Scratch::new();
+    let members = set_members();
+    let volumes = write_set(
+        &scratch.0.join("set.rar"),
+        ArchiveVersion::Rar50,
+        16 * 1024,
+        &members,
+        |builder| builder,
+    );
+    let mut policy = SidecarPolicy::siblings_of(&volumes[0]);
+    policy.max_open_handles = 2;
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let filenames = FilenamePolicy::default();
+    let mut request = OpenRequest::new(&filenames, &limits, &budget);
+    request.sidecars = Some(&policy);
+    let snapshot = builtin_registry()
+        .open_request(&volumes[0], &request)
+        .unwrap();
+    assert!(volumes.len() > 2, "{} volumes", volumes.len());
+    for volume in &volumes {
+        crate::archive::source::record_open(volume);
+    }
+    if crate::archive::source::RECORDS_OPENS {
+        assert_eq!(extracted(&snapshot), expected(&members));
+        return;
+    }
+    let scratch = Scratch::new();
+    let extracted = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &scratch.0.join("out"),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        extracted
+            .as_ref()
+            .map_or(true, |report| report.status != ExtractionStatus::Completed),
+        "{extracted:?}"
+    );
+}
+
 #[test]
 fn a_missing_first_volume_is_asked_for_by_its_name() {
     let scratch = Scratch::new();

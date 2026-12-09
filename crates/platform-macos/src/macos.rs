@@ -43,6 +43,7 @@ use crate::{
 mod alert;
 mod file_icons;
 mod filename_review;
+pub(crate) mod open_documents;
 mod open_path;
 mod password;
 mod quick_look;

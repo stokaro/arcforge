@@ -1302,6 +1302,36 @@ fn a_volume_inside_another_file_says_a_set_opens_from_its_own_files() {
     assert_eq!(labels(&alert), [FailureAction::Reveal.label()]);
 }
 
+/// A file that changed while it was read, such as one another application
+/// is still writing, says so and offers to show it, not Scan for Entries:
+/// its bytes, a ZIP here, are not damaged.
+#[test]
+fn a_file_that_changed_while_it_was_read_says_so_and_not_that_it_is_damaged() {
+    use arcforge_core::archive::ArchiveError;
+    let fixture = Fixture::new(b"entry.txt");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.set_applications(Arc::new(Apps::default()));
+    workspace.open_failure = Some(Pending::Ask(Box::new(
+        crate::open_failure::OpenFailed::new(&fixture.path, &ArchiveError::SourceChanged),
+    )));
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(
+        alert.question,
+        "“fixture.zip” changed while ArcForge was reading it."
+    );
+    assert_eq!(
+        alert.detail,
+        "Another application may still be writing it, as a download or a copy does. Open it again when it has finished changing."
+    );
+    assert_eq!(labels(&alert), [FailureAction::Reveal.label()]);
+    assert_eq!(alert.kind, crate::lifecycle::AlertKind::Error);
+    assert_eq!(
+        alert.details.as_deref(),
+        Some(ArchiveError::SourceChanged.to_string().as_str())
+    );
+}
+
 /// A numbered byte split missing a part asks for it by name, as the CLI
 /// exits 17; Choose File… opens the platform's open panel for that part,
 /// and the file chosen there opens the joined archive (#84).

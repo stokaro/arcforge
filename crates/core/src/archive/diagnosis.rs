@@ -44,6 +44,10 @@ pub enum OpenFailure {
     PasswordRequired { format: Option<&'static str> },
     /// The file could not be read at all.
     Unreadable { reason: String },
+    /// The file changed while it was read, more than its status alone, or
+    /// on every reading: another application may still be writing it.
+    /// Not a fault of the file.
+    Changed,
     /// A provider for the format exists but is not available here, such
     /// as an optional helper that is not installed. Not a fault of the file.
     ProviderUnavailable { provider: String, reason: String },
@@ -142,6 +146,7 @@ impl OpenFailure {
             }
             Self::PasswordRequired { .. } => format!("“{name}” is encrypted."),
             Self::Unreadable { .. } => format!("“{name}” could not be read."),
+            Self::Changed => format!("“{name}” changed while ArcForge was reading it."),
             Self::ProviderUnavailable { .. } => {
                 format!("“{name}” needs a component that is not available on this computer.")
             }
@@ -219,6 +224,7 @@ impl OpenFailure {
                 "Its list of entries cannot be used: {problem}. Entries may still be recovered by scanning the file."
             ),
             Self::Unreadable { reason } => format!("{reason}."),
+            Self::Changed => "Another application may still be writing it, as a download or a copy does. Open it again when it has finished changing.".into(),
             Self::InterpretationRequired {
                 interpretations, ..
             } => format!(
@@ -365,7 +371,10 @@ impl OpenFailure {
             Self::InterpretationRequired { .. } => 16,
             Self::MissingSidecar { .. } => 17,
             Self::SidecarDenied { .. } => 18,
-            Self::Unreadable { .. } | Self::MemoryNeeded { .. } | Self::Other { .. } => 4,
+            Self::Unreadable { .. }
+            | Self::Changed
+            | Self::MemoryNeeded { .. }
+            | Self::Other { .. } => 4,
         }
     }
 }
@@ -403,6 +412,8 @@ fn diagnose(
         ArchiveError::Cancelled | ArchiveError::LimitExceeded(_) => OpenFailure::Other {
             reason: technical.clone(),
         },
+        // A change is not damage, whatever the file's bytes are now.
+        ArchiveError::SourceChanged => OpenFailure::Changed,
         ArchiveError::MemoryNeeded { needed, limit } => OpenFailure::MemoryNeeded {
             needed: *needed,
             limit: *limit,
@@ -1015,5 +1026,46 @@ mod tests {
             }
         );
         assert!(diagnosis.technical.contains("archive I/O failed"));
+    }
+
+    /// A file that changed while it was read is named as changed, never as
+    /// damaged, even when its bytes now look like a damaged ZIP's: nothing
+    /// is wrong with the file, so Scan for Entries is not offered and the
+    /// CLI exits with the general archive failure.
+    #[test]
+    fn a_file_that_changed_while_it_was_read_is_not_called_damaged() {
+        let folder =
+            std::env::temp_dir().join(format!("arcforge-diagnosis-changed-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Zwölf café.zip");
+        let mut zip = b"PK\x03\x04 a local header that leads nowhere ".to_vec();
+        zip.extend_from_slice(b"PK\x05\x06");
+        zip.extend_from_slice(&[0xff; 18]);
+        std::fs::write(&path, &zip).unwrap();
+        // Read as it is, the file is a damaged ZIP.
+        assert!(matches!(
+            diagnose_open(&path, &ArchiveError::InvalidArchive("bad".into())).failure,
+            OpenFailure::Damaged { .. }
+        ));
+        let diagnosis = diagnose_open(&path, &ArchiveError::SourceChanged);
+        let _ = std::fs::remove_dir_all(&folder);
+        let failure = diagnosis.failure;
+        assert_eq!(failure, OpenFailure::Changed);
+        assert_eq!(diagnosis.technical, ArchiveError::SourceChanged.to_string());
+        assert_eq!(
+            failure.summary("Zwölf café.zip"),
+            "“Zwölf café.zip” changed while ArcForge was reading it."
+        );
+        assert_eq!(
+            failure.explanation(),
+            "Another application may still be writing it, as a download or a copy does. Open it again when it has finished changing."
+        );
+        assert!(!failure.can_scan());
+        assert_eq!(failure.type_example(), None);
+        assert_eq!(failure.exit_code(), 4);
+        assert_eq!(
+            serde_json::to_value(&failure).unwrap(),
+            serde_json::json!({ "kind": "changed" })
+        );
     }
 }

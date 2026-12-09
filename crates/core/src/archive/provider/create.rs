@@ -186,7 +186,7 @@ pub(in crate::archive) fn create_zip_at(
     {
         remaining_reads = verification_remaining(remaining_reads, opened.source.opened_read)?;
         // Normalize headers in the private stage bound to the discovered file.
-        let mut patch = staging.open_file_to_patch(&identity, &opened.source.stamp)?;
+        let mut patch = staging.open_file_to_patch(&identity, &opened.source.stamp.get())?;
         let file = patch.as_file_mut();
         normalize_creation_headers(file, &opened, &entries, &checksums, || {
             cancel.check()?;
@@ -226,7 +226,7 @@ pub(in crate::archive) fn create_zip_at(
 
     progress_sample.phase = CreatePhase::Publishing;
     progress(progress_sample);
-    staging.verify_file(&identity, &opened.source.stamp)?;
+    staging.verify_file(&identity, &opened.source.stamp.get())?;
     cancel.check()?;
     remaining_time(started, limits)?;
     staging.publish(&identity)?;

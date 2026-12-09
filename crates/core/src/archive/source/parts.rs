@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::super::ArchiveError;
-use super::super::provider::SourceStamp;
+use super::super::provider::{KeptStamp, SourceStamp};
 use super::{
     FileKey, HostFile, HostWindow, ReadSource, SidecarFound, SidecarKind, SidecarReference,
     SidecarRequest, SidecarResolver, SidecarSeal, SourceIdentity, TraversalBudget,
@@ -52,9 +52,11 @@ impl HostFile {
         FileKey::of(&self.file)
     }
 
-    /// The length, time and identity the file had when it was opened.
-    pub(in crate::archive) fn stamp(&self) -> &SourceStamp {
-        &self.stamp
+    /// The length and times the file has had since it was opened: its
+    /// change time moves with Launch Services' record of the open
+    /// ([`KeptStamp`]).
+    pub(in crate::archive) fn stamp(&self) -> SourceStamp {
+        self.stamp.get()
     }
 }
 
@@ -165,7 +167,7 @@ impl Parts {
             path: host.path().to_owned(),
             origin,
             key,
-            stamp: host.stamp().clone(),
+            stamp: host.stamp.duplicate(),
             length: host.len(),
             slot: Mutex::new(Some(host)),
         });
@@ -264,7 +266,7 @@ pub struct PartFile {
     path: PathBuf,
     origin: Origin,
     key: FileKey,
-    stamp: SourceStamp,
+    stamp: KeptStamp,
     length: u64,
     slot: Mutex<Option<Arc<HostFile>>>,
 }
@@ -397,7 +399,7 @@ impl PartFile {
                 Arc::clone(resolved.host())
             }
         };
-        if host.stamp() != &self.stamp {
+        if !self.stamp.admits(&host.file, &host.stamp()) {
             return Err(ArchiveError::SourceChanged);
         }
         Ok(host)
@@ -598,7 +600,7 @@ impl ReadSource for JoinedSource {
     fn joined_modified(&self) -> Option<std::time::SystemTime> {
         self.files
             .iter()
-            .filter_map(|file| file.stamp.modified())
+            .filter_map(|file| file.stamp.get().modified())
             .max()
     }
 }

@@ -6,7 +6,9 @@
 //! one CLI invocation) and shared by every layer, detection pass, spool and
 //! provider attempt below it. Cloning a [`TraversalBudget`] shares its
 //! counters; nothing resets them, so a child layer, a fallback provider or
-//! a retry draws on what is left rather than on a fresh allowance.
+//! a retry draws on what is left rather than on a fresh allowance. Only
+//! metadata charged for a layer whose open failed is given back (see
+//! [`MetadataCharge`]): a layer that did not open retains none.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -85,6 +87,37 @@ struct BudgetState {
     /// Handles of files beside the archive held open, and the handles
     /// reopened from them.
     file_handles: Arc<AtomicUsize>,
+}
+
+/// Metadata charged for a layer that is still being opened, given back
+/// when dropped unless [kept](Self::keep). An open that fails, and is
+/// perhaps read again, retains nothing of the layer, so its charge must
+/// not narrow the next attempt's limits.
+#[derive(Debug)]
+#[must_use = "a charge that is not kept is given back when dropped"]
+pub(in crate::archive) struct MetadataCharge {
+    state: Arc<BudgetState>,
+    bytes: u64,
+}
+
+impl MetadataCharge {
+    /// Keep the charge: the layer opened and retains the metadata.
+    pub(in crate::archive) fn keep(mut self) {
+        self.bytes = 0;
+    }
+}
+
+impl Drop for MetadataCharge {
+    fn drop(&mut self) {
+        if self.bytes > 0 {
+            let _ = self
+                .state
+                .metadata
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                    Some(used.saturating_sub(self.bytes))
+                });
+        }
+    }
 }
 
 /// The session-owned budget of one traversal. Clones share it.
@@ -225,6 +258,20 @@ impl TraversalBudget {
             self.state.limits.max_metadata_bytes,
             "traversal metadata bytes",
         )
+    }
+
+    /// Count metadata a layer still being opened will retain once it
+    /// opens. The charge narrows what the rest of the open may use, and is
+    /// given back unless kept.
+    pub(in crate::archive) fn charge_pending_metadata(
+        &self,
+        bytes: u64,
+    ) -> Result<MetadataCharge, ArchiveError> {
+        self.charge_metadata(bytes)?;
+        Ok(MetadataCharge {
+            state: Arc::clone(&self.state),
+            bytes,
+        })
     }
 
     /// Hold `bytes` of memory, refused before anything is allocated when

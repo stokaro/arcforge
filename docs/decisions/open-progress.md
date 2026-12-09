@@ -300,7 +300,10 @@ next one-entry archive opened after the worker returned.
 ### Stages
 
 An open moves through these stages in order; a stage that has no work is
-skipped. Where present, the phase names are those of `OpenPhase`.
+skipped. Where present, the phase names are those of `OpenPhase`. An open
+that reads the selected file again, after only the status of a file it
+read changed ([architecture](../architecture.md#sources-detection-and-nesting)),
+goes through its stages again, and their counters start over.
 
 | Stage | Phase | Work | Counters | Totals |
 | --- | --- | --- | --- | --- |
