@@ -264,6 +264,12 @@ the URL starts it. ArcForge must not open the archive, must keep one
 process and must leave the request file in place, which shows that it
 refused the sender before it read the request.
 
+CI runs the check with `--automation --open-in-app` on the package of
+each macOS native leg, on macOS 15 for Apple silicon and Intel, and once
+more on macOS 26 with the Apple silicon package in the Quick Look macOS 26
+ARM64 job. The output is uploaded as `quicklook-evidence-<target>` and
+`quicklook-evidence-macos-26-aarch64-apple-darwin`.
+
 `python3 -B -m unittest discover -s scripts -p
 test_check_macos_quicklook.py` tests its log and provider parsing, the
 timings, the retry rule, the move decision, and for Open in ArcForge the

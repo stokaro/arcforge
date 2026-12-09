@@ -191,7 +191,9 @@ but then ArcForge only opens that archive for reading in its own window,
 as File > Open does. Other processes cannot use the URL, since ArcForge
 checks the sender's code before it reads a request. The sandbox profile
 language (`sbpl`) is undocumented, so a macOS update could change what the
-rule means; the native check clicks the button on every CI run.
+rule means. CI clicks the button on every run: on macOS 15 in the Apple
+silicon and Intel native legs, and on macOS 26 with the Apple silicon
+package in the Quick Look macOS 26 ARM64 job.
 
 **Precedent.** Apparency's Quick Look extension carries the same
 `com.apple.security.temporary-exception.sbpl` entitlement with
