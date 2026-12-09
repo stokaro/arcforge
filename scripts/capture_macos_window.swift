@@ -361,45 +361,67 @@ func onHostedRunner() -> Bool {
 }
 
 /// Press the left mouse button once at a screen point on the disposable
-/// hosted desktop, after confirming that the expected window is the top
-/// window there. Records what the accessibility hit test finds at the
-/// point and which application is in front, before the click.
+/// hosted desktop, after confirming that the expected window is on screen
+/// there and that the accessibility hit test at the point finds a button
+/// with the expected title. Window stacking alone does not tell: the Dock
+/// keeps a transparent full-screen window above Quick Look's panel. Records
+/// the windows at the point, the hit test and the application in front,
+/// before the click.
 func postClick() {
     let arguments = CommandLine.arguments
     guard onHostedRunner(), CGPreflightPostEventAccess() else {
         output(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
         return
     }
-    guard arguments.count == 5,
+    guard arguments.count == 6,
           let x = Double(arguments[2]), x.isFinite,
           let y = Double(arguments[3]), y.isFinite,
           let windowID = Int(arguments[4]), windowID > 0 else {
-        output(["status": "invalid", "reason": "expected screen x and y and the window ID"])
+        output(["status": "invalid", "reason": "expected screen x and y, the window ID and the button title"])
         return
     }
+    let title = arguments[5]
     let point = CGPoint(x: x, y: y)
-    let top = onScreenWindows().first { window in
-        ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) > 0
-            && ((window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) < 1000
-            && windowBounds(window)?.contains(point) == true
-    }
-    let topDescription = orNull(top.map(ownedWindowDescription))
-    guard let top, (top[kCGWindowNumber as String] as? NSNumber)?.intValue == windowID else {
-        output(["status": "blocked", "reason": "the expected window is not the top window at the point",
-                "expected_window_id": windowID, "top_window": topDescription])
+    let atPoint = onScreenWindows().filter { windowBounds($0)?.contains(point) == true }
+    let windows = atPoint.map(ownedWindowDescription)
+    guard atPoint.contains(where: { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue == windowID }) else {
+        output(["status": "blocked", "reason": "the expected window is not on screen at the point",
+                "expected_window_id": windowID, "windows_at_point": windows])
         return
     }
     var hit: [String: Any] = [:]
     var element: AXUIElement?
     let status = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &element)
     hit["status"] = Int(status.rawValue)
-    if status == .success, let element {
-        hit["role"] = orNull(accessibilityString(element, kAXRoleAttribute))
-        hit["title"] = orNull(accessibilityString(element, kAXTitleAttribute))
-        hit["description"] = orNull(accessibilityString(element, kAXDescriptionAttribute))
-        hit["frame"] = orNull(accessibilityFrame(element))
+    var button: AXUIElement?
+    if status == .success, var current = element {
+        hit["role"] = orNull(accessibilityString(current, kAXRoleAttribute))
+        hit["title"] = orNull(accessibilityString(current, kAXTitleAttribute))
+        hit["frame"] = orNull(accessibilityFrame(current))
         var pid: pid_t = 0
-        if AXUIElementGetPid(element, &pid) == .success { hit["pid"] = Int(pid) }
+        if AXUIElementGetPid(current, &pid) == .success { hit["pid"] = Int(pid) }
+        // The element at the point, or one of its nearest ancestors, such
+        // as a button around its label.
+        for level in 0..<4 {
+            if accessibilityString(current, kAXRoleAttribute) == kAXButtonRole,
+               accessibilityString(current, kAXTitleAttribute) == title
+                || accessibilityString(current, kAXDescriptionAttribute) == title {
+                button = current
+                hit["button_level"] = level
+                hit["button_frame"] = orNull(accessibilityFrame(current))
+                break
+            }
+            var parent: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success,
+                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            // SAFETY of the cast: the type ID was checked above.
+            current = parent as! AXUIElement
+        }
+    }
+    guard button != nil else {
+        output(["status": "blocked", "reason": "the accessibility hit test at the point found no button with the title",
+                "windows_at_point": windows, "hit_test": hit])
+        return
     }
     let front = NSWorkspace.shared.frontmostApplication
     let frontDescription: [String: Any] = [
@@ -419,7 +441,7 @@ func postClick() {
         event.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: pause)
     }
-    output(["status": "clicked", "point": [x, y], "window": topDescription, "hit_test": hit,
+    output(["status": "clicked", "point": [x, y], "windows_at_point": windows, "hit_test": hit,
             "front_before_click": frontDescription])
 }
 

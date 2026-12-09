@@ -784,7 +784,8 @@ def find_button(panel: dict, png: Path, helper: Path | None) -> dict:
     """Find Open in ArcForge in the panel: by text recognition in a capture
     of the panel's bounds, and in the accessibility tree of the panel's
     process. The click goes to the recognized label, or else to the
-    accessibility frame."""
+    accessibility frame; the helper posts it only when the accessibility
+    hit test at that point finds the button."""
     region = [round(value) for value in panel["bounds"]]
     shot = run("/usr/sbin/screencapture", "-x", "-R", ",".join(map(str, region)), png, check=False, timeout=30)
     if shot.returncode == 0 and png.exists():
@@ -808,6 +809,8 @@ def find_button(panel: dict, png: Path, helper: Path | None) -> dict:
     }
     result["rect"] = result["text_rect"] or (frames[0] if frames else None)
     result["method"] = "text recognition" if result["text_rect"] else ("accessibility" if frames else None)
+    # Whether the recognized label's center lies in the accessibility frame.
+    result["agree"] = bool(result["text_rect"] and frames) and inside(center(result["text_rect"]) + [0, 0], frames[0])
     return result
 
 
@@ -871,7 +874,7 @@ def open_from_panel(
         if button["rect"] is None:
             raise open_documents.CheckFailed("Open in ArcForge was found neither by text recognition nor by accessibility")
         clicked = time.monotonic()
-        record["click"] = helper_json(helper, "--click", *center(button["rect"]), panel["id"])
+        record["click"] = helper_json(helper, "--click", *center(button["rect"]), panel["id"], OPEN_LABEL)
         if record["click"].get("status") != "clicked":
             raise open_documents.CheckFailed(f"the click was not posted: {record['click'].get('reason')}")
         if pid is None:
