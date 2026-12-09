@@ -1025,3 +1025,58 @@ fn sevenz_writer_evidence_checks_the_independent_reader_and_exact_payload() -> R
     assert!(sevenz_write_checks(version, b"wrong bytes", archive).is_err());
     Ok(())
 }
+
+#[test]
+fn only_x86_64_macos_may_run_under_rosetta_and_must_say_so() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let build = json!({"target": "x"});
+    let digest = "0".repeat(64);
+    let intel = manifest.target("x86_64-apple-darwin")?;
+    let mut translated = evidence_fixture(intel, &build, &digest);
+    translated["host_target"] = json!("aarch64-apple-darwin");
+    translated["translation"] = json!(crate::package::ROSETTA);
+    validate_evidence(&translated, intel, &build, &digest)?;
+    // The Apple silicon host without the record, or another translation.
+    let mut unrecorded = translated.clone();
+    unrecorded.as_object_mut().unwrap().remove("translation");
+    assert!(validate_evidence(&unrecorded, intel, &build, &digest).is_err());
+    let mut other = translated.clone();
+    other["translation"] = json!("emulated");
+    assert!(validate_evidence(&other, intel, &build, &digest).is_err());
+    // A native record that claims a translation, and any other target.
+    let mut claimed = evidence_fixture(intel, &build, &digest);
+    claimed["translation"] = json!(crate::package::ROSETTA);
+    assert!(validate_evidence(&claimed, intel, &build, &digest).is_err());
+    for target in manifest
+        .targets
+        .iter()
+        .filter(|target| target.target != intel.target)
+    {
+        let mut evidence = evidence_fixture(target, &build, &digest);
+        evidence["host_target"] = json!("aarch64-apple-darwin");
+        evidence["translation"] = json!(crate::package::ROSETTA);
+        assert!(validate_evidence(&evidence, target, &build, &digest).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_host_runs_its_own_target_and_never_another_platform() {
+    use crate::package::{Execution, execution};
+    assert_eq!(
+        execution("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"),
+        Some(Execution::Native)
+    );
+    assert_eq!(
+        execution("aarch64-apple-darwin", "aarch64-unknown-linux-gnu"),
+        None
+    );
+    assert_eq!(
+        execution("x86_64-apple-darwin", "aarch64-apple-darwin"),
+        None
+    );
+    assert_eq!(
+        execution("aarch64-pc-windows-msvc", "x86_64-pc-windows-msvc"),
+        None
+    );
+}

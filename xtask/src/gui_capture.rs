@@ -491,7 +491,7 @@ impl Output {
         let host = crate::package::host_target(root)?;
         let target = options.target.clone().unwrap_or_else(|| host.clone());
         crate::release::Manifest::load(root)?.target(&target)?;
-        if target != host {
+        if crate::package::execution(&host, &target).is_none() {
             return Err(
                 format!("{command} requires the native host {host}, received {target}").into(),
             );

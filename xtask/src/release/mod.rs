@@ -130,13 +130,13 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let evidence_path = dist.join(target.evidence_filename());
     // A failing attempt must never leave an earlier success eligible for release.
     remove_if_present(&evidence_path)?;
-    if target.target != host {
+    let Some(execution) = crate::package::execution(&host, &target.target) else {
         return Err(format!(
             "native delivery smoke requires {0}; host is {host}",
             target.target
         )
         .into());
-    }
+    };
     let (commit, dirty) = source_state(root)?;
     let expected_build = build_info(&manifest, target, commit.as_deref(), dirty);
     let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
@@ -173,7 +173,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     if let Some(output) = &options.sevenz_write_evidence {
         verify_sevenz_write(&directory.0, &std::path::absolute(output)?, &package)?;
     }
-    let evidence = json!({
+    let mut evidence = json!({
         "schema_version": 1,
         "evidence_class": EVIDENCE_CLASS,
         "archive": target.filename(),
@@ -182,6 +182,9 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         "host_target": host,
         "checks": checks,
     });
+    if let Some(translation) = execution.translation() {
+        evidence["translation"] = json!(translation);
+    }
     let temporary = evidence_path.with_extension("json.partial");
     remove_if_present(&temporary)?;
     fs::write(&temporary, serde_json::to_vec_pretty(&evidence)?)?;
@@ -1347,13 +1350,26 @@ fn validate_smoke_csv(stdout: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The executables ran on the target itself, or as x86_64 macOS under
+/// Rosetta 2 on Apple silicon, recorded as such.
+fn ran_as_target(evidence: &Value, target: &Target) -> bool {
+    match evidence.get("translation") {
+        None => evidence["host_target"] == target.target,
+        Some(translation) => {
+            translation == crate::package::ROSETTA
+                && target.target == "x86_64-apple-darwin"
+                && evidence["host_target"] == "aarch64-apple-darwin"
+        }
+    }
+}
+
 fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &str) -> Result<()> {
     if evidence["schema_version"] != 1
         || evidence["evidence_class"] != EVIDENCE_CLASS
         || evidence["archive"] != target.filename()
         || evidence["archive_sha256"] != digest
         || &evidence["build"] != build
-        || evidence["host_target"] != target.target
+        || !ran_as_target(evidence, target)
     {
         return Err(format!("stale/mismatched native evidence for {}", target.target).into());
     }

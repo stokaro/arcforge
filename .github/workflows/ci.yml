@@ -112,9 +112,11 @@ jobs:
     # Intel runner reached 60 minutes twice after all of its steps had passed
     # (#559), so each limit leaves about half again the slowest green run,
     # cache upload included. By 9 December the Intel runners took 56 to 80
-    # minutes warm and over 90 cold, so x86_64-apple-darwin now runs its
-    # x86_64 toolchain, tests and bundle under Rosetta 2 on the Apple silicon
-    # runner (release/targets.json); its limit stays until new timings exist.
+    # minutes warm and over 90 cold, and an x86_64 toolchain under Rosetta
+    # was slower still (run 48274774673). x86_64-apple-darwin now builds
+    # with the Apple silicon toolchain on the Apple silicon runner and runs
+    # its tests and packaged executables under Rosetta 2
+    # (release/targets.json); its limit stays until new timings exist.
     timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 90 || 60 }}
     strategy:
       fail-fast: false
@@ -126,7 +128,8 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
       TARGET: ${{ matrix.target }}
-      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      # The x86_64 macOS leg cross-compiles with the Apple silicon toolchain.
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,25 +173,17 @@ jobs:
       - name: Install Linux native capture display
         if: runner.os == 'Linux'
         run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin desktop-file-utils dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
-      # The x86_64 macOS leg runs on Apple silicon: its x86_64 toolchain,
-      # tests and packaged executables run under Rosetta 2, so rustc reports
-      # x86_64-apple-darwin as the host and native verification still runs
-      # the target's own executables. Intel hardware itself is not covered.
+      # Its x86_64 tests and packaged executables run under Rosetta 2;
+      # xtask accepts that pair and records it in the native evidence.
       - name: Install Rosetta 2 for the x86_64 macOS leg
         if: matrix.target == 'x86_64-apple-darwin'
         run: |
-          if [ "$(uname -m)" = arm64 ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+          if ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
             sudo softwareupdate --install-rosetta --agree-to-license
           fi
-          arch -x86_64 /usr/bin/uname -m
+          /usr/bin/arch -x86_64 /usr/bin/uname -m
       - name: Install pinned Rust toolchain
-        run: |
-          force=()
-          if [ "$RUNNER_OS" = macOS ] && [ "$(uname -m)" = arm64 ] && [ "$TARGET" = x86_64-apple-darwin ]; then
-            force=(--force-non-host)
-          fi
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" "${force[@]}" --profile minimal --component clippy --component rustfmt --target "$TARGET"
-          rustc -vV | grep '^host: '
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --target "$TARGET"
       - name: Select the AppKit toolbar SDK for macOS packages
         if: runner.os == 'macOS'
         id: macos-sdk
